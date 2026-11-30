@@ -79,7 +79,7 @@ fn include_source_bounds<'a>(
     sources: &Sources,
 ) -> Result<()> {
     let mut by_part = HashMap::new();
-    // The found report already validated these source contours and placement transforms.
+    // The found report already ran the validator's conversion on these contours and transforms.
     for p in &layout.placements {
         let polygons = match by_part.entry(p.part_id.as_str()) {
             Entry::Occupied(entry) => entry.into_mut(),
@@ -120,7 +120,20 @@ fn sheet_moves(
         for part in &leads.parts {
             include_bounds(&mut boxes, &part.sheet_id, part.bounds_mm);
         }
-        include_source_bounds(&mut boxes, job, layout, sources)?;
+        // A box that cannot be measured leaves every sheet as found, never fails the nest.
+        if include_source_bounds(&mut boxes, job, layout, sources).is_err() {
+            return Ok(layout
+                .sheets
+                .iter()
+                .map(|s| AnchorMove {
+                    sheet_id: s.id.clone(),
+                    moved: false,
+                    dx_mm: 0.0,
+                    dy_mm: 0.0,
+                    reason: Some(AnchorReason::RevertedReport),
+                })
+                .collect());
+        }
     } else {
         let parts: HashMap<_, _> = job.parts.iter().map(|p| (&p.id, p)).collect();
         for p in &layout.placements {
@@ -899,6 +912,40 @@ mod tests {
             assert_eq!(moves.len(), 1);
             assert!(moves[0].moved, "seed {seed}: {moves:?}");
         }
+    }
+
+    #[test]
+    fn an_unmeasurable_curve_box_leaves_every_sheet_as_found() {
+        let lib = curved_parts();
+        let prep = curved_request(
+            json!([{"id":"part-1","quantity":3},{"id":"part-2","quantity":1}]),
+            json!({"width_mm":52,"height_mm":30,"count":3}),
+            0.15,
+        )
+        .prepare(&lib)
+        .unwrap();
+        let (found, original) = run(&prep, 1);
+        let old = found.layout.clone();
+        let mut calls = 0;
+        // No placed part has a lead source, so the curve box cannot be built.
+        let (result, report) = finish(&prep.job, found, CORNERS[1], Some(&Sources::new()), |l| {
+            calls += 1;
+            prep.report(l)
+        })
+        .unwrap();
+        assert_eq!(calls, 1);
+        assert_eq!(to_value(&result.layout).unwrap(), to_value(&old).unwrap());
+        assert_eq!(
+            to_value(&report.validation).unwrap(),
+            to_value(&original.validation).unwrap()
+        );
+        let moves = report.placement_anchor.as_ref().unwrap();
+        assert_eq!(moves.len(), old.sheets.len());
+        assert!(
+            moves
+                .iter()
+                .all(|m| !m.moved && m.reason == Some(AnchorReason::RevertedReport))
+        );
     }
 
     fn two_sheets(with_leads: bool) -> PreparedRequest {

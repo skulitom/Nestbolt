@@ -407,6 +407,8 @@ mod tests {
                             timing: Timing::Work,
                             seconds,
                             seed: u64::from(seed),
+                            // A slow debug runner must not hit the real-time limit.
+                            time_limit: Some(30.0),
                             ..Default::default()
                         },
                         |_, _| {},
