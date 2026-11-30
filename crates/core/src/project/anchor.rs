@@ -584,6 +584,51 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_box_nearer_than_the_guard_never_moves_inward() {
+        let lib = square();
+        let prep = request(json!({"sheets":[{"width_mm":30,"height_mm":30}]}))
+            .prepare(&lib)
+            .unwrap();
+        let e = prep.job.edge_clearance;
+        for corner in CORNERS {
+            let (mut found, _) = run(&prep, 1);
+            let p = &mut found.layout.placements[0];
+            p.transform = RigidTransform::default();
+            let [x0, _, x1, _] = bounds(&prep.job, p);
+            // Half a guard from the chosen side and from the bottom.
+            let x = if corner == PlacementAnchor::BottomLeft {
+                e + GUARD_MM / 2.0
+            } else {
+                30.0 - e - GUARD_MM / 2.0 - (x1 - x0)
+            };
+            place_at(&prep.job, p, x, e + GUARD_MM / 2.0);
+            check_found(&prep, &mut found);
+            let old = found.layout.clone();
+            let mut calls = 0;
+            let (result, report) = finish(&prep.job, found, corner, false, |l| {
+                calls += 1;
+                prep.report(l)
+            })
+            .unwrap();
+            assert_eq!(calls, 1);
+            let m = &report.placement_anchor.as_ref().unwrap()[0];
+            assert_eq!((m.dx_mm, m.dy_mm), (0.0, 0.0));
+            assert_eq!(m.reason, Some(AnchorReason::AlreadyAnchored));
+            assert_eq!(to_value(&result.layout).unwrap(), to_value(&old).unwrap());
+        }
+    }
+
+    #[test]
+    fn lead_guard_covers_the_lead_rebuild_tolerance() {
+        // report() rebuilds each lead with round joins approximated to
+        // ENVELOPE_TOLERANCE_MM; the lead guard must stay at least twice that.
+        const {
+            assert!(LEAD_GUARD_MM >= 2.0 * nestbolt_validator::leads::ENVELOPE_TOLERANCE_MM);
+            assert!(LEAD_GUARD_MM > GUARD_MM);
+        }
+    }
+
     fn lead_angles(kerf: f64) {
         let lib = square();
         for angle in [90.0_f64, 180.0, 270.0] {
