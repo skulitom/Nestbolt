@@ -36,7 +36,9 @@ The option is off by default. It changes the search schedule and can change
 material use, so retain it as part of the input when comparing or replaying runs.
 The published v1 benchmark defaults and work coefficients remain unchanged.
 
-`placement_anchor` runs after the search, leaving its budget and work counts intact, and with lead-ins a move adds one or two final reports after the budget.
+`placement_anchor` runs after the search and leaves its schedule, budget and
+work counts unchanged. Its checks run after the budget: without lead-ins one
+more final report only when a move is undone, with lead-ins one or two more.
 
 ## Calibration
 
