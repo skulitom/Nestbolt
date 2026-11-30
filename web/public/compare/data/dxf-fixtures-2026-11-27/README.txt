@@ -1,5 +1,5 @@
-Nestbolt DXF import: fixture run of 2026-11-27
-==============================================
+Nestbolt DXF import: fixture run of 2026-11-27, with v0.2.0 on 2026-11-30
+=========================================================================
 
 We make Nestbolt. This folder holds everything behind the dated "DXF import" line on
 https://skulitom.github.io/Nestbolt/deepnest-alternative/ and https://skulitom.github.io/Nestbolt/compare/.
@@ -10,7 +10,7 @@ What changed in Nestbolt
   https://github.com/skulitom/Nestbolt/pull/41  reads binary DXF and converts $INSUNITS length codes 1 to 21
                                                 (22 to 24, the US survey inch, yard and mile, are still refused)
   https://github.com/skulitom/Nestbolt/pull/39  reads listed DXF layers that are off or frozen
-  The v0.1.0 and v0.2.0-alpha.1 downloads were built before that.
+  The v0.1.0 and v0.2.0-alpha.1 downloads were built before that. v0.2.0 (28 November 2026) was built after it.
 
 The drawings (fixtures/, drawn by make_fixtures.py with ezdxf 1.4.3, a DXF library that shares no code with Nestbolt)
   Three plates, the same real size in every file: 80 x 50 mm with a 20 mm hole, 60 x 40 mm, and a 70 x 70 mm L bracket.
@@ -42,9 +42,13 @@ The checks (run_checks.py)
   inside the margins, and no two plates may be closer than 2 mm by our own segment-to-segment distances.
   `nestbolt validate` is run as well; it is Nestbolt's own validator, not an independent check.
 
-Results (results/<build>/RESULTS.txt; Windows 11, 2026-11-27)
+Results (results/<build>/RESULTS.txt; Windows 11, 2026-11-27, v0.2.0 on 2026-11-30)
   main, commit 4ac32f7, built from source     12 of 12 checks pass. Smallest gap between plates on the three
                                                exported sheets: 2.015, 2.016 and 2.055 mm (2 mm asked).
+  v0.2.0 download (28 Nov 2026)                12 of 12 checks pass. Smallest gap between plates on the three
+                                               exported sheets: 2.018, 2.027 and 2.019 mm (2 mm asked). Its
+                                               nestbolt.exe came from nestbolt-v0.2.0-x86_64-pc-windows-msvc.zip,
+                                               whose SHA-256 is 3b97fe5144c45d9acacbf0868ddf205a761cc28e470b1e397727ee860bdfd995
   v0.2.0-alpha.1 download (16 Oct 2026)        7 of 12: it refuses both binary files ("binary DXF is not supported"),
                                                the named hidden layers and 16 of the 21 unit codes (it converts
                                                inches, feet, mm, cm and metres), and its exported sheets carry one
@@ -52,10 +56,10 @@ Results (results/<build>/RESULTS.txt; Windows 11, 2026-11-27)
   v0.1.0 download (14 Oct 2026)                6 of 12: the same five, plus Q1. Q1 fails there only because v0.1.0's
                                                `validate` has no --library form; its own report says 38 of 38 placed
                                                on three sheets
-  All seven planted faults are caught on every build. On the two downloads M2 is caught only because they refuse
-  every binary DXF.
-  main still reports version 0.2.0-alpha.1 (`nestbolt --version`): the commit, not the version number, tells the
-  builds apart.
+  All seven planted faults are caught on every build. On the v0.2.0-alpha.1 and v0.1.0 downloads M2 is caught only
+  because they refuse every binary DXF; v0.2.0 reads binary DXF and refuses that file as truncated.
+  main at 4ac32f7 reports version 0.2.0-alpha.1 (`nestbolt --version`), like the alpha.1 download: there the commit, not
+  the version number, tells the builds apart.
   results/main-4ac32f7/ also holds the request, the layout, the three exported sheets and PLACEMENTS.tsv
   (sheet as Nestbolt named it, so sheet-0.dxf there is quantity-sheet-0.dxf here; then plate, position and size
   of each of the 38 plates, read from the exported DXF).
@@ -82,7 +86,8 @@ Run it again
     git checkout 4ac32f7 && cargo build --release -p nestbolt-cli --locked && git checkout main
     cd web/public/compare/data/dxf-fixtures-2026-11-27
     python run_checks.py ../../../../../target/release/nestbolt fixtures out "main 4ac32f7"
-  Or download this folder and run `python run_checks.py <path to nestbolt> fixtures out`.
+  Or download this folder and run `python run_checks.py <path to nestbolt> fixtures out`. The v0.2.0 row is
+  `python run_checks.py nestbolt.exe fixtures out v0.2.0` with the nestbolt.exe from the zip above.
   It prints PASS, FAIL, CAUGHT or MISSED for each line and exits 0 only when every check passes and every planted
   fault is caught. `python make_fixtures.py fixtures-new` draws the files again: a fresh set has new time stamps
   and ids in its headers and the same geometry.
