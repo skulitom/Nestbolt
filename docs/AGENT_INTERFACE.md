@@ -30,6 +30,14 @@ The optional request field `"quick_start": true` tries a conservative rectangle
 arrangement before improving it. It is off by default, may use more material,
 and retains original-geometry validation and all placement constraints. Stocks
 or angles outside that shortcut fall back to the ordinary constructor.
+
+Set `"placement_anchor": "bottom-left"` or `"bottom-right"` to move each plain
+rectangular sheet's packing toward that corner after the search. The default
+is `"none"`. Margins, edge spacing and gaps are kept. Sheets with defects or
+outlines stay in place. The move cannot increase reported material or sheet
+count, or worsen a sheet's lead report. The reply and `report.json` list each
+sheet's translation in millimetres or the reason it stayed in place.
+
 The library, request and `report.json` formats are JSON Schemas in
 [schemas/](../schemas/README.md). `report.json` lists exported files relative to
 its own directory; the `nest` reply lists them relative to the workspace.

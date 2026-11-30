@@ -1,5 +1,50 @@
 {
   "$defs": {
+    "AnchorMove": {
+      "properties": {
+        "dx_mm": {
+          "format": "double",
+          "type": "number"
+        },
+        "dy_mm": {
+          "format": "double",
+          "type": "number"
+        },
+        "moved": {
+          "type": "boolean"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AnchorReason"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sheet_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sheet_id",
+        "moved",
+        "dx_mm",
+        "dy_mm"
+      ],
+      "type": "object"
+    },
+    "AnchorReason": {
+      "enum": [
+        "already_anchored",
+        "not_plain_stock",
+        "reverted_report",
+        "reverted_material",
+        "reverted_leads"
+      ],
+      "type": "string"
+    },
     "Contour": {
       "description": "A closed boundary: a start point and segments that end where it began.",
       "properties": {
@@ -866,6 +911,16 @@
       "format": "uint32",
       "minimum": 0,
       "type": "integer"
+    },
+    "placement_anchor": {
+      "description": "Applied translations in layout sheet order, when a placement anchor was requested.",
+      "items": {
+        "$ref": "#/$defs/AnchorMove"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
     },
     "repeatable": {
       "description": "Whether the same inputs and seed reproduce this layout exactly: true\nonly for a deterministic work budget that finished before the real-time\nlimit.",

@@ -36,6 +36,8 @@ The option is off by default. It changes the search schedule and can change
 material use, so retain it as part of the input when comparing or replaying runs.
 The published v1 benchmark defaults and work coefficients remain unchanged.
 
+`placement_anchor` runs after the search, leaving its budget and work counts intact, and with lead-ins a move adds one or two final reports after the budget.
+
 ## Calibration
 
 Version 5 moves the engine to jagua-rs 2.0.0 and refits the six coefficients

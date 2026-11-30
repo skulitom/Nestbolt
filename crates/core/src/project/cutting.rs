@@ -11,6 +11,7 @@ pub struct PreparedRequest {
     lead_options: Option<crate::lead_in::Options>,
     common_options: Option<crate::common_line::Options>,
     quick_start: bool,
+    placement_anchor: PlacementAnchor,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -21,6 +22,8 @@ pub struct CuttingReport {
     pub common_line: Option<Vec<crate::common_line::Report>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lead_in: Option<crate::lead_in::LayoutPlan>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub placement_anchor: Option<Vec<AnchorMove>>,
     #[serde(skip)]
     sources: Option<crate::lead_in::source::Sources>,
 }
@@ -56,6 +59,7 @@ impl Request {
             lead_options: self.lead_in,
             common_options: self.common_line,
             quick_start: self.quick_start,
+            placement_anchor: self.placement_anchor,
         })
     }
 
@@ -74,6 +78,7 @@ impl PreparedRequest {
                 validation,
                 common_line: None,
                 lead_in: None,
+                placement_anchor: None,
                 sources: None,
             });
         }
@@ -103,6 +108,7 @@ impl PreparedRequest {
             validation,
             common_line,
             lead_in,
+            placement_anchor: None,
             sources: self.cutting_sidecars.then(|| self.sources.clone()),
         })
     }
@@ -110,9 +116,29 @@ impl PreparedRequest {
     pub fn optimize(
         &self,
         mut options: crate::sheets::Options,
-        progress: impl FnMut(&crate::sheets::Progress, &dyn Fn() -> Option<Layout>),
+        mut progress: impl FnMut(&crate::sheets::Progress, &dyn Fn() -> Option<Layout>),
     ) -> Result<(crate::sheets::SheetResult, CuttingReport)> {
         options.quick_start |= self.quick_start;
+        let mut preview;
+        type ProgressCallback<'a> =
+            dyn FnMut(&crate::sheets::Progress, &dyn Fn() -> Option<Layout>) + 'a;
+        let progress: &mut ProgressCallback<'_> = if self.placement_anchor.is_none() {
+            &mut progress
+        } else {
+            preview = |p: &crate::sheets::Progress, layout: &dyn Fn() -> Option<Layout>| {
+                let search_job = self.leads.as_ref().map_or(&self.job, |p| &p.collision_job);
+                progress(p, &|| {
+                    anchor::preview(
+                        search_job,
+                        layout()?,
+                        self.placement_anchor,
+                        self.leads.is_some(),
+                    )
+                    .ok()
+                })
+            };
+            &mut preview
+        };
         let allow_part_in_hole = self.common_options.is_none_or(|o| o.allow_part_in_hole);
         let mut result = if let Some(common) = self.common_options.filter(|o| o.search_bonus) {
             crate::sheets::optimize_with_common_bonus(
@@ -142,6 +168,15 @@ impl PreparedRequest {
                 )?,
             }
         };
+        if !self.placement_anchor.is_none() {
+            return anchor::finish(
+                &self.job,
+                result,
+                self.placement_anchor,
+                self.leads.is_some(),
+                |l| self.report(l),
+            );
+        }
         let report = self.report(&result.layout)?;
         ensure!(
             report.validation.valid,

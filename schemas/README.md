@@ -17,10 +17,12 @@ independent validator check meaning and geometry.
   grow by the library tolerance so the true curves keep the requested gaps.
   Optional `quick_start` tries a conservative initial arrangement before the
   normal improvement search; it defaults to false and may change material use.
+  Optional `placement_anchor` moves plain sheets' layouts toward the chosen bottom corner after nesting.
 - [nest-report.schema.json](nest-report.schema.json): the `report.json` written
   next to `job.json` and `layout.json` by `nestbolt nest` and the `nest` tool:
   seed, budget, whether the run is repeatable, parts placed in holes, exported
   files (relative to the report) and the independent validation report.
+  When requested, `placement_anchor` lists each sheet's translation in millimetres or the reason it stayed in place.
 - [offcut-report.schema.json](offcut-report.schema.json): reusable rectangular or
   true-shape remnants extracted by `nestbolt offcut` and `export_offcut`, with
   normalized `outline_mm` polygons and `origin_mm` sheet offsets.

@@ -101,7 +101,7 @@ pub struct Placement {
     pub transform: RigidTransform,
 }
 
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Serialize, JsonSchema)]
 pub struct Violation {
     pub code: &'static str,
     pub message: String,
@@ -127,7 +127,7 @@ pub struct Metrics {
     pub last_sheet_used_height: f64,
 }
 
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Serialize, JsonSchema)]
 pub struct Report {
     pub valid: bool,
     pub backend: &'static str,

@@ -64,6 +64,9 @@ enum Command {
         /// Try a quick conservative initial layout, then improve it; off by default.
         #[arg(long)]
         quick_start: bool,
+        /// Move each plain sheet's layout toward the chosen bottom corner after nesting.
+        #[arg(long, value_parser = ["none", "bottom-left", "bottom-right"])]
+        anchor: Option<String>,
         /// Real-time limit for a repeatable budget (default: --seconds). On a
         /// machine slower than the reference PC, allow more so the work finishes.
         #[arg(long, requires = "repeatable")]
@@ -456,6 +459,7 @@ fn main() -> Result<()> {
             sheet_outline,
             repeatable,
             quick_start,
+            anchor,
             time_limit,
             common_line,
             common_line_bonus,
@@ -472,6 +476,10 @@ fn main() -> Result<()> {
                 serde_json::from_slice(&fs::read(&request)?)
                     .context("invalid nest request JSON")?;
             request.quick_start |= quick_start;
+            if let Some(anchor) = anchor {
+                request.placement_anchor =
+                    serde_json::from_value(serde_json::Value::String(anchor))?;
+            }
             if common_line {
                 request.common_line = Some(nestbolt_core::common_line::Options {
                     kerf_mm: kerf.context("--common-line requires --kerf")?,
@@ -538,6 +546,7 @@ fn main() -> Result<()> {
             let mut report = nestbolt_core::project::NestReport::new(result, seconds, names);
             report.common_line = cutting.common_line;
             report.lead_in = cutting.lead_in;
+            report.placement_anchor = cutting.placement_anchor;
             write_new(
                 &out_dir.join("report.json"),
                 serde_json::to_string_pretty(&report)?.as_bytes(),

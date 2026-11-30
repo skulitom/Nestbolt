@@ -165,7 +165,7 @@ pub fn nest(
             },
         )
         .map_err(|e| fail(format!("{e:#}")))?;
-    serde_json::to_string(&serde_json::json!({
+    let mut reply = serde_json::json!({
         "layout": result.layout,
         "validation": result.validation,
         "seed": seed,
@@ -175,8 +175,11 @@ pub fn nest(
         "elapsed_seconds": result.elapsed_seconds,
         "common_line":cutting.common_line,
         "lead_in":cutting.lead_in,
-    }))
-    .map_err(fail)
+    });
+    if let Some(moves) = cutting.placement_anchor {
+        reply["placement_anchor"] = serde_json::json!(moves);
+    }
+    serde_json::to_string(&reply).map_err(fail)
 }
 
 /// Benchmark entry: the same search as `nestbolt sheets` on a polygon job
