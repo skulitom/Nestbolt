@@ -1,14 +1,19 @@
 //! Rigid per-sheet translations of a completed packing.
 use super::*;
-use crate::{lead_in::LayoutPlan, sheets::SheetResult};
+use crate::{
+    lead_in::{LayoutPlan, source::Sources},
+    sheets::SheetResult,
+};
 use nestbolt_validator::{
-    Footprint,
+    Footprint, Polygon,
     job::{Layout, Metrics},
 };
+use std::collections::hash_map::Entry;
 
 const GUARD_MM: f64 = 1e-5;
-// Final reports rebuild leads in sheet coordinates with 1e-4 mm round joins.
-// At kerfs of 0.15 and 1 mm the rebuilt bounds can differ by 9.9e-5 mm.
+// With leads, the box includes the found lead bounds and the validator's flattened
+// source curves. The guard covers the 1e-6 mm grid and the 1e-4 mm round-join
+// rebuild of the leads (up to 9.9e-5 mm measured at kerfs of 0.15 and 1.0 mm).
 const LEAD_GUARD_MM: f64 = 2e-4;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -67,18 +72,55 @@ fn include_bounds<'a>(boxes: &mut HashMap<&'a str, [f64; 4]>, sheet: &'a str, b:
         .or_insert(b);
 }
 
+fn include_source_bounds<'a>(
+    boxes: &mut HashMap<&'a str, [f64; 4]>,
+    job: &Job,
+    layout: &'a Layout,
+    sources: &Sources,
+) -> Result<()> {
+    let mut by_part = HashMap::new();
+    // The found report already validated these source contours and placement transforms.
+    for p in &layout.placements {
+        let polygons = match by_part.entry(p.part_id.as_str()) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let source = sources
+                    .get(&p.part_id)
+                    .context("placed part has no lead source")?
+                    .independent(&p.part_id);
+                let mut polygons = Vec::new();
+                for component in source.components.iter().chain(&source.extra_material) {
+                    polygons.push(Polygon {
+                        outer: component.outer.flatten_mm(job.units)?,
+                        holes: vec![],
+                    });
+                }
+                entry.insert(polygons)
+            }
+        };
+        let mut transform = p.transform;
+        transform.translation = transform.translation.map(|v| v * job.units.to_mm());
+        for polygon in polygons.iter() {
+            let body = Footprint::new(polygon, Units::Mm, transform)?;
+            include_bounds(boxes, &p.sheet_id, body.bounds());
+        }
+    }
+    Ok(())
+}
+
 fn sheet_moves(
     job: &Job,
     layout: &Layout,
     anchor: PlacementAnchor,
     guard: f64,
-    leads: Option<&LayoutPlan>,
+    leads: Option<(&LayoutPlan, &Sources)>,
 ) -> Result<Vec<AnchorMove>> {
     let mut boxes = HashMap::new();
-    if let Some(leads) = leads {
+    if let Some((leads, sources)) = leads {
         for part in &leads.parts {
             include_bounds(&mut boxes, &part.sheet_id, part.bounds_mm);
         }
+        include_source_bounds(&mut boxes, job, layout, sources)?;
     } else {
         let parts: HashMap<_, _> = job.parts.iter().map(|p| (&p.id, p)).collect();
         for p in &layout.placements {
@@ -248,10 +290,10 @@ pub(super) fn finish(
     job: &Job,
     mut result: SheetResult,
     anchor: PlacementAnchor,
-    with_leads: bool,
+    leads: Option<&Sources>,
     mut report: impl FnMut(&Layout) -> Result<CuttingReport>,
 ) -> Result<(SheetResult, CuttingReport)> {
-    let found = with_leads.then(|| report(&result.layout)).transpose()?;
+    let found = leads.map(|_| report(&result.layout)).transpose()?;
     if let Some(found) = &found {
         ensure!(
             found.validation.valid,
@@ -259,8 +301,12 @@ pub(super) fn finish(
         );
     }
     let found_leads = found.as_ref().and_then(|r| r.lead_in.as_ref());
-    let guard = if with_leads { LEAD_GUARD_MM } else { GUARD_MM };
-    let mut moves = sheet_moves(job, &result.layout, anchor, guard, found_leads)?;
+    let guard = if leads.is_some() {
+        LEAD_GUARD_MM
+    } else {
+        GUARD_MM
+    };
+    let mut moves = sheet_moves(job, &result.layout, anchor, guard, found_leads.zip(leads))?;
     let mut accepted = None;
     if moves.iter().any(|m| m.moved) {
         let baseline = found
@@ -490,7 +536,7 @@ mod tests {
             let old = found.layout.clone();
             let material = found.validation.metrics.as_ref().unwrap().material_area;
             let (result, report) =
-                finish(&prep.job, found, corner, false, |l| prep.report(l)).unwrap();
+                finish(&prep.job, found, corner, None, |l| prep.report(l)).unwrap();
             assert!(validate(&prep.job, &result.layout).unwrap().valid);
             assert_rigid(&old, &result, &report);
             assert!(metrics(&report).material_area <= material);
@@ -566,7 +612,7 @@ mod tests {
             found.validation = validate(&job, &found.layout).unwrap();
             assert!(found.validation.valid);
             let mut calls = 0;
-            let (result, report) = finish(&job, found, CORNERS[1], false, |l| {
+            let (result, report) = finish(&job, found, CORNERS[1], None, |l| {
                 calls += 1;
                 let mut report = prep.report(l)?;
                 report.validation = validate(&job, l)?;
@@ -606,7 +652,7 @@ mod tests {
             check_found(&prep, &mut found);
             let old = found.layout.clone();
             let mut calls = 0;
-            let (result, report) = finish(&prep.job, found, corner, false, |l| {
+            let (result, report) = finish(&prep.job, found, corner, None, |l| {
                 calls += 1;
                 prep.report(l)
             })
@@ -675,6 +721,186 @@ mod tests {
         lead_angles(1.0);
     }
 
+    fn curved_parts() -> Library {
+        let lib =
+            svg(r#"<circle cx="20" cy="20" r="9"/><ellipse cx="60" cy="20" rx="14" ry="8"/>"#);
+        assert_eq!(lib.parts.len(), 2);
+        for (part, (id, radii)) in lib
+            .parts
+            .iter()
+            .zip([("part-1", [9.0, 9.0]), ("part-2", [14.0, 8.0])])
+        {
+            assert_eq!(part.id, id);
+            assert!(
+                matches!(&part.outer.segments[0], crate::curves::Segment::Arc { radii: r, .. } if *r == radii)
+            );
+        }
+        lib
+    }
+
+    fn curved_request(parts: Value, sheet: Value, kerf: f64) -> Request {
+        request(json!({"parts":parts, "sheets":[sheet], "spacing_mm":0.5,
+            "edge_spacing_mm":0.5, "lead_in":{"kerf_mm":kerf}}))
+    }
+
+    // Measure the library curves independently of the validator's flattening and grid.
+    fn occupied_box(lib: &Library, layout: &Layout, plan: &LayoutPlan, sheet: &str) -> [f64; 4] {
+        let lead_corners = plan
+            .parts
+            .iter()
+            .filter(|p| p.sheet_id == sheet)
+            .flat_map(|p| {
+                let [x0, y0, x1, y1] = p.bounds_mm;
+                [[x0, y0], [x1, y1]]
+            });
+        let curves = layout
+            .placements
+            .iter()
+            .filter(|p| p.sheet_id == sheet)
+            .flat_map(|p| {
+                let part = lib.parts.iter().find(|part| part.id == p.part_id).unwrap();
+                let transform = crate::curves::Affine::placement(&p.transform);
+                part.outer
+                    .flatten(1e-6)
+                    .unwrap()
+                    .into_iter()
+                    .map(move |point| transform.apply(point))
+            });
+        let mut b = [
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+        ];
+        for [x, y] in lead_corners.chain(curves) {
+            b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
+        }
+        b
+    }
+
+    fn check_curved_corners(lib: &Library, prep: &PreparedRequest, sheet_count: usize) {
+        let stock = &prep.job.stocks[0];
+        for corner in CORNERS {
+            let (mut found, search_report) = run(prep, 1);
+            assert_eq!(found.layout.sheets.len(), sheet_count);
+            assert_eq!(
+                found.layout.placements.len(),
+                prep.job
+                    .parts
+                    .iter()
+                    .map(|p| p.quantity as usize)
+                    .sum::<usize>()
+            );
+            let plan = search_report.lead_in.as_ref().unwrap();
+            for sheet in &found.layout.sheets {
+                let [x0, y0, x1, y1] = occupied_box(lib, &found.layout, plan, &sheet.id);
+                let dx = (stock.width - x1 - x0) / 2.0;
+                let dy = (stock.height - y1 - y0) / 2.0;
+                for p in found
+                    .layout
+                    .placements
+                    .iter_mut()
+                    .filter(|p| p.sheet_id == sheet.id)
+                {
+                    let [x, y, ..] = bounds(&prep.job, p);
+                    place_at(&prep.job, p, x + dx, y + dy);
+                }
+            }
+            check_found(prep, &mut found);
+            let old = found.layout.clone();
+            let original = prep.report(&old).unwrap();
+            let counts = lead_counts(original.lead_in.as_ref().unwrap());
+            let (result, report) = finish(&prep.job, found, corner, prep.lead_sources(), |l| {
+                prep.report(l)
+            })
+            .unwrap();
+            let moves = report.placement_anchor.as_ref().unwrap();
+            assert!(
+                moves.iter().all(|m| m.moved && m.reason.is_none()),
+                "{corner:?}, kerf {}: {moves:?}",
+                plan.options.kerf_mm
+            );
+            assert_rigid(&old, &result, &report);
+            assert!(validate(&prep.job, &result.layout).unwrap().valid);
+            let rebuilt = prep.report(&result.layout).unwrap();
+            for r in [&report, &rebuilt] {
+                assert!(r.validation.valid && r.lead_in.as_ref().unwrap().validation.valid);
+                assert!(worse_leads(&counts, r).is_empty());
+                assert!(metrics(r).material_area <= metrics(&original).material_area);
+            }
+            for m in moves {
+                let [x0, y0, x1, _] = occupied_box(
+                    lib,
+                    &result.layout,
+                    rebuilt.lead_in.as_ref().unwrap(),
+                    &m.sheet_id,
+                );
+                let side = if corner == PlacementAnchor::BottomLeft {
+                    assert!(m.dx_mm < 0.0);
+                    x0
+                } else {
+                    assert!(m.dx_mm > 0.0);
+                    stock.width - x1
+                };
+                assert!(m.dy_mm < 0.0);
+                for gap in [side - prep.job.edge_clearance, y0 - prep.job.edge_clearance] {
+                    assert!(
+                        (0.0..=LEAD_GUARD_MM + 1e-4).contains(&gap),
+                        "{corner:?}, {}: {gap} mm",
+                        m.sheet_id
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn curved_leads_reach_both_corners_on_one_sheet() {
+        let lib = curved_parts();
+        for kerf in [0.15, 1.0] {
+            for part in &lib.parts {
+                let req = curved_request(
+                    json!([{"id":part.id,"quantity":2}]),
+                    json!({"width_mm":80,"height_mm":60}),
+                    kerf,
+                );
+                check_curved_corners(&lib, &req.prepare(&lib).unwrap(), 1);
+            }
+        }
+    }
+
+    #[test]
+    fn curved_leads_move_both_sheets() {
+        let lib = curved_parts();
+        for kerf in [0.15, 1.0] {
+            let req = curved_request(
+                json!([{"id":"part-1","quantity":3},{"id":"part-2","quantity":1}]),
+                json!({"width_mm":52,"height_mm":30,"count":3}),
+                kerf,
+            );
+            check_curved_corners(&lib, &req.prepare(&lib).unwrap(), 2);
+        }
+    }
+
+    #[test]
+    fn curved_leads_anchor_after_search() {
+        let lib = curved_parts();
+        let mut req = curved_request(
+            json!([{"id":"part-1","quantity":2}]),
+            json!({"width_mm":80,"height_mm":60}),
+            0.15,
+        );
+        req.placement_anchor = PlacementAnchor::BottomRight;
+        let prep = req.prepare(&lib).unwrap();
+        for seed in [1, 2] {
+            let (_, report) = run(&prep, seed);
+            assert!(report.lead_in.as_ref().unwrap().validation.valid);
+            let moves = report.placement_anchor.unwrap();
+            assert_eq!(moves.len(), 1);
+            assert!(moves[0].moved, "seed {seed}: {moves:?}");
+        }
+    }
+
     fn two_sheets(with_leads: bool) -> PreparedRequest {
         let mut req = request(
             json!({"parts":[{"id":"part-1","quantity":2,"rotations":{"kind":"list","degrees":[0]}}],
@@ -701,12 +927,13 @@ mod tests {
     fn moved_report_failures_restore_original_transforms_and_report() {
         for with_leads in [false, true] {
             let prep = two_sheets(with_leads);
+            let leads = prep.lead_sources();
             for failure in ["error", "invalid", "material", "sheets"] {
                 let found = centered(&prep);
                 let old = found.layout.clone();
                 let original = prep.report(&old).unwrap();
                 let mut calls = 0;
-                let (result, report) = finish(&prep.job, found, CORNERS[1], with_leads, |l| {
+                let (result, report) = finish(&prep.job, found, CORNERS[1], leads, |l| {
                     calls += 1;
                     let mut r = prep.report(l)?;
                     if calls == 1 + usize::from(with_leads) {
@@ -751,12 +978,13 @@ mod tests {
     #[test]
     fn per_sheet_leads_use_found_counts_and_check_the_mixed_report() {
         let prep = two_sheets(true);
+        let leads = prep.lead_sources();
         for third in ["accept", "error", "invalid", "material", "leads"] {
             let found = centered(&prep);
             let old = found.layout.clone();
             let first_sheet = &old.sheets[0].id;
             let mut calls = 0;
-            let (result, report) = finish(&prep.job, found, CORNERS[1], true, |l| {
+            let (result, report) = finish(&prep.job, found, CORNERS[1], leads, |l| {
                 calls += 1;
                 let mut r = prep.report(l)?;
                 r.validation.backend = match calls {
@@ -821,7 +1049,7 @@ mod tests {
         let found = centered(&prep);
         let old = found.layout.clone();
         let mut calls = 0;
-        let (result, report) = finish(&prep.job, found, CORNERS[0], true, |l| {
+        let (result, report) = finish(&prep.job, found, CORNERS[0], prep.lead_sources(), |l| {
             calls += 1;
             let mut r = prep.report(l)?;
             r.validation.backend = if calls == 1 { "found" } else { "moved" };
@@ -869,8 +1097,10 @@ mod tests {
                 .sum::<f64>()
         };
         assert!(length(&original) >= 19.99);
-        let (result, report) =
-            finish(&prep.job, found, CORNERS[1], true, |l| prep.report(l)).unwrap();
+        let (result, report) = finish(&prep.job, found, CORNERS[1], prep.lead_sources(), |l| {
+            prep.report(l)
+        })
+        .unwrap();
         assert!(validate(&prep.job, &result.layout).unwrap().valid);
         assert!(report.placement_anchor.as_ref().unwrap()[0].moved);
         assert!((length(&report) - length(&original)).abs() < 1e-8);
@@ -911,7 +1141,7 @@ mod tests {
         let found = centered(&prep);
         let old = found.layout.clone();
         let (result, report) =
-            finish(&prep.job, found, CORNERS[1], false, |l| prep.report(l)).unwrap();
+            finish(&prep.job, found, CORNERS[1], None, |l| prep.report(l)).unwrap();
         assert!(
             report
                 .placement_anchor
@@ -940,11 +1170,12 @@ mod tests {
                 let (found, _) = run(&prep, 0);
                 let old = found.layout.clone();
                 let mut calls = 0;
-                let (result, report) = finish(&prep.job, found, CORNERS[1], with_leads, |l| {
-                    calls += 1;
-                    prep.report(l)
-                })
-                .unwrap();
+                let (result, report) =
+                    finish(&prep.job, found, CORNERS[1], prep.lead_sources(), |l| {
+                        calls += 1;
+                        prep.report(l)
+                    })
+                    .unwrap();
                 assert_eq!(calls, 1);
                 let moves = report.placement_anchor.as_ref().unwrap();
                 assert_eq!(moves.len(), usize::from(!empty));

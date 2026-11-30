@@ -38,7 +38,7 @@ The published v1 benchmark defaults and work coefficients remain unchanged.
 
 `placement_anchor` runs after the search and leaves its schedule, budget and
 work counts unchanged. Its checks run after the budget: without lead-ins one
-more final report only when a move is undone, with lead-ins one or two more.
+more final report only when a move is undone, with lead-ins at most two more.
 
 ## Calibration
 

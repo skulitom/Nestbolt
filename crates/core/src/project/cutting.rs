@@ -71,6 +71,10 @@ impl Request {
 }
 
 impl PreparedRequest {
+    pub(super) fn lead_sources(&self) -> Option<&crate::lead_in::source::Sources> {
+        self.leads.as_ref().map(|_| &self.sources)
+    }
+
     pub fn report(&self, layout: &Layout) -> Result<CuttingReport> {
         let mut validation = nestbolt_validator::job::validate(&self.job, layout)?;
         if !validation.valid {
@@ -173,7 +177,7 @@ impl PreparedRequest {
                 &self.job,
                 result,
                 self.placement_anchor,
-                self.leads.is_some(),
+                self.lead_sources(),
                 |l| self.report(l),
             );
         }
