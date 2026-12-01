@@ -39,10 +39,10 @@ Nestbolt never overwrites a file: outputs go to new files and new or empty folde
    against the drawing, and read the warnings: they say when a DXF has no units and which layers or
    entities were skipped, duplicates cleaned or gaps closed. An open outline is an error, not a warning.
    An SVG can import at the wrong scale with no warning: if `bounds_mm` doesn't match the drawing, give
-   the SVG a `viewBox` and a page size in mm (or, with no `viewBox`, pass `svg_user_unit_mm`), import
-   again and check again. With no visible layer named cut, outline or profile, closed outlines on every
-   visible layer are read: a closed outline inside another is its hole, and one inside a hole is a part
-   again. Hidden ones are skipped with a warning. An outline on a layer named SHEET is read too, so name the
+   a copy of the SVG a `viewBox` and a page size in mm (or, with no `viewBox`, pass `svg_user_unit_mm`),
+   import again and check again. With no visible layer named cut, outline or profile, visible closed outlines
+   on other layers can become parts: one inside another is its hole, and one inside a hole is a part again.
+   Hidden ones are skipped with a warning. An outline on a layer named SHEET is read too, so name the
    part layers in `layers` when the drawing has a stock outline. Check the part count and the holes.
    `dxf_unit_mm`, `layers` and `close_gaps_mm` set the rest.
 2. **Nest.** `nest` with the `library_path` and a `request`: parts by id with quantities, the sheets
