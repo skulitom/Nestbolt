@@ -7,7 +7,7 @@ implementation boundaries and issues found while setting up the repository.
 
 `core` owns import/geometry and will own the problem model and search. `cli` handles
 files and batch operation. `wasm` calls the same core from a dedicated Worker.
-`mcp` handles native stdio and will call the same core for its five tools. No GUI,
+`mcp` handles native stdio and will call the same core for its seven tools. No GUI,
 filesystem or MCP dependency belongs in the browser-compatible core.
 
 Current inspection deliberately uses serial item/container imports. jagua-rs's BPP

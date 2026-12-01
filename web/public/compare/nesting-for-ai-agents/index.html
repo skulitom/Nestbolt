@@ -41,7 +41,7 @@
           "description": "How an AI agent can nest SVG or DXF parts on sheets: which nesting tools offer an MCP server, a CLI or a library, with a measured run of Nestbolt's MCP server.",
           "url": "https://skulitom.github.io/Nestbolt/compare/nesting-for-ai-agents/",
           "datePublished": "2026-10-20",
-          "dateModified": "2026-11-22",
+          "dateModified": "2026-12-01",
           "inLanguage": "en",
           "author": {"@type": "Person", "name": "skulitom", "url": "https://github.com/skulitom"},
           "about": {"@id": "https://skulitom.github.io/Nestbolt/#software-application"},
@@ -74,7 +74,7 @@
     <main id="main">
       <article>
         <h1>Nesting for AI agents: Nestbolt, OpenNest, pyFit, Sparrow and Deepnest compared</h1>
-        <p><strong>Reading the tools' repositories, three MCP directories and GitHub search on 2026-11-22, we found three open-source nesting tools that an AI agent can call over MCP, the same three as on 2026-10-20: Nestbolt (5 tools, SVG and DXF in), OpenNest by ajisaacs (19 tools in its v0.7.0 source and 33 on its master branch; DXF, DWG or SVG in; built from source) and pyFit (4 tools, a JSON job of polygons or single-loop DXF outlines, installed from source). Three hosted services now nest true shapes over MCP: SmartCut, CutOptim and NestSolver. Another tool with an MCP server, the desktop program nestpro, publishes its source under a small-business licence, not an open-source one. All three open-source ones also have command lines, as do nestpro, Sparrow, CLI-nesting (JSON polygons in) and sheetnest (DXF in), while Deepnest and SVGnest have none.</strong> In our run of 2026-11-22, three fresh Nestbolt v0.1.0 MCP servers nested the example job from its v0.1.0 source six times on one sheet (32 of 32 parts, checked by its validator) in 3.4 to 5.1 seconds per nest, and all six layouts were byte-identical, to each other and to the six from our first run on 2026-10-20 (method and data below).</p>
+        <p><strong>Reading the tools' repositories, three MCP directories and GitHub search on 2026-11-22, we found three open-source nesting tools that an AI agent can call over MCP, the same three as on 2026-10-20: Nestbolt (5 tools in v0.1.0 and 7 in v0.2.0, SVG and DXF in), OpenNest by ajisaacs (19 tools in its v0.7.0 source and 33 on its master branch; DXF, DWG or SVG in; built from source) and pyFit (4 tools, a JSON job of polygons or single-loop DXF outlines, installed from source). Three hosted services now nest true shapes over MCP: SmartCut, CutOptim and NestSolver. Another tool with an MCP server, the desktop program nestpro, publishes its source under a small-business licence, not an open-source one. All three open-source ones also have command lines, as do nestpro, Sparrow, CLI-nesting (JSON polygons in) and sheetnest (DXF in), while Deepnest and SVGnest have none.</strong> In our run of 2026-11-22, three fresh Nestbolt v0.1.0 MCP servers nested the example job from its v0.1.0 source six times on one sheet (32 of 32 parts, checked by its validator) in 3.4 to 5.1 seconds per nest, and all six layouts were byte-identical, to each other and to the six from our first run on 2026-10-20 (method and data below).</p>
         <p><strong>We make Nestbolt.</strong> We ran only Nestbolt. Everything on this page about the other tools comes from their own repositories, documentation and release pages, read on 2026-11-22 at the commits linked below (and first on 2026-10-20), and is marked "from its docs". Hosted services were read from their public pages only. Last checked: <strong>2026-11-22</strong>.</p>
 
         <h2>How an agent can drive each nesting tool</h2>
@@ -231,7 +231,7 @@
             </tbody>
           </table>
         </div>
-        <p>Nestbolt's row is from its <a href="https://github.com/skulitom/Nestbolt/blob/main/README.md">README</a> and <a href="https://github.com/skulitom/Nestbolt/blob/main/docs/AGENT_INTERFACE.md">agent interface</a>, and its MCP behaviour is measured below. LightBurn project nesting in Nestbolt is a preview feature (v0.2.0-alpha.1). The hosted browser app runs a preview build from <code>main</code>.</p>
+        <p>Nestbolt's row is from its <a href="https://github.com/skulitom/Nestbolt/blob/main/README.md">README</a> and <a href="https://github.com/skulitom/Nestbolt/blob/main/docs/AGENT_INTERFACE.md">agent interface</a>, and its MCP behaviour is measured below. LightBurn project nesting in Nestbolt is a preview feature (in v0.2.0-alpha.1 and later). The current release is <a href="https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0">v0.2.0</a> (28 November 2026); the hosted browser app is built from <code>main</code>, so it can be newer.</p>
 
         <h2>Nestbolt over MCP, measured</h2>
         <p>We downloaded <code>nestbolt-v0.1.0-x86_64-pc-windows-msvc.zip</code> from the <a href="https://github.com/skulitom/Nestbolt/releases/tag/v0.1.0">v0.1.0 release</a> (SHA-256 <code>f3ba7548…167398</code>, matching its <code>SHA256SUMS</code>) and drove <code>nestbolt-mcp.exe</code> over stdio with a small JSON-RPC client, the way an agent's MCP client does. Each of three runs started a fresh server in a new, empty workspace holding only <code>examples/parts.svg</code> from the v0.1.0 tag's source, with that tag's <code>examples/nest-request.json</code> (4 part shapes, 32 parts, one 600 × 400 mm sheet, 1 mm spacing). The release archive itself holds the two programs, licences, README and llms.txt, but no examples. The PC was an AMD Ryzen 9 7950X3D (16 cores) on Windows 11, and it was running other jobs at the time. This is the second run of the same steps: the first was on 2026-10-20, and v0.1.0 is still the latest release. The v0.1.0 server's own instructions already mention LightBurn input; Nestbolt's README documents LightBurn project nesting as a v0.2.0-alpha.1 preview feature.</p>
@@ -309,7 +309,7 @@
 
         <h2>When to use the other tool</h2>
         <ul>
-          <li><strong>OpenNest</strong> if you cut plate on a CNC machine and want DXF, DWG or SVG in and machine G-code out of the same tool, with the cut sequencing, generated lead-ins and G-code post-processors that Nestbolt does not have. Nestbolt writes SVG and DXF cut files (and LightBurn projects in the v0.2.0-alpha.1 preview).</li>
+          <li><strong>OpenNest</strong> if you cut plate on a CNC machine and want DXF, DWG or SVG in and machine G-code out of the same tool, with the cut sequencing, generated lead-ins and G-code post-processors that Nestbolt does not have. Nestbolt writes SVG and DXF cut files (and LightBurn projects, a preview feature from v0.2.0-alpha.1 on).</li>
           <li><strong>Sparrow</strong> if your job is a roll or strip of fixed width and your parts have no holes. Nestbolt's README calls it the state of the art for that problem, and Nestbolt runs unmodified Sparrow itself on one-sheet jobs of hole-free parts without defects.</li>
           <li><strong>CLI-nesting</strong> if your parts already exist as polygons in your own pipeline and you want a single JSON-in, files-out command with prebuilt binaries. <strong>sheetnest</strong> if you want a DXF-in, DXF-out command for rectangular stock or coils and can build it.</li>
           <li><strong>pyFit</strong> if your agent works in Python, your parts are convex or simple single-outline shapes on rectangular sheets, and you want an MCP server that shows layout previews in the conversation, in one small codebase.</li>
@@ -372,7 +372,7 @@
         </ul>
       </nav>
       <p>From the same author: <a href="https://github.com/skulitom/Anode">Anode</a>, <a href="https://github.com/skulitom/Pixelbolt">Pixelbolt</a>, <a href="https://github.com/skulitom/Cutbolt">Cutbolt</a> and <a href="https://github.com/skulitom/Inkbolt">Inkbolt</a>.</p>
-      <p>Nestbolt is MIT licensed. It gives no machine-safety or fit certification. Last checked 2026-11-22.</p>
+      <p>Nestbolt is MIT licensed. It gives no machine-safety or fit certification. Last checked 2026-11-22 (what this page says about Nestbolt v0.2.0: 2026-12-01).</p>
     </footer>
   </body>
 </html>

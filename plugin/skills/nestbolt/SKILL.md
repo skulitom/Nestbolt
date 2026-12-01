@@ -19,8 +19,8 @@ keep the original arcs and curves.
 | Fit these SVG or DXF parts on 600 x 400 mm sheets with 2 mm spacing | `import_parts`, then `nest` |
 | How many sheets will this order need, roughly, before I buy material? | `estimate_sheets` (a lower bound), then `nest` for a real layout |
 | Is this layout file still valid for these parts and sheets? | `validate_layout` |
-| What is left of the sheet as a reusable offcut file? | `export_offcut` (rectangular remnants by default, or `exact` ones) |
-| How long is the cut, how many pierces, what does the job cost? | `quote_layout` (without prices it gives lengths, pierces, areas and the offcut) |
+| What is left of the sheet as a reusable offcut file? | `export_offcut` (rectangular remnants by default, or `exact` ones; pieces under 2,500 mm² or 25 mm are left out unless asked for) |
+| How long is the cut, how many pierces, what does the job cost? | `quote_layout` (speed in mm per minute, so 20 mm/s is 1200; without prices it gives lengths, pierces, areas and the offcut) |
 | Write the cut files again as DXF | `export_layout` |
 | Toolpaths, G-code, feeds and speeds, or machine settings | Not Nestbolt: it writes nested SVG or DXF files (or LightBurn projects, a preview feature) for the user's CAM or laser software |
 | A guarantee that parts fit the machine or are safe to cut | Not given: Nestbolt gives no machine-safety or fit certification |
@@ -35,9 +35,12 @@ started in (or `NESTBOLT_WORKSPACE` when set). Paths with `..` or outside it are
 Nestbolt never overwrites a file: outputs go to new files and new or empty folders.
 
 1. **Import.** `import_parts` with `paths` (SVG or DXF files inside the workspace). It writes a
-   part library and returns part ids, areas, bounds and import warnings. Read the warnings: they
-   say when units, open contours or layers need attention (`dxf_unit_mm`, `svg_user_unit_mm`,
-   `layers`, `close_gaps_mm`).
+   part library and returns part ids, areas, bounds and import warnings. Check each part's `bounds_mm`
+   against the drawing, and read the warnings: they say when a DXF has no units and which layers or
+   entities were skipped, duplicates cleaned or gaps closed. An open outline is an error, not a warning.
+   An SVG without a size in mm (or sized in pixels) is read at 96 dpi with no warning. With no
+   layer named cut, outline or profile, every closed outline becomes a part: check the count.
+   `dxf_unit_mm`, `svg_user_unit_mm`, `layers` and `close_gaps_mm` set these.
 2. **Nest.** `nest` with the `library_path` and a `request`: parts by id with quantities, the sheets
    in mm, and spacing. For example:
 
@@ -58,14 +61,16 @@ Nestbolt never overwrites a file: outputs go to new files and new or empty folde
    DXF files it wrote.
 3. **Report.** Tell the user the sheets used and the material figures from the reply, and where the
    cut files are. `validate_layout` re-checks a layout file; `export_layout` writes SVG, DXF (or
-   LBRN2 for a LightBurn library, a preview feature) into a new folder.
+   LBRN2 for a LightBurn library, a preview feature) into a new folder. `validate_layout` and
+   `quote_layout` write no file: save their reply if the user wants it. Without `out_dir`, `nest` makes a new folder
+   under `nestbolt/runs/` and names it in the reply.
 
 The request accepts `"quick_start": true` (off by default): it tries a conservative first layout
 before improving it, and may change material use. The request schema refuses unknown fields. v0.1.0
-does not know `quick_start`, so leave it out with that server.
+has no `quick_start`, `time_limit_s`, `export_offcut` or `quote_layout`: leave them out with that server.
 
 `estimate_sheets` is net part area over usable sheet area: a necessary lower bound for planning
-and quotes, never a layout. It also flags parts that fit no sheet in any allowed rotation.
+and quotes, never a layout. It also flags parts that fit no sheet in any allowed rotation, on the bare sheet: part and edge spacing aren't counted, so `nest` can still refuse one.
 
 ## If Nestbolt's tools are missing
 

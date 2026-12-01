@@ -87,7 +87,8 @@ env = { NESTBOLT_WORKSPACE = 'C:\path\to\your\cutting\files' }
 tool_timeout_sec = 330
 ```
 
-`nest` can run for up to 300 seconds; `tool_timeout_sec` lets Codex wait a little longer than that.
+`nest` can run for up to 300 seconds, or up to 600 when its `time_limit_s` is set; `tool_timeout_sec` lets Codex
+wait a little longer than the default (raise it for a longer `time_limit_s`).
 
 **Or install the Claude Code plugin.** It registers the server and a `nestbolt` skill that tells
 the agent when and how to nest. It starts `nestbolt-mcp` from your PATH and doesn't install it:
@@ -111,7 +112,7 @@ for other agents with `npx skills add skulitom/nestbolt-plugin`.
 ## Evidence and remaining acceptance
 
 `crates/mcp/tests/connection.rs` starts the real executable as an MCP child
-process, lists the five tools, imports `examples/parts.svg`, nests twice with
+process, lists the seven tools, imports `examples/parts.svg`, nests twice with
 the same seed (identical layouts when repeatable), validates, exports and
 estimates, and checks that a path outside the workspace is refused.
 

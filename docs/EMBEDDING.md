@@ -16,10 +16,10 @@ nestbolt import parts.svg --output lib.json
 nestbolt nest --library lib.json --request nest-request.json --out-dir out --seconds 10 --repeatable --seed 1
 ```
 
-The second command writes `job.json`, `layout.json`, `report.json` and one SVG and DXF for each sheet into `out`, and
-fails if the result does not pass the independent check. `report.json` says `"valid": true`, with
-32 parts placed on 1 sheet in this run. Errors are printed to
-stderr with a non-zero exit code. The request format is in [schemas/](../schemas/README.md).
+The second command writes `job.json`, `request.json`, `layout.json`, `report.json` and one SVG and DXF for each sheet into
+`out`, and fails if the result does not pass the independent check. In `report.json`, `validation.valid` is `true`, with
+32 parts placed on 1 sheet in this run. A run that fails exits with a code
+other than 0; `nest` also prints JSON progress lines to stderr when it succeeds, so go by the exit code. The output folder must be new or empty. The request format is in [schemas/](../schemas/README.md).
 
 ## Link the Rust crates
 
@@ -41,8 +41,6 @@ nestbolt-validator = { path = "../nestbolt-src/crates/validator" }
 ```
 
 ```rust
-use std::time::Instant;
-
 use nestbolt_core::clock::Timing;
 use nestbolt_core::project::{Library, Request};
 use nestbolt_core::sheets::Options;
@@ -58,13 +56,9 @@ fn main() -> anyhow::Result<()> {
         "spacing_mm": 2, "edge_spacing_mm": 3
     }))?;
     let prepared = request.prepare(&library)?;
-    let start = Instant::now();
-    let mut first = None;
     let (result, _cutting) = prepared.optimize(
         Options { seconds: 5.0, seed: 1, timing: Timing::Work, ..Default::default() },
-        |p, _layout| {
-            first.get_or_insert(p.elapsed_seconds);
-        },
+        |_progress, _layout| {},
     )?;
     // Check the layout again from the original polygons, with the separate validator crate.
     let (job, _) = request.job(&library)?;
@@ -74,7 +68,6 @@ fn main() -> anyhow::Result<()> {
         println!("{}: {} bytes", file.name, file.text.len());
         std::fs::write(&file.name, file.text)?;
     }
-    println!("first checked layout after {first:?} s, finished after {:?}", start.elapsed());
     Ok(())
 }
 ```
@@ -85,18 +78,18 @@ It printed:
 valid: true, placed: 12 of 12, repeatable: true
 sheet-0.svg: 2110 bytes
 sheet-0.dxf: 13445 bytes
-first checked layout after Some(0.279774515) s, finished after 934.4148ms
 ```
 
 The same run twice wrote byte-identical files. With `default-features = false`, `nestbolt-core` alone gives drawing import and
 export, remnant extraction and job quoting, without building the nesting engines; a program that inspects a DXF with it was built
-and run here, and `cargo tree` lists neither jagua-rs nor Sparrow for it.
+and run here, and `cargo tree` lists neither jagua-rs nor Sparrow for it. The program above needs the default features: `project`, `optimize` and the
+nesting search sit behind the `search` feature.
 
 ## WebAssembly from Node
 
 `nestbolt-wasm` is described in its `Cargo.toml` as "WebAssembly entry points for the Nestbolt browser app". The calls
-below are the app's: they take and return JSON strings, some with positional arguments, and nothing promises that they stay the same
-between releases. With the Rust target `wasm32-unknown-unknown` and `wasm-bindgen-cli` 0.2.129 installed, from the checkout
+below are the app's: most take and return JSON strings, some with positional arguments (`export_sheet` returns SVG or DXF text), and nothing
+promises that they stay the same between releases. With the Rust target `wasm32-unknown-unknown` and `wasm-bindgen-cli` 0.2.129 installed, from the checkout
 above:
 
 ```sh
@@ -129,23 +122,29 @@ writeFileSync('offcut-nested.svg', export_sheet(lib, req, layout, result.layout.
 console.log(`valid: ${result.validation.valid}, placed ${result.layout.placements.length} of 12 parts, see offcut-nested.svg`);
 ```
 
-It printed `valid: true, placed 12 of 12 parts, see offcut-nested.svg`. Run twice, it wrote the same file both times. The hosted app's copy of the engine was 3,941,428 bytes (1,312,800 compressed) when
+It printed `valid: true, placed 12 of 12 parts, see offcut-nested.svg`. Run twice, it wrote the same file both times. The last argument of `export_sheet` draws the stock as its bounding rectangle
+(300 × 200 mm here), not as the L; the parts themselves stay out of the missing corner. The hosted app's copy of the engine was 3,941,428 bytes (1,312,800 compressed) when
 checked on 1 December 2026; its file name changes with every deploy, so there is no stable link to it.
 
 ## Before you rely on it
 
-- **The first checked layout.** In three runs of the bundled example on this PC, the first layout Nestbolt had checked came
-  after 1.2 to 1.2 seconds with a wall-clock budget (`--seconds 10`) and 0.7 to 0.7
-  seconds with a repeatable one (`--seconds 10 --repeatable`). On another computer and another job it will differ; the
-  time budget is the limit you set.
+- **The first checked layout.** In three runs of the bundled example on this PC, the first progress line on standard error came
+  about 1.2 seconds after the process started with a wall-clock budget (`--seconds 10`), and about 0.7 seconds
+  with a repeatable one (`--seconds 10 --repeatable`). On another computer and another job it will differ. In a
+  repeatable run the `elapsed_seconds` in those lines is the work clock, not real time.
 - **Repeatable results.** Three runs of `--repeatable --seed 1` wrote the same `layout.json` (SHA-256 `9024b98e…`); `--seed 2` wrote a
-  different one. This holds for the same build, inputs, budget and seed: a wall-clock run is not repeatable, and another
-  build can place parts differently. See the [search contract](SEARCH_CONTRACT.md).
-- **The independent check.** `nestbolt validate`, the MCP tool `validate_layout` and the `nestbolt-validator` crate check a
-  layout against the original polygons, sheets and spacing, and share no code with the nesting engine
-  ([VALIDATION.md](VALIDATION.md)). A layout that fails gets a list of violations and no score.
-- **Licence.** Nestbolt is MIT. `jagua-rs` 2.0.0 is used unmodified under MPL-2.0, and the separator is adapted from Sparrow (MIT);
-  the versions and licences are in [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES). This page is not legal advice.
+  different one. It holds only when `report.json` says `"repeatable": true`: the work has to finish before the real-time limit
+  (`--time-limit`, by default `--seconds`). On a busy or slower computer it may not: of six copies of the command above started
+  together and held to one core, 5 reported `"repeatable": false` and wrote a different layout from the three runs above.
+  A wall-clock run is never repeatable, and another build can place parts differently. See the
+  [search contract](SEARCH_CONTRACT.md).
+- **The independent check.** `nestbolt validate`, the MCP tool `validate_layout` and the `nestbolt-validator` crate all run the same
+  checker against the polygons of your parts, sheets and spacing ([VALIDATION.md](VALIDATION.md)). That crate depends on
+  anyhow, clipper2-rust, serde, serde_json and schemars, and on nothing from jagua-rs or Sparrow. `nestbolt validate --library` and
+  `validate_layout` build the job from your library with `nestbolt-core` first, so they do not re-check the import. A layout that fails gets a list of violations and no score.
+- **Licence.** Nestbolt is MIT. `jagua-rs` 2.0.0 is used unmodified under MPL-2.0; Sparrow 0.3.0 (MIT) is linked unmodified
+  in the default build, fetched from Git at a pinned commit, and the separator is adapted from it; `clipper2-rust` 1.2.0 is BSL-1.0. The versions and licences are in
+  [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES). This page is not legal advice.
 - **Preview feature.** LightBurn projects (`.lbrn2`, `.lbrn`) are still a preview.
 
 ## Not measured

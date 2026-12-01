@@ -50,7 +50,7 @@
           "name": "Nest parts onto a remnant or irregular offcut (LightBurn, SVG, DXF) | Nestbolt",
           "description": "Nest parts inside a remnant's own outline, from SVG, DXF or a LightBurn project (preview): runs measured on 2026-11-13, the steps, and what LightBurn and sparrow/studio do with remnants.",
           "url": "https://skulitom.github.io/Nestbolt/nesting-examples/nest-parts-onto-scrap-offcut/",
-          "dateModified": "2026-11-21",
+          "dateModified": "2026-12-01",
           "isPartOf": {
             "@type": "WebSite",
             "@id": "https://skulitom.github.io/Nestbolt/#website",
@@ -194,7 +194,7 @@
         <p>Each nest finished in 3 to 4 seconds. In repeatable mode, the same inputs, budget and seed give the same layout on the same build and platform: two runs of each example gave identical layout files. Another build of <code>main</code>, or a different budget, can give a different layout. The cut files hold the parts only: the optional <code>--sheet-outline</code> export draws the sheet's bounding rectangle rather than the remnant's shape, so the figures above draw the remnant from its <code>SHEET</code> file.</p>
         <p>On a remnant outline, Nestbolt keeps parts as far from each other as from the edge, using whichever of the two settings is larger. Both requests ask for 2 mm between parts, but the closest two parts are 3.0 mm apart in example 1 (3 mm edge spacing) and 5.0 mm apart in example 2 (5 mm edge spacing), measured on 2026-11-13 from the layouts with <a href="gaps.py"><code>gaps.py</code></a> (it needs <a href="https://shapely.readthedocs.io/">Shapely</a>). The probe runs in our LightBurn comparison's <a href="../../compare/lightburn-nesting-without-pro/data/results.json"><code>results.json</code></a> (v0.2.0-alpha.1, 2026-11-02, ornament parts) agree: on the traced offcut, with 2 mm asked between parts, edge spacings of 1, 2, 3 and 5 mm gave closest gaps of 2.0, 2.0, 3.0 and 5.0 mm, while a full rectangular sheet with a 4 mm edge spacing kept the 2 mm gap. So use the smallest edge spacing your outline allows.</p>
         <h2 id="lightburn">From a LightBurn project</h2>
-        <p>Nestbolt opens LightBurn projects (<code>.lbrn2</code>, and legacy <code>.lbrn</code>) and writes an editable <code>.lbrn2</code> per sheet. This is a preview feature (v0.2.0-alpha.1 and the browser app). A <code>.lbrn2</code> project can't carry the remnant itself, so the outline comes from a separate SVG or DXF file.</p>
+        <p>Nestbolt opens LightBurn projects (<code>.lbrn2</code>, and legacy <code>.lbrn</code>) and writes an editable <code>.lbrn2</code> per sheet. This is a preview feature (v0.2.0-alpha.1, v0.2.0 and the browser app). A <code>.lbrn2</code> project can't carry the remnant itself, so the outline comes from a separate SVG or DXF file.</p>
         <ol>
           <li>In LightBurn, group each part with its engraving and score lines, then save a copy of the project. Nestbolt moves each group as one piece. Text without embedded outlines must be re-saved in LightBurn or converted to paths first (<a href="https://github.com/skulitom/Nestbolt/blob/main/docs/LBRN2.md#required-preparation-for-older-or-mixed-projects">preparation notes</a>).</li>
           <li>Draw or trace the usable outline of the remnant, with any holes, and export only that outline as SVG or DXF.</li>
