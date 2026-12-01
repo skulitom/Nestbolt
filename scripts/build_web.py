@@ -1,4 +1,4 @@
-"""Build the browser app: WebAssembly engine, JS bindings, then the Vite bundle.
+"""Build the browser engine and JS bindings, fill npm/, then build the Vite bundle.
 
 Requires Rust with the wasm32-unknown-unknown target, `wasm-bindgen-cli` matching
 the locked wasm-bindgen version, Node.js and the npm packages in `web/`.
@@ -10,6 +10,8 @@ import re
 import shutil
 import subprocess
 import sys
+
+import npm_package
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -43,7 +45,7 @@ def notices():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--skip-bundle', action='store_true', help='only rebuild the WebAssembly package')
-    parser.add_argument('--test', action='store_true', help='then run the Playwright tests in Chromium and Firefox')
+    parser.add_argument('--test', action='store_true', help='test the npm package, then the app in Chromium and Firefox')
     args = parser.parse_args()
     lock = (ROOT/'Cargo.lock').read_text(encoding='utf-8')
     version = re.search(r'name = "wasm-bindgen"\nversion = "([^"]+)"', lock).group(1)
@@ -56,10 +58,12 @@ def main():
     shutil.rmtree(out, ignore_errors=True)
     run(['wasm-bindgen', '--target', 'web', '--out-dir', str(out),
          str(ROOT/'target/wasm32-unknown-unknown/release/nestbolt_wasm.wasm')])
+    npm_package.copy(out)
     if not args.skip_bundle:
         notices()
         run(['npm', 'run', 'build'], cwd=ROOT/'web')
     if args.test:
+        npm_package.test()
         run(['npx', 'tsc', '-p', 'tsconfig.tests.json'], cwd=ROOT/'web')
         run(['npx', 'playwright', 'test'], cwd=ROOT/'web')
 

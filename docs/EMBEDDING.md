@@ -127,6 +127,11 @@ It printed `valid: true, placed 12 of 12 parts, see offcut-nested.svg`. Run twic
 (300 × 200 mm here), not as the L; the parts themselves stay out of the missing corner. The hosted app's copy of the engine was 3,941,428 bytes (1,312,800 compressed) when
 checked on 1 December 2026; its file name is a content hash, so it changes whenever the engine does and there is no stable link to it.
 
+## The npm package
+
+The repository includes an unpublished ESM package in `npm/`. It wraps the browser engine with a typed object API
+and checks arguments before calling WebAssembly. See the [package examples and API](../npm/README.md).
+
 ## Before you rely on it
 
 - **The first checked layout.** In three runs of the bundled example on this PC, the first progress line on standard error came

@@ -1,0 +1,373 @@
+/** Package failure categories. Engine messages retain their original wording. */
+export type ErrorCode = 'invalid_argument' | 'engine' | 'trap' | 'callback' | 'not_initialized' | 'init';
+
+/** A named argument on a boundary error, or a null field on an engine or lifecycle error. */
+export class NestboltError extends Error {
+  readonly code: ErrorCode;
+  readonly field: string | null;
+  constructor(code: ErrorCode, message: string, field?: string | null, options?: ErrorOptions);
+}
+
+/** Node also accepts filesystem paths. A byte view selects just its own byte range. */
+export type InitSource = string | URL | Request | Response | Promise<Response> |
+  ArrayBuffer | ArrayBufferView | WebAssembly.Module;
+
+/** Load the paired engine once per module instance. A failed initialization can be retried. */
+export function init(source?: InitSource): Promise<void>;
+
+/** A parsed engine document or the same document as JSON text. */
+type Document<T> = T | string;
+export type Point = [number, number];
+export type Units = 'mm' | 'inch' | 'unitless';
+export type Mode = 'all' | 'fill_area' | 'fill_priority';
+export interface Polygon { outer: Point[]; holes?: Point[][] }
+export type Segment =
+  | { kind: 'line'; to: Point }
+  | { kind: 'arc'; center: Point; radii: Point; rotation: number; start: number; sweep: number }
+  | { kind: 'quad'; control: Point; to: Point }
+  | { kind: 'cubic'; controls: [Point, Point]; to: Point };
+export interface Contour { start: Point; segments: Segment[] }
+
+/** A drawing's file name and decoded contents. */
+export interface DrawingFile { name: string; text: string }
+export interface ImportOptions {
+  tolerance?: number;
+  svg_user_unit?: number;
+  dxf_unit?: number;
+  close_gaps_mm?: number | null;
+  layers?: string[] | null;
+  colors?: string[] | null;
+  sheet_layers?: string[] | null;
+}
+
+/** File-level importer details inside report are not promised. */
+export interface FileReport { file: string; report: Record<string, unknown> }
+export interface SheetOutline {
+  id: string;
+  source: string;
+  width_mm: number;
+  height_mm: number;
+  origin_mm: Point;
+  outline_mm: Polygon[];
+  tolerance_mm: number;
+}
+export interface SheetImport { outlines: SheetOutline[]; warnings: string[]; imports: FileReport[] }
+export interface LibraryPart {
+  id: string;
+  source: string;
+  outer: Contour;
+  holes: Contour[];
+  polygon: Polygon;
+  components?: Polygon[];
+  area_mm2: number;
+  bounds_mm: [number, number, number, number];
+}
+export interface Library {
+  version: number;
+  tolerance: number;
+  parts: LibraryPart[];
+  warnings: string[];
+  imports?: FileReport[];
+  sheet_outlines?: SheetOutline[];
+  /** Preserved LightBurn project data. Its internal fields are not promised. */
+  lightburn?: Record<string, unknown> | null;
+}
+
+/** Import part contours and their collision geometry in millimetres. */
+export function importFiles(files: DrawingFile[], options?: Document<ImportOptions>): Library;
+/** Inspect SVG or DXF channel selection and warnings for each file. */
+export function inspectFiles(files: DrawingFile[], options?: Document<ImportOptions>): FileReport[];
+/** Import stock outlines from decoded drawing text. */
+export function importSheet(name: string, text: string, options?: Document<ImportOptions>): SheetImport;
+/** Decode drawing bytes using the engine's DXF/XML encoding rules. */
+export function decodeDrawing(name: string, bytes: Uint8Array | ArrayBuffer): string;
+
+/** Upstream jagua-rs BPP input. Detailed upstream item and bin records are not promised. */
+export interface InspectionJob {
+  name: string;
+  items: Record<string, unknown>[];
+  bins: Record<string, unknown>[];
+  min_item_separation?: number;
+}
+export interface JobInspection {
+  name: string;
+  engine: string;
+  units: Units;
+  part_types: number;
+  total_parts: number;
+  sheet_types: number;
+  available_sheets: number;
+  total_part_area: number;
+  min_item_separation: number;
+}
+/** Inspect an upstream jagua-rs BPP job in the given units. */
+export function inspectJob(job: Document<InspectionJob>, units: Units): JobInspection;
+
+export type Rotations =
+  | { kind: 'free' }
+  | { kind: 'step'; degrees: number }
+  | { kind: 'list'; degrees: number[] };
+export interface RequestPart {
+  id: string;
+  quantity?: number;
+  rotations?: Rotations;
+  allow_mirror?: boolean;
+  priority?: number;
+}
+export interface Margins { left: number; right: number; bottom: number; top: number }
+export interface RequestSheet {
+  id?: string | null;
+  from_import?: string | null;
+  width_mm?: number;
+  height_mm?: number;
+  count?: number | null;
+  margins_mm?: Margins;
+  defects_mm?: Polygon[];
+  outline_mm?: Polygon[];
+  outline_tolerance_mm?: number;
+}
+export interface LeadOptions {
+  kerf_mm: number;
+  length_mm?: number;
+  style?: 'line' | 'arc';
+  outer_angle_degrees?: number;
+  hole_angle_degrees?: number;
+}
+/** Omit parts to select all imported parts with their default quantities. */
+export interface NestRequest {
+  sheets: RequestSheet[];
+  parts?: RequestPart[];
+  name?: string | null;
+  spacing_mm?: number;
+  edge_spacing_mm?: number;
+  mode?: Mode;
+  quick_start?: boolean;
+  common_line?: { kerf_mm: number; search_bonus?: boolean; allow_part_in_hole?: boolean } | null;
+  lead_in?: LeadOptions | null;
+}
+export interface SheetEstimate { net_part_area_mm2: number; sheets_lower_bound: number; kind: string }
+/** Compute the rectangular area lower bound. */
+export function estimateSheets(library: Document<Library>, request: Document<NestRequest>): SheetEstimate;
+
+export interface Placement {
+  part_id: string;
+  copy_index: number;
+  sheet_id: string;
+  transform: { translation: Point; rotation_radians: number; mirrored: boolean };
+}
+export interface Layout {
+  version: number;
+  units: Units;
+  sheets: { id: string; stock_id: string }[];
+  placements: Placement[];
+}
+export interface Metrics {
+  sheets_used: number;
+  requested_parts: number;
+  placed_parts: number;
+  placed_area: number;
+  placed_priority: number;
+  full_stock_area: number;
+  material_area: number;
+  normalized_material: number;
+  utilization: number;
+  trailing_offcut_area: number;
+  last_sheet_id: string | null;
+  last_sheet_used_height: number;
+}
+export interface ValidationReport {
+  valid: boolean;
+  backend: string;
+  units: Units;
+  maximum_overlap_ratio: number;
+  maximum_total_overlap_ratio: number;
+  maximum_outside_ratio: number;
+  violation_count: number;
+  violations: { code: string; message: string }[];
+  metrics: Metrics | null;
+  /** Cutting reports can accompany an independent check with these features enabled. */
+  common_line?: CommonLineReport[];
+  lead_in?: LeadReport;
+}
+export interface CommonLineReport {
+  sheet_id: string;
+  kerf_mm: number;
+  collinearity_tolerance_mm: number;
+  minimum_shared_length_mm: number;
+  shared_length_mm: number;
+  saved_length_mm: number;
+  saved_fraction: number;
+  cut_length_without_common_mm: number;
+  cut_length_with_common_mm: number;
+  contours_without_common: number;
+  paths_with_common: number;
+  paths: Contour[];
+  shared_edges: {
+    from_mm: Point; to_mm: Point; maximum_offset_difference_mm: number;
+    owners: { part_copy: string; from_mm: number; to_mm: number }[];
+  }[];
+}
+export interface LeadReport {
+  options: Required<LeadOptions>;
+  expected_contours: number;
+  reserved_contours: number;
+  flagged_contours: number;
+  /** Detailed per-part lead reservations and paths are not promised. */
+  parts: Record<string, unknown>[];
+  validation: {
+    valid: boolean; checked_contours: number; source_checked: boolean;
+    violation_count: number; violations: string[]; metrics: Metrics | null;
+    coverage: { expected_contours: number; reserved_contours: number; flagged_contours: number } | null;
+  };
+}
+
+/** Search-clock seconds and material in sheet equivalents at a checked improvement. */
+export interface Progress { elapsedSeconds: number; material: number; layout?: Layout }
+export interface SearchOptions {
+  seconds: number;
+  seed?: number;
+  repeatable?: boolean;
+  onProgress?: (event: Progress) => void;
+}
+export interface NestOptions extends SearchOptions { liveIntervalSeconds?: number }
+/** A checked layout with the actual elapsed time and completion flag. */
+export interface NestResult {
+  layout: Layout;
+  validation: ValidationReport;
+  seed: number;
+  seconds: number;
+  repeatable: boolean;
+  elapsed_seconds: number;
+  parts_in_holes: number;
+  common_line: CommonLineReport[] | null;
+  lead_in: LeadReport | null;
+}
+/** Nest synchronously. A positive preview interval permits layouts in progress events. */
+export function nest(library: Document<Library>, request: Document<NestRequest>, options: NestOptions): NestResult;
+
+/** Polygon job accepted by the independent validator and the sheet search. */
+export interface PolygonJob {
+  version: number;
+  name: string;
+  units: Units;
+  mode: Mode;
+  clearance: number;
+  edge_clearance: number;
+  parts: (Required<RequestPart> & { geometry: Polygon[] })[];
+  stocks: {
+    id: string; width: number; height: number; count?: number | null;
+    margins: Margins; outline: Polygon[]; defects: Polygon[];
+  }[];
+}
+export interface NestJobResult {
+  algorithm: string;
+  layout: Layout;
+  validation: ValidationReport;
+  warm_start: Metrics;
+  unsupported: string | null;
+  seed: number;
+  seconds: number;
+  repeatable: boolean;
+  elapsed_seconds: number;
+  accepted_at_seconds: number;
+  riders: number;
+  work: number;
+  /** Detailed solver counters are not promised. */
+  counts: Record<string, unknown>;
+  /** Detailed solver statistics are not promised. */
+  stats: Record<string, unknown>;
+  /** Individual solver history records are not promised. */
+  history: Record<string, unknown>[];
+}
+/** Nest a polygon job. Its progress events contain elapsedSeconds and material. */
+export function nestJob(job: Document<PolygonJob>, options: SearchOptions): NestJobResult;
+/** Check a layout independently. Inspect valid and violations for geometry failures. */
+export function validate(library: Document<Library>, request: Document<NestRequest>, layout: Document<Layout>): ValidationReport;
+
+export interface SheetExportOptions { format?: 'svg' | 'dxf' | 'lbrn2'; sheetOutline?: boolean }
+/** Export one used sheet. The optional outline is the stock bounding rectangle. */
+export function exportSheet(library: Document<Library>, request: Document<NestRequest>, layout: Document<Layout>,
+  sheetId: string, options?: SheetExportOptions): string;
+export type OffcutMode = 'rectangular' | 'exact';
+export interface OffcutOptions { mode?: OffcutMode; min_area_mm2?: number; min_dimension_mm?: number }
+export interface Remnant {
+  id: string;
+  sheet_id: string;
+  stock_id: string;
+  mode: OffcutMode;
+  width_mm: number;
+  height_mm: number;
+  area_mm2: number;
+  origin_mm: Point;
+  outline_mm: Polygon[];
+}
+export interface OffcutReport extends Required<OffcutOptions> { remnants: Remnant[]; total_area_mm2: number }
+/** Find reusable stock. A null or omitted sheetId selects every used sheet. */
+export function extractOffcuts(library: Document<Library>, request: Document<NestRequest>, layout: Document<Layout>,
+  sheetId?: string | null, options?: Document<OffcutOptions>): OffcutReport;
+/** Export one remnant on the SHEET layer. */
+export function exportOffcut(remnant: Document<Remnant>, options?: { format?: 'svg' | 'dxf' }): string;
+
+export interface Pricing {
+  sheet_cost?: number | null;
+  stock_costs?: Record<string, number>;
+  material_cost_per_m2?: number | null;
+  credit_offcut?: boolean;
+  cut_speed_mm_per_min?: number | null;
+  pierce_seconds?: number;
+  machine_rate_per_hour?: number | null;
+  setup_cost?: number;
+  currency?: string | null;
+}
+interface CutTotals {
+  placed_parts: number;
+  outer_contours: number;
+  hole_contours: number;
+  open_contours: number;
+  gross_cut_length_mm: number;
+  common_line_saved_mm: number;
+  net_cut_length_mm: number;
+  placed_area_mm2: number;
+  trailing_offcut_area_mm2: number;
+  utilization: number;
+  estimated_cut_seconds?: number | null;
+}
+export interface SheetQuote extends CutTotals {
+  sheet_id: string;
+  stock_id: string;
+  width_mm: number;
+  height_mm: number;
+  pierce_count: number;
+  sheet_area_mm2: number;
+  trailing_offcut_height_mm: number;
+  gross_material_cost?: number | null;
+  offcut_credit?: number | null;
+  net_material_cost?: number | null;
+}
+export interface CostBreakdown {
+  currency: string;
+  gross_material_cost: number;
+  offcut_credit: number;
+  net_material_cost: number;
+  machine_cost: number;
+  setup_cost: number;
+  total_cost: number;
+  cost_per_part?: number | null;
+}
+export interface JobQuote extends CutTotals {
+  version: number;
+  job_name: string;
+  sheets_used: number;
+  requested_parts: number;
+  total_pierces: number;
+  full_stock_area_mm2: number;
+  material_area_mm2: number;
+  costs?: CostBreakdown | null;
+  sheets: SheetQuote[];
+}
+export interface QuoteResult { quote: JobQuote; csv: string; markdown: string }
+/** Measure cut lengths and pierces. Named pricing fields enable optional costs. */
+export function quoteLayout(library: Document<Library>, request: Document<NestRequest>, layout: Document<Layout>,
+  pricing?: Document<Pricing>): QuoteResult;
+/** Return the current reserved linear memory capacity of this instance, in bytes. */
+export function memoryBytes(): number;

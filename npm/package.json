@@ -1,0 +1,35 @@
+{
+  "name": "nestbolt-wasm",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Typed object API for the Nestbolt browser app's WebAssembly nesting engine",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/skulitom/Nestbolt.git",
+    "directory": "npm"
+  },
+  "homepage": "https://github.com/skulitom/Nestbolt",
+  "keywords": ["nesting", "sheet-layout", "svg", "dxf", "webassembly"],
+  "engines": { "node": ">=24" },
+  "exports": {
+    ".": { "types": "./index.d.ts", "default": "./index.js" },
+    "./nestbolt_wasm_bg.wasm": "./engine/nestbolt_wasm_bg.wasm",
+    "./package.json": "./package.json"
+  },
+  "types": "./index.d.ts",
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "engine/nestbolt_wasm.js",
+    "engine/nestbolt_wasm_bg.wasm",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES",
+    "Sparrow_LICENSE"
+  ],
+  "scripts": {
+    "prepack": "node scripts/prepack.mjs",
+    "test": "node --test --test-concurrency=2 \"test/*.test.mjs\""
+  }
+}
