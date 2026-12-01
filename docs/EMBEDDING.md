@@ -19,7 +19,8 @@ nestbolt nest --library lib.json --request nest-request.json --out-dir out --sec
 The second command writes `job.json`, `request.json`, `layout.json`, `report.json` and one SVG and DXF for each sheet into
 `out`, and fails if the result does not pass the independent check. In `report.json`, `validation.valid` is `true`, with
 32 parts placed on 1 sheet in this run. A run that fails exits with a code
-other than 0; `nest` also prints JSON progress lines to stderr when it succeeds, so go by the exit code. The output folder must be new or empty. The request format is in [schemas/](../schemas/README.md).
+other than 0; `nest` also prints JSON progress lines to stderr when it succeeds, so go by the exit code. Existing files are never overwritten: if one of its files is
+already in `out`, the run stops with an error and may leave the files it had already written, so give it a new folder. The request format is in [schemas/](../schemas/README.md).
 
 ## Link the Rust crates
 
@@ -124,7 +125,7 @@ console.log(`valid: ${result.validation.valid}, placed ${result.layout.placement
 
 It printed `valid: true, placed 12 of 12 parts, see offcut-nested.svg`. Run twice, it wrote the same file both times. The last argument of `export_sheet` draws the stock as its bounding rectangle
 (300 × 200 mm here), not as the L; the parts themselves stay out of the missing corner. The hosted app's copy of the engine was 3,941,428 bytes (1,312,800 compressed) when
-checked on 1 December 2026; its file name changes with every deploy, so there is no stable link to it.
+checked on 1 December 2026; its file name is a content hash, so it changes whenever the engine does and there is no stable link to it.
 
 ## Before you rely on it
 
@@ -134,8 +135,9 @@ checked on 1 December 2026; its file name changes with every deploy, so there is
   repeatable run the `elapsed_seconds` in those lines is the work clock, not real time.
 - **Repeatable results.** Three runs of `--repeatable --seed 1` wrote the same `layout.json` (SHA-256 `9024b98e…`); `--seed 2` wrote a
   different one. It holds only when `report.json` says `"repeatable": true`: the work has to finish before the real-time limit
-  (`--time-limit`, by default `--seconds`). On a busy or slower computer it may not: of six copies of the command above started
-  together and held to one core, 5 reported `"repeatable": false` and wrote a different layout from the three runs above.
+  (`--time-limit`, by default `--seconds`). On a busy or slower computer it may not: when six copies of the command above were started
+  together and held to one core, 5 of them (in other runs all six) reported `"repeatable": false`, and most of those wrote a
+  different layout. With `--time-limit 60` all six finished the same work, said `true` and wrote the same layout as the runs above.
   A wall-clock run is never repeatable, and another build can place parts differently. See the
   [search contract](SEARCH_CONTRACT.md).
 - **The independent check.** `nestbolt validate`, the MCP tool `validate_layout` and the `nestbolt-validator` crate all run the same

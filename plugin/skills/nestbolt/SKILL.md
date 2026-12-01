@@ -38,9 +38,12 @@ Nestbolt never overwrites a file: outputs go to new files and new or empty folde
    part library and returns part ids, areas, bounds and import warnings. Check each part's `bounds_mm`
    against the drawing, and read the warnings: they say when a DXF has no units and which layers or
    entities were skipped, duplicates cleaned or gaps closed. An open outline is an error, not a warning.
-   An SVG without a size in mm (or sized in pixels) is read at 96 dpi with no warning. With no
-   layer named cut, outline or profile, every closed outline becomes a part: check the count.
-   `dxf_unit_mm`, `svg_user_unit_mm`, `layers` and `close_gaps_mm` set these.
+   An SVG with no page size, or one without a unit or in px, is read at 96 dpi with no warning; sizes in
+   mm, cm, in or pt are used and a percentage is an error. `svg_user_unit_mm` sets the scale when
+   the size has no unit, not when it is in px: there, set the page size in mm in the file. With no
+   layer named cut, outline or profile, every closed outline is read whatever its layer: an outer
+   one is a part, one inside it a hole, and one inside a hole a part again. Check the count and the
+   holes. `dxf_unit_mm`, `layers` and `close_gaps_mm` set the rest.
 2. **Nest.** `nest` with the `library_path` and a `request`: parts by id with quantities, the sheets
    in mm, and spacing. For example:
 
@@ -63,14 +66,15 @@ Nestbolt never overwrites a file: outputs go to new files and new or empty folde
    cut files are. `validate_layout` re-checks a layout file; `export_layout` writes SVG, DXF (or
    LBRN2 for a LightBurn library, a preview feature) into a new folder. `validate_layout` and
    `quote_layout` write no file: save their reply if the user wants it. Without `out_dir`, `nest` makes a new folder
-   under `nestbolt/runs/` and names it in the reply.
+   under `nestbolt/runs/` and names it in the reply; give `out_dir` when you nest more than once in a row, since
+   the folder name is the second and the seed.
 
 The request accepts `"quick_start": true` (off by default): it tries a conservative first layout
 before improving it, and may change material use. The request schema refuses unknown fields. v0.1.0
 has no `quick_start`, `time_limit_s`, `export_offcut` or `quote_layout`: leave them out with that server.
 
 `estimate_sheets` is net part area over usable sheet area: a necessary lower bound for planning
-and quotes, never a layout. It also flags parts that fit no sheet in any allowed rotation, on the bare sheet: part and edge spacing aren't counted, so `nest` can still refuse one.
+and quotes, never a layout. It also flags parts that fit no sheet in any allowed rotation inside its margins; part and edge spacing aren't counted, so `nest` can still refuse one.
 
 ## If Nestbolt's tools are missing
 

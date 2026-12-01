@@ -49,7 +49,9 @@ drawn size, `80 × 50 mm` and the others; the report still says `declared: false
 warnings stay (the first now names 25.4 mm per unit).
 
 The inches hint comes only when the largest dimension is under 60 units. `mm-no-unit.dxf` (`plates-mm.dxf` with `$INSUNITS`
-set to 0, so 250 units across) got `possible_inches: false` and one warning, `no drawing units; assuming 1 mm per unit`. A drawing with a declared unit keeps it: `nestbolt import
+set to 0, so 250 units across) got `possible_inches: false` and one warning, `no drawing units; assuming 1 mm per unit`.
+
+A drawing with a declared unit keeps that unit: `nestbolt import
 plates-inch.dxf --output lib.json --dxf-unit-mm 10` gave `25.4` mm per unit and the drawn sizes, not 10.
 
 ## 2. Hidden layers
@@ -104,9 +106,10 @@ warning says that handle occurs twice. With a handle of its own the copy of the 
 duplicate-own-handle.dxf: cleanup removed 4 exact duplicate segment(s), 0 zero-length segment(s); merged 0 overlapping collinear segment(s)
 ```
 
-The same straight-sided outline drawn in reverse order was also counted (4 segments). An outline with
-two arcs, drawn again in the same order, was too (4); drawn again in reverse, the import stopped with an open contour
-(`open path from (100.000000, 0.000000) to (100.000000, 40.000000)`).
+The same straight-sided outline drawn in reverse order was also counted (4 segments). An outline whose two 40 mm
+sides are arcs (`arc-outline-again.dxf`: the second plate with those arcs) drawn again in the same order was too
+(4); drawn again in reverse, the import stopped with an open contour (`open path from (100.000000, 0.000000) to (100.000000, 40.000000)`). With one arc instead, the reversed
+copy was counted (4). Reversed copies of curved outlines are not reliably caught.
 
 ## 5. Text
 
@@ -119,7 +122,7 @@ text-on-cut.dxf: ignored 1 TEXT on layer "CUT": not a cut outline; explode/conve
 
 ## What it does not check
 
-The report shows what was read. Four faults it did not see, each one tried on a drawing from the kit:
+The report shows what was read. Four kinds of fault it can miss, each one tried on a drawing from the kit:
 
 - **A wrong unit in the header.** `inch-marked-mm.dxf` (the inch drawing with its `$INSUNITS` changed from inches to
   millimetres) imported with no warning, as `3.15 × 1.969 mm`, `2.362 × 1.575 mm` and
@@ -138,7 +141,7 @@ The report shows what was read. Four faults it did not see, each one tried on a 
 
 What the report says nothing about, and this page did not try: missing parts, wrong quantities, mixed materials, hole
 sizes and fits, and cutting allowances (kerf, leads). Nestbolt does not certify that a part fits or is safe to cut. Compare the part count, the holes and the areas with the
-drawing: in two of the cases above the count alone looked right.
+drawing: in three of the cases above the count alone looked right (the wrong unit, the 0.004 mm copy and the hole drawn twice).
 
 Nothing here was compared with another tool, and the hosted browser app was not run. Each drawing is small and was made
 for this; a vendor's file can hold entities these do not.
