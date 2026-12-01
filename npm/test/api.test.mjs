@@ -124,6 +124,26 @@ test('SVG and DXF exports honor the outline flag', () => {
   }
 });
 
+test('lbrn2 export keeps the engine default: the stock outline is on unless sheetOutline is false', () => {
+  // An authored MIT fixture: one 20 x 10 mm cut rectangle in a minimal LightBurn project.
+  const text = '<?xml version="1.0" encoding="UTF-8"?>\n<LightBurnProject FormatVersion="1">\n' +
+    '  <CutSetting type="Cut"><index Value="0"/><doOutput Value="1"/></CutSetting>\n' +
+    '  <Shape Type="Rect" CutIndex="0" W="20" H="10"><XForm>1 0 0 1 10 5</XForm></Shape>\n</LightBurnProject>\n';
+  const project = importFiles([{ name: 'tag.lbrn2', text }]);
+  const job = { parts: [{ id: project.parts[0].id, quantity: 2 }], sheets: [{ width_mm: 200, height_mm: 150, count: 1 }] };
+  const nested = nest(project, job, { ...search, seconds: 0.5 });
+  const sheet = nested.layout.sheets[0].id;
+  const outline = 'CutIndex="30" W="200" H="150"'; // the T1 sheet rectangle the LightBurn writer adds
+  assert.ok(exportSheet(project, job, nested.layout, sheet, { format: 'lbrn2' }).includes(outline));
+  assert.ok(exportSheet(project, job, nested.layout, sheet, { format: 'lbrn2', sheetOutline: true }).includes(outline));
+  assert.ok(!exportSheet(project, job, nested.layout, sheet, { format: 'lbrn2', sheetOutline: false }).includes(outline));
+});
+
+test('a budget above the engine limit of 300 s is refused by the engine', () => {
+  assert.throws(() => nest(library, request, { ...search, seconds: 301 }),
+    { name: 'NestboltError', code: 'engine', field: null, message: /300/ });
+});
+
 test('offcut reports select all sheets or one and export a reusable remnant', () => {
   const all = extractOffcuts(library, request, layout);
   assert.ok(all.total_area_mm2 > 0);

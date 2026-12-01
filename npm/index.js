@@ -207,7 +207,8 @@ export const validate = operation((library, request, layout) =>
   JSON.parse(engine.validate(...layoutDocuments(library, request, layout))));
 
 export const exportSheet = operation((library, request, layout, sheetId, options) => {
-  const { format = 'svg', sheetOutline = false } = optionsObject(options);
+  // The engine's own default (crates/core/src/project/lightburn.rs): the outline is on for lbrn2, off for SVG and DXF.
+  const { format = 'svg', sheetOutline = format === 'lbrn2' } = optionsObject(options);
   return engine.export_sheet(...layoutDocuments(library, request, layout),
     string(sheetId, 'sheetId'), string(format, 'format'), boolean(sheetOutline, 'sheetOutline'));
 });

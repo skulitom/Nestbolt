@@ -285,7 +285,10 @@ export function nestJob(job: Document<PolygonJob>, options: SearchOptions): Nest
 export function validate(library: Document<Library>, request: Document<NestRequest>, layout: Document<Layout>): ValidationReport;
 
 export interface SheetExportOptions { format?: 'svg' | 'dxf' | 'lbrn2'; sheetOutline?: boolean }
-/** Export one used sheet. The optional outline is the stock bounding rectangle. */
+/**
+ * Export one used sheet. The format defaults to 'svg'. The outline (the stock bounding rectangle) defaults to off
+ * for 'svg' and 'dxf' and on for 'lbrn2', as in the engine; sheetOutline true or false overrides it.
+ */
 export function exportSheet(library: Document<Library>, request: Document<NestRequest>, layout: Document<Layout>,
   sheetId: string, options?: SheetExportOptions): string;
 export type OffcutMode = 'rectangular' | 'exact';

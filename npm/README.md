@@ -29,7 +29,8 @@ console.log(`valid=${validation.valid}, placed=${layout.placements.length}`);
 
 This prints `valid=true, placed=2`. Node reads the adjacent Wasm file on `await init()`.
 An explicit source can be a URL, URL string, Request, Response, Promise of a Response, ArrayBuffer,
-byte view or WebAssembly.Module. Node also reads local paths and file URLs. To locate the packaged
+byte view or WebAssembly.Module. Node also reads file URLs and local paths (a relative path from the
+current directory, not from the package). To locate the packaged
 asset use `import.meta.resolve('nestbolt-wasm/nestbolt_wasm_bg.wasm')`.
 Concurrent and later calls share one initialization promise. A failed initialization can be retried.
 
@@ -104,15 +105,16 @@ in millimetres. The decoder accepts a Uint8Array (including a Node Buffer) or an
 validator polygon job with parts and stocks. Its detailed solver counters and the importer's
 report details have no stable package contract.
 
-Both searches require a finite positive budget in seconds. The engine caps it at 300.
+Both searches require a finite positive budget in seconds. The engine refuses more than 300 with an `engine` error.
 The default seed is 0, repeatable defaults to false, and the preview interval defaults to 0.
 `onProgress({ elapsedSeconds, material, layout? })` reports search-clock seconds and material in
 sheet equivalents. A positive `liveIntervalSeconds` lets `nest` include a checked preview when the
 engine supplies one. A thrown callback disables further callbacks. The search finishes, then the caller
 receives the callback error. A callback return value has no effect on the search.
 
-Sheet export defaults to SVG without a stock outline. DXF and preserving LightBurn (`lbrn2`) export
-are also available. The outline is the stock bounding rectangle. An omitted or null `sheetId`
+Sheet export defaults to SVG. DXF and preserving LightBurn (`lbrn2`) export are also available.
+The stock outline defaults to off for SVG and DXF and on for `lbrn2`, as in the engine, the CLI and the app;
+`sheetOutline: true` or `false` overrides it. The outline is the stock bounding rectangle. An omitted or null `sheetId`
 selects all sheets for offcut extraction. Remnant export accepts SVG (default) and DXF.
 See the declarations for named options and result fields. [TypeScript API](./index.d.ts)
 
