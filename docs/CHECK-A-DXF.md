@@ -107,9 +107,8 @@ duplicate-own-handle.dxf: cleanup removed 4 exact duplicate segment(s), 0 zero-l
 ```
 
 The same straight-sided outline drawn in reverse order was also counted (4 segments). An outline whose two 40 mm
-sides are arcs (`arc-outline-again.dxf`: the second plate with those arcs) drawn again in the same order was too
-(4); drawn again in reverse, the import stopped with an open contour (`open path from (100.000000, 0.000000) to (100.000000, 40.000000)`). With one arc instead, the reversed
-copy was counted (4). Reversed copies of curved outlines are not reliably caught.
+sides are arcs (bulge 0.5) drawn again in the same order was too (4); drawn again in reverse, the import stopped
+with an open contour (`open path from (100.000000, 0.000000) to (100.000000, 40.000000)`). Reversed copies of curved outlines are not reliably caught.
 
 ## 5. Text
 

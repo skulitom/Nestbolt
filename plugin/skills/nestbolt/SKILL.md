@@ -38,12 +38,13 @@ Nestbolt never overwrites a file: outputs go to new files and new or empty folde
    part library and returns part ids, areas, bounds and import warnings. Check each part's `bounds_mm`
    against the drawing, and read the warnings: they say when a DXF has no units and which layers or
    entities were skipped, duplicates cleaned or gaps closed. An open outline is an error, not a warning.
-   An SVG with no page size, or one without a unit or in px, is read at 96 dpi with no warning; sizes in
-   mm, cm, in or pt are used and a percentage is an error. `svg_user_unit_mm` sets the scale when
-   the size has no unit, not when it is in px: there, set the page size in mm in the file. With no
-   layer named cut, outline or profile, every closed outline is read whatever its layer: an outer
-   one is a part, one inside it a hole, and one inside a hole a part again. Check the count and the
-   holes. `dxf_unit_mm`, `layers` and `close_gaps_mm` set the rest.
+   An SVG can import at the wrong scale with no warning: if `bounds_mm` doesn't match the drawing, give
+   the SVG a `viewBox` and a page size in mm (or, with no `viewBox`, pass `svg_user_unit_mm`), import
+   again and check again. With no visible layer named cut, outline or profile, closed outlines on every
+   visible layer are read: a closed outline inside another is its hole, and one inside a hole is a part
+   again. Hidden ones are skipped with a warning. An outline on a layer named SHEET is read too, so name the
+   part layers in `layers` when the drawing has a stock outline. Check the part count and the holes.
+   `dxf_unit_mm`, `layers` and `close_gaps_mm` set the rest.
 2. **Nest.** `nest` with the `library_path` and a `request`: parts by id with quantities, the sheets
    in mm, and spacing. For example:
 
