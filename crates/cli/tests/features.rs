@@ -1618,3 +1618,158 @@ fn offcut_quote_and_lightburn_send_work_end_to_end() {
     assert!(headers.contains(&format!("Authorization: Bearer {}", "0".repeat(64))));
     assert_eq!(file.as_bytes(), fs::read(sheet_svg).unwrap());
 }
+
+#[test]
+fn placement_anchor_round_trips_through_nest_validate_and_export() {
+    let dir = temp("placement-anchor");
+    let library = import(&dir, &[example("parts.svg")]);
+    let execute = |name: &str, field: Option<&str>, flag: Option<&str>| {
+        let mut request = json!({"parts":[{"id":"parts-3","quantity":2}],
+            "sheets":[{"width_mm":180,"height_mm":100}],"spacing_mm":1,"edge_spacing_mm":1});
+        if let Some(field) = field {
+            request["placement_anchor"] = json!(field);
+        }
+        let input = dir.join(format!("{name}.json"));
+        fs::write(&input, serde_json::to_vec(&request).unwrap()).unwrap();
+        let out = dir.join(name);
+        let mut args = vec![
+            "nest".as_ref(),
+            "--library".as_ref(),
+            library.as_os_str(),
+            "--request".as_ref(),
+            input.as_os_str(),
+            "--out-dir".as_ref(),
+            out.as_os_str(),
+            "--seconds".as_ref(),
+            "0.5".as_ref(),
+            "--repeatable".as_ref(),
+            "--time-limit".as_ref(),
+            "30".as_ref(),
+            "--seed".as_ref(),
+            "7".as_ref(),
+        ];
+        if let Some(flag) = flag {
+            args.push("--anchor".as_ref());
+            args.push(flag.as_ref());
+        }
+        (nestbolt(&args), out)
+    };
+    let mut plain = None;
+    let mut anchored = None;
+    for (name, field, flag, effective) in [
+        ("absent", None, None, None),
+        ("file-none", Some("none"), None, None),
+        ("flag-none", None, Some("none"), None),
+        ("cleared", Some("bottom-right"), Some("none"), None),
+        (
+            "from-file",
+            Some("bottom-right"),
+            None,
+            Some("bottom-right"),
+        ),
+        (
+            "from-flag",
+            Some("bottom-left"),
+            Some("bottom-right"),
+            Some("bottom-right"),
+        ),
+    ] {
+        let (output, out) = execute(name, field, flag);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let saved = out.join("request.json");
+        let layout = out.join("layout.json");
+        let req: Value = serde_json::from_slice(&fs::read(&saved).unwrap()).unwrap();
+        assert_eq!(
+            req.get("placement_anchor"),
+            effective.map(|s| json!(s)).as_ref()
+        );
+        let bytes = fs::read(&layout).unwrap();
+        let report: Value =
+            serde_json::from_slice(&fs::read(out.join("report.json")).unwrap()).unwrap();
+        assert_eq!(report["repeatable"], true);
+        if effective.is_none() {
+            assert!(report.get("placement_anchor").is_none());
+            assert_eq!(&bytes, plain.get_or_insert_with(|| bytes.clone()));
+            continue;
+        }
+        assert_eq!(&bytes, anchored.get_or_insert_with(|| bytes.clone()));
+        assert_ne!(&bytes, plain.as_ref().unwrap());
+        let parsed: Value = serde_json::from_slice(&bytes).unwrap();
+        let moves = report["placement_anchor"].as_array().unwrap();
+        assert_eq!(moves.len(), parsed["sheets"].as_array().unwrap().len());
+        assert_eq!(moves[0]["sheet_id"], parsed["sheets"][0]["id"]);
+        assert_eq!(moves[0]["moved"], true);
+        assert!(moves[0].get("reason").is_none());
+        let checked = nestbolt(&[
+            "validate".as_ref(),
+            "--library".as_ref(),
+            library.as_os_str(),
+            "--request".as_ref(),
+            saved.as_os_str(),
+            "--layout".as_ref(),
+            layout.as_os_str(),
+        ]);
+        assert!(
+            checked.status.success(),
+            "{}",
+            String::from_utf8_lossy(&checked.stderr)
+        );
+        let validated: Value = serde_json::from_slice(&checked.stdout).unwrap();
+        assert_eq!(validated["valid"], true);
+        let again = dir.join(format!("{name}-export"));
+        let exported = nestbolt(&[
+            "export".as_ref(),
+            "--library".as_ref(),
+            library.as_os_str(),
+            "--request".as_ref(),
+            saved.as_os_str(),
+            "--layout".as_ref(),
+            layout.as_os_str(),
+            "--out-dir".as_ref(),
+            again.as_os_str(),
+        ]);
+        assert!(
+            exported.status.success(),
+            "{}",
+            String::from_utf8_lossy(&exported.stderr)
+        );
+        let svgs: Vec<_> = report["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .filter(|name| name.ends_with(".svg"))
+            .collect();
+        assert_eq!(svgs.len(), moves.len());
+        for file in svgs {
+            assert_eq!(
+                fs::read(out.join(file)).unwrap(),
+                fs::read(again.join(file)).unwrap()
+            );
+        }
+    }
+    for bad in ["top-left", "bottom_left"] {
+        for file in [false, true] {
+            let (output, _) = execute(
+                &format!("bad-{bad}-{file}"),
+                file.then_some(bad),
+                (!file).then_some(bad),
+            );
+            assert!(!output.status.success());
+            let err = String::from_utf8_lossy(&output.stderr);
+            assert!(err.contains(bad) && err.contains("bottom-left"), "{err}");
+            assert!(
+                err.contains(if file {
+                    "unknown variant"
+                } else {
+                    "invalid value"
+                }),
+                "{err}"
+            );
+        }
+    }
+}

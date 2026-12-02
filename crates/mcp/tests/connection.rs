@@ -723,3 +723,52 @@ async fn export_offcut_and_quote_layout_work_end_to_end_over_stdio() {
     .await
     .expect("MCP offcut/quote test timed out");
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn placement_anchor_nests_revalidates_and_exports_over_stdio() {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let workspace = std::env::temp_dir().join(format!(
+        "nestbolt-mcp-anchor-{}-{stamp}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&workspace).unwrap();
+    std::fs::write(
+        workspace.join("panel.svg"),
+        include_str!("../../core/tests/fixtures/common-panels.svg"),
+    )
+    .unwrap();
+    timeout(Duration::from_secs(90), async {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nestbolt-mcp"));
+        command.env("NESTBOLT_WORKSPACE",&workspace);
+        let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
+        let call = |name: &'static str, value: Value| {
+            let client = &client;
+            async move { client.call_tool(CallToolRequestParams::new(name).with_arguments(args(value))).await }
+        };
+        let imported = call("import_parts",json!({"paths":["panel.svg"]})).await.unwrap().structured_content.unwrap();
+        let library = &imported["library_path"];
+        let mut request = json!({"placement_anchor":"bottom-left","sheets":[{"width_mm":120,"height_mm":90}]});
+        let nested = call("nest",json!({"library_path":library,"request":request,"out_dir":"nested","time_budget_s":1,"time_limit_s":15})).await.unwrap().structured_content.unwrap();
+        assert_eq!(nested["validation"]["valid"],true);
+        let disk: Value = serde_json::from_slice(&std::fs::read(workspace.join("nested/report.json")).unwrap()).unwrap();
+        let layout: Value = serde_json::from_slice(&std::fs::read(workspace.join("nested/layout.json")).unwrap()).unwrap();
+        assert_eq!(nested["placement_anchor"].as_array().unwrap().len(),1);
+        assert_eq!(nested["placement_anchor"][0]["sheet_id"],layout["sheets"][0]["id"]);
+        assert_eq!(nested["placement_anchor"],disk["placement_anchor"]);
+        let checked = call("validate_layout",json!({"library_path":library,"request":request,"layout_path":"nested/layout.json"})).await.unwrap().structured_content.unwrap();
+        assert_eq!(checked["valid"],true);
+        let exported = call("export_layout",json!({"library_path":library,"request":request,"layout_path":"nested/layout.json","out_dir":"exported","format":"svg"})).await.unwrap().structured_content.unwrap();
+        let files = exported["files"].as_array().unwrap();
+        assert_eq!(files.len(),1);
+        assert!(std::fs::read_to_string(workspace.join(files[0].as_str().unwrap())).unwrap().contains("<svg"));
+        request["placement_anchor"] = json!("bottom_left");
+        let rejected = call("nest",json!({"library_path":library,"request":request,"out_dir":"bad","time_budget_s":1})).await.unwrap();
+        assert_eq!(rejected.is_error, Some(true));
+        let error = &rejected.content[0].as_text().unwrap().text;
+        assert!(error.contains("unknown variant") && error.contains("bottom_left"),"{error}");
+        client.cancel().await.unwrap();
+    }).await.expect("anchor MCP session timed out");
+}

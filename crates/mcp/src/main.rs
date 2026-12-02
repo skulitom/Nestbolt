@@ -432,6 +432,7 @@ impl Nestbolt {
             let mut report = nestbolt_core::project::NestReport::new(result, budget, names);
             report.common_line = cutting.common_line;
             report.lead_in = cutting.lead_in;
+            report.placement_anchor = cutting.placement_anchor;
             Self::write_new(
                 &dir.join("report.json"),
                 serde_json::to_string_pretty(&report)?.as_bytes(),

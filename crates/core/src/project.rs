@@ -16,8 +16,10 @@ use crate::curves::Contour;
 use crate::export::Outline;
 use crate::import::{Import, Options as ImportOptions, import_dxf, import_svg};
 
+mod anchor;
 mod cutting;
 mod lightburn;
+pub use anchor::{AnchorMove, AnchorReason, PlacementAnchor};
 pub use cutting::{CuttingReport, PreparedRequest};
 mod sheet;
 pub use lightburn::{ExportFile, LightBurnProject};
@@ -222,6 +224,9 @@ pub struct NestReport {
     pub common_line: Option<Vec<crate::common_line::Report>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lead_in: Option<crate::lead_in::LayoutPlan>,
+    /// Applied translations in layout sheet order, when a placement anchor was requested.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub placement_anchor: Option<Vec<AnchorMove>>,
 }
 
 impl NestReport {
@@ -240,6 +245,7 @@ impl NestReport {
             validation: result.validation,
             common_line: None,
             lead_in: None,
+            placement_anchor: None,
         }
     }
 }
@@ -311,6 +317,15 @@ pub struct Request {
     /// Off by default; may trade material quality for a quicker first layout.
     #[serde(default, skip_serializing_if = "is_false")]
     pub quick_start: bool,
+    /// Off by default. After the search, each plain rectangular sheet's layout moves
+    /// as one piece toward the bottom-left or bottom-right corner inside its margins
+    /// and edge spacing. Rotations, mirroring, gaps and sheet ids are kept. Sheets
+    /// with defects or a remnant or imported outline stay in place. A move that
+    /// worsens reported material, validation or the lead report is undone.
+    /// `validate`, `export`, `offcut` and `quote` read the saved layout without
+    /// checking its anchor. Releases up to v0.2.0 refuse this field as unknown.
+    #[serde(default, skip_serializing_if = "PlacementAnchor::is_none")]
+    pub placement_anchor: PlacementAnchor,
     /// Parts to place; all library parts with default settings when empty.
     #[serde(default)]
     pub parts: Vec<RequestPart>,

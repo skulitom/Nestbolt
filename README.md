@@ -238,6 +238,13 @@ calls it **Quick initial layout** under Advanced; request JSON and MCP use
 `"quick_start": true`. Original geometry, spacing, stock limits and rotation
 permissions still apply. Unsupported stock or angle rules use the ordinary
 constructor.
+
+`nestbolt nest --anchor bottom-left` (or `"placement_anchor": "bottom-left"` in
+the request) moves each plain sheet's packing as one piece toward that corner
+inside the margins and edge spacing. Use `bottom-right` for the other corner.
+Reported material never increases. Sheets with defects or outlines stay in
+place. `report.json` lists each sheet's move. Releases through v0.2.0 refuse the field.
+
 File formats are described by the [JSON Schemas](schemas/README.md).
 
 ## Browser app

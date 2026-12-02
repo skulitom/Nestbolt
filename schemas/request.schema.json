@@ -90,6 +90,14 @@
       ],
       "type": "object"
     },
+    "PlacementAnchor": {
+      "enum": [
+        "none",
+        "bottom-left",
+        "bottom-right"
+      ],
+      "type": "string"
+    },
     "Polygon": {
       "additionalProperties": false,
       "properties": {
@@ -350,6 +358,10 @@
         "$ref": "#/$defs/RequestPart"
       },
       "type": "array"
+    },
+    "placement_anchor": {
+      "$ref": "#/$defs/PlacementAnchor",
+      "description": "Off by default. After the search, each plain rectangular sheet's layout moves\nas one piece toward the bottom-left or bottom-right corner inside its margins\nand edge spacing. Rotations, mirroring, gaps and sheet ids are kept. Sheets\nwith defects or a remnant or imported outline stay in place. A move that\nworsens reported material, validation or the lead report is undone.\n`validate`, `export`, `offcut` and `quote` read the saved layout without\nchecking its anchor. Releases up to v0.2.0 refuse this field as unknown."
     },
     "quick_start": {
       "description": "Start with conservative bounding rectangles, then improve the layout.\nOff by default; may trade material quality for a quicker first layout.",

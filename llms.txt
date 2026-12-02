@@ -29,6 +29,7 @@ The MCP server `nestbolt-mcp` has seven tools: import_parts, nest, validate_layo
 All paths must be inside its workspace (working directory or NESTBOLT_WORKSPACE); it never overwrites files.
 `nest` budgets (time_budget_s, at most 300) are deterministic work: the same inputs, budget and seed repeat the layout unless the reply says "repeatable": false.
 Optional request field `quick_start: true` tries a conservative initial arrangement before improving it; it defaults to false and may change material use. Keep this setting when replaying a job.
+Optional `placement_anchor` (`bottom-left` or `bottom-right`, default `none`) shifts each plain sheet's layout after nesting without increasing reported material. The nest report lists each sheet's move. Releases through v0.2.0 refuse the field.
 Every returned layout has passed the independent Clipper2 validator. Exports keep the original arcs and curves.
 estimate_sheets is a lower bound, not a layout. No files are uploaded anywhere. Nestbolt gives no machine-safety or fit certification.
 

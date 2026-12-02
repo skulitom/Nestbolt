@@ -3,7 +3,8 @@
 //! are JSON strings; errors are thrown as JavaScript strings that say what to fix.
 use nestbolt_core::{
     Units,
-    project::{Library, Request},
+    project::{CuttingReport, Library, Request},
+    sheets::SheetResult,
 };
 use wasm_bindgen::prelude::*;
 
@@ -165,7 +166,16 @@ pub fn nest(
             },
         )
         .map_err(|e| fail(format!("{e:#}")))?;
-    serde_json::to_string(&serde_json::json!({
+    serde_json::to_string(&nest_reply(&result, cutting, seed, seconds)).map_err(fail)
+}
+
+fn nest_reply(
+    result: &SheetResult,
+    cutting: CuttingReport,
+    seed: u32,
+    seconds: f64,
+) -> serde_json::Value {
+    let mut reply = serde_json::json!({
         "layout": result.layout,
         "validation": result.validation,
         "seed": seed,
@@ -175,8 +185,11 @@ pub fn nest(
         "elapsed_seconds": result.elapsed_seconds,
         "common_line":cutting.common_line,
         "lead_in":cutting.lead_in,
-    }))
-    .map_err(fail)
+    });
+    if let Some(moves) = cutting.placement_anchor {
+        reply["placement_anchor"] = serde_json::json!(moves);
+    }
+    reply
 }
 
 /// Benchmark entry: the same search as `nestbolt sheets` on a polygon job
@@ -354,4 +367,88 @@ pub fn quote_layout(
         "markdown": markdown,
     }))
     .map_err(fail)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nestbolt_core::{clock::Timing, project::PlacementAnchor, sheets::Options};
+    use serde_json::{json, to_value};
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn nest_reply_includes_sheet_moves_only_when_requested() {
+        let seed = 1;
+        let seconds = 0.5;
+        for (shape, leads) in [
+            (r#"<rect width="10" height="10"/>"#, None),
+            (
+                r#"<circle cx="15" cy="15" r="9"/>"#,
+                Some(json!({"kerf_mm":0.15})),
+            ),
+        ] {
+            let svg = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="30mm" height="30mm" viewBox="0 0 30 30">{shape}</svg>"#
+            );
+            let lib = Library::import(&[("part.svg".into(), svg)], &Default::default()).unwrap();
+            let mut req: Request = serde_json::from_value(json!({
+                "sheets":[{"width_mm":30,"height_mm":30}], "spacing_mm":0.5, "edge_spacing_mm":0.5, "lead_in":leads
+            })).unwrap();
+            for anchor in [PlacementAnchor::None, PlacementAnchor::BottomRight] {
+                // The first request exercises the default from an absent field.
+                if anchor == PlacementAnchor::BottomRight {
+                    req.placement_anchor = anchor;
+                }
+                let (result, cutting) = req
+                    .prepare(&lib)
+                    .unwrap()
+                    .optimize(
+                        Options {
+                            timing: Timing::Work,
+                            seconds,
+                            seed: u64::from(seed),
+                            // A slow debug runner must not hit the real-time limit.
+                            time_limit: Some(30.0),
+                            ..Default::default()
+                        },
+                        |_, _| {},
+                    )
+                    .unwrap();
+                assert!(result.repeatable && cutting.validation.valid);
+                assert_eq!(result.layout.sheets.len(), 1);
+                let expected_moves = to_value(&cutting.placement_anchor).unwrap();
+                let reply = nest_reply(&result, cutting, seed, seconds);
+                let mut keys = BTreeSet::from([
+                    "layout",
+                    "validation",
+                    "seed",
+                    "seconds",
+                    "repeatable",
+                    "parts_in_holes",
+                    "elapsed_seconds",
+                    "common_line",
+                    "lead_in",
+                ]);
+                if anchor == PlacementAnchor::BottomRight {
+                    keys.insert("placement_anchor");
+                    assert_eq!(reply["placement_anchor"], expected_moves);
+                    let moves = reply["placement_anchor"].as_array().unwrap();
+                    assert_eq!(moves.len(), result.layout.sheets.len());
+                    for (m, sheet) in moves.iter().zip(&result.layout.sheets) {
+                        assert_eq!(m["sheet_id"], sheet.id);
+                        assert_eq!(m["moved"], true, "{shape}: {m}");
+                    }
+                }
+                assert_eq!(
+                    reply
+                        .as_object()
+                        .unwrap()
+                        .keys()
+                        .map(String::as_str)
+                        .collect::<BTreeSet<_>>(),
+                    keys
+                );
+            }
+        }
+    }
 }
