@@ -36,7 +36,8 @@ rectangular sheet's packing toward that corner after the search. The default
 is `"none"`. Margins, edge spacing and gaps are kept. Sheets with defects or
 outlines stay in place. The move cannot increase reported material or sheet
 count, or worsen a sheet's lead report. The reply and `report.json` list each
-sheet's translation in millimetres or the reason it stayed in place.
+sheet's translation in millimetres or the reason it stayed in place. Releases
+through v0.2.0 refuse the field.
 
 The library, request and `report.json` formats are JSON Schemas in
 [schemas/](../schemas/README.md). `report.json` lists exported files relative to
