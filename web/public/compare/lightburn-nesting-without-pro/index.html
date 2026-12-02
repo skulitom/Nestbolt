@@ -42,7 +42,7 @@
           "url": "https://skulitom.github.io/Nestbolt/compare/lightburn-nesting-without-pro/",
           "image": "https://skulitom.github.io/Nestbolt/og/compare-lightburn.png",
           "datePublished": "2026-11-05",
-          "dateModified": "2026-11-21",
+          "dateModified": "2026-12-01",
           "inLanguage": "en",
           "author": {"@type": "Person", "name": "skulitom", "url": "https://github.com/skulitom"},
           "about": {"@id": "https://skulitom.github.io/Nestbolt/#software-application"},
@@ -127,7 +127,7 @@
               </tr>
               <tr>
                 <th scope="row"><a href="https://github.com/skulitom/Nestbolt">Nestbolt</a> (ours)</th>
-                <td>Free, MIT licence. LightBurn projects need the <a href="https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0-alpha.1">v0.2.0-alpha.1 preview</a> (stable v0.1.0 takes SVG and DXF only)</td>
+                <td>Free, MIT licence. LightBurn projects are a preview feature, in <a href="https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0-alpha.1">v0.2.0-alpha.1</a> and the current release <a href="https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0">v0.2.0</a> (v0.1.0 took SVG and DXF only)</td>
                 <td>Actual outlines</td>
                 <td>Rectangular sheets, or an offcut's outline with holes in it, plus areas to keep clear</td>
                 <td>Free, stepped or a list of angles (its README); this test used 0°, 90°, 180° and 270°</td>
@@ -217,7 +217,7 @@
         <p>One thing we did not expect: on the traced offcut, Nestbolt kept parts as far from each other as from the edge, using whichever of the two settings is larger. With a 5 mm edge spacing, the closest two ornaments are 5.01 mm apart, not 2 mm. In extra runs on the same offcut, edge spacings of 1, 2 and 3 mm gave closest gaps of 2.01, 2.01 and 3.01 mm. On the full rectangular sheet, a 4 mm edge spacing left the parts 2.02 mm apart. So on an offcut, use the smallest edge spacing your outline allows. The four probe requests are listed in the <a href="data/README.md">data notes</a>, and their numbers are in <a href="data/results.json"><code>results.json</code></a>.</p>
 
         <h2>How to nest your LightBurn project onto an offcut</h2>
-        <p>LightBurn project nesting is a preview feature of Nestbolt (v0.2.0-alpha.1 and the browser app).</p>
+        <p>LightBurn project nesting is a preview feature of Nestbolt (v0.2.0-alpha.1, v0.2.0 and the browser app).</p>
         <ol>
           <li>In LightBurn, group each part with its engraving and score lines, then save a copy of the project. Nestbolt moves each group as one piece. Text without embedded outlines must be re-saved in LightBurn or converted to paths first (<a href="https://github.com/skulitom/Nestbolt/blob/main/docs/LBRN2.md#required-preparation-for-older-or-mixed-projects">preparation notes</a>).</li>
           <li>Draw or trace the usable outline of the offcut, with any holes, and export only that outline as SVG or DXF.</li>

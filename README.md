@@ -62,6 +62,10 @@ competing tools.
 - **Laser makers:** [how many ornaments fit on a 12 × 12 inch sheet](https://skulitom.github.io/Nestbolt/nesting-examples/nest-christmas-ornaments-on-one-sheet/),
   measured for six designs, with ready-to-cut sheets; more in
   [the examples](https://skulitom.github.io/Nestbolt/nesting-examples/).
+- **Someone else's DXF:** [check a drawing before you cut it](docs/CHECK-A-DXF.md): what the import report says about
+  units, layers, open outlines and duplicated lines, and what it doesn't check.
+- **Your own program:** [embedding Nestbolt](docs/EMBEDDING.md) with the CLI, the Rust crates or the WebAssembly build,
+  with what was measured on v0.2.0 and what wasn't.
 
 ## How it compares
 
@@ -282,7 +286,7 @@ Claude Code, Codex and Claude Desktop, the request format and the rules.
 
 In Claude Code you can install the plugin instead. It registers the server and adds the `nestbolt` skill, and starts
 `nestbolt-mcp` from your PATH, so put it there first from the
-[v0.1.0 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.1.0) (which predates `quick_start`):
+[v0.2.0 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0):
 
 ```text
 /plugin marketplace add https://raw.githubusercontent.com/skulitom/Nestbolt/main/.claude-plugin/marketplace.json
@@ -300,12 +304,12 @@ setup notes assume Claude Code; in other agents, register the server as shown he
 or newer, and it reports installs to the skills.sh leaderboard unless `DISABLE_TELEMETRY=1` or `DO_NOT_TRACK=1` is set.
 
 **Kimi Code, OpenCode and DeepSeek Harness.** Extract `nestbolt-mcp` from the
-[v0.1.0 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.1.0) archive for your platform (check it against
+[v0.2.0 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0) archive for your platform (check it against
 `SHA256SUMS`) and give its absolute path (`nestbolt-mcp.exe` on Windows, where forward slashes work, for example
 `C:/Tools/nestbolt-mcp.exe`). Set `NESTBOLT_WORKSPACE` to the folder with your cutting files, because clients start
-servers in different folders. A `nest` call can run for up to 300 seconds. Kimi Code and DeepSeek Harness stop waiting
-for a tool after 60 seconds by default, so each block below allows 330 seconds; OpenCode's `timeout` covers tool calls
-too.
+servers in different folders. A `nest` call can run for up to 300 seconds, or up to 600 when its `time_limit_s` is set. Kimi Code and
+DeepSeek Harness stop waiting for a tool after 60 seconds by default, so each block below allows 330 seconds (raise it
+if you set a longer `time_limit_s`); OpenCode's `timeout` covers tool calls too.
 
 - **Kimi Code CLI:** put this in `~/.kimi-code/mcp.json` (or `.kimi-code/mcp.json` in a trusted project); `/mcp`
   shows it:

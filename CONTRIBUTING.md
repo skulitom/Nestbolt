@@ -38,13 +38,13 @@ beside your application and check out the crates directory. Git's blob filter
 and sparse checkout let the benchmark archives stay on the server.
 
 ```sh
-git clone --filter=blob:none --sparse --depth 1 --branch v0.2.0-alpha.1 https://github.com/skulitom/Nestbolt.git nestbolt-src
+git clone --filter=blob:none --sparse --depth 1 --branch v0.2.0 https://github.com/skulitom/Nestbolt.git nestbolt-src
 git -C nestbolt-src sparse-checkout set crates
 git -C nestbolt-src rev-parse HEAD
 ```
 
 For this release, verify that the last command prints
-`c36baa8145e9e7b51e5667f4e4eaa0242256fc6e`. Record the revision in your
+`1c2a354ce6279005bf544276b306207e8ae1c18f`. Record the revision in your
 build setup so teammates and CI use the same source. With the application
 and `nestbolt-src` in sibling directories, declare these path dependencies in the application’s `Cargo.toml`.
 
@@ -55,8 +55,8 @@ nestbolt-validator = { path = "../nestbolt-src/crates/validator" }
 ```
 
 Include the crates your application imports directly. Cargo resolves their
-dependencies normally. On Windows the checkout for this tag used 876 KiB of
-Git packs and 3.55 MiB of working files before compiling. Rust dependencies
+dependencies normally. On Windows the checkout for this tag used 1,474 KiB of
+Git packs and 4.37 MiB of working files before compiling (2026-12-01). Rust dependencies
 and build outputs take additional space. A new development revision can be
 pinned by fetching its full commit and then checking it out in the same clone.
 
