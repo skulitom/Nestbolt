@@ -1,5 +1,5 @@
-LightBurn and MCP: the searches and source checks behind the section, all made on 2026-12-03 (UTC 14:57 to 15:10).
-Nothing of LightBurn's or of the two third-party servers was installed or run.
+LightBurn and MCP: the searches and source checks behind the section, all made on 2026-12-03 (UTC 14:57 to 15:41).
+Nothing of LightBurn's or of the three other servers was installed or run, and no account was made.
 
 1. Third-party servers
 GitHub repository search, q="lightburn mcp" (api.github.com/search/repositories): 3 results
@@ -11,6 +11,7 @@ GitHub repository search, q="lightburn in:name,description,topics,readme mcp in:
 GitHub repository search, q="lbrn2 mcp": 0 results; q="lightburn \"model context protocol\"": 0 results; control q="nestbolt": 2 results
 Glama, https://glama.ai/mcp/servers?query=lightburn: 2 servers: DerChris2011/Lightburn_MCP, rdominelli/lightburn-mcp (control query "nestbolt": skulitom/Nestbolt listed)
 Official MCP Registry, /v0.1/servers?search=lightburn&version=latest: 0 servers; search=lbrn: 0 (control search=nestbolt: io.github.skulitom/nestbolt 0.2.0)
+Official MCP Registry, search=mylasertools: 2 servers, com.mylasertools/kerfscript and com.mylasertools/makers (My Laser Tools, a web tool in LightBurn 2.2; not LightBurn Software's)
 npm registry, lightburn-mcp: latest 0.1.0, published 2026-11-09, MIT, repository DerChris2011/Lightburn_MCP
 npm search, registry.npmjs.org/-/v1/search?text=lightburn: 8 packages; two are MCP servers: lightburn-mcp and @encycam/nest-mcp (0.2.0, published 2026-11-05, MIT;
    the bridge of the hosted service ENCY Nest, read from its npm README, nest.encycam.com/docs/api/ai-chat and nest.encycam.com; nest.encycam.com/pricing showed no text without scripts)
@@ -22,7 +23,7 @@ Read at: DerChris2011/Lightburn_MCP commit d6e2e828 (2026-11-09; two commits aft
 
 2. LightBurn's own material
 docs.lightburnsoftware.com/2.2/search.json: 4,003 entries on 345 pages. "MCP" or "Model Context Protocol": 0 entries. Control "REST": 20 entries on 7 pages (Reference/RestAPI/, NewFeatures/ and others).
-github.com/LightBurnSoftware/LightBurn-REST at commit 046c85fc (2026-11-11): 78 files, 61 read (.md, .yaml, .yml, .py, .txt, .toml, .json, .inx, .sh, .html, .js, .cfg).
+github.com/LightBurnSoftware/LightBurn-REST at commit 046c85fc (2026-11-11): 78 files, 61 read (the files ending .md, .yaml, .yml, .py, .txt, .toml, .inx or .sh).
    "MCP", "Model Context Protocol", "LLM", "AI", "agent", "assistant", "chatbot": 0 files. Control "REST": 22 files, 41 lines.
    Not read: .gitignore, 3 LICENSE files, 9 SVG files, package.xml, extra.css, favicon.ico, logo.png.
 forum.lightburnsoftware.com/search.json?q=MCP: 13 posts, no further page. Two are about the Model Context Protocol:
