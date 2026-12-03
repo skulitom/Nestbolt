@@ -1,0 +1,35 @@
+LightBurn and MCP: the searches and source checks behind the section, all made on 2026-12-03 (UTC 14:57 to 15:10).
+Nothing of LightBurn's or of the two third-party servers was installed or run.
+
+1. Third-party servers
+GitHub repository search, q="lightburn mcp" (api.github.com/search/repositories): 3 results
+   rdominelli/lightburn-mcp | created 2026-11-28 | last push 2026-11-28 | (no description)
+   DerChris2011/Lightburn_MCP | created 2026-10-22 | last push 2026-11-09 | (no description)
+   luizbueno3d/openlaser-rs | created 2026-10-23 | last push 2026-11-07 | OpenLaser: LightBurn-style laser design and machine control in Rust, MOPA galvo first, agent-drivable (CLI + MCP)
+GitHub repository search, q="lightburn in:name,description,topics,readme mcp in:name,description,topics": 43 results
+   (the two servers above, Nestbolt itself, separate laser and CAD programs, lists and unrelated projects; READMEs fetched for all, read for the ones named on the page)
+GitHub repository search, q="lbrn2 mcp": 0 results; q="lightburn \"model context protocol\"": 0 results; control q="nestbolt": 2 results
+Glama, https://glama.ai/mcp/servers?query=lightburn: 2 servers: DerChris2011/Lightburn_MCP, rdominelli/lightburn-mcp (control query "nestbolt": skulitom/Nestbolt listed)
+Official MCP Registry, /v0.1/servers?search=lightburn&version=latest: 0 servers; search=lbrn: 0 (control search=nestbolt: io.github.skulitom/nestbolt 0.2.0)
+npm registry, lightburn-mcp: latest 0.1.0, published 2026-11-09, MIT, repository DerChris2011/Lightburn_MCP
+npm search, registry.npmjs.org/-/v1/search?text=lightburn: 8 packages; two are MCP servers: lightburn-mcp and @encycam/nest-mcp (0.2.0, published 2026-11-05, MIT;
+   the bridge of the hosted service ENCY Nest, read from its npm README, nest.encycam.com/docs/api/ai-chat and nest.encycam.com; nest.encycam.com/pricing showed no text without scripts)
+GitHub organisation LightBurnSoftware: 10 public repositories (Documentation, deployment, zint, DocsResources, two ISO data sets, countries-phone-masks, lbp, LightBurn-REST, tooltip-testing); none is an MCP server; lbp (LightBurn Protocol) README: "MCP" 0 times
+
+Read at: DerChris2011/Lightburn_MCP commit d6e2e828 (2026-11-09; two commits after the tag v0.1.0, which is 8eb6ca7a): README.md, SAFETY.md, package.json, LICENSE, docs/clients.md
+         rdominelli/lightburn-mcp commit 6338a80f (2026-11-28; no tag or release): README.md, pyproject.toml, LICENSE, CHANGELOG.md, docs/FORMAT.md, lbrn/server.py
+         Tool rows counted in the README tables: 19 and 10. Neither README, nor rdominelli's lbrn/server.py, holds the word nest, nests, nested or nesting.
+
+2. LightBurn's own material
+docs.lightburnsoftware.com/2.2/search.json: 4,003 entries on 345 pages. "MCP" or "Model Context Protocol": 0 entries. Control "REST": 20 entries on 7 pages (Reference/RestAPI/, NewFeatures/ and others).
+github.com/LightBurnSoftware/LightBurn-REST at commit 046c85fc (2026-11-11): 78 files, 61 read (.md, .yaml, .yml, .py, .txt, .toml, .json, .inx, .sh, .html, .js, .cfg).
+   "MCP", "Model Context Protocol", "LLM", "AI", "agent", "assistant", "chatbot": 0 files. Control "REST": 22 files, 41 lines.
+   Not read: .gitignore, 3 LICENSE files, 9 SVG files, package.xml, extra.css, favicon.ico, logo.png.
+forum.lightburnsoftware.com/search.json?q=MCP: 13 posts, no further page. Two are about the Model Context Protocol:
+   topic 192504 post 48 (kirkilj, 2026-09-20) and topic 193344 post 1 (skulitom, 2026-10-21, our own thread). The other 11 are chip names (MCP4451, MCP6515), CPU listings and a user name.
+   q="MCP server": 1 post (the same post 48). q="model context protocol": 0 posts. Control q=nestbolt: 1 post.
+forum.lightburnsoftware.com/t/194308 "LightBurn v2.3.00 Beta 5" (staff, 2026-12-02 21:27 UTC, 6 posts): "MCP" 0 times; the change log lists "REST API updates" and a new GET /api/version.
+
+The MCP export differed from nest's output in sheet 2 only: XForm -9.060286773195969 against -9.060286773195967, and 246.32256486685122 against 246.3225648668512.
+
+3. Nestbolt v0.2.0 tool list (tools/list reply, 39,477 bytes, in the run data): "19520", "REST", "lightburn-send", "upload": 0 times each ("Sends progress notifications" occurs once). Control "LightBurn": 5 times.
