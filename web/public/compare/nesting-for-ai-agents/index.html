@@ -41,7 +41,7 @@
           "description": "How an AI agent can nest SVG or DXF parts on sheets: which nesting tools offer an MCP server, a CLI or a library, with a measured run of Nestbolt's MCP server.",
           "url": "https://skulitom.github.io/Nestbolt/compare/nesting-for-ai-agents/",
           "datePublished": "2026-10-20",
-          "dateModified": "2026-12-01",
+          "dateModified": "2026-12-03",
           "inLanguage": "en",
           "author": {"@type": "Person", "name": "skulitom", "url": "https://github.com/skulitom"},
           "about": {"@id": "https://skulitom.github.io/Nestbolt/#software-application"},
@@ -74,8 +74,8 @@
     <main id="main">
       <article>
         <h1>Nesting for AI agents: Nestbolt, OpenNest, pyFit, Sparrow and Deepnest compared</h1>
-        <p><strong>Reading the tools' repositories, three MCP directories and GitHub search on 2026-11-22, we found three open-source nesting tools that an AI agent can call over MCP, the same three as on 2026-10-20: Nestbolt (5 tools in v0.1.0 and 7 in v0.2.0, SVG and DXF in), OpenNest by ajisaacs (19 tools in its v0.7.0 source and 33 on its master branch; DXF, DWG or SVG in; built from source) and pyFit (4 tools, a JSON job of polygons or single-loop DXF outlines, installed from source). Three hosted services now nest true shapes over MCP: SmartCut, CutOptim and NestSolver. Another tool with an MCP server, the desktop program nestpro, publishes its source under a small-business licence, not an open-source one. All three open-source ones also have command lines, as do nestpro, Sparrow, CLI-nesting (JSON polygons in) and sheetnest (DXF in), while Deepnest and SVGnest have none.</strong> In our run of 2026-11-22, three fresh Nestbolt v0.1.0 MCP servers nested the example job from its v0.1.0 source six times on one sheet (32 of 32 parts, checked by its validator) in 3.4 to 5.1 seconds per nest, and all six layouts were byte-identical, to each other and to the six from our first run on 2026-10-20 (method and data below).</p>
-        <p><strong>We make Nestbolt.</strong> We ran only Nestbolt. Everything on this page about the other tools comes from their own repositories, documentation and release pages, read on 2026-11-22 at the commits linked below (and first on 2026-10-20), and is marked "from its docs". Hosted services were read from their public pages only. Last checked: <strong>2026-11-22</strong>.</p>
+        <p><strong>Reading the tools' repositories, three MCP directories and GitHub search on 2026-11-22, we found three open-source nesting tools that an AI agent can call over MCP, the same three as on 2026-10-20: Nestbolt (5 tools in v0.1.0 and 7 in v0.2.0, SVG and DXF in), OpenNest by ajisaacs (19 tools in its v0.7.0 source and 33 on its master branch; DXF, DWG or SVG in; built from source) and pyFit (4 tools, a JSON job of polygons or single-loop DXF outlines, installed from source). Three hosted services now nest true shapes over MCP: SmartCut, CutOptim and NestSolver; a fourth, ENCY Nest, was found on 2026-12-03 (see <a href="#lightburn-mcp">LightBurn and MCP</a>). Another tool with an MCP server, the desktop program nestpro, publishes its source under a small-business licence, not an open-source one. All three open-source ones also have command lines, as do nestpro, Sparrow, CLI-nesting (JSON polygons in) and sheetnest (DXF in), while Deepnest and SVGnest have none.</strong> In our run of 2026-11-22, three fresh Nestbolt v0.1.0 MCP servers nested the example job from its v0.1.0 source six times on one sheet (32 of 32 parts, checked by its validator) in 3.4 to 5.1 seconds per nest, and all six layouts were byte-identical, to each other and to the six from our first run on 2026-10-20 (method and data below).</p>
+        <p><strong>We make Nestbolt.</strong> We ran only Nestbolt. Everything on this page about the other tools comes from their own repositories, documentation and release pages, read on 2026-11-22 at the commits linked below (and first on 2026-10-20), and is marked "from its docs". Hosted services were read from their public pages only. Last checked: <strong>2026-11-22</strong>. The section <a href="#lightburn-mcp">LightBurn and MCP</a>, on LightBurn MCP servers, was added on 2026-12-03 from sources read and a run made that day.</p>
 
         <h2>How an agent can drive each nesting tool</h2>
         <div class="table" role="region" aria-label="Agent interfaces of nesting tools" tabindex="0">
@@ -100,7 +100,7 @@
                 <td>Fixed sheets, several sizes; small parts inside holes of larger ones</td>
                 <td>Release archives for Windows x64, Linux x64, macOS Apple silicon; Windows MCPB; Claude Code plugin with a skill, and that skill for other agents with <code>npx skills add skulitom/nestbolt-plugin</code></td>
                 <td>MIT</td>
-                <td>v0.2.0, 2026-11-28 (earlier: v0.1.0, 2026-10-14, and the preview v0.2.0-alpha.1, 2026-10-16; the run measured on this page used v0.1.0)</td>
+                <td>v0.2.0, 2026-11-28 (earlier: v0.1.0, 2026-10-14, and the preview v0.2.0-alpha.1, 2026-10-16; the run of 2026-11-22 on this page used v0.1.0, and the LightBurn run of 2026-12-03 used v0.2.0)</td>
               </tr>
               <tr>
                 <th scope="row"><a href="https://github.com/ajisaacs/OpenNest/tree/aea032a24d15bfecfda89a6e5994e4ee6e69281b">OpenNest</a> (ajisaacs)</th>
@@ -234,7 +234,7 @@
         <p>Nestbolt's row is from its <a href="https://github.com/skulitom/Nestbolt/blob/main/README.md">README</a> and <a href="https://github.com/skulitom/Nestbolt/blob/main/docs/AGENT_INTERFACE.md">agent interface</a>, and its MCP behaviour is measured below. LightBurn project nesting in Nestbolt is a preview feature (in v0.2.0-alpha.1 and later). The current release is <a href="https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0">v0.2.0</a> (28 November 2026); the hosted browser app is built from <code>main</code>, so it can be newer.</p>
 
         <h2>Nestbolt over MCP, measured</h2>
-        <p>We downloaded <code>nestbolt-v0.1.0-x86_64-pc-windows-msvc.zip</code> from the <a href="https://github.com/skulitom/Nestbolt/releases/tag/v0.1.0">v0.1.0 release</a> (SHA-256 <code>f3ba7548…167398</code>, matching its <code>SHA256SUMS</code>) and drove <code>nestbolt-mcp.exe</code> over stdio with a small JSON-RPC client, the way an agent's MCP client does. Each of three runs started a fresh server in a new, empty workspace holding only <code>examples/parts.svg</code> from the v0.1.0 tag's source, with that tag's <code>examples/nest-request.json</code> (4 part shapes, 32 parts, one 600 × 400 mm sheet, 1 mm spacing). The release archive itself holds the two programs, licences, README and llms.txt, but no examples. The PC was an AMD Ryzen 9 7950X3D (16 cores) on Windows 11, and it was running other jobs at the time. This is the second run of the same steps: the first was on 2026-10-20, and v0.1.0 is still the latest release. The v0.1.0 server's own instructions already mention LightBurn input; Nestbolt's README documents LightBurn project nesting as a v0.2.0-alpha.1 preview feature.</p>
+        <p>We downloaded <code>nestbolt-v0.1.0-x86_64-pc-windows-msvc.zip</code> from the <a href="https://github.com/skulitom/Nestbolt/releases/tag/v0.1.0">v0.1.0 release</a> (SHA-256 <code>f3ba7548…167398</code>, matching its <code>SHA256SUMS</code>) and drove <code>nestbolt-mcp.exe</code> over stdio with a small JSON-RPC client, the way an agent's MCP client does. Each of three runs started a fresh server in a new, empty workspace holding only <code>examples/parts.svg</code> from the v0.1.0 tag's source, with that tag's <code>examples/nest-request.json</code> (4 part shapes, 32 parts, one 600 × 400 mm sheet, 1 mm spacing). The release archive itself holds the two programs, licences, README and llms.txt, but no examples. The PC was an AMD Ryzen 9 7950X3D (16 cores) on Windows 11, and it was running other jobs at the time. This is the second run of the same steps: the first was on 2026-10-20, and v0.1.0 was the latest release on both days (v0.2.0 followed on 2026-11-28). The v0.1.0 server's own instructions already mention LightBurn input; Nestbolt's README documents LightBurn project nesting as a preview feature, first in v0.2.0-alpha.1 and still in v0.2.0 (see <a href="#lightburn-mcp">LightBurn and MCP</a>).</p>
         <div class="table" role="region" aria-label="Nestbolt MCP probe results" tabindex="0">
           <table>
             <caption>Nestbolt v0.1.0 MCP server, three fresh runs, 2026-11-22 (every reply matched the 2026-10-20 run apart from its timings and folder paths, and every layout, SVG and DXF file was byte-identical; that run's timings are in the last paragraph of this section)</caption>
@@ -281,6 +281,132 @@
         </div>
         <p>The command line gives the same result: <code>nestbolt import parts.svg --output lib.json</code> then <code>nestbolt nest --library lib.json --request nest-request.json --out-dir run --seconds 10 --repeatable</code> wrote the same <code>7fc2ed62…</code> <code>layout.json</code> bytes as the MCP server in three runs, in 3.4 to 3.6 seconds each. Each tool call's arguments and reply, the <code>tools/list</code> reply, the progress notifications, the timings and the output hashes are in the data: <a href="data/mcp-v0.1.0-run1-2026-11-22.json">run 1</a>, <a href="data/mcp-v0.1.0-run2-2026-11-22.json">run 2</a>, <a href="data/mcp-v0.1.0-run3-2026-11-22.json">run 3</a> and <a href="data/cli-v0.1.0-runs-2026-11-22.txt">the CLI runs</a>. The 2026-10-20 data is kept beside it (<a href="data/mcp-v0.1.0-run1.json">run 1</a>, <a href="data/mcp-v0.1.0-run2.json">run 2</a>, <a href="data/mcp-v0.1.0-run3.json">run 3</a>, <a href="data/cli-v0.1.0-runs.txt">the CLI runs</a>). Why a 10-second budget finished in about 3 to 5 seconds: Nestbolt's <a href="https://github.com/skulitom/Nestbolt/blob/main/docs/SEARCH_CONTRACT.md">search contract</a> spends half of <code>time_budget_s</code> (here 5 seconds) as deterministic work, estimated in seconds on one core of its reference CPU, the model this PC has. On 2026-10-20 that work took 3.1 to 3.9 real seconds on this job (first nests 3.1 to 3.2, repeats 3.6 to 3.9), so the work model's estimate ran high. On 2026-11-22, with other jobs running on the PC, the first nests took 3.4 to 3.8 seconds and the repeats 4.8 to 5.1, about the whole 5-second work budget; the time budget you set (at most 300 seconds) stays a hard real-time limit. A slower PC takes longer for the same layout, and if it hits the limit the reply says <code>"repeatable": false</code>.</p>
 
+        <h2 id="lightburn-mcp">LightBurn and MCP: is there a LightBurn MCP server?</h2>
+        <p><strong>On 2026-12-03 we found no MCP server published by LightBurn Software: "MCP" appears on none of the 345 pages in the search index of its 2.2 documentation and in none of the 61 text files we read in its REST API repository. LightBurn 2.2 and later do have a local REST API, and we found two third-party MCP servers made for LightBurn. LightBurn MCP by DerChris2011 wraps that API, so an assistant can read the project open in LightBurn, change its cut settings and import files into it; lightburn-mcp by rdominelli reads, previews, edits and generates LightBurn project files without LightBurn running.</strong> Nestbolt's MCP server does a third job, as a preview feature: it nests the groups of a LightBurn project onto fixed sheets and writes one <code>.lbrn2</code> file per sheet. A hosted service, ENCY Nest, also nests LightBurn files over MCP; it needs an account, and the exports its pages name are cutting programs, DXF, SVG and PLT. In our run of Nestbolt v0.2.0 that day it placed the 12 groups of a three-layer example project on two 300 × 300 mm sheets, and the three layers' settings came out unchanged (method and data below).</p>
+        <p><strong>We make Nestbolt.</strong> In this section we ran only Nestbolt. LightBurn and the three other servers were read from their own documentation, repositories and public pages on 2026-12-03; none of them was installed or run, and we made no account. None of the four servers is made by LightBurn Software. The two third-party READMEs both say their project is not affiliated with it.</p>
+
+        <h3>What LightBurn itself has: a REST API</h3>
+        <p>LightBurn's <a href="https://docs.lightburnsoftware.com/2.2/Reference/RestAPI/">REST API page</a> says version 2.2 turns the API on automatically and listens on port 19520, and its 2.2 release notes list it as a Labs feature. An application pairs with LightBurn once, you approve it in a LightBurn window within 30 seconds, and its token then covers only the capabilities it asked for: <code>state</code> (read machine and job state), <code>project</code> (read project data, camera overlay included), <code>upload</code> (send files for import) and <code>project_write</code> (change cut settings). The developer documentation is LightBurn's <a href="https://github.com/LightBurnSoftware/LightBurn-REST/tree/046c85fc">LightBurn-REST repository</a>; its <code>API-EULA.md</code> holds LightBurn's terms for using the API, whichever program calls it. LightBurn says in that repository that it does not endorse the remote or unattended operation of lasers and other machinery. The change log of <a href="https://forum.lightburnsoftware.com/t/194308">LightBurn 2.3 Beta 5</a>, posted by LightBurn staff on 2 December 2026, lists REST API changes and does not mention MCP. A search of LightBurn's forum for "MCP" returned 13 posts, two of them about the protocol: a user's <a href="https://forum.lightburnsoftware.com/t/192504/48">post of 20 September 2026</a>, who hoped to build an MCP server over the REST API and their own <code>.lbrn2</code> generator, and our own thread about Nestbolt (from LightBurn's documentation, repository and forum, read 2026-12-03; LightBurn was not run).</p>
+
+        <h3>The MCP servers that work with LightBurn or its files</h3>
+        <div class="table" role="region" aria-label="MCP servers for LightBurn and LightBurn project files" tabindex="0">
+          <table>
+            <caption>Four MCP servers and what each does with LightBurn (the first two from their READMEs and package files at the linked commits, ENCY Nest from its npm README and public pages, all read 2026-12-03 and not run by us; Nestbolt from its README, with our run of v0.2.0 below)</caption>
+            <thead>
+              <tr>
+                <th scope="col">Server</th>
+                <th scope="col">Works on</th>
+                <th scope="col">Needs LightBurn running?</th>
+                <th scope="col">What an agent can do</th>
+                <th scope="col">What it does not do</th>
+                <th scope="col">Getting it</th>
+                <th scope="col">Licence and state</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row"><a href="https://github.com/DerChris2011/Lightburn_MCP/tree/d6e2e828">LightBurn MCP</a> (DerChris2011/Lightburn_MCP)</th>
+                <td>The project open in LightBurn, through LightBurn's REST API (and MillMage, which its README calls untested so far)</td>
+                <td>Yes: LightBurn 2.2.00 or newer, running</td>
+                <td>19 tools: read the open project, its layers, cut settings, material library and camera overlay, and the machine's state (position, job progress); change one cut-setting entry or copy a material-library entry onto it; import a file or generated content at a position, or replace the project with a file. It also ships notes on LightBurn and laser types for the assistant to read, and an HTTP mode behind an access token for clients that take only a URL. As a safeguard, every tool that writes ends by telling you to review the settings in LightBurn before running the job</td>
+                <td>Its README says the API gives no machine control (start, stop, pause, frame, jog or home), no shape editing, no layer assignment, no save and no export</td>
+                <td><code>npx lightburn-mcp setup</code> (npm package <code>lightburn-mcp</code> 0.1.0, published 2026-11-09; Node.js 20 or newer); its setup pairs with LightBurn and writes the configuration of the MCP clients you pick; its README gives the steps for Windows and macOS</td>
+                <td>MIT; 0.1.0 is its only tagged version, and its last commit is of 2026-11-09</td>
+              </tr>
+              <tr>
+                <th scope="row"><a href="https://github.com/rdominelli/lightburn-mcp/tree/6338a80f">lightburn-mcp</a> (rdominelli/lightburn-mcp)</th>
+                <td>LightBurn project files on disk (<code>.lbrn</code> and <code>.lbrn2</code>)</td>
+                <td>No: its README says it does not talk to the LightBurn application or drive lasers</td>
+                <td>10 tools: list and inspect projects (layers and their cut settings, embedded images, text), render a PNG preview the model can see, compare two projects, change a layer's cut settings, swap an embedded image, add text as outlines, and generate a material-test grid or a coin project from a depth map. Its edits change the project's XML in place, so content it does not understand is kept. It also has an <code>lbrn</code> command line, a Python API and an agent skill. As a safeguard, every tool that writes needs an output path or an explicit overwrite, and overwriting leaves a backup</td>
+                <td>Its README lists as gaps: editing existing text objects, rounded-rectangle corners and per-shape setting overrides, device profiles and <code>.clb</code> material libraries; it says its previews are approximations</td>
+                <td><code>pip install git+https://github.com/rdominelli/lightburn-mcp</code> (from the repository; it has no tagged release); Python 3.11 or newer and the Cairo library</td>
+                <td>MIT; its README calls it alpha: version 0.1.0, marked unreleased in its changelog, with every commit dated 2026-11-28. Its author reports the reader and renderer checked against about 100 real galvo projects from LightBurn 1.7 and 2.1, and that files it generates open in LightBurn 1.7, tested on Linux</td>
+              </tr>
+              <tr>
+                <th scope="row"><a href="https://nest.encycam.com/docs/api/ai-chat">ENCY Nest</a> (hosted; <code>@encycam/nest-mcp</code>)</th>
+                <td>Drawings sent to its service for nesting: DXF, DWG, SVG, PDF, Illustrator or LightBurn files in</td>
+                <td>No</td>
+                <td>Nest drawings read by path on sheets and save cutting programs and reports into a folder you name, show a sheet and move a part, and write a post-processor of your own in Python; its home page says engraving layers stay engraving</td>
+                <td>It is not local: its home page says the nesting runs on its server. The exports its AI-chat page names are programs, DXF, SVG and PLT, with no LightBurn file among them</td>
+                <td><code>npx -y @encycam/nest-mcp</code> with a key from an ENCY Nest account (Node.js 18 or newer), or its MCP address with a sign-in</td>
+                <td>The npm package is MIT and at 0.2.0 (2026-11-05); the service's own terms were not read. Nesting started from a chat is paid as you go ($0.30 per started 30 s of search and $0.02 per 50 copies on its home page, estimates free); its Free plan has 5 program exports a month</td>
+              </tr>
+              <tr>
+                <th scope="row">Nestbolt (ours)</th>
+                <td>LightBurn <code>.lbrn2</code> project files on disk, a preview feature (<code>.lbrn2</code> in and <code>.lbrn2</code> out in our run), besides SVG and DXF</td>
+                <td>No: at v0.2.0 the MCP server's source has no network client and never calls Nestbolt's LightBurn REST client, which only the command line uses</td>
+                <td>Nest the groups of a project onto sheets of fixed size and get one <code>.lbrn2</code> per sheet (a preview feature). Of the 7 tools we ran four on a LightBurn project: <code>import_parts</code>, <code>nest</code>, <code>validate_layout</code> and <code>export_layout</code>. As a safeguard, in our run it refused to export the project as SVG; its message says to export as <code>lbrn2</code> to keep the text, images and layer settings</td>
+                <td>It places a project's groups as rigid units: no tool changes a layer's settings, draws or edits a shape, renders a preview or compares projects. Its README adds limits that our example does not exercise, so the run did not test them: Tool-layer and output-disabled shapes stay where they are, older text may need a separate save in LightBurn to embed its outlines, and groups that mix active and fixed artwork need regrouping first</td>
+                <td>As in the first table on this page: release archives, a Windows MCPB and a Claude Code plugin; it runs on your own computer with no account</td>
+                <td>MIT; LightBurn project nesting has been a preview feature since v0.2.0-alpha.1 (2026-10-16) and still is in v0.2.0 (2026-11-28)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Both third-party projects install a command called <code>lightburn-mcp</code>, so check which of the two a configuration line means. GitHub's repository search for "lightburn mcp" returned three repositories on 2026-12-03: those two and <a href="https://github.com/luizbueno3d/openlaser-rs">OpenLaser</a>, a separate laser program whose description says it can be driven by an agent over a CLI and MCP and whose README lists LightBurn <code>.lbrn2</code> import. Glama's directory listed the same two servers under "lightburn", and the official MCP Registry listed none. npm's search for "lightburn" returned 8 packages, two of them MCP servers: <code>lightburn-mcp</code> and ENCY Nest's <code>@encycam/nest-mcp</code>. One more name a searcher may meet: My Laser Tools, a separate design site that LightBurn 2.2 offers in its Web Tools menu, has two MCP servers of its own in the Registry (<code>com.mylasertools/makers</code> and <code>com.mylasertools/kerfscript</code>, for finding artwork and generators and for writing parametric designs as SVG or DXF); they are My Laser Tools' servers, not LightBurn Software's (from LightBurn's 2.2 documentation of its <a href="https://docs.lightburnsoftware.com/2.2/Reference/UI/WebTools/">web tools</a> and the MCP Registry, read 2026-12-03). Laser programs of their own that have an MCP server and open or import LightBurn projects include <a href="https://github.com/KizamuBeam/kizamubeam">KizamuBeam</a>, <a href="https://github.com/amruthwo/BurnCraft">BurnCraft</a>, <a href="https://github.com/phobicdotno/DarkBurn">DarkBurn</a>, <a href="https://github.com/krzim/OpenEtch">OpenEtch</a> and <a href="https://github.com/ShaunPrice/KerfKite">KerfKite</a> (one line each from their READMEs, read 2026-12-03; not read further and not run).</p>
+
+        <h3>Nestbolt on a LightBurn project over MCP (a preview feature), measured</h3>
+        <p>We ran <code>nestbolt-mcp.exe</code> from <code>nestbolt-v0.2.0-x86_64-pc-windows-msvc.zip</code> of the <a href="https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0">v0.2.0 release</a> (the archive's SHA-256 is <code>3b97fe51…bdfd995</code>, the digest GitHub shows for it; we downloaded it on 2026-11-30) with the same small JSON-RPC client as in the run above. Each of two runs started a fresh server in a new, empty workspace holding only <a href="../../examples/desk-kit.lbrn2">desk-kit.lbrn2</a>, the example project of our <a href="../../nesting-examples/nest-laser-cut-kit-keep-layers/">laser-cut kit page</a>: 12 groups on three layers, a cut layer named CUT and two fill layers named ENGRAVE and PART NUMBERS. The request was that page's <a href="../../examples/desk-kit-request.json">desk-kit-request.json</a>: each group once, turned by 0, 90, 180 or 270 degrees, on 300 × 300 mm sheets with 5 mm margins, 2 mm between parts and 1 mm edge spacing. Both files are the same bytes as at the v0.2.0 tag. The PC was the Ryzen 9 7950X3D of the run above, on Windows 11, with other jobs running.</p>
+        <div class="table" role="region" aria-label="Nestbolt v0.2.0 MCP run on a LightBurn project" tabindex="0">
+          <table>
+            <caption>Nestbolt v0.2.0 MCP server on a LightBurn project (a preview feature), two fresh runs, 2026-12-03</caption>
+            <thead>
+              <tr>
+                <th scope="col">Call</th>
+                <th scope="col">What came back</th>
+                <th scope="col">Time per call</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row"><code>initialize</code>, <code>tools/list</code></th>
+                <td>Server <code>nestbolt</code> 0.2.0, protocol 2025-06-18; 7 tools (<code>estimate_sheets</code>, <code>export_layout</code>, <code>export_offcut</code>, <code>import_parts</code>, <code>nest</code>, <code>quote_layout</code>, <code>validate_layout</code>) in a 39,477-byte reply. The reply holds no "REST", "upload", "lightburn-send" or "19520"; "LightBurn" appears 5 times</td>
+                <td>Not timed</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>import_parts</code> on <code>desk-kit.lbrn2</code></th>
+                <td>12 parts, one per group, and a <code>lightburn</code> block naming the 3 layers: CUT cuts, ENGRAVE and PART NUMBERS do not; no fixed shapes</td>
+                <td>0.004 s or less</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>nest</code>, <code>time_budget_s</code> 10, seed 0</th>
+                <td>12 of 12 groups on 2 sheets, the validator's report attached and valid; <code>"repeatable": true</code>; 3 progress notifications; <code>desk-kit-sheet-1.lbrn2</code> and <code>desk-kit-sheet-2.lbrn2</code> written, with no SVG or DXF</td>
+                <td>3.0 and 3.2 s</td>
+              </tr>
+              <tr>
+                <th scope="row">The same <code>nest</code> again</th>
+                <td>A byte-identical <code>layout.json</code> (SHA-256 <code>c443e773…</code>) and byte-identical sheet files in all four nests across the two servers</td>
+                <td>4.1 and 4.2 s</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>validate_layout</code></th>
+                <td>Valid, 0 violations</td>
+                <td>0.005 s or less</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>export_layout</code></th>
+                <td>Two <code>.lbrn2</code> files again. Sheet 1 was byte-identical to the one <code>nest</code> wrote. Sheet 2 was not: two position numbers were written with different last digits (-9.060286773195969 and -9.060286773195967; 246.32256486685122 and 246.3225648668512), differences of 2 × 10<sup>-15</sup> and 2 × 10<sup>-14</sup> mm, in both runs</td>
+                <td>0.02 s</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>export_layout</code> with <code>format: "svg"</code></th>
+                <td>Refused, with a message to export the project as <code>lbrn2</code> so that it keeps its text, images and layer settings</td>
+                <td>0.01 s or less</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>We then read the two sheet files ourselves, with a script that parses their XML and does not use Nestbolt's report. The three <code>CutSetting</code> blocks of the input (CUT, ENGRAVE and PART NUMBERS) are in both sheet files character for character. The sheets hold 7 and 5 groups, 12 in all, and as many shapes on each layer as the input: 12 on CUT, 9 on ENGRAVE and 12 on PART NUMBERS. Each sheet file adds one tool layer, index 30, with one rectangle, the sheet outline. <strong>We did not open the files in LightBurn in this run</strong>, so this run says what the files contain, not how LightBurn shows them. The command line, with the same preview feature, wrote the same result: <code>nestbolt import desk-kit.lbrn2 --output lib.json</code>, then <code>nestbolt nest --library lib.json --request desk-kit-request.json --out-dir run --seconds 10 --repeatable</code> gave the same <code>layout.json</code> and the same two sheet files, byte for byte. The data: <a href="data/mcp-v0.2.0-lbrn2-run1-2026-12-03.json">run 1</a> and <a href="data/mcp-v0.2.0-lbrn2-run2-2026-12-03.json">run 2</a> (every call's arguments and reply, the tool list, the file hashes and the check of the sheet files), <a href="data/cli-v0.2.0-lbrn2-run-2026-12-03.txt">the command-line run</a> and <a href="data/lightburn-mcp-searches-2026-12-03.txt">the searches and source checks</a>.</p>
+        <p>Nestbolt's MCP server does not talk to LightBurn. On the command line only, v0.2.0 has a <code>nestbolt lightburn-send</code> command, part of the same preview feature: its help text says it sends an exported <code>.lbrn2</code>, <code>.svg</code> or <code>.dxf</code> sheet to a local LightBurn 2.2 or later REST API, and Nestbolt's README says it needs a paired token. We did not run it against LightBurn, so this run does not show that the sending works: without a token the v0.2.0 command stopped and asked for one, and it made no request.</p>
+
+        <h3>Which one to use</h3>
+        <ul>
+          <li><strong>LightBurn MCP (DerChris2011)</strong> if you want an assistant to work with the project you have open in LightBurn 2.2 or later: explain and check its cut settings, change them, apply an entry from your material library, import a file at a position, read the machine's state or look at the camera overlay. Nestbolt's MCP server does none of that; its command line has a preview command for sending a file to LightBurn, described above and not run by us against LightBurn, and no more.</li>
+          <li><strong>lightburn-mcp (rdominelli)</strong> if you want an agent to inspect, preview, compare or edit LightBurn project files without LightBurn running, or to generate material-test grids and depth-map coin projects. Nestbolt has no preview, compare, layer-setting or generator tool.</li>
+          <li><strong>Nestbolt</strong> if the job is to arrange the groups of a LightBurn project on sheets of a fixed size and get LightBurn files back, with no account, and a preview feature is acceptable to you. It runs on your own computer, and it writes no cutting programs. Neither LightBurn MCP nor lightburn-mcp lists a tool that arranges parts on sheets.</li>
+          <li><strong>ENCY Nest</strong> if you want nesting as a hosted service that also makes the cutting programs for a laser, plasma, waterjet or router, your files may go to its server, and an account with pay-as-you-go nesting suits you. It takes LightBurn files in; Nestbolt writes LightBurn files back and makes no machine programs.</li>
+        </ul>
+
         <h2>Material use</h2>
         <p>We did not benchmark material use for this page. Nestbolt's <a href="https://github.com/skulitom/Nestbolt#how-it-compares">README</a> reports its frozen v1 benchmark (build <code>75cbb32</code>, not the v0.1.0 binary measured above): 8.5% less material at the median than the best of Deepnest, SVGnest and Sparrow at equal 60-second budgets, with Sparrow winning 8 of 56 jobs. The <a href="../../deepnest-alternative/">Deepnest alternative guide</a> explains that run and the <a href="../../results/">results page</a> has every number. OpenNest, pyFit, CLI-nesting, sheetnest and the other tools here besides Deepnest, SVGnest and Sparrow were not in that benchmark, so nothing here says which of them uses less material.</p>
 
@@ -323,8 +449,9 @@
         <h2>How we checked</h2>
         <ul>
           <li><strong>The searches.</strong> We ran seven searches an agent might make, including "Deepnest alternative" and "nesting MCP server for AI agents SVG DXF laser cutting", on 2026-10-20 and again on 2026-11-22. In October Nestbolt appeared in none of them, and the search tool's summaries said twice that no nesting MCP server turned up. In November Nestbolt's Glama listing was the first result for both MCP queries and the summaries named it, with pyFit, SmartCut and CutOptim; Nestbolt appeared in none of the other five, where most results were still directories, aggregators and copies of Deepnest. The queries and results: <a href="data/searches-2026-11-22.txt">2026-11-22</a> and <a href="data/searches-2026-10-20.txt">2026-10-20</a>.</li>
-          <li><strong>The other tools.</strong> Read from their repositories at the commits or pages linked above, plus release pages, package registries, the official MCP registry, Glama and mcp.so, on 2026-11-22. Smithery's search answered every query with an error that day, so it was last read on 2026-10-20, when all four directories were. Nothing of theirs was installed, built or run.</li>
-          <li><strong>Nestbolt.</strong> The v0.1.0 release binary was run as described above, on 2026-10-20 and again on 2026-11-22. Its feature claims come from its README and docs; the material numbers come from its published benchmark, which we did not re-run.</li>
+          <li><strong>The other nesting tools.</strong> Read from their repositories at the commits or pages linked above, plus release pages, package registries, the official MCP registry, Glama and mcp.so, on 2026-11-22. Smithery's search answered every query with an error that day, so it was last read on 2026-10-20, when all four directories were. Nothing of theirs was installed, built or run.</li>
+          <li><strong>Nestbolt.</strong> The v0.1.0 release binary was run as described above, on 2026-10-20 and again on 2026-11-22; the v0.2.0 release binary was run on 2026-12-03 for the LightBurn section (LightBurn project nesting is a preview feature). Its feature claims come from its README and docs; the material numbers come from its published benchmark, which we did not re-run.</li>
+          <li><strong>The LightBurn and MCP section (2026-12-03).</strong> We searched GitHub's repositories for "lightburn mcp" (3 results), Glama's server search for "lightburn" (2 servers), the official MCP Registry for "lightburn" (none; "nestbolt" as a control found Nestbolt's entry) and npm for "lightburn" (8 packages). ENCY Nest was read from its npm README, its AI-chat documentation page and its home page; its pricing page showed no text without scripts. The two servers were read at the commits linked in the table; the five other laser programs named there were found by a wider GitHub search (43 repositories) and only their READMEs were read. For LightBurn we searched the search index of its 2.2 documentation (4,003 entries on 345 pages: no "MCP", and "REST" in 20 entries as a control), 61 of the 78 files in its LightBurn-REST repository at commit <code>046c85f</code> (its Markdown, YAML, Python and other documentation and code files; the 17 not read are three licence files, nine SVG drawings, two images, a package file, a stylesheet and <code>.gitignore</code>), its forum's search, the 2.3 Beta 5 post and the 10 public repositories of its GitHub organisation, none of which is an MCP server (a code search there for "Model Context Protocol" found nothing). Nothing of theirs was installed or run, LightBurn included.</li>
           <li><strong>Refresh.</strong> This page is re-checked every 30 days.</li>
         </ul>
         <!-- nestbolt-all-pages:start -->
@@ -372,7 +499,7 @@
         </ul>
       </nav>
       <p>From the same author: <a href="https://github.com/skulitom/Anode">Anode</a>, <a href="https://github.com/skulitom/Pixelbolt">Pixelbolt</a>, <a href="https://github.com/skulitom/Cutbolt">Cutbolt</a> and <a href="https://github.com/skulitom/Inkbolt">Inkbolt</a>.</p>
-      <p>Nestbolt is MIT licensed. It gives no machine-safety or fit certification. Last checked 2026-11-22 (what this page says about Nestbolt v0.2.0: 2026-12-01).</p>
+      <p>Nestbolt is MIT licensed. It gives no machine-safety or fit certification. Last checked 2026-11-22 (what this page says about Nestbolt v0.2.0: 2026-12-01; the LightBurn and MCP section: 2026-12-03).</p>
     </footer>
   </body>
 </html>

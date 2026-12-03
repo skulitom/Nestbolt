@@ -1,0 +1,45 @@
+Nestbolt v0.2.0 command line on the LightBurn example project (a preview feature), 2026-12-03
+Binary: nestbolt.exe from nestbolt-v0.2.0-x86_64-pc-windows-msvc.zip (archive SHA-256 3b97fe5144c45d9acacbf0868ddf205a761cc28e470b1e397727ee860bdfd995)
+        nestbolt.exe SHA-256 7fa39f7d6d17cf1e9dc3e54025f3aa7c61d85f5df300635cd0263413382417f0; "nestbolt --version" printed "nestbolt 0.2.0"
+Inputs: desk-kit.lbrn2 SHA-256 86094426be4beb065489a39e18cf08b671a50bf55fba469b70b0c238d23cabb6
+        desk-kit-request.json SHA-256 01d7be879ca58aebc19c819f9ce767936d72b0a93a0dca8dc978dd3722f28b33
+        (both from the v0.2.0 tag; the copies on skulitom.github.io/Nestbolt/examples/ had the same hashes on 2026-12-03)
+
+> nestbolt import desk-kit.lbrn2 --output lib.json          (exit 0)
+> nestbolt nest --library lib.json --request desk-kit-request.json --out-dir run --seconds 10 --repeatable   (exit 0)
+run/layout.json             c443e7730f1012fd8a6fd26147ff6c6546cb5e841efca14df3cc4442042704f1
+run/desk-kit-sheet-1.lbrn2  45c0232e0c10e3054dc1cb477965cb897bc27823b0fc30c4481c6f925db1b1df
+run/desk-kit-sheet-2.lbrn2  c9f6ad4314d742606610f24472ba031e32ecc5d9c0bc29b3eee1a52d7eb75bb7
+The same three hashes as the MCP server's out-a and out-b in both MCP runs.
+
+> nestbolt export --library lib.json --request desk-kit-request.json --layout run/layout.json --out-dir exp   (exit 0)
+exp/desk-kit-sheet-1.lbrn2  45c0232e0c10e3054dc1cb477965cb897bc27823b0fc30c4481c6f925db1b1df   (the same as nest wrote)
+exp/desk-kit-sheet-2.lbrn2  d3dd964c4a066dcacef9a49244480cb953139d9cb8270fb6b1084d36762be0de   (not the same; the MCP export_layout wrote this hash too)
+The whole difference between the two sheet-2 files is two numbers, each in one XForm element:
+   nest: -9.060286773195969    export: -9.060286773195967    (2e-15 mm)
+   nest: 246.32256486685122    export: 246.3225648668512     (2e-14 mm)
+
+CutSetting blocks, compared raw (the run JSON's input_cut_settings_text_identical folds whitespace first; this check does not):
+   each of the 3 <CutSetting>...</CutSetting> blocks of desk-kit.lbrn2 is a substring of both sheet files: True
+
+> nestbolt lightburn-send --help
+Send an exported .lbrn2, .svg or .dxf sheet to a local LightBurn 2.2+ REST API
+
+Usage: nestbolt.exe lightburn-send [OPTIONS]
+
+Options:
+      --file <FILE>  File to send (.lbrn2, .svg or .dxf); omit when using --status
+      --mode <MODE>  Merge into the open project (`upload`) or replace it (`open`) [default: upload] [possible values: upload, open]
+      --host <HOST>  Host running LightBurn's REST API (loopback only unless --allow-lan is set) [default: 127.0.0.1]
+      --port <PORT>  [default: 19520]
+      --allow-lan    Allow connecting to a non-loopback LAN host
+      --status       Only check GET /api/status without sending a file
+  -h, --help         Print help
+
+> nestbolt lightburn-send --status        (LIGHTBURN_API_TOKEN not set; exit 1; no request was made)
+Error: set LIGHTBURN_API_TOKEN to a current paired token (see docs/LBRN2.md)
+
+Caused by:
+    environment variable not found
+exit 1
+
