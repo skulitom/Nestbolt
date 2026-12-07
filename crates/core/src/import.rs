@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::curves::{Affine, Contour, Point, Segment, bounds, contains, signed_area};
 
 mod artwork;
+mod bounds_tree;
 mod cleanup;
 mod diagnostics;
 mod nurbs;
@@ -1312,7 +1313,7 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
             } else if matches!(name, "text" | "image" | "foreignObject") {
                 Some((
                     SkipReason::NotCutGeometry,
-                    "not a cut outline; convert text to paths or trace the image to cut it",
+                    "not a cut outline (kept as artwork when it lies on a part); convert text to paths or trace the image to cut it",
                 ))
             } else if style.color() == "none" {
                 Some((SkipReason::NoStrokeOrFill, "SVG has no stroke or fill"))
@@ -1349,6 +1350,7 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
     }
     if !inspect_only {
         drawing.artwork = Some(items);
+        drawing.artwork_rule = artwork::ArtworkRule::Svg;
     }
     drawing.finish(options, warnings, report, inspect_only)
 }
@@ -2188,6 +2190,11 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
     );
     let mut drawing = Drawing {
         listed_layers_override_names: true,
+        artwork_rule: if inspect_only {
+            artwork::ArtworkRule::None
+        } else {
+            artwork::ArtworkRule::Dxf
+        },
         ..Drawing::default()
     };
     let mut layers = HashMap::new();

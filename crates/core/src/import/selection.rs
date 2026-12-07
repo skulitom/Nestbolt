@@ -1,5 +1,5 @@
 //! Shared layer/colour inventory and explicit cut selection for both readers.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Result, bail};
 use schemars::JsonSchema;
@@ -9,6 +9,7 @@ use super::{
     Diagnostics, FailureReason, Import, ImportEntry, ImportFailed, ImportReport, ImportSource,
     Options, Piece, SILENT_JOIN_MM, SkipReason, artwork, assemble, dist,
 };
+use artwork::ArtworkRule;
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct Channel {
@@ -37,8 +38,39 @@ pub(super) struct Drawing {
     /// Read a layer named in `Options::layers` even when its name marks bend,
     /// extent or construction lines. Only the DXF reader sets this.
     pub listed_layers_override_names: bool,
-    /// SVG only, parallel to `entities`: what parts can carry into SVG exports.
+    /// Parallel to `entities`: what parts can carry into SVG exports.
     pub artwork: Option<Vec<artwork::Item>>,
+    /// Which entities parts keep as artwork. An SVG reader fills `artwork`; a
+    /// DXF's items are built from its entities when needed.
+    pub artwork_rule: artwork::ArtworkRule,
+}
+
+/// Drop DXF marks drawn in a cut colour. Laser software that runs one step per
+/// colour would cut them with the outlines, so an entity a layer selection
+/// leaves out in a cut colour stays out, as before parts kept artwork.
+fn unmark_cut_colors(roles: &mut [artwork::Role], drawn: &mut [artwork::Item]) {
+    let paint =
+        |role: &artwork::Role| artwork::hex_color(&role.color).unwrap_or_else(|| "#000000".into());
+    let cut: BTreeSet<String> = roles
+        .iter()
+        .filter(|r| r.eligible && r.selected)
+        .map(paint)
+        .collect();
+    for (role, item) in roles.iter_mut().zip(drawn) {
+        if role.eligible && !role.selected && cut.contains(&paint(role)) {
+            role.eligible = false;
+            *item = artwork::Item::drawn(vec![], &role.color);
+        }
+    }
+}
+
+/// Whether stock outlines are discovered on this layer: `Options::sheet_layers`,
+/// or SHEET by default, ignoring case.
+fn sheet_layer(options: &Options, name: &str) -> bool {
+    options.sheet_layers.as_ref().map_or_else(
+        || name.eq_ignore_ascii_case("SHEET"),
+        |layers| layers.iter().any(|l| l.eq_ignore_ascii_case(name)),
+    )
 }
 
 /// Whether `Options::layers` names this layer, ignoring case.
@@ -198,6 +230,7 @@ impl Drawing {
             _ => vec![false; self.entities.len()],
         };
         let mut roles = vec![];
+        let mut drawn = vec![];
         let mut skipped = BTreeMap::<String, (usize, Exclusion)>::new();
         let mut pieces = vec![];
         for (i, e) in self.entities.into_iter().enumerate() {
@@ -219,16 +252,33 @@ impl Drawing {
                 && (options.layers.is_none() || listed)
                 && chosen_colors.as_ref().is_none_or(|v| v.contains(&color))
                 && (!named || cut_name(&e.layer));
+            let eligible = match ignore {
+                // A stock outline left out of the cuts is not artwork either.
+                None if !selected && sheet_layer(options, &e.layer) => false,
+                None => geometry && e.pieces.is_ok(),
+                Some((SkipReason::FillOnly, _)) => e.pieces.is_ok(),
+                Some((SkipReason::NotCutGeometry, _)) => artwork_kind && !ignored_layer(&e.layer),
+                Some(_) => false,
+            };
+            // A DXF keeps only an explicit selection's other entities, and the
+            // colours of its cuts when they are not black.
+            let eligible =
+                eligible && (selected || explicit || self.artwork_rule != ArtworkRule::Dxf);
+            if self.artwork_rule == ArtworkRule::Dxf {
+                let needed = eligible
+                    && (!selected || artwork::hex_color(&color).as_deref() != Some("#000000"));
+                let geometry = match &e.pieces {
+                    Ok(pieces) if needed => pieces
+                        .iter()
+                        .map(|p| (p.start, p.segments.clone()))
+                        .collect(),
+                    _ => vec![],
+                };
+                drawn.push(artwork::Item::drawn(geometry, &color));
+            }
             roles.push(artwork::Role {
                 selected,
-                eligible: match ignore {
-                    None => geometry && e.pieces.is_ok(),
-                    Some((SkipReason::FillOnly, _)) => e.pieces.is_ok(),
-                    Some((SkipReason::NotCutGeometry, _)) => {
-                        artwork_kind && !ignored_layer(&e.layer)
-                    }
-                    Some(_) => false,
-                },
+                eligible,
                 color: color.clone(),
             });
             for item in [channel(&mut layers, &e.layer), channel(&mut colors, &color)] {
@@ -324,13 +374,32 @@ impl Drawing {
                 options,
                 &mut warnings,
                 &mut report,
-                self.artwork.is_some(),
+                self.artwork_rule == ArtworkRule::Svg,
             )?
         };
-        if let Some(items) = &self.artwork
+        if self.artwork_rule == ArtworkRule::Dxf {
+            unmark_cut_colors(&mut roles, &mut drawn);
+        }
+        let items = match self.artwork_rule {
+            ArtworkRule::Svg => self.artwork.as_deref(),
+            // A DXF cut in black with nothing else kept has nothing to test.
+            ArtworkRule::Dxf => drawn
+                .iter()
+                .any(artwork::Item::has_pieces)
+                .then_some(&drawn[..]),
+            ArtworkRule::None => None,
+        };
+        if let Some(items) = items
             && !parts.is_empty()
         {
-            artwork::attach(&mut parts, items, &roles, options.tolerance, &mut warnings);
+            artwork::attach(
+                &mut parts,
+                items,
+                &roles,
+                self.artwork_rule,
+                options.tolerance,
+                &mut warnings,
+            );
         }
         report.entries = warnings.entries;
         if parts.is_empty() && !inspect_only {

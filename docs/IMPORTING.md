@@ -247,16 +247,19 @@ that lies on the part moves with it in SVG exports:
   cut one as a hole, give it a stroke or choose its colour explicitly;
 - text, kept as editable text, and images embedded as `data:image/...`.
 
-"On the part" means inside its outer outline and outside its holes, within
-twice the curve tolerance (at least 0.01 mm) of its contours, so a fold line
-that runs from edge to edge belongs to the part. Text belongs to the part
-holding the start of its baseline, since its glyphs' extent is unknown
-without the font; keep text inside the outline. Text positions (`x`, `y`,
-`dx`, `dy`, `textLength`, each entry of a list) given as percentages or
-absolute units are resolved against the source page into user units, so they
-stay put on a sheet of another size; `em` and `ex` stay as written, since the
-font size moves with the text. When parts overlap, an
-element goes to the smallest part holding it.
+"On the part" means inside its outer outline and outside its holes, within 0.1
+mm (or twice the curve tolerance, if larger) of its contours, so a fold line
+that runs from edge to edge belongs to the part, even when it was snapped to the
+outline's visual edge and starts half a stroke width outside it. A part the
+element lies on within twice the curve tolerance (at least 0.01 mm) comes first,
+so a nested or adjacent part within 0.1 mm never takes artwork that lies on
+another part. Text belongs to the part holding the start of its baseline, since
+its glyphs' extent is unknown without the font; keep text inside the outline.
+Text positions (`x`, `y`, `dx`, `dy`, `textLength`, each entry of a list) given
+as percentages or absolute units are resolved against the source page into user
+units, so they stay put on a sheet of another size; `em` and `ex` stay as
+written, since the font size moves with the text. When parts overlap, an element
+goes to the smallest part holding it.
 
 An open path of a selected colour that lies on no part, or crosses a part's
 outline, still fails the import with the open-path report above. So does one
@@ -315,15 +318,24 @@ again from their parsed tree, and SVG exports check artwork built in code the
 same way, so an export never writes stored markup as it was given.
 
 Parts whose contours are all black and which hold no artwork store no `artwork`
-field, and DXF and LightBurn parts never do. Libraries written before this
-field still load. Releases up to v0.2.0 refuse a library that has it as an
-unknown field; re-import the drawing with that release if needed.
+field, and LightBurn parts never do. A DXF part keeps the colours of its
+contours: true colours as given, colour numbers in AutoCAD's default palette as
+plotted on white, with colour 7 as black. With an explicit layer or colour
+selection, the unselected entities lying on a DXF part are kept as its artwork,
+as 0.1 mm strokes in their colour, unless drawn in a cut colour: laser software
+would cut those with the outlines, so they stay out. An open entity of a
+selected colour still fails a DXF import as an open contour. Libraries written
+before this field still load. Releases up to v0.2.0 refuse a library that has it
+as an unknown field; re-import the drawing with that release if needed.
 
 ### SVG export of parts with artwork
 
 An SVG export writes each placement of a part with artwork as one group. The
-group's transform places the part on the sheet, including rotation and
-mirroring. Inside it, a group labelled `ARTWORK` holds the artwork elements,
+group's transform places the part on the sheet, including rotation.
+A part with artwork elements is never mirrored: a request that allows
+mirroring for it is refused, since its scores, engraves and text would be
+written reversed on what is then the underside. Contour colours alone do not
+prevent mirroring, as cuts go through the material. Inside it, a group labelled `ARTWORK` holds the artwork elements,
 each in a group carrying its own transform, and a group labelled `CUT` holds
 the holes and then the outer contour as stroked paths in their source colours.
 The outline keeps its own colour, so the holes can run before the outline as a

@@ -321,6 +321,8 @@ pub struct RequestPart {
     pub quantity: u32,
     #[serde(default = "default_rotations")]
     pub rotations: Rotations,
+    /// Allow mirrored placements. Refused for a part whose artwork has
+    /// elements (scores, engraves, text), which would be written reversed.
     #[serde(default)]
     pub allow_mirror: bool,
     #[serde(default = "default_priority")]
@@ -472,6 +474,12 @@ impl Request {
             ensure!(
                 w.quantity >= 1,
                 "part {} needs a quantity of at least 1",
+                w.id
+            );
+            ensure!(
+                !w.allow_mirror || p.artwork.as_ref().is_none_or(|a| a.elements.is_empty()),
+                "part {}: mirroring would put its scores, engraves and text on the back face, \
+                 reversed; set allow_mirror to false for it",
                 w.id
             );
             parts.push(Part {
