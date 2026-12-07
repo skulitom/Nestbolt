@@ -250,6 +250,28 @@
           "type": "object"
         },
         {
+          "description": "A rational SPLINE with spans that have no exact arc or Bézier (hyperbolic,\nrational cubic or nearly parabolic), imported as cubic Béziers within\n`within_mm` of the curve.",
+          "properties": {
+            "kind": {
+              "const": "rational_spline_approximated",
+              "type": "string"
+            },
+            "source": {
+              "$ref": "#/$defs/ImportSource"
+            },
+            "within_mm": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "source",
+            "within_mm"
+          ],
+          "type": "object"
+        },
+        {
           "properties": {
             "kind": {
               "const": "polyline_width",

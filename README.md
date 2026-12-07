@@ -107,7 +107,7 @@ per-job number, tool revision, seed and the hardware; `python scripts/reproduce.
 
 ## What works today
 
-- **Import** SVG and DXF: lines, arcs, ellipses, Béziers, B-splines, blocks,
+- **Import** SVG and DXF: lines, arcs, ellipses, Béziers, B-splines and NURBS, blocks,
   transforms and units, converted to millimetres. Each closed outline is a part;
   outlines inside it are its holes. Choose cutting layers, identify stock outlines,
   and review repairs and unsupported geometry. See [import options](docs/IMPORTING.md)
