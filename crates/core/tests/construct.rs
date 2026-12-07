@@ -770,3 +770,41 @@ fn two_parts_keep_the_part_spacing_between_them_and_the_edge_spacing_outside() {
         assert_eq!(result.layout.placements.len(), 1, "{mode:?}");
     }
 }
+
+#[test]
+fn parts_keep_only_the_part_spacing_when_the_edge_spacing_is_larger() {
+    // Two 43.5 x 20 mm plates side by side on a 100 x 40 mm sheet take
+    // 5 + 43.5 + 0.5 + 43.5 + 5 = 97.5 mm with 0.5 mm part spacing and 5 mm
+    // edge spacing. Keeping the edge spacing between them too would take
+    // 102 mm. One sheet only.
+    let mut plate = part("plate", vec![rectangle(0.0, 0.0, 43.5, 20.0)], 2);
+    plate.rotations = Rotations::List { degrees: vec![0.0] };
+    for mode in [Mode::All, Mode::FillArea] {
+        // A remnant with a defect that has no sheets left does not bring the
+        // edge spacing back between parts.
+        let mut remnant = stock("remnant", 100.0, 100.0, Some(0));
+        remnant.defects = vec![rectangle(40.0, 40.0, 5.0, 5.0)];
+        let mut source = job(
+            vec![plate.clone()],
+            vec![stock("sheet", 100.0, 40.0, Some(1)), remnant],
+        );
+        source.clearance = 0.5;
+        source.edge_clearance = 5.0;
+        source.mode = mode;
+        let prepared = PreparedJob::new(&source).unwrap();
+        prepared.ensure_parts_fit(Options::default()).unwrap();
+        let result = prepared.construct(Options::default()).unwrap();
+        assert_eq!(result.layout.placements.len(), 2, "{mode:?}");
+        assert!(validate(&source, &result.layout).unwrap().valid, "{mode:?}");
+        let search = sheet_search(&source).unwrap();
+        assert_eq!(search.layout.placements.len(), 2, "{mode:?}");
+        assert!(search.validation.valid, "{mode:?}");
+        // An edge spacing the plates cannot keep is refused.
+        source.edge_clearance = 6.5;
+        let result = PreparedJob::new(&source)
+            .unwrap()
+            .construct(Options::default())
+            .unwrap();
+        assert_eq!(result.layout.placements.len(), 1, "{mode:?}");
+    }
+}
