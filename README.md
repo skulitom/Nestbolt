@@ -126,6 +126,9 @@ per-job number, tool revision, seed and the hardware; `python scripts/reproduce.
   The last sheet is compressed towards one end so the offcut stays usable.
 - **Export** one SVG and one DXF per sheet from the original curves, transformed
   rather than re-polygonised. LightBurn projects use preserving `.lbrn2` output.
+  SVG parts keep their outline and hole colours, and their score lines, engraved
+  fills and text move with each placement in the SVG export; see
+  [SVG artwork](docs/IMPORTING.md#svg-scores-engraves-and-text-move-with-their-part).
   [Export fidelity checks](benchmarks/results/h2-training-exports-20261120/README.md) record the tested files and tolerances.
 - **Closed-loop remnant & offcut export**: extract reusable rectangular
   (guillotine) or exact (true-shape subtracted) remnants from nested sheets and

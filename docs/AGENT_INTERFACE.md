@@ -39,6 +39,13 @@ count, or worsen a sheet's lead report. The reply and `report.json` list each
 sheet's translation in millimetres or the reason it stayed in place. Releases
 through v0.2.0 refuse the field.
 
+SVG exports from `nest` and `export_layout` keep each SVG part's outline and
+hole colours. Score lines, engraved fills, text and embedded images lying on a
+part move with every placement in one group per copy. Open SVG paths lying on a
+part import as this artwork rather than failing; other open paths still fail
+the import. DXF exports keep one black CUT layer. See
+[SVG artwork](IMPORTING.md#svg-scores-engraves-and-text-move-with-their-part).
+
 The library, request and `report.json` formats are JSON Schemas in
 [schemas/](../schemas/README.md). `report.json` lists exported files relative to
 its own directory; the `nest` reply lists them relative to the workspace.

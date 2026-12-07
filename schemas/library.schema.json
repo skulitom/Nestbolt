@@ -1,5 +1,29 @@
 {
   "$defs": {
+    "ArtworkElement": {
+      "additionalProperties": false,
+      "description": "One sanitised source element. Geometry is written as a `<path>` in the\nelement's own user units; text keeps its characters and `<tspan>` layout;\nimages keep only embedded `data:image/...` content. Every presentation\nproperty the element inherited is resolved onto it. Scripts, event\nhandlers, links, external references, `foreignObject` and `url(...)`\npaint are never kept.",
+      "properties": {
+        "svg": {
+          "type": "string"
+        },
+        "transform": {
+          "description": "SVG `matrix(a b c d e f)` from the element's user units to the part\nframe in mm, Y up.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 6,
+          "minItems": 6,
+          "type": "array"
+        }
+      },
+      "required": [
+        "svg",
+        "transform"
+      ],
+      "type": "object"
+    },
     "Channel": {
       "properties": {
         "entities": {
@@ -464,6 +488,57 @@
             "kind"
           ],
           "type": "object"
+        },
+        {
+          "description": "Open SVG paths of the selected colours lying on a part: kept as\nartwork that moves with the part, not as cut outlines or holes.",
+          "properties": {
+            "kind": {
+              "const": "open_artwork",
+              "type": "string"
+            },
+            "sources": {
+              "items": {
+                "$ref": "#/$defs/ImportSource"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "sources"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "SVG elements kept with parts for SVG export, and elements that exports\nleave out: outside every part outline, or images linked to a file.",
+          "properties": {
+            "kept": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "artwork",
+              "type": "string"
+            },
+            "left_out": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "parts": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "kept",
+            "parts",
+            "left_out"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -616,6 +691,17 @@
           "format": "double",
           "type": "number"
         },
+        "artwork": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PartArtwork"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "SVG imports: the colour of each cut contour and the source elements\nlying on the part (score lines, engraved fills, text, images), which SVG\nexports move with every placement. Absent for other sources and for\nparts with black outlines and nothing else."
+        },
         "bounds_mm": {
           "items": {
             "format": "double",
@@ -750,6 +836,30 @@
         "start_mm",
         "end_mm",
         "end_gap_mm"
+      ],
+      "type": "object"
+    },
+    "PartArtwork": {
+      "additionalProperties": false,
+      "description": "SVG artwork kept with one imported part, in the part's frame (mm, Y up).",
+      "properties": {
+        "contour_colors": {
+          "description": "Colour of the outer contour, then of each hole in order, taken from the\nSVG element that drew it (its stroke, or the fill of a fill-only shape),\nas lowercase `#rrggbb`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "elements": {
+          "description": "Other source elements on the part, in document order: score lines and\nother open paths, engraved fills, text and embedded images.",
+          "items": {
+            "$ref": "#/$defs/ArtworkElement"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "contour_colors"
       ],
       "type": "object"
     },
@@ -984,17 +1094,26 @@
       "type": "object"
     },
     "SkipReason": {
-      "enum": [
-        "unsupported",
-        "rational_spline",
-        "invalid_spline",
-        "hidden",
-        "not_cut_geometry",
-        "paper_space",
-        "no_stroke_or_fill",
-        "ignored_layer"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "unsupported",
+            "rational_spline",
+            "invalid_spline",
+            "hidden",
+            "not_cut_geometry",
+            "paper_space",
+            "no_stroke_or_fill",
+            "ignored_layer"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "fill_only",
+          "description": "An SVG shape painted only by its fill in a drawing with stroked\noutlines: engraving artwork, not a cut outline.",
+          "type": "string"
+        }
+      ]
     },
     "UnitReport": {
       "properties": {

@@ -37,7 +37,8 @@ Nestbolt never overwrites a file: outputs go to new files and new or empty folde
 1. **Import.** `import_parts` with `paths` (SVG or DXF files inside the workspace). It writes a
    part library and returns part ids, areas, bounds and import warnings. Check each part's `bounds_mm`
    against the drawing, and read the warnings: they say when a DXF has no units and which layers or
-   entities were skipped, duplicates cleaned or gaps closed. An open outline is an error, not a warning.
+   entities were skipped, duplicates cleaned or gaps closed. An open outline is an error, not a warning,
+   except in an SVG, where an open path lying on a part (a score or fold line) moves with the part.
    An SVG can import at the wrong scale with no warning: if `bounds_mm` doesn't match the drawing, give
    a copy of the SVG a `viewBox` and a page size in mm (or, with no `viewBox`, pass `svg_user_unit_mm`),
    import again and check again. With no visible layer named cut, outline or profile, visible closed outlines
