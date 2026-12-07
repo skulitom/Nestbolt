@@ -212,6 +212,7 @@ impl CuttingReport {
             .as_ref()
             .and_then(|reports| reports.iter().find(|r| r.sheet_id == sheet_id))
             .map_or_else(Vec::new, |r| r.paths.clone());
+        review.outlines_on_cut = self.common_line.is_some() || self.lead_in.is_some();
         if let Some(sources) = &self.sources {
             for p in layout.placements.iter().filter(|p| p.sheet_id == sheet_id) {
                 let source = sources

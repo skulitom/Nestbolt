@@ -461,6 +461,57 @@
             "kind"
           ],
           "type": "object"
+        },
+        {
+          "description": "Open SVG paths of the selected colours lying on a part: kept as\nartwork that moves with the part, not as cut outlines or holes.",
+          "properties": {
+            "kind": {
+              "const": "open_artwork",
+              "type": "string"
+            },
+            "sources": {
+              "items": {
+                "$ref": "#/$defs/ImportSource"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "sources"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "SVG elements kept with parts for SVG export, and elements that exports\nleave out: outside every part outline, or images linked to a file.",
+          "properties": {
+            "kept": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "artwork",
+              "type": "string"
+            },
+            "left_out": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "parts": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "kept",
+            "parts",
+            "left_out"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -695,17 +746,26 @@
       "type": "object"
     },
     "SkipReason": {
-      "enum": [
-        "unsupported",
-        "rational_spline",
-        "invalid_spline",
-        "hidden",
-        "not_cut_geometry",
-        "paper_space",
-        "no_stroke_or_fill",
-        "ignored_layer"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "unsupported",
+            "rational_spline",
+            "invalid_spline",
+            "hidden",
+            "not_cut_geometry",
+            "paper_space",
+            "no_stroke_or_fill",
+            "ignored_layer"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "fill_only",
+          "description": "An SVG shape painted only by its fill in a drawing with stroked\noutlines: engraving artwork, not a cut outline.",
+          "type": "string"
+        }
+      ]
     },
     "UnitReport": {
       "properties": {

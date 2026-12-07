@@ -46,7 +46,13 @@ fn merges_partial_and_contained_collinear_overlaps_without_merging_nearby_lines(
     let result = import_svg(&svg(paths), &Options::default()).unwrap();
     assert_eq!(result.parts.len(), 2);
     assert_eq!(result.report.cleanup.overlapping_segments_merged, 2);
-    assert_eq!(result.report.open_contours.len(), 1);
+    // The nearby line stays a separate open path. Lying on the second part,
+    // it is kept as SVG artwork rather than reported as an open contour.
+    assert!(result.report.open_contours.is_empty());
+    assert!(result.report.entries.iter().any(|e| matches!(
+        e,
+        nestbolt_core::import::ImportEntry::OpenArtwork { sources } if sources.len() == 1
+    )));
     assert_eq!(
         result
             .parts

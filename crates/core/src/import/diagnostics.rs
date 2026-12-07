@@ -34,6 +34,9 @@ pub enum SkipReason {
     PaperSpace,
     NoStrokeOrFill,
     IgnoredLayer,
+    /// An SVG shape painted only by its fill in a drawing with stroked
+    /// outlines: engraving artwork, not a cut outline.
+    FillOnly,
 }
 
 /// Structured counterpart to one entry in the ordered warning list.
@@ -103,6 +106,18 @@ pub enum ImportEntry {
     UnitsMissing,
     PossibleInches,
     SvgSliceNotClipped,
+    /// Open SVG paths of the selected colours lying on a part: kept as
+    /// artwork that moves with the part, not as cut outlines or holes.
+    OpenArtwork {
+        sources: Vec<ImportSource>,
+    },
+    /// SVG elements kept with parts for SVG export, and elements that exports
+    /// leave out: outside every part outline, or images linked to a file.
+    Artwork {
+        kept: usize,
+        parts: usize,
+        left_out: usize,
+    },
 }
 
 // The historic display label is part of the public warning and part output.

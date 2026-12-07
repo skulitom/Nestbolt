@@ -51,7 +51,7 @@ pub struct FileImportReport {
     pub report: crate::import::ImportReport,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LibraryPart {
     pub id: String,
@@ -66,6 +66,12 @@ pub struct LibraryPart {
     pub components: Vec<nestbolt_validator::Polygon>,
     pub area_mm2: f64,
     pub bounds_mm: [f64; 4],
+    /// SVG imports: the colour of each cut contour and the source elements
+    /// lying on the part (score lines, engraved fills, text, images), which SVG
+    /// exports move with every placement. Absent for other sources and for
+    /// parts with black outlines and nothing else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artwork: Option<crate::import::PartArtwork>,
 }
 
 impl Library {
@@ -165,6 +171,7 @@ impl Library {
                     components: vec![],
                     area_mm2: p.area,
                     bounds_mm: p.bounds,
+                    artwork: p.artwork,
                 });
             }
         }
@@ -181,6 +188,47 @@ impl Library {
             imports,
             sheet_outlines,
             lightburn: None,
+        })
+    }
+}
+
+/// Reading a part checks its stored SVG artwork, which a library edited by
+/// hand or received from someone else may have changed; a bad element refuses
+/// the library and names the part.
+impl<'de> Deserialize<'de> for LibraryPart {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Fields {
+            id: String,
+            source: String,
+            outer: Contour,
+            holes: Vec<Contour>,
+            polygon: nestbolt_validator::Polygon,
+            #[serde(default)]
+            components: Vec<nestbolt_validator::Polygon>,
+            area_mm2: f64,
+            bounds_mm: [f64; 4],
+            #[serde(default)]
+            artwork: Option<crate::import::StoredArtwork>,
+        }
+        let f = Fields::deserialize(deserializer)?;
+        let artwork = f.artwork.map(|a| a.check()).transpose().map_err(|why| {
+            serde::de::Error::custom(format!(
+                "part {:?}: unsafe or invalid SVG artwork: {why}",
+                f.id
+            ))
+        })?;
+        Ok(Self {
+            id: f.id,
+            source: f.source,
+            outer: f.outer,
+            holes: f.holes,
+            polygon: f.polygon,
+            components: f.components,
+            area_mm2: f.area_mm2,
+            bounds_mm: f.bounds_mm,
+            artwork,
         })
     }
 }
@@ -445,6 +493,7 @@ impl Request {
                 Outline {
                     outer: p.outer.clone(),
                     holes: p.holes.clone(),
+                    artwork: p.artwork.clone(),
                 },
             );
         }

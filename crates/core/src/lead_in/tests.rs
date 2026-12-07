@@ -317,6 +317,7 @@ fn final_validation_rebuilds_mixed_curves_in_physical_units() {
             Outline {
                 outer,
                 holes: vec![],
+                artwork: None,
             },
         )]);
         let layout = Layout {

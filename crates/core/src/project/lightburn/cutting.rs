@@ -54,6 +54,7 @@ fn classify(contours: Vec<Contour>) -> Result<Vec<Outline>> {
                 .filter(|&j| parents[j] == Some(i))
                 .map(|j| contours[j].clone())
                 .collect(),
+            artwork: None,
         })
         .collect())
 }

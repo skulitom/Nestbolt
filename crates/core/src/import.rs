@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::curves::{Affine, Contour, Point, Segment, bounds, contains, signed_area};
 
+mod artwork;
 mod cleanup;
 mod diagnostics;
 mod nurbs;
@@ -24,6 +25,8 @@ pub use diagnostics::{ImportEntry, ImportSource, SkipReason};
 mod svg_style;
 mod svg_viewport;
 mod text;
+pub(crate) use artwork::StoredArtwork;
+pub use artwork::{ArtworkElement, PartArtwork};
 pub use cleanup::Cleanup;
 pub use selection::Channel;
 use selection::{Drawing, DrawingEntity};
@@ -76,6 +79,10 @@ pub struct ImportedPart {
     pub polygon: nestbolt_validator::Polygon,
     pub area: f64,
     pub bounds: [f64; 4],
+    /// SVG only: contour colours and the elements lying on the part, for SVG
+    /// exports. None when the part has black outlines and nothing else.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub artwork: Option<PartArtwork>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -627,11 +634,14 @@ fn checked_polygon(
     None
 }
 
+/// Chain pieces into parts. With `artwork` (SVG), open runs lying on a part
+/// are artwork that moves with it rather than unfinished cuts.
 fn assemble(
     pieces: Vec<Piece>,
     options: &Options,
     warnings: &mut Diagnostics,
     report: &mut ImportReport,
+    artwork: bool,
 ) -> Result<Vec<ImportedPart>> {
     let original = pieces.clone();
     let mut preserved = vec![];
@@ -681,25 +691,11 @@ fn assemble(
         warnings.push(ImportEntry::GapClosed { gap: index }, format!("{}: closed gap {:.6} mm from ({:.6}, {:.6}) to ({:.6}, {:.6}) with explicit Close gaps",
             gap.source,gap.size_mm,gap.from_mm[0],gap.from_mm[1],gap.to_mm[0],gap.to_mm[1]));
     }
-    for piece in open {
-        let gap = dist(piece.start, piece.end());
-        let suggested = (gap <= 1.0).then_some((gap * 1_000_000.0).ceil() / 1_000_000.0);
-        let fix = if let Some(size) = suggested {
-            format!("enable Close gaps up to {size:.6} mm")
-        } else {
-            "join these endpoints in the source drawing (automatic repair is limited to 1 mm)"
-                .into()
-        };
-        warnings.push(ImportEntry::OpenContour { contour: report.open_contours.len() }, format!("{}: open path from ({:.6}, {:.6}) to ({:.6}, {:.6}); end gap {:.6} mm; {fix}. This contour was not imported",
-            piece.source,piece.start[0],piece.start[1],piece.end()[0],piece.end()[1],gap));
-        report.open_contours.push(OpenContour {
-            source: piece.source.label,
-            start_mm: piece.start,
-            end_mm: piece.segments.last().map_or(piece.start, Segment::end),
-            end_gap_mm: gap,
-            suggested_close_gaps_mm: suggested,
-        });
-    }
+    // Part warnings follow the open-path warnings, as before open runs on
+    // parts could become artwork.
+    let mut part_warnings = Diagnostics::default();
+    let warnings_after_open = warnings;
+    let warnings = &mut part_warnings;
     let mut loops = vec![];
     for piece in closed {
         let source = piece.source.clone();
@@ -766,8 +762,63 @@ fn assemble(
             holes,
             polygon,
             area,
+            artwork: None,
         });
     }
+    let warnings = warnings_after_open;
+    let on_parts = if artwork && !open.is_empty() {
+        let runs: Vec<&[Piece]> = open.iter().map(std::slice::from_ref).collect();
+        artwork::on_parts(&parts, &runs, options.tolerance)
+    } else {
+        vec![false; open.len()]
+    };
+    // A run that almost returns to its start, within the Close gaps limit, is
+    // an unfinished cut rather than a score line: it still fails the import,
+    // so the gap is closed instead of the cut silently becoming artwork.
+    let near_closed = |piece: &Piece| {
+        let gap = dist(piece.start, piece.end());
+        gap <= 1.0
+            && artwork::polyline(piece.start, &piece.segments, options.tolerance).is_some_and(
+                |points| points.windows(2).map(|w| dist(w[0], w[1])).sum::<f64>() > 2.0 * gap,
+            )
+    };
+    let mut kept = vec![];
+    for (piece, on_part) in open.into_iter().zip(on_parts) {
+        if on_part && !near_closed(&piece) {
+            kept.push(piece.source.location);
+            continue;
+        }
+        let gap = dist(piece.start, piece.end());
+        let suggested = (gap <= 1.0).then_some((gap * 1_000_000.0).ceil() / 1_000_000.0);
+        let fix = if let Some(size) = suggested {
+            format!("enable Close gaps up to {size:.6} mm")
+        } else {
+            "join these endpoints in the source drawing (automatic repair is limited to 1 mm)"
+                .into()
+        };
+        warnings.push(ImportEntry::OpenContour { contour: report.open_contours.len() }, format!("{}: open path from ({:.6}, {:.6}) to ({:.6}, {:.6}); end gap {:.6} mm; {fix}. This contour was not imported",
+            piece.source,piece.start[0],piece.start[1],piece.end()[0],piece.end()[1],gap));
+        report.open_contours.push(OpenContour {
+            source: piece.source.label,
+            start_mm: piece.start,
+            end_mm: piece.segments.last().map_or(piece.start, Segment::end),
+            end_gap_mm: gap,
+            suggested_close_gaps_mm: suggested,
+        });
+    }
+    if !kept.is_empty() {
+        warnings.push(
+            ImportEntry::OpenArtwork {
+                sources: kept.clone(),
+            },
+            format!(
+                "kept {} open path(s) lying on part outlines as artwork that moves with the part in SVG exports; they are neither cut outlines nor holes. Close them, or enable Close gaps, if they should be cut",
+                kept.len()
+            ),
+        );
+    }
+    warnings.messages.extend(part_warnings.messages);
+    warnings.entries.extend(part_warnings.entries);
     Ok(parts)
 }
 
@@ -1161,6 +1212,7 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         .collect();
     let rules = svg_style::stylesheet(&document)?;
     let mut drawing = Drawing::default();
+    let mut items = vec![];
     let mut counter = 0;
     let mut stack = vec![(
         root,
@@ -1232,7 +1284,15 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
             label: id.map_or_else(|| format!("{name}-{counter}"), str::to_owned),
             location: ImportSource::new(&style.layer, name, id),
         };
-        let pieces = svg_shape(&node, &source, &page).and_then(|mut pieces| {
+        let shape = svg_shape(&node, &source, &page);
+        let user_pieces: Vec<(Point, Vec<Segment>)> = match (&shape, inspect_only) {
+            (Ok(pieces), false) => pieces
+                .iter()
+                .map(|p| (p.start, p.segments.clone()))
+                .collect(),
+            _ => vec![],
+        };
+        let pieces = shape.and_then(|mut pieces| {
             if pieces.is_empty() {
                 return Ok(pieces);
             }
@@ -1259,6 +1319,17 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
             } else {
                 None
             };
+            if !inspect_only {
+                let total = ctm.as_ref().ok().map(|c| c.then(page.transform));
+                items.push(artwork::Item::new(
+                    node,
+                    &style,
+                    &rules,
+                    &page,
+                    total,
+                    user_pieces,
+                ));
+            }
             drawing.entities.push(DrawingEntity {
                 layer: style.layer.clone(),
                 color: style.color(),
@@ -1275,6 +1346,9 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         for child in node.children().collect::<Vec<_>>().into_iter().rev() {
             stack.push((child, ctm.clone(), depth, style.clone()));
         }
+    }
+    if !inspect_only {
+        drawing.artwork = Some(items);
     }
     drawing.finish(options, warnings, report, inspect_only)
 }

@@ -9,6 +9,8 @@ export interface LibraryPart {
   area_mm2: number;
   bounds_mm: [number, number, number, number];
   holes: unknown[];
+  /** SVG parts: contour colours and the elements that move with the part in SVG exports. */
+  artwork?: { contour_colors: string[]; elements?: { svg: string; transform: [number, number, number, number, number, number] }[] };
 }
 export interface SheetOutline { id: string; source: string; width_mm: number; height_mm: number; origin_mm: Point; outline_mm: Polygon[]; tolerance_mm: number }
 export interface SheetImport { outlines: SheetOutline[]; warnings: string[]; imports: { file: string; report: ImportReport }[] }
@@ -31,7 +33,7 @@ export interface ImportReport {
 export interface ImportSource { layer: string; entity: string; id?: string | null }
 export type SkipReason =
   | 'unsupported' | 'rational_spline' | 'invalid_spline' | 'hidden'
-  | 'not_cut_geometry' | 'paper_space' | 'no_stroke_or_fill' | 'ignored_layer';
+  | 'not_cut_geometry' | 'paper_space' | 'no_stroke_or_fill' | 'ignored_layer' | 'fill_only';
 export type ImportEntry =
   | { kind: 'skipped'; source: ImportSource; reason: SkipReason; count: number }
   | { kind: 'not_selected'; layer: string; color: string; count: number }
@@ -51,7 +53,9 @@ export type ImportEntry =
   | { kind: 'undefined_layer'; layer: string; count: number }
   | { kind: 'units_missing' }
   | { kind: 'possible_inches' }
-  | { kind: 'svg_slice_not_clipped' };
+  | { kind: 'svg_slice_not_clipped' }
+  | { kind: 'open_artwork'; sources: ImportSource[] }
+  | { kind: 'artwork'; kept: number; parts: number; left_out: number };
 export interface ImportChannel { name: string; entities: number; geometry_entities: number; selected_entities: number }
 export interface ImportSelection { layers?: string[]; colors?: string[]; dxfUnitMm?: number; sheetLayers?: string[] }
 

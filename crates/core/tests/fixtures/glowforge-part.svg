@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100mm" height="80mm" viewBox="0 0 100 80">
+  <title>Synthetic part: green outline, red hole, grey score, text and an engraved fill</title>
+  <style>.score { stroke: #808080; fill: none }</style>
+  <g id="part" stroke-width="0.2">
+    <path id="outline" d="M 10 10 H 70 V 60 H 10 Z" fill="none" stroke="#00ff00"/>
+    <circle id="hole" cx="25" cy="25" r="6" fill="none" stroke="#ff0000"/>
+    <path id="score" class="score" d="M 40 15 L 40 55" onclick="alert('score')"/>
+    <a href="https://example.invalid/"><text id="label" x="45" y="30" font-family="Arial" font-size="5" fill="#0000ff" onmouseover="alert('text')">Hello <tspan font-weight="bold">G&amp;F</tspan></text></a>
+    <rect id="engrave" x="50" y="45" width="15" height="10" fill="#000000" style="fill-opacity:0.5;filter:url(#blur)"/>
+    <image x="55" y="15" width="8" height="8" xlink:href="https://example.invalid/logo.png"/>
+  </g>
+  <script>alert('document')</script>
+  <foreignObject x="80" y="70" width="10" height="5"><div xmlns="http://www.w3.org/1999/xhtml">html</div></foreignObject>
+</svg>

@@ -1,9 +1,44 @@
 //! The presentation attributes and simple stylesheet rules used by shop exports.
 //! Unsupported selectors fail with an editing fix instead of guessing a colour.
+use std::collections::BTreeMap;
+
 use anyhow::{Result, ensure};
 use roxmltree::{Document, Node};
 
 use super::selection::{color_key, cut_name, ignored_layer};
+
+/// Presentation properties carried with kept part artwork besides fill, stroke,
+/// colour and opacity. Each is resolved through the cascade and written as a
+/// plain presentation attribute; anything else (filters, masks, markers,
+/// clip paths) is not carried.
+pub(super) const CARRIED: [&str; 26] = [
+    "fill-opacity",
+    "fill-rule",
+    "stroke-width",
+    "stroke-opacity",
+    "stroke-linecap",
+    "stroke-linejoin",
+    "stroke-miterlimit",
+    "stroke-dasharray",
+    "stroke-dashoffset",
+    "paint-order",
+    "vector-effect",
+    "font-family",
+    "font-size",
+    "font-weight",
+    "font-style",
+    "font-variant",
+    "font-stretch",
+    "text-anchor",
+    "dominant-baseline",
+    "alignment-baseline",
+    "baseline-shift",
+    "letter-spacing",
+    "word-spacing",
+    "text-decoration",
+    "writing-mode",
+    "direction",
+];
 
 #[derive(Clone)]
 pub(super) struct Style {
@@ -12,6 +47,9 @@ pub(super) struct Style {
     fill: String,
     current_color: String,
     pub hidden: bool,
+    /// Product of the element's and its ancestors' opacity.
+    opacity: f64,
+    carried: BTreeMap<&'static str, String>,
 }
 
 impl Default for Style {
@@ -22,8 +60,32 @@ impl Default for Style {
             fill: "black".into(),
             current_color: "black".into(),
             hidden: false,
+            opacity: 1.0,
+            carried: BTreeMap::new(),
         }
     }
+}
+
+/// A property value that is safe to write back: no references to other
+/// resources (`url(...)`), scripts or markup. Anything else is left out.
+pub(super) fn safe_value(value: &str) -> Option<&str> {
+    let value = value.trim();
+    let lower = value.to_ascii_lowercase();
+    (!value.is_empty()
+        && value.len() <= 256
+        && ![
+            "url(",
+            "expression",
+            "javascript:",
+            "@import",
+            "\\",
+            "<",
+            ">",
+            "&",
+        ]
+        .iter()
+        .any(|bad| lower.contains(bad)))
+    .then_some(value)
 }
 
 pub(super) struct Rule {
@@ -115,7 +177,10 @@ impl Style {
             "display",
             "visibility",
             "opacity",
-        ] {
+        ]
+        .into_iter()
+        .chain(CARRIED)
+        {
             if let Some(v) = node.attribute(key) {
                 properties.push((key.to_owned(), v.to_owned()));
             }
@@ -157,7 +222,77 @@ impl Style {
                 .get("opacity")
                 .and_then(|v| v.parse::<f64>().ok())
                 .is_some_and(|v| v <= 0.0);
+        if let Some(opacity) = values
+            .get("opacity")
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite())
+        {
+            next.opacity *= opacity.clamp(0.0, 1.0);
+        }
+        for key in CARRIED {
+            match values.get(key).map(String::as_str) {
+                None | Some("inherit") => {}
+                Some(value) => match safe_value(value) {
+                    Some(value) => {
+                        next.carried.insert(key, value.to_owned());
+                    }
+                    None => {
+                        next.carried.remove(key);
+                    }
+                },
+            }
+        }
         next
+    }
+
+    /// A shape painted only by its fill: in a drawing with stroked outlines,
+    /// laser software engraves such a shape rather than cutting it.
+    pub fn fill_only(&self) -> bool {
+        self.stroke == "none" && self.fill != "none"
+    }
+
+    /// The resolved paint and carried properties as presentation attributes,
+    /// each with a leading space. Paint referring to another resource (a
+    /// gradient or pattern) is written as black.
+    pub fn attributes(&self) -> String {
+        self.attributes_except(None)
+    }
+
+    /// As `attributes`, leaving out values equal to the parent's.
+    pub fn attributes_except(&self, parent: Option<&Self>) -> String {
+        let paint = |value: &str| -> String {
+            safe_value(value).map_or_else(|| "#000000".to_owned(), str::to_owned)
+        };
+        let mut out = String::new();
+        let mut push = |key: &str, value: String, inherited: Option<String>| {
+            if inherited.as_ref() != Some(&value) {
+                out.push_str(&format!(" {key}=\"{}\"", super::artwork::escape(&value)));
+            }
+        };
+        push("fill", paint(&self.fill), parent.map(|p| paint(&p.fill)));
+        push(
+            "stroke",
+            paint(&self.stroke),
+            parent.map(|p| paint(&p.stroke)),
+        );
+        if self.fill == "currentColor" || self.stroke == "currentColor" {
+            push(
+                "color",
+                paint(&self.current_color),
+                parent.map(|p| paint(&p.current_color)),
+            );
+        }
+        if self.opacity < 1.0 && parent.is_none() {
+            push("opacity", format!("{}", self.opacity), None);
+        }
+        for (key, value) in &self.carried {
+            push(
+                key,
+                value.clone(),
+                parent.and_then(|p| p.carried.get(key).cloned()),
+            );
+        }
+        out
     }
 
     pub fn color(&self) -> String {

@@ -27,8 +27,10 @@ endpoints, endpoint gap and a suggested repair tolerance when it is within the
 1 mm limit. Larger gaps require editing the source drawing. If any selected
 contour remains open, the UI, CLI and MCP reject the import without producing a
 partial library. Exclude score/construction layers or repair the cut outlines
-and import again. Low-level geometry inspection still returns the open-contour
-report. In the browser, a failed re-import removes those files' earlier parts
+and import again. In an SVG, an open path lying on a part is not an error: it
+is [artwork that moves with the part](#svg-scores-engraves-and-text-move-with-their-part),
+unless it nearly closes. Low-level geometry inspection still returns the
+open-contour report. In the browser, a failed re-import removes those files' earlier parts
 and clears the previous layout; unrelated files stay available.
 
 Libraries and CLI/MCP responses include an `imports` entry per file:
@@ -228,6 +230,132 @@ uses the same native import options and report model. The existing WebAssembly
 `import_files` entry point remains available; new integrations can pass JSON
 options to `import_files_with_options`.
 
+## SVG scores, engraves and text move with their part
+
+An SVG part keeps its colours and the artwork drawn on it, the same rule the
+[LightBurn route](#editable-lightburn-projects) follows: artwork inside a
+part's outline moves with that part. Closed contours of the selected layers
+and colours set the collision outline and holes. Every other visible element
+that lies on the part moves with it in SVG exports:
+
+- open paths, whether of a selected colour or not, such as score and fold lines;
+- shapes of colours or layers that were not selected;
+- fill-only shapes (a fill and no stroke) lying on a part formed by stroked
+  outlines. Laser software engraves such fills, so in automatic selection they
+  are engraving artwork, not holes. Fill-only shapes elsewhere, and in drawings
+  without stroked closed outlines, are cut along their outlines as before. To
+  cut one as a hole, give it a stroke or choose its colour explicitly;
+- text, kept as editable text, and images embedded as `data:image/...`.
+
+"On the part" means inside its outer outline and outside its holes, within
+twice the curve tolerance (at least 0.01 mm) of its contours, so a fold line
+that runs from edge to edge belongs to the part. Text belongs to the part
+holding the start of its baseline, since its glyphs' extent is unknown
+without the font; keep text inside the outline. Text positions (`x`, `y`,
+`dx`, `dy`, `textLength`, each entry of a list) given as percentages or
+absolute units are resolved against the source page into user units, so they
+stay put on a sheet of another size; `em` and `ex` stay as written, since the
+font size moves with the text. When parts overlap, an
+element goes to the smallest part holding it.
+
+An open path of a selected colour that lies on no part, or crosses a part's
+outline, still fails the import with the open-path report above. So does one
+on a part that nearly closes, with an end gap within the 1 mm Close gaps limit
+and a length more than twice that gap: it is an unfinished cut, and the report
+suggests the Close gaps value that closes it. A short straight score mark is
+still artwork. Elements of
+other colours, text and images lying on no part are left out of exports, as
+before; the `artwork` entry counts them. Hidden elements, elements on bend,
+extent or construction layers, and linked images are never kept.
+
+With the green outline, red holes and grey score line of a Glowforge file,
+`nestbolt import part.svg --output library.json` now succeeds without
+`--colors`: one part with its holes, the score line and any text and engraves
+as artwork. `--colors '#00ff00,#ff0000'` gives the same part.
+
+The import warns once per file: `open_artwork` lists the open paths kept as
+artwork, `skipped` with reason `fill_only` counts engraved fills, and
+`artwork` counts the elements kept (`kept`, on `parts` parts) and those left
+out (`left_out`).
+
+Each library part stores this as an optional `artwork` field (see
+[library.schema.json](../schemas/library.schema.json)):
+
+- `contour_colors`: the colour of the outer contour, then of each hole, from
+  the element that drew it (its stroke, or the fill of a fill-only shape);
+- `elements`: one entry per kept element, in document order. `svg` is the
+  element rewritten in its own user units, and `transform` the SVG matrix from
+  those units to the part's millimetre, Y-up frame. Paths, rectangles,
+  circles, ellipses, lines and polygons become one `<path>` with their exact
+  segments. Each element carries every presentation property it inherited
+  from groups, classes and `style` (fill, stroke, colour, opacity, stroke
+  width, caps, joins, dashes, fill rule and font properties) as plain
+  attributes. Text keeps its `<tspan>` children; links and text on a path keep
+  only their characters.
+
+Kept elements are sanitised. Scripts, event handlers (`onclick` and the like),
+`<a>` links, `foreignObject` and any `href` other than an embedded raster
+image are dropped; a `<use>` instance is kept as the element it shows.
+Property values that refer to another resource, such as `url(...)`
+gradients, filters, masks, clip paths and markers, are not carried; gradient
+or pattern paint becomes black.
+
+A library is a file that can be edited by hand or received from someone else,
+so loading one (CLI `--library`, the MCP tools, the browser build) checks
+every part's artwork again. Each `svg` must be exactly one `<path>`, `<text>`
+(with only text and `<tspan>` children) or `<image>` element, with only the
+attributes the reader writes: presentation properties with safe values, path
+data, text positions, `xml:space="preserve"`, and an image's rectangle,
+`preserveAspectRatio` and an embedded raster `xlink:href`. Each contour colour
+must be `#rrggbb` and each transform finite. Anything else refuses the whole
+library with an error naming the part and the element, for example
+`part "glowforge-1": unsafe or invalid SVG artwork: artwork element 1:
+attribute "onload" is not allowed on <path>`. Accepted elements are written
+again from their parsed tree, and SVG exports check artwork built in code the
+same way, so an export never writes stored markup as it was given.
+
+Parts whose contours are all black and which hold no artwork store no `artwork`
+field, and DXF and LightBurn parts never do. Libraries written before this
+field still load. Releases up to v0.2.0 refuse a library that has it as an
+unknown field; re-import the drawing with that release if needed.
+
+### SVG export of parts with artwork
+
+An SVG export writes each placement of a part with artwork as one group. The
+group's transform places the part on the sheet, including rotation and
+mirroring. Inside it, a group labelled `ARTWORK` holds the artwork elements,
+each in a group carrying its own transform, and a group labelled `CUT` holds
+the holes and then the outer contour as stroked paths in their source colours.
+The outline keeps its own colour, so the holes can run before the outline as a
+separate step. The labels are Inkscape layer labels: importing the exported
+sheet again with default options reads every `CUT` group as cut geometry,
+next to the parts on the top-level `CUT` group, and keeps the `ARTWORK`
+elements as artwork. For example, one placement of the Glowforge part:
+
+```xml
+<g id="CUT" fill="none" stroke="#000000" stroke-width="0.1">
+</g>
+<g id="part-1#0" transform="matrix(1 0 0 -1 -5 135)">
+<g xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" inkscape:label="ARTWORK">
+<g transform="matrix(1 0 0 -1 0 0)"><path d="M 40 15 L 40 55" fill="none" stroke="#808080" stroke-width="0.2"/></g>
+<g transform="matrix(1 0 0 -1 0 0)"><text x="45" y="30" fill="#0000ff" stroke="none" font-family="Arial" font-size="5">Hello</text></g>
+</g>
+<g xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" inkscape:label="CUT">
+<path data-contour="hole" fill="none" stroke="#ff0000" stroke-width="0.1" d="M 31 -25 A 6 6 0 0 0 19 -25 A 6 6 0 0 0 31 -25 Z"/>
+<path data-contour="outer" fill="none" stroke="#00ff00" stroke-width="0.1" d="M 10 -10 L 70 -10 L 70 -60 L 10 -60 L 10 -10 Z"/>
+</g>
+</g>
+```
+
+Cut contours are written from the exact curves at 0.1 mm stroke width in the
+colour that selected them; a fill on a cut outline is not repeated. Parts
+without artwork stay on CUT exactly as before. With
+[common-line cutting](COMMON_LINES.md) or [lead allowances](LEAD_INS.md), the
+contours stay on CUT, where those workflows expect them, and each placement's
+group, with id `<part>#<copy>-artwork`, holds only its artwork. DXF exports
+write the cut contours on CUT and no artwork; use the DXF when a single black
+cut layer is wanted.
+
 ## Export colours and LightBurn
 
 SVG groups and DXF layers use the locally verified LightBurn palette:
@@ -241,7 +369,9 @@ SVG groups and DXF layers use the locally verified LightBurn palette:
 
 DXF export is now AutoCAD 2007 (`AC1021`), in millimetres. Entities use BYLAYER
 colour; each layer records both its exact RGB and an ACI fallback. SVG uses the
-same RGB strokes. True-size closed part outlines remain on CUT. Exporting and
+same RGB strokes. True-size closed part outlines remain on CUT, except that an
+SVG part with [kept colours or artwork](#svg-export-of-parts-with-artwork)
+is written as its own group per placement. Exporting and
 re-importing a drawing with these groups automatically selects CUT, while the
 other operation layers remain available for explicit selection.
 
