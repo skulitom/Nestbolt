@@ -841,7 +841,7 @@
     },
     "PartArtwork": {
       "additionalProperties": false,
-      "description": "SVG artwork kept with one imported part, in the part's frame (mm, Y up).",
+      "description": "SVG artwork kept with one imported part, in the part's frame (mm, Y up).\n\nA library can be edited by hand or come from someone else, so loading one\nchecks its artwork again: each element must be one `path`, `text` (with\n`tspan` children) or embedded raster `image` carrying only the attributes\nand values the SVG reader writes. Anything else refuses the library.",
       "properties": {
         "contour_colors": {
           "description": "Colour of the outer contour, then of each hole in order, taken from the\nSVG element that drew it (its stroke, or the fill of a fill-only shape),\nas lowercase `#rrggbb`.",

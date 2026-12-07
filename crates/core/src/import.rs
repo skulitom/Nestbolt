@@ -24,6 +24,7 @@ pub use diagnostics::{ImportEntry, ImportSource, SkipReason};
 mod svg_style;
 mod svg_viewport;
 mod text;
+pub(crate) use artwork::StoredArtwork;
 pub use artwork::{ArtworkElement, PartArtwork};
 pub use cleanup::Cleanup;
 pub use selection::Channel;
@@ -770,9 +771,19 @@ fn assemble(
     } else {
         vec![false; open.len()]
     };
+    // A run that almost returns to its start, within the Close gaps limit, is
+    // an unfinished cut rather than a score line: it still fails the import,
+    // so the gap is closed instead of the cut silently becoming artwork.
+    let near_closed = |piece: &Piece| {
+        let gap = dist(piece.start, piece.end());
+        gap <= 1.0
+            && artwork::polyline(piece.start, &piece.segments, options.tolerance).is_some_and(
+                |points| points.windows(2).map(|w| dist(w[0], w[1])).sum::<f64>() > 2.0 * gap,
+            )
+    };
     let mut kept = vec![];
     for (piece, on_part) in open.into_iter().zip(on_parts) {
-        if on_part {
+        if on_part && !near_closed(&piece) {
             kept.push(piece.source.location);
             continue;
         }

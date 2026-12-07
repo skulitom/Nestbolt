@@ -11,7 +11,7 @@ use super::selection::{color_key, cut_name, ignored_layer};
 /// colour and opacity. Each is resolved through the cascade and written as a
 /// plain presentation attribute; anything else (filters, masks, markers,
 /// clip paths) is not carried.
-const CARRIED: [&str; 26] = [
+pub(super) const CARRIED: [&str; 26] = [
     "fill-opacity",
     "fill-rule",
     "stroke-width",

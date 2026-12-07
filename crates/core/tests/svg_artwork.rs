@@ -485,3 +485,188 @@ fn kept_elements_are_sanitised() {
         }
     )));
 }
+
+/// A library is a file people edit and share: loading one refuses artwork the
+/// SVG reader would never write, and names the part.
+#[test]
+fn crafted_library_artwork_is_refused_on_load() {
+    let library = import(&Options::default());
+    let json = serde_json::to_value(&library).unwrap();
+    let id = library.parts[0].id.clone();
+    let xlink = "xmlns:xlink=\"http://www.w3.org/1999/xlink\"";
+    let crafted = [
+        ("<script>alert(1)</script>", "<script>"),
+        ("<path d=\"M 0 0 L 1 1\" onload=\"alert(1)\"/>", "onload"),
+        (
+            "<path d=\"M 0 0 L 1 1\"/></g><script>alert(1)</script><g>",
+            "well-formed",
+        ),
+        (
+            &format!(
+                "<image {xlink} x=\"0\" y=\"0\" width=\"1\" height=\"1\" xlink:href=\"https://example.invalid/a.png\"/>"
+            ),
+            "attribute href on <image>",
+        ),
+        (
+            &format!(
+                "<image {xlink} x=\"0\" y=\"0\" width=\"1\" height=\"1\" xlink:href=\"data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=\"/>"
+            ),
+            "attribute href on <image>",
+        ),
+        (
+            "<foreignObject><div xmlns=\"http://www.w3.org/1999/xhtml\">x</div></foreignObject>",
+            "<foreignObject>",
+        ),
+        (
+            "<text x=\"1\" y=\"1\"><a href=\"javascript:alert(1)\">x</a></text>",
+            "cannot hold <a>",
+        ),
+        (
+            "<path d=\"M 0 0 L 1 1\" fill=\"url(https://example.invalid/p.svg#p)\"/>",
+            "fill",
+        ),
+        ("<path d=\"M 0 0 L 1 1\" style=\"fill:red\"/>", "style"),
+        (
+            "<path d=\"M 0 0 L 1 1\"/><path d=\"M 1 1 L 2 2\"/>",
+            "exactly one",
+        ),
+        ("<!-- note --><path d=\"M 0 0 L 1 1\"/>", "exactly one"),
+        (
+            "<path d=\"M 0 0 L 1 1\"><set attributeName=\"d\"/></path>",
+            "cannot hold",
+        ),
+        ("<path d=\"javascript:alert(1)\"/>", "attribute d"),
+        (
+            "<path xmlns=\"http://example.invalid/ns\" d=\"M 0 0 L 1 1\"/>",
+            "<path>",
+        ),
+    ];
+    for (svg, reason) in crafted {
+        let mut bad = json.clone();
+        bad["parts"][0]["artwork"]["elements"][0]["svg"] = svg.into();
+        let error = serde_json::from_value::<Library>(bad)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(&format!("part {id:?}")), "{svg}: {error}");
+        assert!(error.contains("artwork element 1"), "{svg}: {error}");
+        assert!(error.contains(reason), "{svg}: {error}");
+    }
+    for (color, reason) in [
+        ("red\"/><script>alert(1)</script>", "contour colour 1"),
+        ("#00ff0", "contour colour 1"),
+    ] {
+        let mut bad = json.clone();
+        bad["parts"][0]["artwork"]["contour_colors"][0] = color.into();
+        let error = serde_json::from_value::<Library>(bad)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains(&format!("part {id:?}")) && error.contains(reason),
+            "{error}"
+        );
+    }
+    // Text that only looks like markup is text, and is written escaped.
+    let mut text = json.clone();
+    text["parts"][0]["artwork"]["elements"][0]["svg"] =
+        "<text x=\"1\" y=\"1\" fill=\"#0000FF\">&lt;/g&gt;&lt;script&gt;alert(1)&lt;/script&gt;</text>".into();
+    text["parts"][0]["artwork"]["contour_colors"][0] = "#00FF00".into();
+    let text: Library = serde_json::from_value(text).unwrap();
+    let artwork = text.parts[0].artwork.as_ref().unwrap();
+    assert_eq!(artwork.contour_colors[0], "#00ff00");
+    let (request, layout) = job(&text);
+    let svg = text
+        .export_sheet(&request, &layout, "sheet-0", "svg", None)
+        .unwrap();
+    assert!(!svg.contains("<script") && !svg.contains("</g><"), "{svg}");
+    assert!(svg.contains("&lt;/g&gt;&lt;script&gt;alert(1)&lt;/script&gt;</text>"));
+    roxmltree::Document::parse(&svg).unwrap();
+}
+
+/// Artwork built in code skips the library load; the export checks it again
+/// and refuses it, naming the part, rather than writing it out.
+#[test]
+fn exports_refuse_unsafe_artwork_built_in_code() {
+    let mut library = import(&Options::default());
+    let (request, layout) = job(&library);
+    let id = library.parts[0].id.clone();
+    for (svg, transform, color) in [
+        (
+            "<path d=\"M 0 0 L 1 1\"/></g><script>alert(1)</script><g>",
+            0.0,
+            "#00ff00",
+        ),
+        ("<path d=\"M 0 0 L 1 1\"/>", f64::NAN, "#00ff00"),
+        (
+            "<path d=\"M 0 0 L 1 1\"/>",
+            0.0,
+            "\"/><script>alert(1)</script>",
+        ),
+    ] {
+        let artwork = library.parts[0].artwork.as_mut().unwrap();
+        artwork.elements[0].svg = svg.into();
+        artwork.elements[0].transform[4] = transform;
+        artwork.contour_colors[0] = color.into();
+        let error = library
+            .export_sheet(&request, &layout, "sheet-0", "svg", None)
+            .unwrap_err();
+        let error = format!("{error:#}");
+        assert!(error.contains(&format!("part {id:?}")), "{error}");
+    }
+}
+
+/// Imported artwork is already in the form a library load writes, so saving
+/// and loading a library changes nothing.
+#[test]
+fn imported_artwork_is_already_checked() {
+    let library = import(&Options::default());
+    let artwork = library.parts[0].artwork.as_ref().unwrap();
+    assert_eq!(&artwork.checked().unwrap(), artwork);
+    let json = serde_json::to_string(&library).unwrap();
+    let reread: Library = serde_json::from_str(&json).unwrap();
+    let reread = reread.parts[0].artwork.as_ref().unwrap();
+    assert_eq!(reread.contour_colors, artwork.contour_colors);
+    let svg = |a: &nestbolt_core::import::PartArtwork| -> Vec<String> {
+        a.elements.iter().map(|e| e.svg.clone()).collect()
+    };
+    assert_eq!(svg(reread), svg(artwork));
+}
+
+/// An open path that almost returns to its start, within the Close gaps
+/// limit, is an unfinished cut: it still fails the import even on a part,
+/// rather than silently becoming artwork. A short score tick stays artwork.
+#[test]
+fn nearly_closed_cuts_on_a_part_still_fail() {
+    let drawing = |inner: &str| {
+        format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
+            <rect x="10" y="10" width="80" height="80" fill="none" stroke="#000000"/>
+            {inner}
+        </svg>"##
+        )
+    };
+    let nearly_closed =
+        drawing(r##"<path d="M 30 50 A 20 20 0 1 1 30 50.01" fill="none" stroke="#000000"/>"##);
+    let error = Library::import(&[("cut.svg".into(), nearly_closed)], &Options::default())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("1 selected contour(s) remain open") && error.contains("enable Close gaps"),
+        "{error}"
+    );
+    let closed = Library::import(
+        &[(
+            "cut.svg".into(),
+            drawing(r##"<path d="M 30 50 A 20 20 0 1 1 30 50.01" fill="none" stroke="#000000"/>"##),
+        )],
+        &Options {
+            close_gaps_mm: Some(0.02),
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(closed.parts[0].hole_count(), 1);
+    let tick = drawing(r##"<path d="M 50 50 L 50.5 50" fill="none" stroke="#000000"/>"##);
+    let library = Library::import(&[("tick.svg".into(), tick)], &Options::default()).unwrap();
+    assert_eq!(library.parts.len(), 1);
+    assert_eq!(library.parts[0].artwork.as_ref().unwrap().elements.len(), 1);
+}

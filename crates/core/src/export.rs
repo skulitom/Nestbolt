@@ -349,14 +349,26 @@ pub fn svg_with_review_paths(
         r##"<g id="CUT" fill="none" stroke="#{:06x}" stroke-width="0.1">"##,
         Layer::Cut.rgb(),
     )?;
-    // Placements whose part kept SVG artwork, in layout order.
+    // Placements whose part kept SVG artwork, in layout order. Artwork is
+    // checked once per part and written from its checked form, whoever built
+    // the outline.
     let mut groups = vec![];
+    let mut checked: HashMap<&str, crate::import::PartArtwork> = HashMap::new();
     let placements = layout.placements.iter().filter(|p| p.sheet_id == sheet_id);
     for ((id, contours), placement) in parts.into_iter().zip(placements) {
         let artwork = curves
             .get(&placement.part_id)
             .and_then(|o| o.artwork.as_ref());
         if let Some(artwork) = artwork {
+            if !checked.contains_key(placement.part_id.as_str()) {
+                let artwork = artwork.checked().map_err(|why| {
+                    anyhow::anyhow!(
+                        "part {:?}: unsafe or invalid SVG artwork: {why}",
+                        placement.part_id
+                    )
+                })?;
+                checked.insert(&placement.part_id, artwork);
+            }
             let a = Affine::placement(&placement.transform)
                 .then(Affine::scale(job.units.to_mm()))
                 .then(flip);
@@ -365,7 +377,7 @@ pub fn svg_with_review_paths(
             let on_cut = review.outlines_on_cut
                 || review.starts.contains_key(&id)
                 || review.original_cuts.contains_key(&id);
-            groups.push((id.clone(), a, outline, artwork, !on_cut));
+            groups.push((id.clone(), a, outline, placement.part_id.as_str(), !on_cut));
             if !on_cut {
                 continue;
             }
@@ -389,8 +401,8 @@ pub fn svg_with_review_paths(
         )?;
     }
     out.push_str("</g>\n");
-    for (id, a, outline, artwork, contours) in groups {
-        write_part_group(&mut out, &id, &a, outline, artwork, contours)?;
+    for (id, a, outline, part_id, contours) in groups {
+        write_part_group(&mut out, &id, &a, outline, &checked[part_id], contours)?;
     }
     for (layer, paths) in [
         (Layer::Common, &review.common),

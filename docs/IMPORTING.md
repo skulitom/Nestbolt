@@ -28,8 +28,9 @@ endpoints, endpoint gap and a suggested repair tolerance when it is within the
 contour remains open, the UI, CLI and MCP reject the import without producing a
 partial library. Exclude score/construction layers or repair the cut outlines
 and import again. In an SVG, an open path lying on a part is not an error: it
-is [artwork that moves with the part](#svg-scores-engraves-and-text-move-with-their-part). Low-level geometry inspection still returns the open-contour
-report. In the browser, a failed re-import removes those files' earlier parts
+is [artwork that moves with the part](#svg-scores-engraves-and-text-move-with-their-part),
+unless it nearly closes. Low-level geometry inspection still returns the
+open-contour report. In the browser, a failed re-import removes those files' earlier parts
 and clears the previous layout; unrelated files stay available.
 
 Libraries and CLI/MCP responses include an `imports` entry per file:
@@ -239,7 +240,11 @@ without the font; keep text inside the outline. When parts overlap, an
 element goes to the smallest part holding it.
 
 An open path of a selected colour that lies on no part, or crosses a part's
-outline, still fails the import with the open-path report above. Elements of
+outline, still fails the import with the open-path report above. So does one
+on a part that nearly closes, with an end gap within the 1 mm Close gaps limit
+and a length more than twice that gap: it is an unfinished cut, and the report
+suggests the Close gaps value that closes it. A short straight score mark is
+still artwork. Elements of
 other colours, text and images lying on no part are left out of exports, as
 before; the `artwork` entry counts them. Hidden elements, elements on bend,
 extent or construction layers, and linked images are never kept.
@@ -271,9 +276,24 @@ Each library part stores this as an optional `artwork` field (see
 
 Kept elements are sanitised. Scripts, event handlers (`onclick` and the like),
 `<a>` links, `foreignObject` and any `href` other than an embedded raster
-image are dropped; a `<use>` instance is kept as the element it shows. Property values that refer to another
-resource, such as `url(...)` gradients, filters, masks, clip paths and
-markers, are not carried; gradient or pattern paint becomes black.
+image are dropped; a `<use>` instance is kept as the element it shows.
+Property values that refer to another resource, such as `url(...)`
+gradients, filters, masks, clip paths and markers, are not carried; gradient
+or pattern paint becomes black.
+
+A library is a file that can be edited by hand or received from someone else,
+so loading one (CLI `--library`, the MCP tools, the browser build) checks
+every part's artwork again. Each `svg` must be exactly one `<path>`, `<text>`
+(with only text and `<tspan>` children) or `<image>` element, with only the
+attributes the reader writes: presentation properties with safe values, path
+data, text positions, `xml:space="preserve"`, and an image's rectangle,
+`preserveAspectRatio` and an embedded raster `xlink:href`. Each contour colour
+must be `#rrggbb` and each transform finite. Anything else refuses the whole
+library with an error naming the part and the element, for example
+`part "glowforge-1": unsafe or invalid SVG artwork: artwork element 1:
+attribute "onload" is not allowed on <path>`. Accepted elements are written
+again from their parsed tree, and SVG exports check artwork built in code the
+same way, so an export never writes stored markup as it was given.
 
 Parts whose contours are all black and which hold no artwork store no `artwork`
 field, and DXF and LightBurn parts never do. Libraries written before this

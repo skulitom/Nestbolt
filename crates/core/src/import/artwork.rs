@@ -19,7 +19,12 @@ use super::{
 use crate::curves::{Contour, bounds, contains};
 
 /// SVG artwork kept with one imported part, in the part's frame (mm, Y up).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+///
+/// A library can be edited by hand or come from someone else, so loading one
+/// checks its artwork again: each element must be one `path`, `text` (with
+/// `tspan` children) or embedded raster `image` carrying only the attributes
+/// and values the SVG reader writes. Anything else refuses the library.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PartArtwork {
     /// Colour of the outer contour, then of each hole in order, taken from the
@@ -38,7 +43,7 @@ pub struct PartArtwork {
 /// property the element inherited is resolved onto it. Scripts, event
 /// handlers, links, external references, `foreignObject` and `url(...)`
 /// paint are never kept.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ArtworkElement {
     pub svg: String,
@@ -52,6 +57,232 @@ impl PartArtwork {
     pub fn is_plain(&self) -> bool {
         self.elements.is_empty() && self.contour_colors.iter().all(|c| c == "#000000")
     }
+
+    /// The artwork checked as a loaded library's is, with each element
+    /// written again from its parsed tree.
+    pub fn checked(&self) -> Result<Self, String> {
+        StoredArtwork {
+            contour_colors: self.contour_colors.clone(),
+            elements: self
+                .elements
+                .iter()
+                .map(|e| StoredElement {
+                    svg: e.svg.clone(),
+                    transform: e.transform,
+                })
+                .collect(),
+        }
+        .check()
+    }
+}
+
+/// Artwork as stored in a library, before it is checked.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StoredArtwork {
+    contour_colors: Vec<String>,
+    #[serde(default)]
+    elements: Vec<StoredElement>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredElement {
+    svg: String,
+    transform: [f64; 6],
+}
+
+impl StoredArtwork {
+    pub(crate) fn check(self) -> Result<PartArtwork, String> {
+        let contour_colors = self
+            .contour_colors
+            .into_iter()
+            .enumerate()
+            .map(|(i, c)| {
+                let lower = c.to_ascii_lowercase();
+                if is_hex(&lower) {
+                    Ok(lower)
+                } else {
+                    Err(format!(
+                        "contour colour {} is {}, not #rrggbb",
+                        i + 1,
+                        quoted(&c)
+                    ))
+                }
+            })
+            .collect::<Result<_, _>>()?;
+        let elements = self
+            .elements
+            .into_iter()
+            .enumerate()
+            .map(|(i, e)| {
+                if !e.transform.iter().all(|v| v.is_finite()) {
+                    return Err(format!(
+                        "artwork element {}: its transform is not finite",
+                        i + 1
+                    ));
+                }
+                let svg =
+                    clean(&e.svg).map_err(|why| format!("artwork element {}: {why}", i + 1))?;
+                Ok(ArtworkElement {
+                    svg,
+                    transform: e.transform,
+                })
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(PartArtwork {
+            contour_colors,
+            elements,
+        })
+    }
+}
+
+impl<'de> Deserialize<'de> for PartArtwork {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        StoredArtwork::deserialize(deserializer)?
+            .check()
+            .map_err(serde::de::Error::custom)
+    }
+}
+
+/// A short, quoted copy of untrusted text for an error message.
+fn quoted(s: &str) -> String {
+    let short: String = s.chars().take(40).collect();
+    let more = if short.len() < s.len() { "..." } else { "" };
+    format!("{:?}{more}", short)
+}
+
+const PAINT: [&str; 4] = ["fill", "stroke", "color", "opacity"];
+const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
+
+/// One stored artwork element, accepted only if it is a single `path`, `text`
+/// or `image` element with the attributes and values the SVG reader writes,
+/// and written again from its parsed tree. A stored string can never carry
+/// scripts, event handlers, links to other resources, other elements, or
+/// markup that closes the export's group.
+pub(crate) fn clean(svg: &str) -> Result<String, String> {
+    let wrapped = format!("<svg xmlns=\"{SVG_NS}\" xmlns:xlink=\"{XLINK_NS}\">{svg}</svg>");
+    let doc = roxmltree::Document::parse(&wrapped)
+        .map_err(|e| format!("not one well-formed SVG element ({e})"))?;
+    let mut children = doc.root_element().children();
+    let (Some(node), None) = (children.next(), children.next()) else {
+        return Err("must hold exactly one SVG element".into());
+    };
+    if !node.is_element()
+        || node.tag_name().namespace() != Some(SVG_NS)
+        || !["path", "text", "image"].contains(&node.tag_name().name())
+    {
+        return Err(format!(
+            "{} is not artwork the SVG reader keeps (path, text or image)",
+            describe(node)
+        ));
+    }
+    let mut out = String::new();
+    write_clean(node, &mut out)?;
+    Ok(out)
+}
+
+fn describe(node: Node) -> String {
+    if node.is_element() {
+        format!("<{}>", node.tag_name().name())
+    } else if node.is_text() {
+        "text outside an element".into()
+    } else {
+        "a comment or processing instruction".into()
+    }
+}
+
+fn write_clean(node: Node, out: &mut String) -> Result<(), String> {
+    let name = node.tag_name().name();
+    out.push('<');
+    out.push_str(name);
+    if name == "image" {
+        out.push_str(&format!(" xmlns:xlink=\"{XLINK_NS}\""));
+    }
+    for attr in node.attributes() {
+        let (key, value) = (attr.name(), attr.value());
+        let number = |positive: bool| {
+            value
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .filter(|v| v.is_finite() && (!positive || *v > 0.0))
+                .map(|_| value.trim())
+        };
+        let written = match (attr.namespace(), name, key) {
+            (None, _, k) if PAINT.contains(&k) || super::svg_style::CARRIED.contains(&k) => {
+                safe_value(value).map(|v| (k, v))
+            }
+            (None, "path", "d") => {
+                let mut segments = svgtypes::PathParser::from(value).peekable();
+                (segments.peek().is_some() && segments.all(|s| s.is_ok())).then_some(("d", value))
+            }
+            (None, "text" | "tspan", k) if TEXT_POSITION.contains(&k) => {
+                safe_value(value).map(|v| (k, v))
+            }
+            (Some(XML_NS), "text" | "tspan", "space") => {
+                (value == "preserve").then_some(("xml:space", value))
+            }
+            (None, "image", "x" | "y") => number(false).map(|v| (key, v)),
+            (None, "image", "width" | "height") => number(true).map(|v| (key, v)),
+            (None, "image", "preserveAspectRatio") => value
+                .parse::<svgtypes::AspectRatio>()
+                .is_ok()
+                .then_some((key, value.trim())),
+            (Some(XLINK_NS), "image", "href") => {
+                raster_href(value).then(|| ("xlink:href", value.trim()))
+            }
+            _ => {
+                return Err(format!(
+                    "attribute {} is not allowed on <{name}>",
+                    quoted(key)
+                ));
+            }
+        };
+        let Some((key, value)) = written else {
+            return Err(format!(
+                "attribute {key} on <{name}> has a value the SVG reader would not write: {}",
+                quoted(value)
+            ));
+        };
+        out.push_str(&format!(" {key}=\"{}\"", escape(value)));
+    }
+    let mut children = node.children().peekable();
+    if children.peek().is_none() {
+        out.push_str("/>");
+        return Ok(());
+    }
+    out.push('>');
+    for child in children {
+        if child.is_text() && name != "path" && name != "image" {
+            out.push_str(&escape(child.text().unwrap_or("")));
+        } else if child.is_element()
+            && child.tag_name().namespace() == Some(SVG_NS)
+            && child.tag_name().name() == "tspan"
+            && name != "path"
+            && name != "image"
+        {
+            write_clean(child, out)?;
+        } else {
+            return Err(format!("<{name}> cannot hold {}", describe(child)));
+        }
+    }
+    out.push_str(&format!("</{name}>"));
+    Ok(())
+}
+
+/// An embedded raster image: `data:image/...` of a common raster type, with
+/// only the characters of base64 or percent-encoded data.
+fn raster_href(href: &str) -> bool {
+    let href = href.trim();
+    let lower = href.to_ascii_lowercase();
+    let raster = ["png", "jpeg", "jpg", "gif", "webp", "bmp"]
+        .iter()
+        .any(|kind| lower.starts_with(&format!("data:image/{kind}")));
+    raster
+        && href.chars().all(|c| {
+            c.is_ascii_alphanumeric() || "+/=;,:-._%".contains(c) || c.is_ascii_whitespace()
+        })
 }
 
 pub(crate) fn escape(s: &str) -> String {
@@ -143,10 +374,12 @@ impl Item {
         item
     }
 
+    /// The element as a library stores it: written again by `clean`, so a
+    /// saved library loads back unchanged.
     fn element(&self, svg: String) -> Option<ArtworkElement> {
         let a = self.transform?;
         Some(ArtworkElement {
-            svg,
+            svg: clean(&svg).ok()?,
             transform: [a.m[0][0], a.m[1][0], a.m[0][1], a.m[1][1], a.t[0], a.t[1]],
         })
     }
@@ -280,14 +513,7 @@ fn image(node: Node, style: &Style, page: &Page) -> Option<(String, [f64; 4])> {
         .attribute((XLINK_NS, "href"))
         .or(node.attribute("href"))?
         .trim();
-    let lower = href.to_ascii_lowercase();
-    let raster = ["png", "jpeg", "jpg", "gif", "webp", "bmp"]
-        .iter()
-        .any(|kind| lower.starts_with(&format!("data:image/{kind}")));
-    let plain = href
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || "+/=;,:-._%".contains(c) || c.is_ascii_whitespace());
-    if !raster || !plain {
+    if !raster_href(href) {
         return None;
     }
     let length = |name| page.length(node, name).ok().flatten();

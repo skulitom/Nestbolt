@@ -43,7 +43,9 @@ SVG exports from `nest` and `export_layout` keep each SVG part's outline and
 hole colours. Score lines, engraved fills, text and embedded images lying on a
 part move with every placement in one group per copy. Open SVG paths lying on a
 part import as this artwork rather than failing; other open paths still fail
-the import. DXF exports keep one black CUT layer. See
+the import. DXF exports keep one black CUT layer. A library passed to any
+tool has its artwork checked on load; an element the SVG reader would not
+write refuses the library with an error naming the part. See
 [SVG artwork](IMPORTING.md#svg-scores-engraves-and-text-move-with-their-part).
 
 The library, request and `report.json` formats are JSON Schemas in
