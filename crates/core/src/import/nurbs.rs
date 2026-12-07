@@ -11,7 +11,7 @@ use std::f64::consts::TAU;
 
 use anyhow::{Context, Result, bail, ensure};
 
-use crate::curves::{Point, Segment};
+use crate::curves::{Affine, Point, Segment};
 
 /// Control points of consecutive Bézier spans of a clamped or unclamped
 /// B-spline over its domain `[knots[degree], knots[n]]`. Span `i` holds the
@@ -104,17 +104,27 @@ pub(super) fn rational_bspline(
         controls.iter().flatten().all(|c| c.is_finite()),
         "spline control points must be finite"
     );
+    // Work in a frame centred on the control points, so a spline far from the
+    // drawing origin is converted to the same accuracy as one near it; the
+    // segments are translated back at the end.
+    let (lo, hi) = controls.iter().fold(
+        ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]),
+        |(lo, hi), p| {
+            (
+                [lo[0].min(p[0]), lo[1].min(p[1])],
+                [hi[0].max(p[0]), hi[1].max(p[1])],
+            )
+        },
+    );
+    let origin = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
     let homogeneous: Vec<[f64; 3]> = controls
         .iter()
         .zip(weights)
-        .map(|(p, &w)| [w * p[0], w * p[1], w])
+        .map(|(p, &w)| [w * (p[0] - origin[0]), w * (p[1] - origin[1]), w])
         .collect();
     let points = bezier_points(degree, knots, &homogeneous)?;
-    // Coordinates far from the origin limit how closely a curve can be checked.
-    let size = controls
-        .iter()
-        .flatten()
-        .fold(0.0_f64, |m, c| m.max(c.abs()));
+    // The spline's own extent limits how closely a curve can be checked.
+    let size = (hi[0] - lo[0]).max(hi[1] - lo[1]);
     let tolerance = tolerance.max(size * 1e-12);
     let mut segments = vec![];
     let mut approximated = false;
@@ -126,7 +136,12 @@ pub(super) fn rational_bspline(
             "rational spline needs too many segments"
         );
     }
-    Ok((cartesian(points[0]), segments, approximated))
+    let back = Affine {
+        m: Affine::IDENTITY.m,
+        t: origin,
+    };
+    let segments = segments.iter().map(|s| s.transformed(&back)).collect();
+    Ok((back.apply(cartesian(points[0])), segments, approximated))
 }
 
 fn cartesian(h: [f64; 3]) -> Point {
@@ -339,4 +354,43 @@ fn approximate(
     let m = (a + b) / 2.0;
     approximate(h, a, m, tolerance, depth + 1, out)?;
     approximate(h, m, b, tolerance, depth + 1, out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn points(segment: &Segment) -> Vec<Point> {
+        match segment {
+            Segment::Line { to } => vec![*to],
+            Segment::Quad { control, to } => vec![*control, *to],
+            Segment::Cubic { controls, to } => vec![controls[0], controls[1], *to],
+            Segment::Arc { center, .. } => vec![*center],
+        }
+    }
+
+    #[test]
+    fn a_spline_far_from_the_origin_keeps_the_requested_bound() {
+        // A hyperbolic span is approximated; far from the drawing origin it
+        // must be split exactly as near it, not to a looser bound.
+        let (knots, weights) = ([0.0, 0.0, 0.0, 1.0, 1.0, 1.0], [1.0, 3.0, 1.0]);
+        let near = [[0.0, 0.0], [5.0, 8.0], [10.0, 0.0]];
+        let offset = 1e9;
+        let far = near.map(|p| [p[0] + offset, p[1] + offset]);
+        let (start, here, approximated) =
+            rational_bspline(2, &knots, &near, &weights, 5e-5).unwrap();
+        let (far_start, there, far_approximated) =
+            rational_bspline(2, &knots, &far, &weights, 5e-5).unwrap();
+        assert!(approximated && far_approximated);
+        assert_eq!(here.len(), there.len());
+        let close = |a: Point, b: Point| {
+            (a[0] + offset - b[0]).abs() < 1e-5 && (a[1] + offset - b[1]).abs() < 1e-5
+        };
+        assert!(close(start, far_start));
+        for (a, b) in here.iter().zip(&there) {
+            for (p, q) in points(a).into_iter().zip(points(b)) {
+                assert!(close(p, q), "{p:?} {q:?}");
+            }
+        }
+    }
 }
