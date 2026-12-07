@@ -39,6 +39,22 @@ Fill can validly place nothing, including when defects cover all usable stock;
 that has zero quality score. Diagnostics retain a total count and at most 128
 messages, bounding report memory on heavily overlapping layouts.
 
+Each violation has a `code`, an English `message` and, when it concerns
+particular placements, `placements`: zero-based indexes into the layout's
+`placements`, in the order the message names them. Read the indexes from this
+field rather than from the message text, which may be reworded.
+
+| Codes | `placements` |
+| --- | --- |
+| `overlap`, `clearance` | the two placements, as in `placements 2/3: …` (lower index first) |
+| `part_id`, `copy`, `mirror`, `rotation`, `transform`, `containment`, `edge_clearance`, `total_overlap` | the one placement, as in `placement 2: …` |
+| `sheet_id` | the placement when it names an unknown sheet; empty for a duplicate or empty sheet ID |
+| `units`, `stock_id`, `stock_limit`, `quantity`, `empty_sheet` | empty |
+
+An empty list is left out of the JSON, so a violation of the whole job or layout
+still has only `code` and `message`. In Rust, `job::Violation` is
+`#[non_exhaustive]`; build one with `Violation::new` or `Violation::at`.
+
 The example places an insert inside a frame's hole, alongside two brackets.
 It is a hand-authored validity fixture, not a solver-quality result. The
 [internal schemas](../schemas/README.md) are generated from the actual Rust types.
