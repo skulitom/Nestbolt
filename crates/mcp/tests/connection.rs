@@ -38,6 +38,17 @@ async fn standalone_lightburn_open_lines_nest_and_export_over_stdio() {
         assert_eq!(nested["validation"]["metrics"]["placed_parts"], 4);
         let checked = call("validate_layout", json!({"library_path":library,"request":request,"layout_path":"nested/layout.json"})).await.unwrap().structured_content.unwrap();
         assert_eq!(checked["valid"], true);
+        // Issue #61: put placement 1 on top of placement 0, as a second copy of it.
+        let mut stacked: Value = serde_json::from_slice(&std::fs::read(workspace.join("nested/layout.json")).unwrap()).unwrap();
+        stacked["placements"][1] = stacked["placements"][0].clone();
+        std::fs::write(workspace.join("stacked.json"), serde_json::to_vec(&stacked).unwrap()).unwrap();
+        let invalid = call("validate_layout", json!({"library_path":library,"request":request,"layout_path":"stacked.json"})).await.unwrap().structured_content.unwrap();
+        assert_eq!(invalid["valid"], false);
+        let violations = invalid["violations"].as_array().unwrap();
+        let named = |code: &str| violations.iter().filter(|v| v["code"] == code).map(|v| v.get("placements").cloned()).collect::<Vec<_>>();
+        assert_eq!(named("copy"), [Some(json!([1]))]);
+        assert_eq!(named("overlap"), [Some(json!([0, 1]))]);
+        assert!(!named("quantity").is_empty() && named("quantity").iter().all(Option::is_none), "{violations:?}");
         let exported = call("export_layout", json!({"library_path":library,"request":request,"layout_path":"nested/layout.json","out_dir":"exported","format":"lbrn2"})).await.unwrap().structured_content.unwrap();
         let mut paths = 0;
         for file in exported["files"].as_array().unwrap() {

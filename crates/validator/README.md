@@ -26,7 +26,8 @@ jobs (`1e-6` mm), or `1e-6` coordinate units for unitless ones.
 
 A valid layout gets metrics: sheets used, material area, utilisation and the
 trailing offcut on the last sheet. An invalid layout gets a list of violations
-and no score.
+and no score. Each violation has a `code`, a `message` and, when it concerns
+particular parts, `placements`: their indexes into `Layout::placements`.
 
 ## Example
 

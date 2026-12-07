@@ -225,7 +225,7 @@ impl Nestbolt {
         json!({
             "valid": report.valid,
             "violation_count": report.violation_count,
-            "violations": report.violations.iter().take(20).map(|v| json!({"code": v.code, "message": v.message})).collect::<Vec<_>>(),
+            "violations": report.violations.iter().take(20).collect::<Vec<_>>(),
             "metrics": report.metrics,
         })
     }

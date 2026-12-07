@@ -101,10 +101,41 @@ pub struct Placement {
     pub transform: RigidTransform,
 }
 
+/// One failed check: a stable `code`, an English `message` and the
+/// placements it concerns.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
+#[non_exhaustive]
 pub struct Violation {
     pub code: &'static str,
     pub message: String,
+    /// Indexes into `Layout::placements` that the violation is about, in the
+    /// order the message names them. Empty, and omitted from JSON, for a
+    /// violation of the whole job or layout, such as `units` or `quantity`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub placements: Vec<usize>,
+}
+
+/// `Violation` is `#[non_exhaustive]`, so code outside this crate builds one
+/// with these constructors; later fields can then be added compatibly.
+impl Violation {
+    /// A violation of the whole job or layout, naming no placement.
+    pub fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self::at(code, Vec::new(), message)
+    }
+
+    /// A violation about the given placements, in the order the message
+    /// names them.
+    pub fn at(
+        code: &'static str,
+        placements: impl Into<Vec<usize>>,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            placements: placements.into(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, JsonSchema)]
@@ -144,9 +175,17 @@ pub struct Report {
 
 impl Report {
     fn issue(&mut self, code: &'static str, message: String) {
+        self.push(Violation::new(code, message));
+    }
+
+    fn issue_at(&mut self, code: &'static str, placements: &[usize], message: String) {
+        self.push(Violation::at(code, placements, message));
+    }
+
+    fn push(&mut self, violation: Violation) {
         self.violation_count += 1;
         if self.violations.len() < 128 {
-            self.violations.push(Violation { code, message });
+            self.violations.push(violation);
         }
     }
 }
@@ -397,15 +436,17 @@ pub fn validate(job: &Job, layout: &Layout) -> Result<Report> {
     let mut placed_priority = 0.0;
     for (index, p) in layout.placements.iter().enumerate() {
         let Some(part) = parts.get(p.part_id.as_str()) else {
-            report.issue(
+            report.issue_at(
                 "part_id",
+                &[index],
                 format!("placement {index}: unknown part {}", p.part_id),
             );
             continue;
         };
         if p.copy_index >= part.quantity || !copies.insert((p.part_id.as_str(), p.copy_index)) {
-            report.issue(
+            report.issue_at(
                 "copy",
+                &[index],
                 format!(
                     "placement {index}: invalid or duplicate copy {} of {}",
                     p.copy_index, p.part_id
@@ -413,8 +454,9 @@ pub fn validate(job: &Job, layout: &Layout) -> Result<Report> {
             );
         }
         let Some(sheet) = sheets.get(p.sheet_id.as_str()) else {
-            report.issue(
+            report.issue_at(
                 "sheet_id",
+                &[index],
                 format!("placement {index}: unknown sheet {}", p.sheet_id),
             );
             continue;
@@ -424,21 +466,27 @@ pub fn validate(job: &Job, layout: &Layout) -> Result<Report> {
         };
         occupied.insert(p.sheet_id.as_str());
         if p.transform.mirrored && !part.allow_mirror {
-            report.issue(
+            report.issue_at(
                 "mirror",
+                &[index],
                 format!("placement {index}: mirroring is prohibited"),
             );
         }
         if !rotation_allowed(&part.rotations, p.transform.rotation_radians) {
-            report.issue(
+            report.issue_at(
                 "rotation",
+                &[index],
                 format!("placement {index}: rotation is not allowed"),
             );
         }
         let shape = match Footprint::from_polygons(&part.geometry, job.units, p.transform) {
             Ok(shape) => shape,
             Err(error) => {
-                report.issue("transform", format!("placement {index}: {error:#}"));
+                report.issue_at(
+                    "transform",
+                    &[index],
+                    format!("placement {index}: {error:#}"),
+                );
                 continue;
             }
         };
@@ -447,8 +495,9 @@ pub fn validate(job: &Job, layout: &Layout) -> Result<Report> {
             report.maximum_outside_ratio =
                 report.maximum_outside_ratio.max(containment.outside_ratio);
             if containment.outside_area > 0.0 {
-                report.issue(
+                report.issue_at(
                     "containment",
+                    &[index],
                     format!(
                         "placement {index}: outside usable sheet (area {})",
                         containment.outside_area
@@ -460,14 +509,16 @@ pub fn validate(job: &Job, layout: &Layout) -> Result<Report> {
                     .inside(usable, job.edge_clearance)?
                     .clearance_violation
             {
-                report.issue(
+                report.issue_at(
                     "edge_clearance",
+                    &[index],
                     format!("placement {index}: edge/defect clearance is too small"),
                 );
             }
         } else {
-            report.issue(
+            report.issue_at(
                 "containment",
+                &[index],
                 format!("placement {index}: sheet has no usable area"),
             );
         }
@@ -550,8 +601,9 @@ pub fn validate(job: &Job, layout: &Layout) -> Result<Report> {
             total_overlap[i] += pair.overlap_area;
             total_overlap[j] += pair.overlap_area;
             if pair.overlap_ratio > 1e-6 {
-                report.issue(
+                report.issue_at(
                     "overlap",
+                    &[*index, *other_index],
                     format!(
                         "placements {index}/{other_index}: overlap ratio {}",
                         pair.overlap_ratio
@@ -559,8 +611,9 @@ pub fn validate(job: &Job, layout: &Layout) -> Result<Report> {
                 );
             }
             if pair.clearance_violation {
-                report.issue(
+                report.issue_at(
                     "clearance",
+                    &[*index, *other_index],
                     format!("placements {index}/{other_index}: insufficient clearance"),
                 );
             }
@@ -570,8 +623,9 @@ pub fn validate(job: &Job, layout: &Layout) -> Result<Report> {
         let ratio = total_overlap[i] / shape.area();
         report.maximum_total_overlap_ratio = report.maximum_total_overlap_ratio.max(ratio);
         if ratio > 1e-6 {
-            report.issue(
+            report.issue_at(
                 "total_overlap",
+                &[*index],
                 format!("placement {index}: cumulative overlap ratio {ratio}"),
             );
         }
