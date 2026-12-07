@@ -1,6 +1,7 @@
+use nestbolt_core::clock::Timing;
 use nestbolt_core::construct::{Options, PreparedJob, Unfit, construct};
 use nestbolt_core::control::Control;
-use nestbolt_core::optimize;
+use nestbolt_core::{optimize, sheets};
 use nestbolt_validator::{
     Polygon, Units,
     job::{Job, Margins, Mode, Part, Rotations, Stock, rectangle, validate},
@@ -646,5 +647,126 @@ fn the_fit_check_keeps_the_edge_spacing_exactly() {
                 );
             }
         }
+    }
+}
+
+/// Issue 62's sheet: 100 x 100 mm with 1 mm margins (98 x 98 mm usable),
+/// 1 mm part spacing and `edge` mm edge spacing, with these parts.
+fn edge_spacing_job(parts: Vec<Part>, edge: f64, mode: Mode) -> Job {
+    let mut sheet = stock("sheet", 100.0, 100.0, None);
+    sheet.margins = Margins {
+        left: 1.0,
+        right: 1.0,
+        bottom: 1.0,
+        top: 1.0,
+    };
+    let mut source = job(parts, vec![sheet]);
+    source.clearance = 1.0;
+    source.edge_clearance = edge;
+    source.mode = mode;
+    source
+}
+
+fn square(side: f64, rotations: Rotations) -> Part {
+    let mut square = part("square", vec![rectangle(0.0, 0.0, side, side)], 1);
+    square.rotations = rotations;
+    square
+}
+
+/// A short repeatable sheet search, as `nestbolt nest --repeatable` runs it.
+fn sheet_search(source: &Job) -> anyhow::Result<sheets::SheetResult> {
+    sheets::optimize(
+        source,
+        sheets::Options {
+            seconds: 1.0,
+            seed: 1,
+            timing: Timing::Work,
+            time_limit: Some(30.0),
+            ..sheets::Options::default()
+        },
+        |_, _| {},
+    )
+}
+
+#[test]
+fn a_part_that_fits_with_the_edge_spacing_is_placed() {
+    // Issue 62: a 97 mm square leaves 0.5 mm on each side of the usable 98 mm,
+    // enough for no edge spacing but not for the 1 mm part spacing. It used to
+    // fail at once in the all-parts mode and be left out in the fill modes.
+    for (edge, side) in [(0.0, 97.0), (0.0, 97.9), (0.2, 97.4)] {
+        for rotations in [Rotations::List { degrees: vec![0.0] }, Rotations::Free] {
+            for mode in [Mode::All, Mode::FillArea, Mode::FillPriority] {
+                let case = format!("{side} mm, edge {edge}, {rotations:?}, {mode:?}");
+                let source = edge_spacing_job(vec![square(side, rotations.clone())], edge, mode);
+                let prepared = PreparedJob::new(&source).unwrap();
+                prepared.ensure_parts_fit(Options::default()).unwrap();
+                let result = prepared.construct(Options::default()).unwrap();
+                // Fill modes are complete without every part; count them.
+                assert_eq!(result.layout.placements.len(), 1, "{case}");
+                let report = validate(&source, &result.layout).unwrap();
+                assert!(report.valid, "{case}: {:?}", report.violations);
+                let search = sheet_search(&source).unwrap();
+                assert_eq!(search.layout.placements.len(), 1, "{case}");
+                assert!(search.validation.valid, "{case}");
+                assert!(validate(&source, &search.layout).unwrap().valid, "{case}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_part_wider_than_the_usable_sheet_is_still_named() {
+    // 98.01 mm does not fit 98 mm even without edge spacing.
+    let source = edge_spacing_job(
+        vec![square(98.01, Rotations::List { degrees: vec![0.0] })],
+        0.0,
+        Mode::All,
+    );
+    let error = PreparedJob::new(&source)
+        .unwrap()
+        .ensure_parts_fit(Options::default())
+        .unwrap_err();
+    assert_eq!(error.downcast_ref::<Unfit>().unwrap().part, "square");
+    let message = sheet_search(&source).unwrap_err().to_string();
+    assert!(
+        message.starts_with("part square does not fit any sheet at its allowed rotations"),
+        "{message}"
+    );
+    assert!(message.contains("more time will not help"), "{message}");
+    // The fill modes leave it out.
+    let mut fill = source.clone();
+    fill.mode = Mode::FillArea;
+    let search = sheet_search(&fill).unwrap();
+    assert!(search.layout.placements.is_empty() && search.validation.valid);
+}
+
+#[test]
+fn two_parts_keep_the_part_spacing_between_them_and_the_edge_spacing_outside() {
+    // Two 48.4 x 90 mm plates side by side take 97.8 mm with the 1 mm part
+    // spacing between them, leaving 0.1 mm at each usable edge: room for no
+    // edge spacing, not for the part spacing. One sheet only.
+    let plate = || {
+        let mut plate = part("plate", vec![rectangle(0.0, 0.0, 48.4, 90.0)], 2);
+        plate.rotations = Rotations::List { degrees: vec![0.0] };
+        plate
+    };
+    for mode in [Mode::All, Mode::FillArea] {
+        let mut source = edge_spacing_job(vec![plate()], 0.0, mode);
+        source.stocks[0].count = Some(1);
+        let prepared = PreparedJob::new(&source).unwrap();
+        prepared.ensure_parts_fit(Options::default()).unwrap();
+        let result = prepared.construct(Options::default()).unwrap();
+        assert_eq!(result.layout.placements.len(), 2, "{mode:?}");
+        assert!(validate(&source, &result.layout).unwrap().valid, "{mode:?}");
+        let search = sheet_search(&source).unwrap();
+        assert_eq!(search.layout.placements.len(), 2, "{mode:?}");
+        assert!(search.validation.valid, "{mode:?}");
+        // Part spacing that the plates cannot keep side by side is refused.
+        source.clearance = 1.3;
+        let result = PreparedJob::new(&source)
+            .unwrap()
+            .construct(Options::default())
+            .unwrap();
+        assert_eq!(result.layout.placements.len(), 1, "{mode:?}");
     }
 }

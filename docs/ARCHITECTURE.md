@@ -44,10 +44,16 @@ Every output refers back to the original part and one rigid transform. Exact
 allowed f64 angles are retained on export instead of round-tripping f32 trig.
 
 Remnant islands share a physical sheet identity and stock count, each with its own
-collision region. Defects and margins are blocking zones. The first pass uses the
-larger of edge and part gaps plus a scale-dependent rounding guard, so it can be
-more restrictive than requested. Apart from parts that fit no stock at any allowed
-angle (below), it does not claim infeasibility after failing to place a part.
+collision region. Defects and margins are blocking zones. The first pass keeps the
+larger of edge and part gaps plus a scale-dependent rounding guard between a part
+and every collision boundary. When the part gap is the larger, a rectangular
+sheet's walls, its margin zones and the search bounds lie outside the sheet's and
+margins' edges by the part gap less the edge gap, so parts keep the edge gap (plus
+the guard) from the usable sheet edges and the part gap from each other. With an
+edge gap at least the part gap nothing moves. Defects and remnant outlines still
+keep the larger gap, so the pass can be more restrictive than requested there.
+Apart from parts that fit no stock at any allowed angle (below), it does not
+claim infeasibility after failing to place a part.
 Search must later recover those lost options and reduce sheet usage.
 
 Free rotation starts from a grid of `free_rotations` angles, the four quarter turns
@@ -66,8 +72,10 @@ A part that fits at no allowed angle cannot be placed by any budget.
 every angle: a fit closer than f32 can tell is left to the search. For all-parts
 jobs the sheet search fails with that message before its warm start, and `nestbolt
 construct` and `nestbolt improve` after their passes, instead of asking for more
-time. Fill modes leave such parts out. The test ignores defects and remnant
-outlines inside a region's bounds, so a part that passes may still not fit.
+time. Fill modes leave such parts out. The test uses the constructor's search
+bounds, so a part needs the edge gap, not the part gap, from the usable sheet
+edges. It ignores defects and remnant outlines inside a region's bounds, so a
+part that passes may still not fit.
 
 Constructor v2 anchors candidates to actual inset sheet/margin bounds, not the
 square quadtree root. It compensates jagua's 0.1-radian inscribed offset joins by
