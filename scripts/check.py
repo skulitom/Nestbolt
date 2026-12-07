@@ -23,6 +23,7 @@ def main():
         ["cargo", "test", "--locked", "-p", "nestbolt-validator", "--example", "stock_adapter"],
         ["cargo", "build", "-p", "nestbolt-wasm", "--target", "wasm32-unknown-unknown", "--locked"],
         ["cargo", "build", "-p", "nestbolt-validator", "--target", "wasm32-unknown-unknown", "--locked"],
+        ["cargo", "package", "-p", "nestbolt-validator", "--locked", "--allow-dirty"],
         [sys.executable, "scripts/notices.py", "--check"],
         ["node", "--test", "mcpb/mcpb.test.mjs"],
         [sys.executable, "scripts/smoke.py", "--verify-only"],

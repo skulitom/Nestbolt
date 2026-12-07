@@ -121,6 +121,70 @@ jobs:
           if-no-files-found: error
           overwrite: true # Workflow artifacts may be refreshed; release assets never are.
 
+  source:
+    name: Source archive
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      DRY_RUN: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.tag == '') }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.tag == '')) && github.sha || format('refs/tags/{0}', inputs.tag || github.ref_name) }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Resolve release version (dry runs use the Cargo version)
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          import { cargoVersion, VERSION } from './mcpb/build.mjs';
+          const version = await cargoVersion();
+          const tag = process.env.DRY_RUN === 'true' ? `v${version}` : process.env.RELEASE_TAG;
+          if (!tag.startsWith('v') || !VERSION.test(tag.slice(1)) || tag !== `v${version}`) throw new Error('Tag must be a valid version and match Cargo.toml, including any prerelease suffix.');
+          appendFileSync(process.env.GITHUB_ENV, `RELEASE_TAG=${tag}\n`);
+          NODE
+      # Everything a from-source build and `cargo test` read, without the
+      # benchmark evidence (several GB): the workspace, its lockfile and Cargo
+      # settings, the examples and the datasets the core tests include.
+      - name: Write the source archive
+        run: |
+          set -euo pipefail
+          name="nestbolt-$RELEASE_TAG-source"
+          mkdir -p target/dist/release
+          git archive --format=tar.gz --prefix="$name/" -o "target/dist/release/$name.tar.gz" HEAD -- \
+            Cargo.toml Cargo.lock .cargo rust-toolchain.toml crates examples benchmarks/datasets/B \
+            LICENSE THIRD_PARTY_NOTICES README.md llms.txt
+          size=$(stat -c %s "target/dist/release/$name.tar.gz")
+          echo "$name.tar.gz: $size bytes"
+          if (( size > 20 * 1024 * 1024 )); then echo "::error::Source archive is unexpectedly large ($size bytes)"; exit 1; fi
+          echo "SOURCE_NAME=$name" >> "$GITHUB_ENV"
+      - name: Build and compile every test from the extracted archive alone
+        run: |
+          set -euo pipefail
+          tar -xzf "target/dist/release/$SOURCE_NAME.tar.gz" -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/$SOURCE_NAME"
+          rustup toolchain install 1.98.1 --profile minimal
+          cargo +1.98.1 build --release --locked -p nestbolt-cli -p nestbolt-mcp
+          cargo +1.98.1 test --workspace --locked --no-run
+          ./target/release/nestbolt --version
+          ./target/release/nestbolt validate --job examples/validation-job.json --layout examples/validation-layout.json > /dev/null
+      - name: Upload source archive (including dry runs)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nestbolt-build-source
+          path: target/dist/release/*
+          if-no-files-found: error
+          overwrite: true
+
   registry-entry:
     name: Validate registry entry
     needs: build
@@ -145,7 +209,7 @@ jobs:
 
   release:
     if: github.repository == 'skulitom/Nestbolt' && ((github.event_name == 'workflow_dispatch' && inputs.tag != '') || (github.event_name == 'push' && github.ref_type == 'tag'))
-    needs: [build, registry-entry]
+    needs: [build, source, registry-entry]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

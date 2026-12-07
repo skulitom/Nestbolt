@@ -31,6 +31,22 @@ allowlist; any future repository guard must allow `.github/workflows/*.yml`, MCP
 scripts/manifests, schemas and notices. Never publish releases or registry entries
 without Artem's instruction. Do not add telemetry or remote geometry processing.
 
+## Use the Rust crates from a release's source archive
+
+From the first release after v0.2.0, each GitHub release has a
+`nestbolt-<tag>-source.tar.gz` asset of under 1 MB: the Cargo workspace and
+lockfile, `crates/`, `examples/` and the datasets the core tests include, without
+the benchmark evidence. It is listed in the release's `SHA256SUMS` and has a
+build-provenance attestation, like the other assets. Extract it beside your
+application and point path dependencies at its `crates/core` and
+`crates/validator`, as in the next section. GitHub's own tag archives
+(`archive/<tag>.tar.gz`) also leave out `benchmarks/` from that release on,
+apart from `benchmarks/datasets/B`.
+
+`nestbolt-validator` packages for crates.io (`cargo package -p
+nestbolt-validator`). `nestbolt-core` can only follow once Sparrow, a Git
+dependency, is on crates.io.
+
 ## Use the Rust crates from a small checkout
 
 For an application that uses Nestbolt as a Rust library, clone the release
