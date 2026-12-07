@@ -170,6 +170,7 @@ impl Library {
                 components: unit.geometry.clone(),
                 area_mm2: unit.area_mm2,
                 bounds_mm: unit.bounds_mm,
+                artwork: None,
             });
         }
         let mut warnings = nesting.warnings.clone();

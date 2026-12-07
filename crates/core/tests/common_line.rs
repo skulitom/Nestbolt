@@ -466,6 +466,7 @@ fn curved_portions_are_counted_but_never_polygonized_into_common_lines() {
         Outline {
             outer: contour,
             holes: vec![],
+            artwork: None,
         },
     )]);
     let r = common_line::analyze(

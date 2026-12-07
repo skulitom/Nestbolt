@@ -66,6 +66,12 @@ pub struct LibraryPart {
     pub components: Vec<nestbolt_validator::Polygon>,
     pub area_mm2: f64,
     pub bounds_mm: [f64; 4],
+    /// SVG imports: the colour of each cut contour and the source elements
+    /// lying on the part (score lines, engraved fills, text, images), which SVG
+    /// exports move with every placement. Absent for other sources and for
+    /// parts with black outlines and nothing else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artwork: Option<crate::import::PartArtwork>,
 }
 
 impl Library {
@@ -165,6 +171,7 @@ impl Library {
                     components: vec![],
                     area_mm2: p.area,
                     bounds_mm: p.bounds,
+                    artwork: p.artwork,
                 });
             }
         }
@@ -445,6 +452,7 @@ impl Request {
                 Outline {
                     outer: p.outer.clone(),
                     holes: p.holes.clone(),
+                    artwork: p.artwork.clone(),
                 },
             );
         }

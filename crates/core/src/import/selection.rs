@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     Diagnostics, FailureReason, Import, ImportEntry, ImportFailed, ImportReport, ImportSource,
-    Options, Piece, SkipReason, assemble,
+    Options, Piece, SILENT_JOIN_MM, SkipReason, artwork, assemble, dist,
 };
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -37,6 +37,8 @@ pub(super) struct Drawing {
     /// Read a layer named in `Options::layers` even when its name marks bend,
     /// extent or construction lines. Only the DXF reader sets this.
     pub listed_layers_override_names: bool,
+    /// SVG only, parallel to `entities`: what parts can carry into SVG exports.
+    pub artwork: Option<Vec<artwork::Item>>,
 }
 
 /// Whether `Options::layers` names this layer, ignoring case.
@@ -141,20 +143,94 @@ impl Drawing {
             .colors
             .as_ref()
             .map(|v| v.iter().map(|s| color_key(s)).collect::<Vec<_>>());
+        // Laser software cuts strokes and engraves fills. In automatic SVG
+        // selection, a fill-only shape lying on a part formed by the stroked
+        // outlines is engraving artwork rather than a hole. Other fill-only
+        // shapes, and explicit layer or colour choices, select as before.
+        let engrave = match &self.artwork {
+            Some(items) if !explicit && !inspect_only => {
+                let fill_only = |i: usize| items.get(i).is_some_and(|item| item.fill_only);
+                let automatic = |e: &DrawingEntity| {
+                    e.ignored.is_none()
+                        && !ignored_layer(&e.layer)
+                        && (!named || cut_name(&e.layer))
+                };
+                let stroked: Vec<Piece> = self
+                    .entities
+                    .iter()
+                    .enumerate()
+                    .filter(|&(i, e)| automatic(e) && !fill_only(i))
+                    .filter_map(|(_, e)| e.pieces.as_ref().ok())
+                    .flatten()
+                    .cloned()
+                    .collect();
+                let closed = stroked
+                    .iter()
+                    .any(|p| dist(p.start, p.end()) <= SILENT_JOIN_MM);
+                let filled: Vec<usize> = (0..self.entities.len())
+                    .filter(|&i| fill_only(i) && automatic(&self.entities[i]))
+                    .collect();
+                let mut engrave = vec![false; self.entities.len()];
+                if closed && !filled.is_empty() {
+                    let mut scratch = report.clone();
+                    let parts = assemble(
+                        stroked,
+                        options,
+                        &mut Diagnostics::default(),
+                        &mut scratch,
+                        true,
+                    )
+                    .unwrap_or_default();
+                    let shapes: Vec<&[Piece]> = filled
+                        .iter()
+                        .map(|&i| self.entities[i].pieces.as_deref().unwrap_or_default())
+                        .collect();
+                    for (i, on_part) in
+                        filled
+                            .iter()
+                            .zip(artwork::on_parts(&parts, &shapes, options.tolerance))
+                    {
+                        engrave[*i] = on_part;
+                    }
+                }
+                engrave
+            }
+            _ => vec![false; self.entities.len()],
+        };
+        let mut roles = vec![];
         let mut skipped = BTreeMap::<String, (usize, Exclusion)>::new();
         let mut pieces = vec![];
-        for e in self.entities {
+        for (i, e) in self.entities.into_iter().enumerate() {
             let geometry = e.has_geometry;
             let color = color_key(&e.color);
             let listed = listed_layer(options, &e.layer);
+            let artwork_kind = matches!(e.kind.as_str(), "text" | "image");
             let ignore = e.ignored.or_else(|| {
                 (ignored_layer(&e.layer) && !(self.listed_layers_override_names && listed))
                     .then_some((SkipReason::IgnoredLayer, "bend/extent/construction layer"))
+            });
+            let ignore = ignore.or_else(|| {
+                engrave[i].then_some((
+                    SkipReason::FillOnly,
+                    "fill-only shape on a stroked part outline: engraving artwork, not a hole; add a stroke or choose its colour to cut it",
+                ))
             });
             let selected = ignore.is_none()
                 && (options.layers.is_none() || listed)
                 && chosen_colors.as_ref().is_none_or(|v| v.contains(&color))
                 && (!named || cut_name(&e.layer));
+            roles.push(artwork::Role {
+                selected,
+                eligible: match ignore {
+                    None => geometry && e.pieces.is_ok(),
+                    Some((SkipReason::FillOnly, _)) => e.pieces.is_ok(),
+                    Some((SkipReason::NotCutGeometry, _)) => {
+                        artwork_kind && !ignored_layer(&e.layer)
+                    }
+                    Some(_) => false,
+                },
+                color: color.clone(),
+            });
             for item in [channel(&mut layers, &e.layer), channel(&mut colors, &color)] {
                 item.entities += 1;
                 item.geometry_entities += usize::from(geometry);
@@ -240,11 +316,22 @@ impl Drawing {
                 .into());
             }
         }
-        let parts = if inspect_only {
+        let mut parts = if inspect_only {
             vec![]
         } else {
-            assemble(pieces, options, &mut warnings, &mut report)?
+            assemble(
+                pieces,
+                options,
+                &mut warnings,
+                &mut report,
+                self.artwork.is_some(),
+            )?
         };
+        if let Some(items) = &self.artwork
+            && !parts.is_empty()
+        {
+            artwork::attach(&mut parts, items, &roles, options.tolerance, &mut warnings);
+        }
         report.entries = warnings.entries;
         if parts.is_empty() && !inspect_only {
             return Err(ImportFailed {

@@ -3,6 +3,11 @@
 //! and splines are written as curves, never re-polygonised. Ordered DXF starts
 //! use bounded cubic spans for non-circular arcs (see `ordered`). Parts without
 //! source curves (polygon jobs) are written as straight segments.
+//!
+//! An SVG part that kept artwork (`Outline::artwork`) is written as one group
+//! per placement, whose transform carries the placement: its contours in their
+//! source colours and its sanitised artwork elements. DXF exports write the
+//! cut contours only.
 use std::collections::HashMap;
 use std::f64::consts::{PI, TAU};
 use std::fmt::Write as _;
@@ -17,6 +22,9 @@ use crate::curves::{Affine, Contour, Segment};
 pub struct Outline {
     pub outer: Contour,
     pub holes: Vec<Contour>,
+    /// SVG source colours and elements that move with each placement in SVG
+    /// exports. None writes the contours on CUT.
+    pub artwork: Option<crate::import::PartArtwork>,
 }
 
 impl Outline {
@@ -33,6 +41,7 @@ impl Outline {
         Self {
             outer: ring(&polygon.outer),
             holes: polygon.holes.iter().map(|h| ring(h)).collect(),
+            artwork: None,
         }
     }
 }
@@ -94,6 +103,9 @@ pub struct ReviewPaths {
     /// Original cutting paths in world mm, reconstructed from the retained
     /// source document. Non-cutting artwork never belongs in this map.
     pub original_cuts: HashMap<String, Vec<CutPath>>,
+    /// Keep every part's contours on CUT, as common-line and lead workflows
+    /// expect; SVG artwork elements still move with each placement.
+    pub outlines_on_cut: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -217,7 +229,7 @@ fn placed_with_review(
     Ok((parts, width, height))
 }
 
-fn num(v: f64) -> String {
+pub(crate) fn num(v: f64) -> String {
     let s = format!("{v:.6}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
     if s == "-0" { "0".into() } else { s.into() }
@@ -230,7 +242,7 @@ fn same_as_written(a: [f64; 2], b: [f64; 2]) -> bool {
     num(a[0]) == num(b[0]) && num(a[1]) == num(b[1])
 }
 
-fn svg_path(contour: &Contour, d: &mut String, closed: bool) {
+pub(crate) fn svg_path(contour: &Contour, d: &mut String, closed: bool) {
     let p = |q: [f64; 2]| format!("{} {}", num(q[0]), num(q[1]));
     write!(d, "M {} ", p(contour.start)).expect("string write");
     for s in &contour.segments {
@@ -337,7 +349,27 @@ pub fn svg_with_review_paths(
         r##"<g id="CUT" fill="none" stroke="#{:06x}" stroke-width="0.1">"##,
         Layer::Cut.rgb(),
     )?;
-    for (id, contours) in parts {
+    // Placements whose part kept SVG artwork, in layout order.
+    let mut groups = vec![];
+    let placements = layout.placements.iter().filter(|p| p.sheet_id == sheet_id);
+    for ((id, contours), placement) in parts.into_iter().zip(placements) {
+        let artwork = curves
+            .get(&placement.part_id)
+            .and_then(|o| o.artwork.as_ref());
+        if let Some(artwork) = artwork {
+            let a = Affine::placement(&placement.transform)
+                .then(Affine::scale(job.units.to_mm()))
+                .then(flip);
+            let outline = &curves[&placement.part_id];
+            // Chosen starts and reconstructed cuts exist only on CUT.
+            let on_cut = review.outlines_on_cut
+                || review.starts.contains_key(&id)
+                || review.original_cuts.contains_key(&id);
+            groups.push((id.clone(), a, outline, artwork, !on_cut));
+            if !on_cut {
+                continue;
+            }
+        }
         if contours.is_empty() {
             continue;
         }
@@ -357,6 +389,9 @@ pub fn svg_with_review_paths(
         )?;
     }
     out.push_str("</g>\n");
+    for (id, a, outline, artwork, contours) in groups {
+        write_part_group(&mut out, &id, &a, outline, artwork, contours)?;
+    }
     for (layer, paths) in [
         (Layer::Common, &review.common),
         (Layer::Leadin, &review.leadin),
@@ -385,6 +420,98 @@ pub fn svg_with_review_paths(
     }
     out.push_str("</svg>\n");
     Ok(out)
+}
+
+/// SVG `matrix(...)` of an affine map, with enough digits for rotations.
+fn matrix(a: &Affine) -> String {
+    let c = |v: f64| {
+        let s = format!("{v:.12}");
+        let s = s.trim_end_matches('0').trim_end_matches('.');
+        if s == "-0" {
+            "0".to_owned()
+        } else {
+            s.to_owned()
+        }
+    };
+    format!(
+        "matrix({} {} {} {} {} {})",
+        c(a.m[0][0]),
+        c(a.m[1][0]),
+        c(a.m[0][1]),
+        c(a.m[1][1]),
+        c(a.t[0]),
+        c(a.t[1])
+    )
+}
+
+/// One placement of a part with SVG artwork: a group whose transform places
+/// the part frame (mm, Y up) on the sheet, holding the artwork elements and,
+/// unless they stay on CUT, the holes and then the outer contour in their
+/// source colours.
+fn write_part_group(
+    out: &mut String,
+    id: &str,
+    placement: &Affine,
+    outline: &Outline,
+    artwork: &crate::import::PartArtwork,
+    contours: bool,
+) -> Result<()> {
+    if !contours && artwork.elements.is_empty() {
+        return Ok(());
+    }
+    // The CUT path already uses the placement's id.
+    let id = if contours {
+        id.to_owned()
+    } else {
+        format!("{id}-artwork")
+    };
+    writeln!(
+        out,
+        r#"<g id="{}" transform="{}">"#,
+        xml_escape(&id),
+        matrix(placement)
+    )?;
+    for element in &artwork.elements {
+        let [a, b, c, d, e, f] = element.transform;
+        let local = Affine {
+            m: [[a, c], [b, d]],
+            t: [e, f],
+        };
+        writeln!(
+            out,
+            r#"<g transform="{}">{}</g>"#,
+            matrix(&local),
+            element.svg
+        )?;
+    }
+    if contours {
+        let color = |i: usize| {
+            artwork
+                .contour_colors
+                .get(i)
+                .map_or("#000000", String::as_str)
+        };
+        for (i, hole) in outline.holes.iter().enumerate() {
+            let mut d = String::new();
+            svg_path(hole, &mut d, true);
+            writeln!(
+                out,
+                r#"<path data-contour="hole" fill="none" stroke="{}" stroke-width="0.1" d="{}"/>"#,
+                xml_escape(color(i + 1)),
+                d.trim_end()
+            )?;
+        }
+        let mut d = String::new();
+        svg_path(&outline.outer, &mut d, true);
+        writeln!(
+            out,
+            r#"<path data-contour="outer" fill="none" stroke="{}" stroke-width="0.1" d="{}"/>"#,
+            xml_escape(color(0)),
+            d.trim_end()
+        )?;
+    }
+    out.push_str("</g>\n");
+    Ok(())
 }
 
 fn xml_escape(s: &str) -> String {
@@ -972,6 +1099,7 @@ mod tests {
                     Outline {
                         outer: p.outer.clone(),
                         holes: p.holes.clone(),
+                        artwork: None,
                     },
                 );
                 Part {

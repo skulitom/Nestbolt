@@ -731,6 +731,7 @@ mod tests {
                         sweep: TAU,
                     }],
                 }],
+                artwork: None,
             },
         );
         let mut common_saved = HashMap::new();

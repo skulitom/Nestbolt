@@ -220,7 +220,17 @@ fn cutting_sidecars_keep_disconnected_pieces_holes_islands_and_open_paths() {
                 1,
                 "{format}"
             );
-            assert_eq!(imported.report.open_contours.len(), 1, "{format}");
+            // The open cut lies inside a part: an SVG import keeps it as that
+            // part's artwork, a DXF import reports it as an open contour.
+            let kept_open = imported.report.entries.iter().any(|e| {
+                matches!(e, nestbolt_core::import::ImportEntry::OpenArtwork { sources } if sources.len() == 1)
+            });
+            if format == "svg" {
+                assert!(imported.report.open_contours.is_empty() && kept_open);
+            } else {
+                assert_eq!(imported.report.open_contours.len(), 1, "{format}");
+                assert!(!kept_open);
+            }
             let mut rings: Vec<_> = imported
                 .parts
                 .iter()
