@@ -866,3 +866,11 @@ benchmarks/results/h5-direct-restriction-fixed-point-20261109/** -text
 
 # The whole-sheet screen pins the preflight plan as originally written.
 benchmarks/results/h5-two-sheet-capacity-20261120/plan.json -text
+
+# GitHub's tag archives (and `git archive`) leave out the benchmark evidence,
+# which is several GB. Keep the datasets the core tests include, so a source
+# archive still builds and tests. Later lines override earlier ones.
+/benchmarks/** export-ignore
+/benchmarks/datasets -export-ignore
+/benchmarks/datasets/B -export-ignore
+/benchmarks/datasets/B/** -export-ignore

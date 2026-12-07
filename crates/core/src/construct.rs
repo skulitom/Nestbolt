@@ -254,8 +254,8 @@ impl std::fmt::Display for Unfit {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "part {} does not fit any sheet at its allowed rotations while keeping the larger \
-             of the part and edge spacing from the usable sheet edges; more time will not help",
+            "part {} does not fit any sheet at its allowed rotations while keeping the edge \
+             spacing from the usable sheet edges; more time will not help",
             self.part
         )
     }
@@ -441,6 +441,29 @@ const SHORT_EDGE_RATIO: f64 = 1.02e-5;
 ///   only at those arcs; drawn outlines and defects may also have short edges
 ///   of their own and take the general bound.
 pub(crate) fn engine_separation(job: &Job, required: f64) -> f64 {
+    grown_engine_separation(job, required, 0.0)
+}
+
+/// How far the constructor moves its sheet walls and margin zones outwards,
+/// in job units: the part spacing less the edge spacing when the part spacing
+/// is the larger, else zero (and then nothing moves).
+///
+/// The constructor's separation keeps `max(clearance, edge_clearance)` plus
+/// the guard between an original outline and every collision boundary, sheet
+/// walls and margin zones included. Moved out by this much, those boundaries
+/// leave `edge_clearance` plus the guard to the usable sheet edges instead.
+pub(crate) fn edge_slack(job: &Job) -> f64 {
+    if job.clearance > job.edge_clearance {
+        job.clearance - job.edge_clearance
+    } else {
+        0.0
+    }
+}
+
+/// [`engine_separation`] for stocks whose walls and margin zones extend `grow`
+/// beyond each side of the sheet, as the constructor builds them (see
+/// [`edge_slack`]); with `grow` zero the two are the same.
+pub(crate) fn grown_engine_separation(job: &Job, required: f64, grow: f64) -> f64 {
     let guard = conversion_guard(job);
     let need = (required + guard) / 2.0;
     let grown = 2.0 * (required + guard);
@@ -461,7 +484,7 @@ pub(crate) fn engine_separation(job: &Job, required: f64) -> f64 {
     let stock_diameter = job
         .stocks
         .iter()
-        .map(|s| s.width.hypot(s.height))
+        .map(|s| (s.width + 2.0 * grow).hypot(s.height + 2.0 * grow))
         .fold(0.0, f64::max);
     let part_edge = SHORT_EDGE_RATIO * (part_diameter + grown);
     let stock_edge = SHORT_EDGE_RATIO * (stock_diameter + grown);
@@ -565,7 +588,14 @@ fn angles(part: &Part, options: Options) -> Result<Vec<f64>> {
     })
 }
 
-fn container_regions(stock: &Stock, index: usize, importer: &Importer) -> Result<Vec<Container>> {
+/// A stock's collision regions. A rectangular sheet and its margin zones extend
+/// `grow` (see [`edge_slack`]) beyond each sheet edge; a drawn outline does not.
+fn container_regions(
+    stock: &Stock,
+    index: usize,
+    importer: &Importer,
+    grow: f64,
+) -> Result<Vec<Container>> {
     let mut zones: Vec<_> = stock
         .defects
         .iter()
@@ -575,11 +605,17 @@ fn container_regions(stock: &Stock, index: usize, importer: &Importer) -> Result
         })
         .collect();
     let m = stock.margins;
+    // With `grow` zero these are the sheet's own coordinates, bit for bit.
+    let (low, width, height) = (
+        0.0 - grow,
+        stock.width + 2.0 * grow,
+        stock.height + 2.0 * grow,
+    );
     for (x, y, w, h) in [
-        (0.0, 0.0, m.left, stock.height),
-        (stock.width - m.right, 0.0, m.right, stock.height),
-        (0.0, 0.0, stock.width, m.bottom),
-        (0.0, stock.height - m.top, stock.width, m.top),
+        (low, low, m.left, height),
+        (stock.width - m.right + grow, low, m.right, height),
+        (low, low, width, m.bottom),
+        (low, stock.height - m.top + grow, width, m.top),
     ] {
         if w > 0.0 && h > 0.0 {
             // Jagua's depth-limited pole search can miss a second interior
@@ -623,10 +659,10 @@ fn container_regions(stock: &Stock, index: usize, importer: &Importer) -> Result
     let outer = if stock.outline.is_empty() {
         vec![(
             ExtShape::Rectangle {
-                x_min: 0.0,
-                y_min: 0.0,
-                width: stock.width as f32,
-                height: stock.height as f32,
+                x_min: low as f32,
+                y_min: low as f32,
+                width: width as f32,
+                height: height as f32,
             },
             vec![],
         )]
@@ -1009,6 +1045,8 @@ pub struct PreparedJob<'a> {
     containers: Vec<Vec<Container>>,
     guard: f64,
     separation: f64,
+    /// How far sheet walls and margin zones lie outside the sheet's edges.
+    edge_slack: f64,
     notes: Vec<String>,
     /// Per part, the free-rotation angles at which it fits, scanned on first need.
     fitting: Vec<OnceLock<Fitting>>,
@@ -1048,8 +1086,12 @@ impl<'a> PreparedJob<'a> {
         // Final validity is still checked independently.
         let guard = conversion_guard(job);
         // Covers f32 rounding, jagua's inscribed round joins and its short-edge
-        // removal before allowing contact placements.
-        let separation = engine_separation(job, job.clearance.max(job.edge_clearance));
+        // removal before allowing contact placements. Sheet walls and margin
+        // zones move out by the edge slack, so parts keep the edge clearance,
+        // not the larger part clearance, from the usable sheet edges.
+        let edge_slack = edge_slack(job);
+        let separation =
+            grown_engine_separation(job, job.clearance.max(job.edge_clearance), edge_slack);
         let importer = Importer::new(
             CDEConfig {
                 item_surrogate_config: SPSurrogateConfig {
@@ -1105,7 +1147,7 @@ impl<'a> PreparedJob<'a> {
                 if s.count == Some(0) {
                     Ok(Vec::new())
                 } else {
-                    container_regions(s, i, &importer)
+                    container_regions(s, i, &importer, edge_slack)
                 }
             })
             .collect::<Result<_>>()?;
@@ -1118,6 +1160,7 @@ impl<'a> PreparedJob<'a> {
             containers,
             guard,
             separation,
+            edge_slack,
             notes,
         })
     }
@@ -1132,8 +1175,9 @@ impl<'a> PreparedJob<'a> {
     /// Fail with [`Unfit`] when a part's collision outline fits no stock region
     /// at any of its construction angles, so that no search can place it and an
     /// all-parts job cannot be completed; fill modes leave such parts out.
-    /// The test uses the constructor's conservative outlines and separation, so
-    /// it keeps the larger of the part and edge spacing from the sheet edges.
+    /// The test uses the constructor's conservative outlines, separation and
+    /// search bounds, so it keeps the edge spacing from the usable sheet edges,
+    /// plus a rounding guard, and the larger spacing from a remnant's outline.
     /// A free part fits if it fits at a grid angle or at an angle the scan finds,
     /// and is named only when the scan rules out every angle; a fit narrower than
     /// f32 can resolve is left to the search. Parts that pass may still fail to
@@ -1167,16 +1211,19 @@ impl<'a> PreparedJob<'a> {
         Ok(())
     }
 
-    /// A region's search bounds: its deflated container inside the stock margins.
+    /// A region's search bounds: its deflated container inside the stock margins,
+    /// both moved out by the edge slack.
     fn search_bounds(&self, stock: usize, container: &Container) -> [f32; 4] {
         let b = container.outer_cd().bbox();
         let s = &self.job.stocks[stock];
         let half = self.separation / 2.0;
+        let grow = self.edge_slack;
         [
-            b.x_min.max((s.margins.left + half) as f32),
-            b.y_min.max((s.margins.bottom + half) as f32),
-            b.x_max.min((s.width - s.margins.right - half) as f32),
-            b.y_max.min((s.height - s.margins.top - half) as f32),
+            b.x_min.max((s.margins.left + half - grow) as f32),
+            b.y_min.max((s.margins.bottom + half - grow) as f32),
+            b.x_max
+                .min((s.width - s.margins.right - half + grow) as f32),
+            b.y_max.min((s.height - s.margins.top - half + grow) as f32),
         ]
     }
 
@@ -1685,6 +1732,52 @@ mod fit_tests {
             .unwrap();
         assert_eq!(angles[..4], [0.0, 90.0, 180.0, 270.0]);
         angles[4..].to_vec()
+    }
+
+    #[test]
+    fn walls_and_margins_move_out_only_when_the_part_spacing_is_larger() {
+        // Moved out by the part spacing less the edge spacing, the walls and
+        // margin zones that keep the separation leave the edge spacing to the
+        // usable edges. With edge spacing at least the part spacing nothing
+        // moves, and bounds and separation are exactly as before.
+        let mut source = single(rectangle(0.0, 0.0, 10.0, 10.0), false, 100.0, 80.0);
+        source.stocks[0].margins = Margins {
+            left: 1.0,
+            right: 2.0,
+            bottom: 3.0,
+            top: 4.0,
+        };
+        for (clearance, edge, slack) in [
+            (1.0, 0.0, 1.0),
+            (1.0, 0.25, 0.75),
+            (1.0, 1.0, 0.0),
+            (0.5, 2.0, 0.0),
+        ] {
+            source.clearance = clearance;
+            source.edge_clearance = edge;
+            let prepared = PreparedJob::new(&source).unwrap();
+            assert_eq!(prepared.edge_slack, slack);
+            let half = prepared.separation / 2.0;
+            let bounds = prepared.search_bounds(0, &prepared.containers[0][0]);
+            assert_eq!(
+                bounds,
+                [
+                    (1.0 + half - slack) as f32,
+                    (3.0 + half - slack) as f32,
+                    (100.0 - 2.0 - half + slack) as f32,
+                    (80.0 - 4.0 - half + slack) as f32,
+                ],
+                "{clearance} {edge}"
+            );
+            let unmoved = engine_separation(&source, clearance.max(edge));
+            if slack == 0.0 {
+                assert_eq!(prepared.separation, unmoved);
+            } else {
+                // The longer walls only change the short-edge allowance.
+                assert!(prepared.separation >= unmoved);
+                assert!(prepared.separation - unmoved < 1e-6);
+            }
+        }
     }
 
     #[test]

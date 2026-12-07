@@ -855,12 +855,22 @@
       "type": "string"
     },
     "Violation": {
+      "description": "One failed check: a stable `code`, an English `message` and the\nplacements it concerns.",
       "properties": {
         "code": {
           "type": "string"
         },
         "message": {
           "type": "string"
+        },
+        "placements": {
+          "description": "Indexes into `Layout::placements` that the violation is about, in the\norder the message names them. Empty, and omitted from JSON, for a\nviolation of the whole job or layout, such as `units` or `quantity`.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
         }
       },
       "required": [
