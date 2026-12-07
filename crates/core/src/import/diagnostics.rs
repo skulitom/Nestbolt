@@ -62,6 +62,13 @@ pub enum ImportEntry {
     FitPointSpline {
         source: ImportSource,
     },
+    /// A rational SPLINE with spans that have no exact arc or Bézier (hyperbolic,
+    /// rational cubic or nearly parabolic), imported as cubic Béziers within
+    /// `within_mm` of the curve.
+    RationalSplineApproximated {
+        source: ImportSource,
+        within_mm: f64,
+    },
     PolylineWidth {
         source: ImportSource,
     },

@@ -17,6 +17,7 @@ use crate::curves::{Affine, Contour, Point, Segment, bounds, contains, signed_ar
 
 mod cleanup;
 mod diagnostics;
+mod nurbs;
 mod selection;
 use diagnostics::{Diagnostics, Origin};
 pub use diagnostics::{ImportEntry, ImportSource, SkipReason};
@@ -1375,66 +1376,11 @@ fn bulge_segment(from: Point, to: Point, bulge: f64) -> Segment {
     }
 }
 
-/// Exact BÃ©zier pieces of a non-rational B-spline by Boehm knot insertion.
+/// Exact Bézier pieces of a non-rational B-spline by Boehm knot insertion.
 fn bspline(degree: usize, knots: &[f64], controls: &[Point]) -> Result<(Point, Vec<Segment>)> {
-    ensure!(
-        (1..=3).contains(&degree),
-        "spline degree {degree} is not supported"
-    );
-    ensure!(
-        controls.len() > degree && knots.len() == controls.len() + degree + 1,
-        "inconsistent spline knots and control points"
-    );
-    let mut knots = knots.to_vec();
-    let mut points = controls.to_vec();
-    let (lo, hi) = (knots[degree], knots[knots.len() - degree - 1]);
-    let insert = |knots: &mut Vec<f64>, points: &mut Vec<Point>, u: f64| {
-        let k = (degree..knots.len() - degree - 1)
-            .rev()
-            .find(|&i| knots[i] <= u)
-            .unwrap_or(degree);
-        let mut next = points[..=k - degree].to_vec();
-        for i in k - degree + 1..=k {
-            let span = knots[i + degree] - knots[i];
-            let a = if span == 0.0 {
-                0.0
-            } else {
-                (u - knots[i]) / span
-            };
-            let (p, q) = (points[i - 1], points[i]);
-            next.push([(1.0 - a) * p[0] + a * q[0], (1.0 - a) * p[1] + a * q[1]]);
-        }
-        next.extend_from_slice(&points[k..]);
-        *points = next;
-        knots.insert(k + 1, u);
-    };
-    // Raise every knot of the domain [lo, hi], ends included, to multiplicity
-    // `degree`; the control polygon then splits into Bézier spans.
-    let mut distinct: Vec<f64> = knots
-        .iter()
-        .copied()
-        .filter(|&k| k >= lo && k <= hi)
-        .collect();
-    distinct.dedup();
-    ensure!(distinct.len() >= 2, "spline has an empty parameter domain");
-    for &u in &distinct {
-        while knots.iter().filter(|&&k| k == u).count() < degree {
-            insert(&mut knots, &mut points, u);
-        }
-    }
-    let first = knots.iter().position(|&k| k == lo).expect("lower knot");
-    let multiplicity = knots.iter().filter(|&&k| k == lo).count();
-    let skip = (first + multiplicity - 1)
-        .checked_sub(degree)
-        .context("spline start is not representable")?;
-    let spans = distinct.len() - 1;
-    ensure!(
-        skip + spans * degree < points.len(),
-        "inconsistent spline after knot insertion"
-    );
-    let points = &points[skip..=skip + spans * degree];
+    let points = nurbs::bezier_points(degree, knots, controls)?;
     let mut segments = vec![];
-    for chunk in 0..spans {
+    for chunk in 0..(points.len() - 1) / degree {
         let p = &points[chunk * degree..=chunk * degree + degree];
         segments.push(match degree {
             1 => Segment::Line { to: p[1] },
@@ -1451,7 +1397,27 @@ fn bspline(degree: usize, knots: &[f64], controls: &[Point]) -> Result<(Point, V
     Ok((points[0], segments))
 }
 
-fn dxf_entity(e: &Entity, effective_layer: &str, warnings: &mut Diagnostics) -> Result<Vec<Piece>> {
+/// Rational spline pieces without an exact segment are approximated within
+/// this fraction of the curve tolerance, so flattening stays within it.
+const RATIONAL_SPLINE_FRACTION: f64 = 0.01;
+
+/// Largest factor by which `a` stretches a length (its largest singular value).
+fn largest_stretch(a: &Affine) -> f64 {
+    let [[p, q], [r, s]] = a.m;
+    let sum = p * p + q * q + r * r + s * s;
+    let det = p * s - q * r;
+    ((sum + (sum * sum - 4.0 * det * det).max(0.0).sqrt()) / 2.0).sqrt()
+}
+
+/// Read one drawing entity. `stretch` is the largest scale from its drawing
+/// units to millimetres, which sets the accuracy of approximated curves.
+fn dxf_entity(
+    e: &Entity,
+    effective_layer: &str,
+    tolerance_mm: f64,
+    stretch: f64,
+    warnings: &mut Diagnostics,
+) -> Result<Vec<Piece>> {
     let layer = e.text(8).unwrap_or("0").to_owned();
     let source = Origin {
         label: format!("{layer}:{}", e.kind),
@@ -1576,16 +1542,61 @@ fn dxf_entity(e: &Entity, effective_layer: &str, warnings: &mut Diagnostics) -> 
             let ys = e.all(20);
             let controls: Vec<Point> = xs.iter().zip(&ys).map(|(&x, &y)| [x, y]).collect();
             let weights = e.all(41);
+            // Weights that are all 1 leave the curve non-rational.
             if flags & 4 != 0 && weights.iter().any(|w| (w - 1.0).abs() > 1e-12) {
-                warnings.push(
-                    ImportEntry::Skipped {
-                        source: source.location.clone(),
-                        reason: SkipReason::RationalSpline,
-                        count: 1,
+                let problem = if weights.len() != controls.len() {
+                    Some(format!(
+                        "its weights ({}) don't match its control points ({})",
+                        weights.len(),
+                        controls.len()
+                    ))
+                } else if !weights.iter().all(|w| w.is_finite() && *w > 0.0) {
+                    Some("its weights must be finite and positive".to_owned())
+                } else {
+                    None
+                };
+                if let Some(problem) = problem {
+                    warnings.push(
+                        ImportEntry::Skipped {
+                            source: source.location.clone(),
+                            reason: SkipReason::RationalSpline,
+                            count: 1,
+                        },
+                        format!("{source}: rational spline skipped; {problem}"),
+                    );
+                    return Ok(vec![]);
+                }
+                let within_mm = tolerance_mm * RATIONAL_SPLINE_FRACTION;
+                let within = within_mm / stretch;
+                return Ok(
+                    match nurbs::rational_bspline(degree, &knots, &controls, &weights, within) {
+                        Ok((s, segs, approximated)) => {
+                            if approximated {
+                                warnings.push(
+                                    ImportEntry::RationalSplineApproximated {
+                                        source: source.location.clone(),
+                                        within_mm,
+                                    },
+                                    format!(
+                                        "{source}: rational spline imported with cubic Béziers within {within_mm} mm where it has no exact arc or Bézier"
+                                    ),
+                                );
+                            }
+                            vec![map(s, segs)]
+                        }
+                        Err(err) => {
+                            warnings.push(
+                                ImportEntry::Skipped {
+                                    source: source.location.clone(),
+                                    reason: SkipReason::InvalidSpline,
+                                    count: 1,
+                                },
+                                format!("{source}: {err}"),
+                            );
+                            vec![]
+                        }
                     },
-                    format!("{source}: rational spline skipped"),
                 );
-                return Ok(vec![]);
             }
             if controls.is_empty() {
                 let fx = e.all(11);
@@ -1798,6 +1809,10 @@ fn dxf_pieces(
         depth < 16,
         "DXF block nesting is too deep; explode nested blocks in the source drawing"
     );
+    // Millimetres per entity unit, at most; a degenerate placement keeps 1.
+    let stretch = Some(largest_stretch(&transform))
+        .filter(|s| s.is_finite() && *s > 0.0)
+        .unwrap_or(1.0);
     let mut i = 0;
     while i < entities.len() {
         let e = &entities[i];
@@ -1947,7 +1962,7 @@ fn dxf_pieces(
                 }
             }
             _ if ignored.is_none() => {
-                for p in dxf_entity(e, &style.layer, warnings)? {
+                for p in dxf_entity(e, &style.layer, options.tolerance, stretch, warnings)? {
                     let (s, segs) = map_segments(p.start, &p.segments, &transform);
                     pieces.push(Piece {
                         start: s,
@@ -1960,7 +1975,7 @@ fn dxf_pieces(
                 // Unreadable geometry counts in the inventory too. A layer
                 // selected on a later import is read with its own diagnostics.
                 hidden_geometry = *e.hidden_geometry.get_or_init(|| {
-                    !matches!(dxf_entity(e, &style.layer, &mut Diagnostics::default()), Ok(p) if p.is_empty())
+                    !matches!(dxf_entity(e, &style.layer, options.tolerance, stretch, &mut Diagnostics::default()), Ok(p) if p.is_empty())
                 });
             }
             _ => {}
