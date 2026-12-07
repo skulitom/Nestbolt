@@ -483,6 +483,13 @@ fn write_part_group(
         xml_escape(&id),
         matrix(placement)
     )?;
+    // Inkscape layer labels name what each inner group holds, so a default
+    // re-import selects the contours as cut geometry, like those on CUT, and
+    // keeps the elements as artwork, whatever the part's id says.
+    const INKSCAPE: &str = r#"xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape""#;
+    if !artwork.elements.is_empty() {
+        writeln!(out, r#"<g {INKSCAPE} inkscape:label="ARTWORK">"#)?;
+    }
     for element in &artwork.elements {
         let [a, b, c, d, e, f] = element.transform;
         let local = Affine {
@@ -496,7 +503,11 @@ fn write_part_group(
             element.svg
         )?;
     }
+    if !artwork.elements.is_empty() {
+        out.push_str("</g>\n");
+    }
     if contours {
+        writeln!(out, r#"<g {INKSCAPE} inkscape:label="CUT">"#)?;
         let color = |i: usize| {
             artwork
                 .contour_colors
@@ -521,6 +532,7 @@ fn write_part_group(
             xml_escape(color(0)),
             d.trim_end()
         )?;
+        out.push_str("</g>\n");
     }
     out.push_str("</g>\n");
     Ok(())

@@ -236,7 +236,11 @@ that lies on the part moves with it in SVG exports:
 twice the curve tolerance (at least 0.01 mm) of its contours, so a fold line
 that runs from edge to edge belongs to the part. Text belongs to the part
 holding the start of its baseline, since its glyphs' extent is unknown
-without the font; keep text inside the outline. When parts overlap, an
+without the font; keep text inside the outline. Text positions (`x`, `y`,
+`dx`, `dy`, `textLength`, each entry of a list) given as percentages or
+absolute units are resolved against the source page into user units, so they
+stay put on a sheet of another size; `em` and `ex` stay as written, since the
+font size moves with the text. When parts overlap, an
 element goes to the smallest part holding it.
 
 An open path of a selected colour that lies on no part, or crosses a part's
@@ -304,20 +308,27 @@ unknown field; re-import the drawing with that release if needed.
 
 An SVG export writes each placement of a part with artwork as one group. The
 group's transform places the part on the sheet, including rotation and
-mirroring. Inside it are the artwork elements, each in a group carrying its
-own transform, then the holes and the outer contour as stroked paths in their
-source colours. The outline keeps its own colour, so the holes can run before
-the outline as a separate step. For example, one placement of the Glowforge
-part:
+mirroring. Inside it, a group labelled `ARTWORK` holds the artwork elements,
+each in a group carrying its own transform, and a group labelled `CUT` holds
+the holes and then the outer contour as stroked paths in their source colours.
+The outline keeps its own colour, so the holes can run before the outline as a
+separate step. The labels are Inkscape layer labels: importing the exported
+sheet again with default options reads every `CUT` group as cut geometry,
+next to the parts on the top-level `CUT` group, and keeps the `ARTWORK`
+elements as artwork. For example, one placement of the Glowforge part:
 
 ```xml
 <g id="CUT" fill="none" stroke="#000000" stroke-width="0.1">
 </g>
 <g id="part-1#0" transform="matrix(1 0 0 -1 -5 135)">
+<g xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" inkscape:label="ARTWORK">
 <g transform="matrix(1 0 0 -1 0 0)"><path d="M 40 15 L 40 55" fill="none" stroke="#808080" stroke-width="0.2"/></g>
 <g transform="matrix(1 0 0 -1 0 0)"><text x="45" y="30" fill="#0000ff" stroke="none" font-family="Arial" font-size="5">Hello</text></g>
+</g>
+<g xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" inkscape:label="CUT">
 <path data-contour="hole" fill="none" stroke="#ff0000" stroke-width="0.1" d="M 31 -25 A 6 6 0 0 0 19 -25 A 6 6 0 0 0 31 -25 Z"/>
 <path data-contour="outer" fill="none" stroke="#00ff00" stroke-width="0.1" d="M 10 -10 L 70 -10 L 70 -60 L 10 -60 L 10 -10 Z"/>
+</g>
 </g>
 ```
 

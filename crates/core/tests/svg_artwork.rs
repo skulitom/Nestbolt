@@ -12,6 +12,7 @@ use nestbolt_validator::{
 
 const PART: &str = include_str!("fixtures/glowforge-part.svg");
 const SHEET_HEIGHT: f64 = 200.0;
+const INKSCAPE: &str = "http://www.inkscape.org/namespaces/inkscape";
 
 /// Three copies, the second rotated and the third mirrored and rotated, each
 /// moved so its outline's lower-left bound lies at the given sheet point.
@@ -229,7 +230,15 @@ fn svg_export_moves_each_part_as_one_group_with_its_colours() {
             (g.determinant() + if transform.mirrored { -1.0 } else { 1.0 }).abs() < 1e-9,
             "a placement keeps the part's size and flips Y for SVG"
         );
-        let paths: Vec<_> = group
+        // Contours sit in a group labelled as the CUT layer, artwork in one
+        // labelled ARTWORK, so a re-import tells them apart.
+        let labelled = |label: &str| {
+            group
+                .children()
+                .find(|n| n.attribute((INKSCAPE, "label")) == Some(label))
+                .unwrap()
+        };
+        let paths: Vec<_> = labelled("CUT")
             .children()
             .filter(|n| n.has_tag_name("path"))
             .collect();
@@ -252,7 +261,10 @@ fn svg_export_moves_each_part_as_one_group_with_its_colours() {
                 "copy {copy}: {q:?} is not on the placed outline"
             );
         }
-        let elements: Vec<_> = group.children().filter(|n| n.has_tag_name("g")).collect();
+        let elements: Vec<_> = labelled("ARTWORK")
+            .children()
+            .filter(|n| n.has_tag_name("g"))
+            .collect();
         assert_eq!(elements.len(), 3);
         // The score line's source start (40, 15) lies at (40, -15) in the
         // part's Y-up frame; both transforms take it to the placed point.
@@ -669,4 +681,168 @@ fn nearly_closed_cuts_on_a_part_still_fail() {
     let library = Library::import(&[("tick.svg".into(), tick)], &Options::default()).unwrap();
     assert_eq!(library.parts.len(), 1);
     assert_eq!(library.parts[0].artwork.as_ref().unwrap().elements.len(), 1);
+}
+
+/// Unrotated placements moving each listed part's lower-left bound to a point,
+/// and a sheet layout holding one copy of each.
+fn layout_at(library: &Library, at: &[(usize, [f64; 2])]) -> (Request, Layout) {
+    let parts: Vec<_> = at
+        .iter()
+        .map(|(i, _)| serde_json::json!({"id": library.parts[*i].id, "quantity": 1}))
+        .collect();
+    let request: Request = serde_json::from_value(serde_json::json!({
+        "parts": parts,
+        "sheets": [{"id": "stock", "width_mm": 300, "height_mm": SHEET_HEIGHT}],
+    }))
+    .unwrap();
+    let placements = at
+        .iter()
+        .map(|&(i, [x, y])| {
+            let bounds = library.parts[i].bounds_mm;
+            Placement {
+                part_id: library.parts[i].id.clone(),
+                copy_index: 0,
+                sheet_id: "sheet-0".into(),
+                transform: RigidTransform {
+                    translation: [x - bounds[0], y - bounds[1]],
+                    rotation_radians: 0.0,
+                    mirrored: false,
+                },
+            }
+        })
+        .collect();
+    let layout = Layout {
+        version: 1,
+        units: Units::Mm,
+        sheets: vec![Sheet {
+            id: "sheet-0".into(),
+            stock_id: "stock".into(),
+        }],
+        placements,
+    };
+    (request, layout)
+}
+
+/// A sheet holding a plain black part, on CUT, and a part with artwork, in its
+/// own group, re-imports with default options as both parts: the artwork
+/// part's contours are labelled as the CUT layer and its artwork is not.
+#[test]
+fn mixed_sheets_reimport_every_part_and_keep_artwork_as_artwork() {
+    let plain = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="30mm" viewBox="0 0 40 30">
+        <rect x="0" y="0" width="40" height="30" fill="none" stroke="#000000"/>
+        <circle cx="20" cy="15" r="5" fill="none" stroke="#000000"/>
+    </svg>"##;
+    let library = Library::import(
+        &[
+            ("glowforge.svg".into(), PART.into()),
+            ("plain.svg".into(), plain.into()),
+        ],
+        &Options::default(),
+    )
+    .unwrap();
+    assert!(library.parts[1].artwork.is_none());
+    let (request, layout) = layout_at(&library, &[(0, [5.0, 5.0]), (1, [120.0, 10.0])]);
+    let svg = library
+        .export_sheet(&request, &layout, "sheet-0", "svg", None)
+        .unwrap();
+    let again = Library::import(&[("sheet.svg".into(), svg.clone())], &Options::default()).unwrap();
+    assert_eq!(again.parts.len(), 2, "{svg}");
+    for original in &library.parts {
+        let found = again
+            .parts
+            .iter()
+            .find(|p| (p.area_mm2 - original.area_mm2).abs() < 1e-3 * original.area_mm2)
+            .unwrap_or_else(|| panic!("{} lost on re-import", original.id));
+        assert_eq!(found.hole_count(), original.hole_count());
+        match &original.artwork {
+            None => assert!(found.artwork.is_none()),
+            Some(artwork) => {
+                let back = found.artwork.as_ref().unwrap();
+                assert_eq!(back.contour_colors, artwork.contour_colors);
+                assert_eq!(back.elements.len(), artwork.elements.len());
+            }
+        }
+    }
+    // Nothing of the artwork was read as a cut or skipped as a fill-only hole.
+    let report = &again.imports[0].report;
+    assert_eq!(report.selection_mode, "named_cut_layers");
+    assert!(report.open_contours.is_empty());
+    assert!(!report.entries.iter().any(|e| matches!(
+        e,
+        ImportEntry::OpenArtwork { .. }
+            | ImportEntry::Skipped {
+                reason: SkipReason::FillOnly,
+                ..
+            }
+    )));
+}
+
+/// Percentage text positions are resolved against the source page when the
+/// artwork is kept: they decide the owning part and export at that place on a
+/// sheet of another size.
+#[test]
+fn percentage_text_positions_resolve_against_the_source_page() {
+    let square = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
+        <rect x="5" y="5" width="20" height="20" fill="none" stroke="#00ff00"/>
+        <rect x="35" y="35" width="40" height="40" fill="none" stroke="#00ff00"/>
+        <text x="50%" y="50%" fill="#0000ff">Mid<tspan dx="1% 2%" dy="0.5em">x</tspan></text>
+    </svg>"##;
+    let import = import_svg(square, &Options::default()).unwrap();
+    let owner = import
+        .parts
+        .iter()
+        .position(|p| p.artwork.as_ref().is_some_and(|a| !a.elements.is_empty()))
+        .unwrap();
+    assert!(
+        import.parts[owner].bounds[0] > 30.0,
+        "owned by the part under (50, 50)"
+    );
+    let svg = &import.parts[owner].artwork.as_ref().unwrap().elements[0].svg;
+    assert!(
+        svg.starts_with("<text x=\"50\" y=\"50\"") && svg.contains("dx=\"1 2\" dy=\"0.5em\""),
+        "{svg}"
+    );
+
+    // In a 200 x 100 viewBox, 25% across is 50: read as a bare number it
+    // would fall on the left part instead.
+    let wide = r##"<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100">
+        <rect x="10" y="35" width="30" height="30" fill="none" stroke="#00ff00"/>
+        <rect x="45" y="30" width="50" height="40" fill="none" stroke="#00ff00"/>
+        <text x="25%" y="50%" fill="#0000ff">Mid</text>
+    </svg>"##;
+    let library =
+        Library::import(&[("wide.svg".into(), wide.into())], &Options::default()).unwrap();
+    let owner = library
+        .parts
+        .iter()
+        .position(|p| p.artwork.as_ref().is_some_and(|a| !a.elements.is_empty()))
+        .unwrap();
+    assert!((library.parts[owner].bounds_mm[0] - 45.0).abs() < 1e-6);
+    let (request, layout) = layout_at(&library, &[(owner, [150.0, 20.0])]);
+    let exported = library
+        .export_sheet(&request, &layout, "sheet-0", "svg", None)
+        .unwrap();
+    let doc = roxmltree::Document::parse(&exported).unwrap();
+    let text = doc.descendants().find(|n| n.has_tag_name("text")).unwrap();
+    let at = [
+        text.attribute("x").unwrap().parse::<f64>().unwrap(),
+        text.attribute("y").unwrap().parse::<f64>().unwrap(),
+    ];
+    assert_eq!(at, [50.0, 50.0]);
+    let element = text.parent().unwrap();
+    let group = doc
+        .descendants()
+        .find(|n| n.attribute("id") == Some(&format!("{}#0", library.parts[owner].id)))
+        .unwrap();
+    let placed = matrix(group.attribute("transform").unwrap())
+        .apply(matrix(element.attribute("transform").unwrap()).apply(at));
+    // (50, 50) in the source is (50, -50) in the part frame.
+    assert!(
+        close(
+            placed,
+            sheet_point(&layout.placements[0].transform, [50.0, -50.0]),
+            1e-6
+        ),
+        "{placed:?}"
+    );
 }

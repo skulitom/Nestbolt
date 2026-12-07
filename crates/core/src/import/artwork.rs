@@ -217,9 +217,11 @@ fn write_clean(node: Node, out: &mut String) -> Result<(), String> {
                 let mut segments = svgtypes::PathParser::from(value).peekable();
                 (segments.peek().is_some() && segments.all(|s| s.is_ok())).then_some(("d", value))
             }
-            (None, "text" | "tspan", k) if TEXT_POSITION.contains(&k) => {
-                safe_value(value).map(|v| (k, v))
-            }
+            // Stored positions are resolved against the source page, so a
+            // percentage would resolve against the destination sheet.
+            (None, "text" | "tspan", k) if TEXT_POSITION.contains(&k) => safe_value(value)
+                .filter(|v| !(TEXT_LENGTHS.contains(&k) && v.contains('%')))
+                .map(|v| (k, v)),
             (Some(XML_NS), "text" | "tspan", "space") => {
                 (value == "preserve").then_some(("xml:space", value))
             }
@@ -356,8 +358,8 @@ impl Item {
         };
         match node.tag_name().name() {
             "text" if svg_element(node) => {
-                item.markup = text(node, style, rules);
-                item.probe = Probe::Point(transform.apply(anchor(node)));
+                item.markup = text(node, style, rules, page);
+                item.probe = Probe::Point(transform.apply(anchor(node, page)));
             }
             "image" if svg_element(node) => {
                 if let Some((markup, [x, y, w, h])) = image(node, style, page) {
@@ -426,41 +428,56 @@ pub(super) fn polyline(start: Point, segments: &[Segment], tolerance: f64) -> Op
 }
 
 /// The first `x`/`y` of a text element or its first positioned descendant, in
-/// user units. The glyphs' extent is unknown without the font, so the start of
-/// the baseline decides which part the text belongs to.
-fn anchor(node: Node) -> Point {
+/// user units, as the kept markup writes it. The glyphs' extent is unknown
+/// without the font, so the start of the baseline decides which part the text
+/// belongs to.
+fn anchor(node: Node, page: &Page) -> Point {
     let first = |name: &str| {
         node.descendants()
             .filter(|n| svg_element(*n))
-            .find_map(|n| n.attribute(name))
-            .and_then(|v| {
-                v.split([' ', ',', '\t', '\n', '\r'])
-                    .find(|t| !t.is_empty())
-            })
+            .find_map(|n| position(n, name, page))
+            .and_then(|v| v.split(' ').next().map(str::to_owned))
             .and_then(|t| t.parse::<svgtypes::Length>().ok())
-            .map_or(0.0, |l| {
-                use svgtypes::LengthUnit as U;
-                let px = 96.0 / 25.4;
-                l.number
-                    * match l.unit {
-                        U::Mm => px,
-                        U::Cm => 10.0 * px,
-                        U::In => 96.0,
-                        U::Pt => 96.0 / 72.0,
-                        U::Pc => 16.0,
-                        _ => 1.0,
-                    }
-            })
+            .map_or(0.0, |l| l.number)
     };
     [first("x"), first("y")]
 }
 
 const TEXT_POSITION: [&str; 7] = ["x", "y", "dx", "dy", "rotate", "textLength", "lengthAdjust"];
+/// Text position attributes holding lengths, one or a list.
+const TEXT_LENGTHS: [&str; 5] = ["x", "y", "dx", "dy", "textLength"];
 
-fn text_attributes(node: Node, out: &mut String) {
+/// A text position attribute as kept. Each length in a list is resolved
+/// against the source page into user units: percentages would otherwise
+/// resolve against the sheet the part is exported onto. Font-relative lengths
+/// stay as written, since the font size moves with the element. None leaves
+/// the attribute out: unreadable, or a percentage without a page size.
+fn position(node: Node, key: &str, page: &Page) -> Option<String> {
+    let value = node.attribute(key)?;
+    if !TEXT_LENGTHS.contains(&key) {
+        return safe_value(value).map(str::to_owned);
+    }
+    use crate::export::num;
+    use svgtypes::LengthUnit as U;
+    let mut out = vec![];
+    for token in value
+        .split([' ', ',', '\t', '\n', '\r'])
+        .filter(|t| !t.is_empty())
+    {
+        let len = token.parse::<svgtypes::Length>().ok()?;
+        out.push(match len.unit {
+            U::Em if len.number != 0.0 => format!("{}em", num(len.number)),
+            U::Ex if len.number != 0.0 => format!("{}ex", num(len.number)),
+            _ => num(page.user_units(len, key)?),
+        });
+    }
+    (!out.is_empty()).then(|| out.join(" "))
+}
+
+fn text_attributes(node: Node, page: &Page, out: &mut String) {
     for key in TEXT_POSITION {
-        if let Some(value) = node.attribute(key).and_then(safe_value) {
-            out.push_str(&format!(" {key}=\"{}\"", escape(value)));
+        if let Some(value) = position(node, key, page) {
+            out.push_str(&format!(" {key}=\"{}\"", escape(&value)));
         }
     }
     if node.attribute(("http://www.w3.org/XML/1998/namespace", "space")) == Some("preserve") {
@@ -468,8 +485,15 @@ fn text_attributes(node: Node, out: &mut String) {
     }
 }
 
-fn text(node: Node, style: &Style, rules: &[Rule]) -> Option<String> {
-    fn children(node: Node, style: &Style, rules: &[Rule], out: &mut String, chars: &mut usize) {
+fn text(node: Node, style: &Style, rules: &[Rule], page: &Page) -> Option<String> {
+    fn children(
+        node: Node,
+        style: &Style,
+        rules: &[Rule],
+        page: &Page,
+        out: &mut String,
+        chars: &mut usize,
+    ) {
         for child in node.children() {
             if child.is_text() {
                 let text = child.text().unwrap_or("");
@@ -483,25 +507,25 @@ fn text(node: Node, style: &Style, rules: &[Rule]) -> Option<String> {
                 match child.tag_name().name() {
                     "tspan" => {
                         out.push_str("<tspan");
-                        text_attributes(child, out);
+                        text_attributes(child, page, out);
                         out.push_str(&inner.attributes_except(Some(style)));
                         out.push('>');
-                        children(child, &inner, rules, out, chars);
+                        children(child, &inner, rules, page, out, chars);
                         out.push_str("</tspan>");
                     }
                     // Links and text on a path keep only their characters.
-                    "a" | "textPath" => children(child, &inner, rules, out, chars),
+                    "a" | "textPath" => children(child, &inner, rules, page, out, chars),
                     _ => {}
                 }
             }
         }
     }
     let mut out = String::from("<text");
-    text_attributes(node, &mut out);
+    text_attributes(node, page, &mut out);
     out.push_str(&style.attributes());
     out.push('>');
     let mut chars = 0;
-    children(node, style, rules, &mut out, &mut chars);
+    children(node, style, rules, page, &mut out, &mut chars);
     out.push_str("</text>");
     (chars > 0).then_some(out)
 }

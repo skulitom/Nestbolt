@@ -49,6 +49,25 @@ impl Page {
         ]))
     }
 
+    /// One length in user units: percentages against the page in the
+    /// direction the attribute `name` measures, absolute units at 96 per
+    /// inch. None for font-relative lengths and percentages without a page.
+    pub fn user_units(&self, len: Length, name: &str) -> Option<f64> {
+        match len.unit {
+            LengthUnit::None | LengthUnit::Px => Some(len.number),
+            LengthUnit::Percent | LengthUnit::Em | LengthUnit::Ex if len.number == 0.0 => Some(0.0),
+            LengthUnit::Percent => {
+                let basis = match name {
+                    "r" => self.width?.hypot(self.height?) / std::f64::consts::SQRT_2,
+                    "y" | "dy" | "cy" | "ry" | "y1" | "y2" | "height" => self.height?,
+                    _ => self.width?,
+                };
+                Some(len.number / 100.0 * basis)
+            }
+            _ => length_mm(len, 25.4 / 96.0).map(|mm| mm * (96.0 / 25.4)),
+        }
+    }
+
     pub fn length(&self, node: roxmltree::Node, name: &str) -> Result<Option<f64>> {
         let Some(value) = node.attribute(name) else {
             return Ok(None);
@@ -58,19 +77,7 @@ impl Page {
         {
             return Ok(None);
         }
-        let local = parse_length(value).and_then(|len| match len.unit {
-            LengthUnit::None | LengthUnit::Px => Some(len.number),
-            LengthUnit::Percent | LengthUnit::Em | LengthUnit::Ex if len.number == 0.0 => Some(0.0),
-            LengthUnit::Percent => {
-                let basis = match name {
-                    "r" => self.width?.hypot(self.height?) / std::f64::consts::SQRT_2,
-                    "y" | "cy" | "ry" | "y1" | "y2" | "height" => self.height?,
-                    _ => self.width?,
-                };
-                Some(len.number / 100.0 * basis)
-            }
-            _ => length_mm(len, 25.4 / 96.0).map(|mm| mm * (96.0 / 25.4)),
-        });
+        let local = parse_length(value).and_then(|len| self.user_units(len, name));
         local.filter(|n| n.is_finite()).map(Some).with_context(|| format!(
             "cannot resolve SVG <{}> {name}={value:?}. Use a finite numeric or absolute length, set a page size for percentages, or convert the shape to a path",
             node.tag_name().name()
