@@ -94,6 +94,21 @@ width. This covers both constant and variable widths from the
 Convert widths to closed outline paths in the source drawing if their outer
 edges are the intended cut. This warning appears in the UI, CLI and MCP.
 
+DXF `SPLINE`s of degree 1 to 3 are read from their control points and knots
+as exact lines and Bézier curves. A spline flagged rational (flag 4) with
+weights (group code 41) other than 1 is a NURBS curve, as CAD programs write
+exact circles, ellipses and their arcs. Nestbolt splits it into rational Bézier
+spans by knot insertion on the weighted control points. A quadratic span is a
+conic: an elliptical or circular arc stays an exact arc and a parabola an exact
+quadratic Bézier, so the NURBS circle imports like a `CIRCLE`. A hyperbolic span,
+a rational cubic span, or an arc so flat that it is almost a parabola, becomes
+cubic Béziers within 1% of the curve tolerance (0.00005 mm at the default
+0.005 mm), and the import warns with a `rational_spline_approximated` entry.
+A rational spline whose weights are not all positive, or don't match its
+control points one for one, is still skipped with a warning naming the problem.
+A spline that gives only fit points is imported as a polyline through them,
+with a `fit_point_spline` warning.
+
 For a DXF with extrusion `(0, 0, -1)`, a 2D `POLYLINE` uses an object
 coordinate system whose X axis points left. A flat outline stored as a 3D
 `POLYLINE` already gives its vertices in world coordinates. Nestbolt applies
@@ -484,12 +499,17 @@ and current development limitations.
 
 `ImportReport.entries` contains one tagged entry for each sentence in
 `Import::warnings`, in the same order. Match on `ImportEntry` in Rust or the
-`kind` field in JSON. For example, a skipped rational spline on the CUT layer
-has this representation.
+`kind` field in JSON. For example, a rational spline on the CUT layer that is
+skipped because a weight is zero has this representation.
 
 ```json
 {"kind":"skipped","source":{"layer":"CUT","entity":"SPLINE"},"reason":"rational_spline","count":1}
 ```
+
+A rational spline imported partly as cubic Béziers gives
+`{"kind":"rational_spline_approximated","source":{"layer":"CUT","entity":"SPLINE"},"within_mm":0.00005}`,
+where `within_mm` is the largest distance allowed between those Béziers and the
+spline.
 
 Sources refer to the effective DXF layer or SVG group. A single SVG entity can
 also carry its original `id`. Grouped warnings carry a count. For a joined

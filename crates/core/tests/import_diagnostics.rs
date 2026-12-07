@@ -55,7 +55,9 @@ fn dxf_diagnostic_uses_resolved_layer_and_preserves_the_original_sentence() {
     let i = import
         .warnings
         .iter()
-        .position(|w| w == "0:SPLINE: rational spline skipped")
+        .position(|w| {
+            w == "0:SPLINE: rational spline skipped; its weights (1) don't match its control points (0)"
+        })
         .unwrap();
     assert_eq!(
         serde_json::to_value(&import.report.entries[i]).unwrap(),

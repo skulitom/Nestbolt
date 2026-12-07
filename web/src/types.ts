@@ -40,6 +40,7 @@ export type ImportEntry =
   | { kind: 'unknown_block'; source: ImportSource; block: string }
   | { kind: 'unresolved_use'; source: ImportSource; href: string }
   | { kind: 'fit_point_spline'; source: ImportSource }
+  | { kind: 'rational_spline_approximated'; source: ImportSource; within_mm: number }
   | { kind: 'polyline_width'; source: ImportSource }
   | { kind: 'outline_touches'; source: ImportSource; closed_under_mm: number }
   | { kind: 'outline_crosses'; source: ImportSource }
