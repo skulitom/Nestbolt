@@ -132,20 +132,9 @@ test('engine diagnostics retain their exact original text', () => {
   }
 });
 
-test('a new optional request field reaches the engine as supplied', () => {
+test('placement_anchor reaches the engine as supplied', () => {
   const extended = Object.freeze({ ...request, placement_anchor: 'bottom-left' });
-  const json = JSON.stringify(extended);
-  let expected;
-  try {
-    expected = raw.estimate_sheets(JSON.stringify(library), json);
-  } catch (error) {
-    assert.match(error, /placement_anchor/);
-    assert.throws(() => api.estimateSheets(library, extended), wrapped => {
-      boundaryError(wrapped, 'engine', null);
-      return wrapped.message === error;
-    });
-    return;
-  }
+  const expected = raw.estimate_sheets(JSON.stringify(library), JSON.stringify(extended));
   assert.deepEqual(api.estimateSheets(library, extended), JSON.parse(expected));
 });
 
@@ -153,7 +142,9 @@ test('throwing progress handlers stop receiving events and retain the original c
   const cause = new Error('handler failed');
   for (const run of [options => api.nest(library, request, options), options => api.nestJob(job, options)]) {
     let calls = 0;
-    assert.throws(() => run({ ...search, seconds: 0.5, onProgress() { calls++; throw cause; } }), error => {
+    // A budget of 0.5 s only just finds this job's first layout, and a slow CI
+    // runner can miss it (an engine error, not the callback's); 2 s leaves room.
+    assert.throws(() => run({ ...search, seconds: 2, onProgress() { calls++; throw cause; } }), error => {
       boundaryError(error, 'callback', 'onProgress');
       return error.cause === cause;
     });

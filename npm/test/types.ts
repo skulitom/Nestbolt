@@ -1,8 +1,9 @@
-import { init, importFiles, nest, NestboltError, type NestRequest, type Progress } from 'nestbolt-wasm';
+import { init, importFiles, nest, NestboltError, type AnchorMove, type NestRequest, type Progress } from 'nestbolt-wasm';
 
 await init();
 const library = importFiles([{ name: 'part.svg', text: '<svg><rect width="10" height="20"/></svg>' }]);
 const request: NestRequest = { sheets: [{ width_mm: 200, height_mm: 150 }] };
+const anchored: NestRequest = { ...request, placement_anchor: 'bottom-right' };
 const onePart: NestRequest = { ...request, parts: [{ id: library.parts[0].id }] };
 function onProgress({ elapsedSeconds, material, layout }: Progress) {
   console.log(elapsedSeconds, material, layout?.placements.length);
@@ -10,6 +11,9 @@ function onProgress({ elapsedSeconds, material, layout }: Progress) {
 try {
   const result = nest(library, onePart, { seconds: 1, seed: 1, repeatable: true, liveIntervalSeconds: 0.1, onProgress });
   console.log(result.elapsed_seconds.toFixed(2), result.validation.valid);
+  const moves: AnchorMove[] | undefined = result.placement_anchor;
+  console.log(moves?.[0]?.dx_mm, result.validation.violations[0]?.placements?.[0]);
+  console.log(library.parts[0].artwork?.contour_colors[0], library.parts[0].artwork?.elements?.[0]?.transform[4]);
 } catch (error) {
   if (!(error instanceof NestboltError)) throw error;
   console.error(error.code, error.field, error.cause);
@@ -23,3 +27,5 @@ nest(library, request, { seconds: 1, repeatable: 'true' });
 nest(library, 17, { seconds: 1 });
 // @ts-expect-error A blocking search requires an explicit budget.
 nest(library, request, {});
+// @ts-expect-error The anchor is one of the named corners.
+nest(library, { ...anchored, placement_anchor: 'top-left' }, { seconds: 1 });

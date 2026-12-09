@@ -61,7 +61,16 @@ export interface LibraryPart {
   components?: Polygon[];
   area_mm2: number;
   bounds_mm: [number, number, number, number];
+  /** Colours of `outer` then each hole, and the kept SVG artwork (scores, engraves, text). */
+  artwork?: PartArtwork | null;
 }
+export interface ArtworkElement {
+  /** One sanitised SVG `path`, `text` or `image` element. */
+  svg: string;
+  /** SVG matrix `[a, b, c, d, e, f]` from the element to the part frame in millimetres. */
+  transform: [number, number, number, number, number, number];
+}
+export interface PartArtwork { contour_colors: string[]; elements?: ArtworkElement[] }
 export interface Library {
   version: number;
   tolerance: number;
@@ -144,6 +153,17 @@ export interface NestRequest {
   quick_start?: boolean;
   common_line?: { kerf_mm: number; search_bonus?: boolean; allow_part_in_hole?: boolean } | null;
   lead_in?: LeadOptions | null;
+  /** Move each finished sheet's parts into a corner of plain rectangular stock. */
+  placement_anchor?: PlacementAnchor;
+}
+export type PlacementAnchor = 'none' | 'bottom-left' | 'bottom-right';
+/** The translation applied to one layout sheet by a placement anchor, or why it stayed. */
+export interface AnchorMove {
+  sheet_id: string;
+  moved: boolean;
+  dx_mm: number;
+  dy_mm: number;
+  reason?: 'already_anchored' | 'not_plain_stock' | 'reverted_report' | 'reverted_material' | 'reverted_leads';
 }
 export interface SheetEstimate { net_part_area_mm2: number; sheets_lower_bound: number; kind: string }
 /** Compute the rectangular area lower bound. */
@@ -183,7 +203,8 @@ export interface ValidationReport {
   maximum_total_overlap_ratio: number;
   maximum_outside_ratio: number;
   violation_count: number;
-  violations: { code: string; message: string }[];
+  /** `placements` indexes `layout.placements`; omitted for a violation of the whole job. */
+  violations: { code: string; message: string; placements?: number[] }[];
   metrics: Metrics | null;
   /** Cutting reports can accompany an independent check with these features enabled. */
   common_line?: CommonLineReport[];
@@ -241,6 +262,8 @@ export interface NestResult {
   parts_in_holes: number;
   common_line: CommonLineReport[] | null;
   lead_in: LeadReport | null;
+  /** Present when the request asked for a placement anchor, in layout sheet order. */
+  placement_anchor?: AnchorMove[];
 }
 /** Nest synchronously. A positive preview interval permits layouts in progress events. */
 export function nest(library: Document<Library>, request: Document<NestRequest>, options: NestOptions): NestResult;
