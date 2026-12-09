@@ -808,3 +808,60 @@ fn parts_keep_only_the_part_spacing_when_the_edge_spacing_is_larger() {
         assert_eq!(result.layout.placements.len(), 1, "{mode:?}");
     }
 }
+
+#[test]
+fn a_larger_edge_spacing_is_kept_from_uneven_margins_and_validates() {
+    // Margins 3 (left), 2 (right), 4 (bottom) and 1 (top) leave a 95 x 35 mm
+    // usable area on a 100 x 40 mm sheet. Two 43 x 20 mm plates side by side
+    // take 4 + 43 + 0.5 + 43 + 4 = 94.5 mm with 0.5 mm part spacing and 4 mm
+    // edge spacing; keeping the edge spacing between them would take 98 mm.
+    let mut plate = part("plate", vec![rectangle(0.0, 0.0, 43.0, 20.0)], 2);
+    plate.rotations = Rotations::List { degrees: vec![0.0] };
+    let mut sheet = stock("sheet", 100.0, 40.0, Some(1));
+    sheet.margins = Margins {
+        left: 3.0,
+        right: 2.0,
+        bottom: 4.0,
+        top: 1.0,
+    };
+    let usable = [3.0, 4.0, 98.0, 39.0];
+    for mode in [Mode::All, Mode::FillArea] {
+        let mut source = job(vec![plate.clone()], vec![sheet.clone()]);
+        source.clearance = 0.5;
+        source.edge_clearance = 4.0;
+        source.mode = mode;
+        let prepared = PreparedJob::new(&source).unwrap();
+        prepared.ensure_parts_fit(Options::default()).unwrap();
+        let constructed = prepared.construct(Options::default()).unwrap().layout;
+        let search = sheet_search(&source).unwrap();
+        assert!(search.validation.valid, "{mode:?}");
+        for layout in [&constructed, &search.layout] {
+            assert_eq!(layout.placements.len(), 2, "{mode:?}");
+            assert!(validate(&source, layout).unwrap().valid, "{mode:?}");
+            for placement in &layout.placements {
+                let [x, y] = placement.transform.translation;
+                let tolerance = 1e-6;
+                assert!(x - usable[0] >= 4.0 - tolerance, "{mode:?} left {x}");
+                assert!(y - usable[1] >= 4.0 - tolerance, "{mode:?} bottom {y}");
+                assert!(
+                    usable[2] - (x + 43.0) >= 4.0 - tolerance,
+                    "{mode:?} right {x}"
+                );
+                assert!(
+                    usable[3] - (y + 20.0) >= 4.0 - tolerance,
+                    "{mode:?} top {y}"
+                );
+            }
+        }
+        // An edge spacing the plates cannot keep side by side takes one.
+        source.edge_clearance = 4.5;
+        let result = PreparedJob::new(&source)
+            .unwrap()
+            .construct(Options::default())
+            .unwrap();
+        assert_eq!(result.layout.placements.len(), 1, "{mode:?}");
+        // All parts are requested in `Mode::All`, so only a fill is complete.
+        let report = validate(&source, &result.layout).unwrap();
+        assert_eq!(report.valid, mode == Mode::FillArea, "{mode:?}");
+    }
+}
