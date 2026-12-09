@@ -396,6 +396,22 @@ pub fn contains(polygon: &[Point], p: Point) -> bool {
     inside
 }
 
+/// Relative widening of a polygon's bounds that covers the rounding of the
+/// crossing in [`contains`], a few ulps of its coordinates.
+const CONTAINS_ROUNDING_RATIO: f64 = 1e-9;
+
+/// Absolute widening in mm: [`contains`] rounds the crossing of an edge only a
+/// few subnormals tall by up to half a millimetre.
+const CONTAINS_SUBNORMAL_MM: f64 = 0.5;
+
+/// A polygon's bounds `[x0, y0, x1, y1]`, widened to every point [`contains`]
+/// can find inside it.
+pub fn contains_reach(b: [f64; 4]) -> [f64; 4] {
+    let scale = b.iter().fold(1.0_f64, |m, v| m.max(v.abs()));
+    let m = CONTAINS_ROUNDING_RATIO * scale + CONTAINS_SUBNORMAL_MM;
+    [b[0] - m, b[1] - m, b[2] + m, b[3] + m]
+}
+
 /// Net area of a polygon with holes.
 pub fn polygon_area(polygon: &nestbolt_validator::Polygon) -> f64 {
     signed_area(&polygon.outer).abs()
@@ -462,6 +478,36 @@ pub fn hausdorff(a: &[Point], b: &[Point]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn contains_finds_points_only_within_its_reach() {
+        // A point one ulp left of a triangle's bounds, on a vertex's height,
+        // and one 0.01 mm right of a triangle whose first edge is a few
+        // subnormals tall: both found inside, both within the reach.
+        let cases = [
+            (
+                vec![[8.0, 0.98], [19.85, 4.29], [14.4, 5.37]],
+                [7.999999999999998, 0.98],
+            ),
+            (
+                vec![[0.3, 1.5e-323], [0.0, 0.0], [-1.0, 1.0]],
+                [0.31, 1e-323],
+            ),
+        ];
+        for (polygon, p) in cases {
+            assert!(contains(&polygon, p), "{p:?}");
+            let [x0, y0, x1, y1] = contains_reach(bounds(&polygon));
+            assert!(
+                x0 <= p[0] && p[0] <= x1 && y0 <= p[1] && p[1] <= y1,
+                "{p:?}"
+            );
+            let [bx0, _, bx1, _] = bounds(&polygon);
+            assert!(
+                p[0] < bx0 || p[0] > bx1,
+                "the point lies outside the plain bounds"
+            );
+        }
+    }
 
     fn circle() -> Contour {
         Contour {

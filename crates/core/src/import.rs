@@ -13,9 +13,12 @@ use anyhow::{Context, Result, bail, ensure};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::curves::{Affine, Contour, Point, Segment, bounds, contains, signed_area};
+use crate::curves::{
+    Affine, Contour, Point, Segment, bounds, contains, contains_reach, signed_area,
+};
 
 mod artwork;
+mod bounds_tree;
 mod cleanup;
 mod diagnostics;
 mod nurbs;
@@ -634,6 +637,30 @@ fn checked_polygon(
     None
 }
 
+/// For each closed loop (contour, flattened points, source), the smallest larger
+/// loop containing its first point, the first on ties; None for an outermost
+/// loop. `areas` holds each loop's absolute area.
+fn parents(loops: &[(Contour, Vec<Point>, Origin)], areas: &[f64]) -> Vec<Option<usize>> {
+    let entries: Vec<bounds_tree::Entry> = loops
+        .iter()
+        .enumerate()
+        .map(|(index, l)| bounds_tree::Entry {
+            index,
+            bounds: contains_reach(bounds(&l.1)),
+            key: areas[index],
+        })
+        .collect();
+    let tree = bounds_tree::BoundsTree::new(&entries);
+    (0..loops.len())
+        .map(|i| {
+            let probe = loops[i].1[0];
+            // Larger loops come by area then index; the first containing the
+            // point is the parent.
+            tree.first_holding(probe, areas[i], |j| contains(&loops[j].1, probe))
+        })
+        .collect()
+}
+
 /// Chain pieces into parts. With `artwork` (SVG), open runs lying on a part
 /// are artwork that moves with it rather than unfinished cuts.
 fn assemble(
@@ -712,24 +739,23 @@ fn assemble(
     }
     // Containment depth by the smallest containing loop; even depth is an outer.
     let areas: Vec<f64> = loops.iter().map(|l| signed_area(&l.1).abs()).collect();
-    let parent: Vec<Option<usize>> = (0..loops.len())
-        .map(|i| {
-            let probe = loops[i].1[0];
-            (0..loops.len())
-                .filter(|&j| j != i && areas[j] > areas[i] && contains(&loops[j].1, probe))
-                .min_by(|&a, &b| areas[a].total_cmp(&areas[b]))
-        })
-        .collect();
-    let depth = |mut i: usize| {
-        let mut d = 0;
-        while let Some(p) = parent[i] {
-            d += 1;
-            i = p;
+    let parent = parents(&loops, &areas);
+    let mut children = vec![vec![]; loops.len()];
+    for (j, p) in parent.iter().enumerate() {
+        if let Some(p) = p {
+            children[*p].push(j);
         }
-        d
-    };
+    }
+    // A parent is larger than its child, so by decreasing area each parent's
+    // depth is known before its children's.
+    let mut depth = vec![0_usize; loops.len()];
+    let mut by_area: Vec<usize> = (0..loops.len()).collect();
+    by_area.sort_by(|&a, &b| areas[b].total_cmp(&areas[a]));
+    for &i in &by_area {
+        depth[i] = parent[i].map_or(0, |p| depth[p] + 1);
+    }
     let mut parts = vec![];
-    for i in (0..loops.len()).filter(|&i| depth(i) % 2 == 0) {
+    for i in (0..loops.len()).filter(|&i| depth[i] % 2 == 0) {
         let (outer, points, source) = &loops[i];
         let mut outer_points = points.clone();
         if signed_area(&outer_points) < 0.0 {
@@ -737,7 +763,7 @@ fn assemble(
         }
         let mut holes = vec![];
         let mut hole_points = vec![];
-        for j in (0..loops.len()).filter(|&j| parent[j] == Some(i)) {
+        for &j in &children[i] {
             let mut h = loops[j].1.clone();
             if signed_area(&h) > 0.0 {
                 h.reverse();
@@ -2686,6 +2712,73 @@ mod fuzz {
     use super::*;
     use proptest::prelude::*;
 
+    /// Each loop's parent by testing every other loop.
+    fn full_scan_parents(
+        loops: &[(Contour, Vec<Point>, Origin)],
+        areas: &[f64],
+    ) -> Vec<Option<usize>> {
+        (0..loops.len())
+            .map(|i| {
+                let probe = loops[i].1[0];
+                (0..loops.len())
+                    .filter(|&j| j != i && areas[j] > areas[i] && contains(&loops[j].1, probe))
+                    .min_by(|&a, &b| areas[a].total_cmp(&areas[b]))
+            })
+            .collect()
+    }
+
+    fn closed_loop(points: Vec<Point>) -> (Contour, Vec<Point>, Origin) {
+        let contour = Contour {
+            start: points[0],
+            segments: vec![],
+        };
+        (contour, points, Origin::dxf("0", "LWPOLYLINE"))
+    }
+
+    #[test]
+    fn a_parent_holding_a_point_a_rounding_error_outside_its_bounds_is_found() {
+        // The even-odd test puts the small loop's first point, one ulp left of
+        // the triangle's bounds, inside the triangle. Squares around them make
+        // a lookup structure split exactly at the triangle's left edge.
+        let mut loops = vec![
+            closed_loop(vec![[8.0, 0.98], [19.85, 4.29], [14.4, 5.37]]),
+            closed_loop(vec![[7.999999999999998, 0.98], [7.5, 0.5], [7.5, 1.5]]),
+        ];
+        for k in 0..14 {
+            let x = 4.0 + f64::from(k) * 2.4;
+            loops.push(closed_loop(vec![
+                [x, -1.0],
+                [x + 0.5, -1.0],
+                [x + 0.5, -0.5],
+                [x, -0.5],
+            ]));
+            loops.push(closed_loop(vec![
+                [x, 6.5],
+                [x + 0.5, 6.5],
+                [x + 0.5, 7.0],
+                [x, 7.0],
+            ]));
+        }
+        let areas: Vec<f64> = loops.iter().map(|l| signed_area(&l.1).abs()).collect();
+        let expected = full_scan_parents(&loops, &areas);
+        assert_eq!(expected[1], Some(0));
+        assert_eq!(parents(&loops, &areas), expected);
+    }
+
+    #[test]
+    fn a_parent_holding_a_point_past_an_edge_a_few_subnormals_tall_is_found() {
+        // The even-odd test rounds the crossing of the edge from (0.3, 1.5e-323)
+        // to (0, 0) well past its end, putting a point 0.01 mm right of the
+        // triangle's bounds inside it.
+        let loops = vec![
+            closed_loop(vec![[0.3, 1.5e-323], [0.0, 0.0], [-1.0, 1.0]]),
+            closed_loop(vec![[0.31, 1e-323], [0.5, 0.5], [0.31, 0.5]]),
+        ];
+        let areas: Vec<f64> = loops.iter().map(|l| signed_area(&l.1).abs()).collect();
+        let expected = full_scan_parents(&loops, &areas);
+        assert_eq!(parents(&loops, &areas), expected);
+    }
+
     const SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20"><path d="M 0 0 L 10 0 A 5 5 0 0 1 10 10 Z"/><circle cx="30" cy="10" r="4"/></svg>"#;
     const DXF: &str = "0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n8\n0\n90\n3\n70\n1\n10\n0\n20\n0\n10\n5\n20\n0\n42\n0.5\n10\n5\n20\n5\n0\nENDSEC\n0\nEOF\n";
 
@@ -2712,6 +2805,30 @@ mod fuzz {
                 let _ = import_svg(&text, &Options::default());
                 let _ = import_dxf(&text, &Options::default());
             }
+        }
+
+        /// The tree search finds the same parent as testing every loop: the
+        /// smallest larger loop holding the first point, the first on ties.
+        /// Few sizes and centres give nesting, touching and duplicate loops.
+        #[test]
+        fn loop_parents_match_a_full_scan(shapes in proptest::collection::vec(
+            (0u8..4, 0u8..4, 1u8..6, 3usize..9, 0u8..3), 1..40,
+        )) {
+            let loops: Vec<(Contour, Vec<Point>, Origin)> = shapes
+                .iter()
+                .map(|&(cx, cy, r, sides, turn)| {
+                    let (cx, cy, r) = (f64::from(cx) * 3.0, f64::from(cy) * 3.0, f64::from(r) * 2.0);
+                    let points: Vec<Point> = (0..sides)
+                        .map(|k| {
+                            let a = TAU * k as f64 / sides as f64 + f64::from(turn) * 0.3;
+                            [cx + r * a.cos(), cy + r * a.sin()]
+                        })
+                        .collect();
+                    closed_loop(points)
+                })
+                .collect();
+            let areas: Vec<f64> = loops.iter().map(|l| signed_area(&l.1).abs()).collect();
+            prop_assert_eq!(parents(&loops, &areas), full_scan_parents(&loops, &areas));
         }
 
         /// Random path data stays finite and bounded when it imports.
