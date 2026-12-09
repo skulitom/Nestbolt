@@ -1,4 +1,4 @@
-# Status — 2026-11-28
+# Status — 2026-12-09
 
 This page is the current state in one screen. Every dated checkpoint, failed
 trial and superseded result up to 2026-11-27 is kept unchanged in the
@@ -13,7 +13,7 @@ trial and superseded result up to 2026-11-27 is kept unchanged in the
 | v1.1 (real shop files) | **75% of milestone weight.** Five of six gates complete; import acceptance (H2) stays open |
 | Stable release | [v0.2.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0), 2026-11-28, also on the MCP Registry |
 | Preview release | [v0.2.0-alpha.1](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0-alpha.1), 2026-10-16, superseded by v0.2.0 |
-| `main` | The source of v0.2.0; see [what it added to the preview](#on-main-since-the-preview). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is built from `main` |
+| `main` | v0.2.0 plus the [changes since v0.2.0](#on-main-since-v020), not yet in a release. The [hosted browser app](https://skulitom.github.io/Nestbolt/) is built from `main` |
 
 Progress counts completed milestone weights only. The published benchmark
 figures belong to the frozen build `75cbb32`; nothing on `main` makes a new
@@ -55,7 +55,36 @@ of cutting distance at 0.2 mm kerf and 13.101% at 1.5 mm. All 234 layouts
 validated, and every job stayed within +1% material of ordinary nesting.
 Common-line mode still reserves holes by default.
 
-## On main since the preview
+## On main since v0.2.0
+
+None of this is in a release yet.
+
+- **Placement anchor:** an opt-in `placement_anchor` (`bottom-left` or
+  `bottom-right`, CLI `--anchor`) moves each plain rectangular sheet's parts
+  into a corner after the search
+  ([#59](https://github.com/skulitom/Nestbolt/pull/59)).
+- **Spacing:** parts keep the edge spacing, not the part spacing, from usable
+  sheet edges ([#71](https://github.com/skulitom/Nestbolt/pull/71)), and only
+  the part spacing between each other when the edge spacing is larger
+  ([#73](https://github.com/skulitom/Nestbolt/pull/73)).
+- **Artwork:** SVG parts keep their contour colours, score lines, engraves,
+  text and embedded images through to the exported sheet
+  ([#72](https://github.com/skulitom/Nestbolt/pull/72)); DXF parts keep their
+  colours and, with an explicit selection, marks; parts with artwork are
+  never mirrored ([#74](https://github.com/skulitom/Nestbolt/pull/74)).
+- **DXF import:** rational SPLINEs (NURBS circles and arcs) are read instead of
+  skipped ([#70](https://github.com/skulitom/Nestbolt/pull/70)).
+- **Import speed:** each loop's parent is found through a tree of loop bounds
+  rather than by testing every other loop, so 10,000 holed parts no longer
+  take seconds ([#75](https://github.com/skulitom/Nestbolt/pull/75)).
+- **Validator:** each violation names its placements as data
+  ([#69](https://github.com/skulitom/Nestbolt/pull/69)).
+- **Packaging:** releases attach a small source archive and tag archives leave
+  the benchmarks out ([#68](https://github.com/skulitom/Nestbolt/pull/68)); a
+  typed npm API over the WebAssembly engine, not yet published
+  ([#64](https://github.com/skulitom/Nestbolt/pull/64)).
+
+## In v0.2.0 since the preview
 
 All of this is in v0.2.0.
 
@@ -113,8 +142,8 @@ All of this is in v0.2.0.
   crates.io. `nestbolt-core` depends on Sparrow from Git, which crates.io does
   not accept; `nestbolt-validator` has no such dependency.
 - **Releases:** v0.2.0 is the newest tagged build and is listed in the MCP
-  Registry. Releases and registry publication happen only on Artem's
-  instruction.
+  Registry; `main` has [unreleased changes](#on-main-since-v020). Releases and
+  registry publication happen only on Artem's instruction.
 
 ## v1 — accepted
 
