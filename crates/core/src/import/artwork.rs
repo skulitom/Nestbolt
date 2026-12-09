@@ -224,9 +224,9 @@ fn write_clean(node: Node, out: &mut String) -> Result<(), String> {
             }
             // Stored positions are resolved against the source page, so a
             // percentage would resolve against the destination sheet.
-            (None, "text" | "tspan", k) if TEXT_POSITION.contains(&k) => safe_value(value)
-                .filter(|v| !(TEXT_LENGTHS.contains(&k) && v.contains('%')))
-                .map(|v| (k, v)),
+            (None, "text" | "tspan", k) if TEXT_POSITION.contains(&k) => {
+                text_value(k, value).map(|v| (k, v))
+            }
             (Some(XML_NS), "text" | "tspan", "space") => {
                 (value == "preserve").then_some(("xml:space", value))
             }
@@ -489,6 +489,34 @@ fn anchor(node: Node, page: &Page) -> Point {
 const TEXT_POSITION: [&str; 7] = ["x", "y", "dx", "dy", "rotate", "textLength", "lengthAdjust"];
 /// Text position attributes holding lengths, one or a list.
 const TEXT_LENGTHS: [&str; 5] = ["x", "y", "dx", "dy", "textLength"];
+/// Longest text position list kept, in bytes: a per-glyph list of a long line
+/// of text, far beyond the 256 bytes allowed for a style value.
+const TEXT_LIST_BYTES: usize = 64 * 1024;
+
+/// A text position value as stored: lengths (not percentages, which would
+/// resolve against the destination sheet) or numbers, one or a list, or a
+/// `lengthAdjust` keyword. The same rule accepts what [`position`] writes and
+/// what [`clean`] reads back, so long per-glyph lists are kept.
+fn text_value<'a>(key: &str, value: &'a str) -> Option<&'a str> {
+    let value = value.trim();
+    if key == "lengthAdjust" {
+        return matches!(value, "spacing" | "spacingAndGlyphs").then_some(value);
+    }
+    let mut tokens = value
+        .split([' ', ',', '\t', '\n', '\r'])
+        .filter(|t| !t.is_empty())
+        .peekable();
+    let valid = |t: &str| {
+        if TEXT_LENGTHS.contains(&key) {
+            t.parse::<svgtypes::Length>()
+                .is_ok_and(|l| l.number.is_finite() && l.unit != svgtypes::LengthUnit::Percent)
+        } else {
+            t.parse::<f64>().is_ok_and(f64::is_finite)
+        }
+    };
+    (value.len() <= TEXT_LIST_BYTES && tokens.peek().is_some() && tokens.all(valid))
+        .then_some(value)
+}
 
 /// A text position attribute as kept. Each length in a list is resolved
 /// against the source page into user units: percentages would otherwise
@@ -498,7 +526,7 @@ const TEXT_LENGTHS: [&str; 5] = ["x", "y", "dx", "dy", "textLength"];
 fn position(node: Node, key: &str, page: &Page) -> Option<String> {
     let value = node.attribute(key)?;
     if !TEXT_LENGTHS.contains(&key) {
-        return safe_value(value).map(str::to_owned);
+        return text_value(key, value).map(str::to_owned);
     }
     use crate::export::num;
     use svgtypes::LengthUnit as U;
@@ -514,7 +542,9 @@ fn position(node: Node, key: &str, page: &Page) -> Option<String> {
             _ => num(page.user_units(len, key)?),
         });
     }
-    (!out.is_empty()).then(|| out.join(" "))
+    (!out.is_empty())
+        .then(|| out.join(" "))
+        .filter(|v| text_value(key, v).is_some())
 }
 
 fn text_attributes(node: Node, page: &Page, out: &mut String) {

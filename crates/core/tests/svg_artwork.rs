@@ -1263,3 +1263,55 @@ fn text_the_outline_test_rounds_inside_stays_with_its_part() {
         1
     );
 }
+
+#[test]
+fn text_with_per_glyph_positions_is_kept() {
+    // PDF converters and kerning tools write one x (and often rotate) value
+    // per glyph; a long line of text gives lists far past 256 bytes.
+    let glyphs = 60;
+    let label: String = (0..glyphs)
+        .map(|i| char::from(b'A' + (i % 26) as u8))
+        .collect();
+    let xs: Vec<String> = (0..glyphs)
+        .map(|i| format!("{:.3}", 5.0 + i as f64 * 1.37))
+        .collect();
+    let rotate: Vec<String> = (0..glyphs).map(|i| format!("{}", i % 7)).collect();
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
+        <rect x="0" y="0" width="100" height="100" fill="none" stroke="#00ff00"/>
+        <text x="{}" y="50" rotate="{}" lengthAdjust="spacing" fill="#0000ff">{label}</text>
+    </svg>"##,
+        xs.join(" "),
+        rotate.join(","),
+    );
+    assert!(xs.join(" ").len() > 256);
+    let import = import_svg(&svg, &Options::default()).unwrap();
+    assert_eq!(import.parts.len(), 1);
+    let artwork = import.parts[0].artwork.as_ref().expect("kept artwork");
+    assert_eq!(artwork.elements.len(), 1, "{:?}", import.report.entries);
+    let text = &artwork.elements[0].svg;
+    assert!(text.contains(&format!(">{label}</text>")), "{text}");
+    let doc = roxmltree::Document::parse(text).unwrap();
+    let node = doc.root_element();
+    assert_eq!(node.attribute("x").unwrap().split(' ').count(), glyphs);
+    assert_eq!(
+        node.attribute("rotate").unwrap().split([' ', ',']).count(),
+        glyphs
+    );
+    assert_eq!(node.attribute("lengthAdjust"), Some("spacing"));
+    assert!(import.report.entries.iter().any(|e| matches!(
+        e,
+        ImportEntry::Artwork {
+            kept: 1,
+            left_out: 0,
+            ..
+        }
+    )));
+
+    // The kept element loads again from a saved library and exports.
+    let library =
+        Library::import(&[("glyphs.svg".into(), svg.clone())], &Options::default()).unwrap();
+    let json = serde_json::to_value(&library).unwrap();
+    let reloaded: Library = serde_json::from_value(json).unwrap();
+    assert_eq!(reloaded.parts[0].artwork, library.parts[0].artwork);
+}
