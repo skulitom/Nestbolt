@@ -140,6 +140,7 @@
       "properties": {
         "allow_mirror": {
           "default": false,
+          "description": "Allow mirrored placements. Refused for a part whose artwork has\nelements (scores, engraves, text), which would be written reversed.",
           "type": "boolean"
         },
         "id": {

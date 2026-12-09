@@ -2,7 +2,7 @@
 //! exports move them with each placement (issue #67).
 use nestbolt_core::{
     curves::Affine,
-    import::{ImportEntry, Options, SkipReason, import_svg},
+    import::{ImportEntry, Options, SkipReason, import_dxf, import_svg},
     project::{Library, Request},
 };
 use nestbolt_validator::{
@@ -14,14 +14,15 @@ const PART: &str = include_str!("fixtures/glowforge-part.svg");
 const SHEET_HEIGHT: f64 = 200.0;
 const INKSCAPE: &str = "http://www.inkscape.org/namespaces/inkscape";
 
-/// Three copies, the second rotated and the third mirrored and rotated, each
-/// moved so its outline's lower-left bound lies at the given sheet point.
+/// Three copies, the second and third rotated, each moved so its outline's
+/// lower-left bound lies at the given sheet point. Parts with artwork are not
+/// mirrored.
 fn placements(library: &Library) -> Vec<RigidTransform> {
     let outer = &library.parts[0].polygon.outer;
     [
         (0.0, false, [5.0, 5.0]),
         (0.6, false, [90.0, 40.0]),
-        (1.0, true, [200.0, 40.0]),
+        (1.0, false, [200.0, 40.0]),
     ]
     .into_iter()
     .map(|(rotation_radians, mirrored, at)| {
@@ -44,7 +45,7 @@ fn placements(library: &Library) -> Vec<RigidTransform> {
 fn job(library: &Library) -> (Request, Layout) {
     let id = &library.parts[0].id;
     let request: Request = serde_json::from_value(serde_json::json!({
-        "parts": [{"id": id, "quantity": 3, "rotations": {"kind": "free"}, "allow_mirror": true}],
+        "parts": [{"id": id, "quantity": 3, "rotations": {"kind": "free"}}],
         "sheets": [{"id": "stock", "width_mm": 300, "height_mm": SHEET_HEIGHT}],
     }))
     .unwrap();
@@ -844,5 +845,421 @@ fn percentage_text_positions_resolve_against_the_source_page() {
             1e-6
         ),
         "{placed:?}"
+    );
+}
+
+#[test]
+fn mirroring_a_part_with_artwork_is_refused() {
+    // A flipped part's scores, engraves and text belong on the face that is
+    // now underneath; exported mirrored on top they would read backwards.
+    let library = import(&Options::default());
+    let (_, layout) = job(&library);
+    let request: Request = serde_json::from_value(serde_json::json!({
+        "parts": [{"id": &library.parts[0].id, "quantity": 3, "allow_mirror": true}],
+        "sheets": [{"id": "stock", "width_mm": 300, "height_mm": SHEET_HEIGHT}],
+    }))
+    .unwrap();
+    let error = request
+        .cutting_report(&library, &layout)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("mirroring would put its scores, engraves and text on the back face"),
+        "{error}"
+    );
+    // Colours alone do not stop mirroring: cuts go through the material.
+    let colours_only = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="40mm" viewBox="0 0 60 40">
+        <rect x="0" y="0" width="20" height="20" fill="none" stroke="#00a000"/>
+        <circle cx="10" cy="10" r="4" fill="none" stroke="#ff0000"/>
+    </svg>"##;
+    let library = Library::import(
+        &[("ring.svg".into(), colours_only.into())],
+        &Options::default(),
+    )
+    .unwrap();
+    assert!(library.parts[0].artwork.is_some());
+    let request: Request = serde_json::from_value(serde_json::json!({
+        "parts": [{"id": &library.parts[0].id, "quantity": 1, "allow_mirror": true}],
+        "sheets": [{"id": "stock", "width_mm": 60, "height_mm": 40}],
+    }))
+    .unwrap();
+    let mut transform = RigidTransform {
+        translation: [0.0, 0.0],
+        rotation_radians: 0.0,
+        mirrored: true,
+    };
+    let a = Affine::placement(&transform);
+    let low = library.parts[0]
+        .polygon
+        .outer
+        .iter()
+        .map(|&p| a.apply(p))
+        .fold([f64::MAX; 2], |m, q| [m[0].min(q[0]), m[1].min(q[1])]);
+    transform.translation = [10.0 - low[0], 5.0 - low[1]];
+    let layout = Layout {
+        version: 1,
+        units: Units::Mm,
+        sheets: vec![Sheet {
+            id: "sheet-0".into(),
+            stock_id: "stock".into(),
+        }],
+        placements: vec![Placement {
+            part_id: library.parts[0].id.clone(),
+            copy_index: 0,
+            sheet_id: "sheet-0".into(),
+            transform,
+        }],
+    };
+    let report = request.cutting_report(&library, &layout).unwrap();
+    assert!(
+        report.validation.valid,
+        "{:?}",
+        report.validation.violations
+    );
+}
+
+#[test]
+fn scores_snapped_to_the_outline_s_visual_edge_stay_with_the_part() {
+    // With a 0.1 mm stroke, snapping to the outline's visual edge starts a
+    // score 0.05 mm outside it. It stays with the part, with automatic and
+    // explicit cut colours; 0.3 mm outside is still off the part.
+    let svg = |overshoot: f64| {
+        format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="40mm" viewBox="0 0 60 40">
+        <rect x="10" y="10" width="40" height="20" fill="none" stroke="#00a000" stroke-width="0.1"/>
+        <path id="score" d="M {} 20 L 30 20" fill="none" stroke="#0000ff" stroke-width="0.1"/>
+    </svg>"##,
+            10.0 - overshoot
+        )
+    };
+    let explicit = Options {
+        colors: Some(vec!["#00a000".into()]),
+        ..Options::default()
+    };
+    for options in [Options::default(), explicit.clone()] {
+        let import = import_svg(&svg(0.05), &options).unwrap();
+        let artwork = import.parts[0].artwork.as_ref().expect("kept artwork");
+        assert_eq!(artwork.elements.len(), 1, "{:?}", import.warnings);
+        assert!(artwork.elements[0].svg.contains("stroke=\"#0000ff\""));
+    }
+    let import = import_svg(&svg(0.3), &explicit).unwrap();
+    assert!(
+        import.parts[0]
+            .artwork
+            .as_ref()
+            .is_none_or(|a| a.elements.is_empty())
+    );
+    assert!(import.report.entries.iter().any(|e| matches!(
+        e,
+        ImportEntry::Artwork {
+            kept: 0,
+            left_out: 1,
+            ..
+        }
+    )));
+    let error = Library::import(&[("over.svg".into(), svg(0.3))], &Options::default())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("1 selected contour(s) remain open"),
+        "{error}"
+    );
+}
+
+/// A DXF drawing in Glowforge colours: a green (3) outline, a red (1) hole and
+/// a blue (5) score line.
+fn coloured_dxf() -> String {
+    let mut dxf = String::from(
+        "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n",
+    );
+    let corners = [[0.0, 0.0], [40.0, 0.0], [40.0, 20.0], [0.0, 20.0]];
+    for i in 0..4 {
+        let (a, b) = (corners[i], corners[(i + 1) % 4]);
+        dxf.push_str(&format!(
+            "0\nLINE\n8\n0\n62\n3\n10\n{}\n20\n{}\n11\n{}\n21\n{}\n",
+            a[0], a[1], b[0], b[1]
+        ));
+    }
+    dxf.push_str("0\nCIRCLE\n8\n0\n62\n1\n10\n30\n20\n10\n40\n4\n");
+    dxf.push_str("0\nLINE\n8\n0\n62\n5\n10\n5\n20\n10\n11\n20\n21\n10\n");
+    dxf.push_str("0\nENDSEC\n0\nEOF\n");
+    dxf
+}
+
+#[test]
+fn dxf_parts_keep_their_colours_and_marks() {
+    let options = Options {
+        colors: Some(vec!["3".into(), "1".into()]),
+        ..Options::default()
+    };
+    let library = Library::import(&[("coloured.dxf".into(), coloured_dxf())], &options).unwrap();
+    let part = &library.parts[0];
+    assert_eq!(part.holes.len(), 1);
+    let artwork = part.artwork.as_ref().expect("kept artwork");
+    assert_eq!(artwork.contour_colors, ["#00ff00", "#ff0000"]);
+    assert_eq!(artwork.elements.len(), 1);
+    let score = &artwork.elements[0].svg;
+    assert!(score.starts_with("<path d=\"M 5 10 L 20 10\""), "{score}");
+    assert!(score.contains("stroke=\"#0000ff\"") && score.contains("fill=\"none\""));
+    assert_eq!(
+        artwork.elements[0].transform,
+        [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+    );
+
+    // Selecting every colour, the open score line still fails a DXF import as
+    // an open contour.
+    let error = Library::import(
+        &[("coloured.dxf".into(), coloured_dxf())],
+        &Options::default(),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("remain open"), "{error}");
+}
+
+#[test]
+fn dxf_runs_of_the_cut_colours_are_never_artwork() {
+    // Selecting the score's colour too, the open line is reported as an open
+    // contour and not kept as artwork in the cut colour.
+    let options = Options {
+        colors: Some(vec!["3".into(), "1".into(), "5".into()]),
+        ..Options::default()
+    };
+    let import = import_dxf(&coloured_dxf(), &options).unwrap();
+    assert_eq!(import.report.open_contours.len(), 1);
+    let artwork = import.parts[0].artwork.as_ref().expect("kept colours");
+    assert_eq!(artwork.contour_colors, ["#00ff00", "#ff0000"]);
+    assert!(artwork.elements.is_empty(), "{:?}", artwork.elements);
+}
+
+#[test]
+fn dxf_marks_come_only_from_an_explicit_selection_in_other_colours() {
+    // Named cut layers select CUT automatically; the NOTES line stays out of
+    // the part, which can still be mirrored. Listing CUT keeps it as a mark.
+    let mut dxf = String::from(
+        "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n",
+    );
+    let corners = [[0.0, 0.0], [40.0, 0.0], [40.0, 20.0], [0.0, 20.0]];
+    for i in 0..4 {
+        let (a, b) = (corners[i], corners[(i + 1) % 4]);
+        dxf.push_str(&format!(
+            "0\nLINE\n8\nCUT\n10\n{}\n20\n{}\n11\n{}\n21\n{}\n",
+            a[0], a[1], b[0], b[1]
+        ));
+    }
+    dxf.push_str("0\nLINE\n8\nNOTES\n10\n5\n20\n10\n11\n20\n21\n10\n0\nENDSEC\n0\nEOF\n");
+    let named = import_dxf(&dxf, &Options::default()).unwrap();
+    assert!(named.parts[0].artwork.is_none());
+    // In red, the part keeps its colour, and the NOTES line is not reported
+    // as left out: automatic selection keeps no marks to leave out.
+    let red = dxf.replace("8\nCUT\n", "8\nCUT\n62\n1\n");
+    let named = import_dxf(&red, &Options::default()).unwrap();
+    let artwork = named.parts[0].artwork.as_ref().expect("kept colour");
+    assert_eq!(artwork.contour_colors, ["#ff0000"]);
+    assert!(artwork.elements.is_empty());
+    assert!(
+        !named
+            .report
+            .entries
+            .iter()
+            .any(|e| matches!(e, ImportEntry::Artwork { .. })),
+        "{:?}",
+        named.warnings
+    );
+    let cut_layer = Options {
+        layers: Some(vec!["CUT".into()]),
+        ..Options::default()
+    };
+    // In the cut colour, the NOTES line would be cut with the outline: it
+    // stays out. In blue it is kept as a mark.
+    let listed = import_dxf(&dxf, &cut_layer).unwrap();
+    assert!(listed.parts[0].artwork.is_none());
+    let blue = dxf.replace("8\nNOTES\n", "8\nNOTES\n62\n5\n");
+    let listed = import_dxf(&blue, &cut_layer).unwrap();
+    let artwork = listed.parts[0].artwork.as_ref().expect("kept mark");
+    assert_eq!(artwork.contour_colors, ["#000000"]);
+    assert_eq!(artwork.elements.len(), 1);
+    assert!(artwork.elements[0].svg.contains("stroke=\"#0000ff\""));
+}
+
+#[test]
+fn a_neighbour_within_the_slack_does_not_take_a_part_s_artwork() {
+    // An insert nested 0.05 mm inside a frame's opening: a score on the
+    // opening's edge lies on the frame, and stays with it.
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
+        <path d="M 0 0 H 100 V 100 H 0 Z M 20 20 H 80 V 80 H 20 Z" fill="none" stroke="#000000" fill-rule="evenodd"/>
+        <path d="M 20.05 20.05 H 79.95 V 79.95 H 20.05 Z" fill="none" stroke="#000000"/>
+        <path d="M 20 30 V 70" fill="none" stroke="#0000ff"/>
+    </svg>"##;
+    let options = Options {
+        colors: Some(vec!["#000000".into()]),
+        ..Options::default()
+    };
+    let import = import_svg(svg, &options).unwrap();
+    assert_eq!(import.parts.len(), 2);
+    let with_marks: Vec<_> = import
+        .parts
+        .iter()
+        .map(|p| p.artwork.as_ref().map_or(0, |a| a.elements.len()))
+        .collect();
+    let frame = import
+        .parts
+        .iter()
+        .position(|p| !p.holes.is_empty())
+        .unwrap();
+    assert_eq!(with_marks[frame], 1, "{with_marks:?}");
+    assert_eq!(with_marks.iter().sum::<usize>(), 1);
+}
+
+/// A DXF with `n` × `n` squares in red (1) and black (7), alternating, each
+/// with a blue (5) score line, inside a green (3) SHEET outline.
+fn grid_dxf(n: usize) -> String {
+    let mut dxf = String::from(
+        "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n",
+    );
+    let line = |dxf: &mut String, layer: &str, color: u8, a: [f64; 2], b: [f64; 2]| {
+        dxf.push_str(&format!(
+            "0\nLINE\n8\n{layer}\n62\n{color}\n10\n{}\n20\n{}\n11\n{}\n21\n{}\n",
+            a[0], a[1], b[0], b[1]
+        ));
+    };
+    for i in 0..n {
+        for j in 0..n {
+            let (x, y) = (i as f64 * 30.0, j as f64 * 30.0);
+            let color = if (i + j) % 2 == 0 { 1 } else { 7 };
+            let corners = [[x, y], [x + 20.0, y], [x + 20.0, y + 20.0], [x, y + 20.0]];
+            for k in 0..4 {
+                line(&mut dxf, "CUT", color, corners[k], corners[(k + 1) % 4]);
+            }
+            line(
+                &mut dxf,
+                "SCORE",
+                5,
+                [x + 5.0, y + 10.0],
+                [x + 15.0, y + 10.0],
+            );
+        }
+    }
+    let size = n as f64 * 30.0;
+    let corners = [[-5.0, -5.0], [size, -5.0], [size, size], [-5.0, size]];
+    for k in 0..4 {
+        line(&mut dxf, "SHEET", 3, corners[k], corners[(k + 1) % 4]);
+    }
+    dxf.push_str("0\nENDSEC\n0\nEOF\n");
+    dxf
+}
+
+#[test]
+fn each_part_of_many_keeps_its_own_marks_and_the_sheet_is_not_artwork() {
+    let options = Options {
+        colors: Some(vec!["1".into(), "7".into()]),
+        ..Options::default()
+    };
+    let import = import_dxf(&grid_dxf(7), &options).unwrap();
+    assert_eq!(import.parts.len(), 49);
+    for part in &import.parts {
+        let artwork = part.artwork.as_ref().expect("kept score");
+        assert_eq!(artwork.elements.len(), 1);
+        // The score runs across the middle of its own square.
+        let [x0, y0, _, _] = part.bounds;
+        let expected = format!(
+            "<path d=\"M {} {} L {} {}\"",
+            x0 + 5.0,
+            y0 + 10.0,
+            x0 + 15.0,
+            y0 + 10.0
+        );
+        assert!(
+            artwork.elements[0].svg.starts_with(&expected),
+            "{}",
+            artwork.elements[0].svg
+        );
+    }
+    // The SHEET outline is neither kept nor reported as left out.
+    assert!(import.report.entries.iter().any(|e| matches!(
+        e,
+        ImportEntry::Artwork {
+            kept: 49,
+            parts: 49,
+            left_out: 0
+        }
+    )));
+}
+
+#[test]
+fn a_mark_at_the_slack_beside_the_last_part_of_a_grid_is_kept() {
+    // 5 × 5 squares of 10 mm at a 13 mm pitch: the outermost bound with the
+    // slack is 62.1 mm, where floating point can put the edge of a grid of
+    // cells a hair short. A score starting there, 0.1 mm off the top-right
+    // square, stays with it.
+    let mut dxf = String::from(
+        "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n",
+    );
+    for i in 0..5 {
+        for j in 0..5 {
+            let (x, y) = (f64::from(i) * 13.0, f64::from(j) * 13.0);
+            let corners = [[x, y], [x + 10.0, y], [x + 10.0, y + 10.0], [x, y + 10.0]];
+            for k in 0..4 {
+                let (a, b) = (corners[k], corners[(k + 1) % 4]);
+                dxf.push_str(&format!(
+                    "0\nLINE\n8\nCUT\n10\n{}\n20\n{}\n11\n{}\n21\n{}\n",
+                    a[0], a[1], b[0], b[1]
+                ));
+            }
+        }
+    }
+    dxf.push_str("0\nLINE\n8\nMARK\n62\n5\n10\n62.1\n20\n57\n11\n55\n21\n57\n");
+    dxf.push_str("0\nLINE\n8\nMARK\n62\n5\n10\n57\n20\n62.1\n11\n57\n21\n55\n");
+    dxf.push_str("0\nENDSEC\n0\nEOF\n");
+    let options = Options {
+        layers: Some(vec!["CUT".into()]),
+        ..Options::default()
+    };
+    let import = import_dxf(&dxf, &options).unwrap();
+    let marks: usize = import
+        .parts
+        .iter()
+        .map(|p| p.artwork.as_ref().map_or(0, |a| a.elements.len()))
+        .sum();
+    assert_eq!(marks, 2, "{:?}", import.warnings);
+}
+
+#[test]
+fn an_image_whose_placement_overflows_lies_on_no_part() {
+    // The transform is finite, but the image's corners overflow to NaN.
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
+        <rect x="10" y="10" width="20" height="20" fill="none" stroke="#000000"/>
+        <rect x="50" y="10" width="40" height="40" fill="none" stroke="#000000"/>
+        <image transform="matrix(-1e10 1e10 1e10 -2e10 0 0)" x="1e300" y="1e300" width="1" height="1" href="data:image/png;base64,iVBORw0KGgo="/>
+    </svg>"##;
+    let import = import_svg(svg, &Options::default()).unwrap();
+    assert!(import.parts.iter().all(|p| p.artwork.is_none()));
+    assert!(import.report.entries.iter().any(|e| matches!(
+        e,
+        ImportEntry::Artwork {
+            kept: 0,
+            left_out: 1,
+            ..
+        }
+    )));
+}
+
+#[test]
+fn text_the_outline_test_rounds_inside_stays_with_its_part() {
+    // The outline's first edge is a few subnormals tall, so the even-odd test
+    // puts the text anchor, 0.15 mm left of the outline, inside the part. The
+    // lookup by bounds offers the part all the same, as testing every part did.
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="20mm" viewBox="0 0 20 20">
+        <path d="M 0 0 L 0.8 -1e-323 L 10 -1e-323 L 10 -10 L 0 -10 Z" fill="none" stroke="#000000"/>
+        <text x="-0.15" y="0" font-size="2">T</text>
+    </svg>"##;
+    let import = import_svg(svg, &Options::default()).unwrap();
+    assert_eq!(import.parts.len(), 1);
+    assert_eq!(
+        import.parts[0]
+            .artwork
+            .as_ref()
+            .map_or(0, |a| a.elements.len()),
+        1
     );
 }
