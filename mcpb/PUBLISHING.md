@@ -6,9 +6,11 @@ authorized the next GitHub release when ready; see
 [reviewed decision 7](../docs/PLAN_V1_1.md#10-reviewed-decisions).
 [v0.2.0-alpha.1](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0-alpha.1)
 was published as a prerelease with [verified downloads and provenance](../benchmarks/results/preview-depth-published-20261016.md).
-v0.2.0, released on 2026-11-28 on Artem's authorization of that day, is the
-stable Latest and was listed in the MCP Registry the same day, after the
+v0.2.0, released on 2026-11-28 on Artem's authorization of that day, was
+listed in the MCP Registry the same day, after the
 downloaded bundle's checksum, provenance and `mcpb/verify.mjs` run passed.
+v0.3.0, released on 2026-12-11 on Artem's authorization of 2026-12-10, is the
+stable Latest; the registry lists v0.2.0 until v0.3.0 is published there.
 Registry publication is always a separate step.
 
 Pushing a version tag runs **Release**: locked Rust 1.98.1 builds of `nestbolt`

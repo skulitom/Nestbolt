@@ -1,4 +1,4 @@
-# Status — 2026-12-09
+# Status — 2026-12-11
 
 This page is the current state in one screen. Every dated checkpoint, failed
 trial and superseded result up to 2026-11-27 is kept unchanged in the
@@ -11,9 +11,9 @@ trial and superseded result up to 2026-11-27 is kept unchanged in the
 | --- | --- |
 | v1 (fixed-sheet nesting) | **Accepted** on 2026-10-13. Final run: 8.5% less material at the median at 60 s; the 60-second win-rate bar was missed |
 | v1.1 (real shop files) | **75% of milestone weight.** Five of six gates complete; import acceptance (H2) stays open |
-| Stable release | [v0.2.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0), 2026-11-28, also on the MCP Registry |
+| Stable release | [v0.3.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0), 2026-12-11. The MCP Registry lists [v0.2.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0) (2026-11-28) until v0.3.0 is published there |
 | Preview release | [v0.2.0-alpha.1](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0-alpha.1), 2026-10-16, superseded by v0.2.0 |
-| `main` | v0.2.0 plus the [changes since v0.2.0](#on-main-since-v020), not yet in a release. The [hosted browser app](https://skulitom.github.io/Nestbolt/) is built from `main` |
+| `main` | The source of v0.3.0; see [what it added to v0.2.0](#in-v030-since-v020). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is built from `main` |
 
 Progress counts completed milestone weights only. The published benchmark
 figures belong to the frozen build `75cbb32`; nothing on `main` makes a new
@@ -55,9 +55,9 @@ of cutting distance at 0.2 mm kerf and 13.101% at 1.5 mm. All 234 layouts
 validated, and every job stayed within +1% material of ordinary nesting.
 Common-line mode still reserves holes by default.
 
-## On main since v0.2.0
+## In v0.3.0 since v0.2.0
 
-None of this is in a release yet.
+All of this is in v0.3.0.
 
 - **Editable layouts:** a request's `keep` layout (CLI `--keep`, MCP
   `keep_layout_path`) leaves those placements where they are and nests the
@@ -87,7 +87,7 @@ None of this is in a release yet.
   ([#69](https://github.com/skulitom/Nestbolt/pull/69)).
 - **Packaging:** releases attach a small source archive and tag archives leave
   the benchmarks out ([#68](https://github.com/skulitom/Nestbolt/pull/68)); a
-  typed npm API over the WebAssembly engine, not yet published
+  typed npm API over the WebAssembly engine, not yet published on npm
   ([#64](https://github.com/skulitom/Nestbolt/pull/64)).
 
 ## In v0.2.0 since the preview
@@ -147,9 +147,9 @@ All of this is in v0.2.0.
   ([#13](https://github.com/skulitom/Nestbolt/issues/13)): the crates are not on
   crates.io. `nestbolt-core` depends on Sparrow from Git, which crates.io does
   not accept; `nestbolt-validator` has no such dependency.
-- **Releases:** v0.2.0 is the newest tagged build and is listed in the MCP
-  Registry; `main` has [unreleased changes](#on-main-since-v020). Releases and
-  registry publication happen only on Artem's instruction.
+- **Registry:** v0.3.0 is the newest tagged build and is not on the MCP
+  Registry yet, which lists v0.2.0. Releases and registry publication happen
+  only on Artem's instruction.
 
 ## v1 — accepted
 
