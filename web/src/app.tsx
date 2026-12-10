@@ -779,7 +779,32 @@ export function App() {
           </div> : null}
         </aside>
         <section class="results" aria-labelledby="results-title">
-          <h2 id="results-title">Result</h2>
+          <div class="results-head">
+            <h2 id="results-title">Result</h2>
+            {result && library ? <div class="edit-actions" role="group" aria-label="Edit layout">
+              <button type="button" disabled={locked.size === result.layout.placements.length} onClick={() => setLocked(new Set(result.layout.placements.map(placementKey)))}>Lock all</button>
+              <button type="button" disabled={!locked.size} onClick={() => setLocked(new Set())}>Unlock all</button>
+              <button type="button" disabled={!undo.length} onClick={undoEdit}>Undo</button>
+              {chosen && selected ? <>
+                <span class="selected-name">{label(chosen.part_id)} #{chosen.copy_index + 1}</span>
+                <button type="button" aria-pressed={locked.has(selected)} onClick={() => toggleLock(selected)}>{locked.has(selected) ? 'Unlock' : 'Lock'}</button>
+                <button type="button" disabled={locked.has(selected)} onClick={() => turn(selected, 1)}>Rotate left</button>
+                <button type="button" disabled={locked.has(selected)} onClick={() => turn(selected, -1)}>Rotate right</button>
+                {wanted(chosen.part_id)?.allow_mirror ? <button type="button" disabled={locked.has(selected)} onClick={() => flip(selected)}>Mirror</button> : null}
+                {result.layout.sheets.length > 1 ? <label>Sheet <select aria-label="Sheet of the selected part" disabled={locked.has(selected)} value={chosen.sheet_id}
+                  onChange={(e) => moveToSheet(selected, (e.target as HTMLSelectElement).value)}>
+                  {result.layout.sheets.map((s) => <option key={s.id} value={s.id}>{s.id}</option>)}
+                </select></label> : null}
+              </> : null}
+              <button type="button" aria-expanded={showHelp} aria-controls="edit-help" onClick={() => setShowHelp(!showHelp)}>Help</button>
+              <span class={`edit-status${!checking && !result.validation.valid ? ' invalid' : ''}`} role="status">
+                {checking ? 'Checking the edited layout…'
+                  : !result.validation.valid ? `This layout has ${issues.length} problem${issues.length === 1 ? '' : 's'}. Move the marked parts or press Undo; downloads wait for a valid layout.`
+                  : undo.length ? 'Edited layout: valid.'
+                  : locked.size ? `${locked.size} of ${result.layout.placements.length} parts locked.` : ''}
+              </span>
+            </div> : null}
+          </div>
           {busy && !(busy === 'Nesting…' && live) ? (
             <Pending sheet={request.sheets[0]} label={busy !== 'Nesting…'
               ? (busy === 'Importing…' ? 'Reading the drawing…' : busy)
@@ -812,39 +837,14 @@ export function App() {
           ) : null}
           {result && library ? (
             <>
-              <div class="result-head">
-                <dl class="summary">
-                  <div><dt>Sheets</dt><dd>{metrics ? metrics.sheets_used : result.layout.sheets.length}</dd></div>
-                  <div><dt>Material</dt><dd>{metrics ? metrics.normalized_material.toFixed(3) : '–'}</dd></div>
-                  <div><dt>Utilisation</dt><dd>{metrics ? `${(metrics.utilization * 100).toFixed(1)}%` : '–'}</dd></div>
-                  <div><dt>Placed</dt><dd>{metrics ? `${metrics.placed_parts}/${metrics.requested_parts}` : result.layout.placements.length}</dd></div>
-                  <div><dt>Check</dt><dd>{checking ? 'checking…' : result.validation.valid ? 'valid' : 'invalid'}</dd></div>
-                  {result.parts_in_holes ? <div><dt>In holes</dt><dd>{result.parts_in_holes}</dd></div> : null}
-                </dl>
-                <div class="edit-actions" role="group" aria-label="Edit layout">
-                  <button type="button" disabled={locked.size === result.layout.placements.length} onClick={() => setLocked(new Set(result.layout.placements.map(placementKey)))}>Lock all</button>
-                  <button type="button" disabled={!locked.size} onClick={() => setLocked(new Set())}>Unlock all</button>
-                  <button type="button" disabled={!undo.length} onClick={undoEdit}>Undo</button>
-                  {chosen && selected ? <>
-                    <span class="selected-name">{label(chosen.part_id)} #{chosen.copy_index + 1}</span>
-                    <button type="button" aria-pressed={locked.has(selected)} onClick={() => toggleLock(selected)}>{locked.has(selected) ? 'Unlock' : 'Lock'}</button>
-                    <button type="button" disabled={locked.has(selected)} onClick={() => turn(selected, 1)}>Rotate left</button>
-                    <button type="button" disabled={locked.has(selected)} onClick={() => turn(selected, -1)}>Rotate right</button>
-                    {wanted(chosen.part_id)?.allow_mirror ? <button type="button" disabled={locked.has(selected)} onClick={() => flip(selected)}>Mirror</button> : null}
-                    {result.layout.sheets.length > 1 ? <label>Sheet <select aria-label="Sheet of the selected part" disabled={locked.has(selected)} value={chosen.sheet_id}
-                      onChange={(e) => moveToSheet(selected, (e.target as HTMLSelectElement).value)}>
-                      {result.layout.sheets.map((s) => <option key={s.id} value={s.id}>{s.id}</option>)}
-                    </select></label> : null}
-                  </> : null}
-                  <button type="button" aria-expanded={showHelp} aria-controls="edit-help" onClick={() => setShowHelp(!showHelp)}>Help</button>
-                  <span class={`edit-status${!checking && !result.validation.valid ? ' invalid' : ''}`} role="status">
-                    {checking ? 'Checking the edited layout…'
-                      : !result.validation.valid ? `This layout has ${issues.length} problem${issues.length === 1 ? '' : 's'}. Move the marked parts or press Undo; downloads wait for a valid layout.`
-                      : undo.length ? 'Edited layout: valid.'
-                      : locked.size ? `${locked.size} of ${result.layout.placements.length} parts locked.` : ''}
-                  </span>
-                </div>
-              </div>
+              <dl class="summary">
+                <div><dt>Sheets</dt><dd>{metrics ? metrics.sheets_used : result.layout.sheets.length}</dd></div>
+                <div><dt>Material</dt><dd>{metrics ? metrics.normalized_material.toFixed(3) : '–'}</dd></div>
+                <div><dt>Utilisation</dt><dd>{metrics ? `${(metrics.utilization * 100).toFixed(1)}%` : '–'}</dd></div>
+                <div><dt>Placed</dt><dd>{metrics ? `${metrics.placed_parts}/${metrics.requested_parts}` : result.layout.placements.length}</dd></div>
+                <div><dt>Check</dt><dd>{checking ? 'checking…' : result.validation.valid ? 'valid' : 'invalid'}</dd></div>
+                {result.parts_in_holes ? <div><dt>In holes</dt><dd>{result.parts_in_holes}</dd></div> : null}
+              </dl>
               {result.common_line?.length ? <div class="common-line-report">
                 <h3>Common-line cuts</h3>
                 {result.common_line.map((r) => <p key={r.sheet_id}>{r.sheet_id}: {r.cut_length_without_common_mm.toFixed(1)} → {r.cut_length_with_common_mm.toFixed(1)} mm of cutting; {r.saved_length_mm.toFixed(1)} mm saved ({(100 * r.saved_fraction).toFixed(1)}%). {r.contours_without_common} closed contours become {r.paths_with_common} cutting paths after replacing the shared sections.</p>)}
