@@ -1,7 +1,8 @@
 //! Compensated common lines between straight outer edges of placed parts.
 //!
 //! Detection uses analytic line offsets. It does not offset with Clipper (the
-//! independent tests do), change CUT contours, share holes or share sheet edges.
+//! independent tests do), share holes or share sheet edges. CUT contours stay
+//! closed unless the drawn lines are tool paths (`Options::tool_paths`).
 use std::collections::HashMap;
 
 use anyhow::{Context, Result, ensure};
@@ -10,7 +11,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::curves::{Contour, Point, Segment, contains, signed_area};
-use crate::export::{Outline, placed};
+use crate::export::{CutPath, CutPaths, Outline, placed};
 
 mod chains;
 mod interlock;
@@ -20,10 +21,16 @@ pub(crate) mod search;
 pub const COLLINEAR_MM: f64 = 0.01;
 pub const MIN_SHARED_MM: f64 = 10.0;
 const EPS: f64 = 1e-8;
+/// How far `inside_point` steps in from a contour's edge: the detection
+/// tolerance, beyond the small overlaps that the validator accepts between
+/// touching parts.
+const INSIDE_MM: f64 = COLLINEAR_MM;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Options {
+    /// Physical kerf, at least 0.05 mm. Leave it out, or 0, with `tool_paths`.
+    #[serde(default)]
     pub kerf_mm: f64,
     /// Spend the last tenth of the search aligning shared cuts. Off by default.
     #[serde(default)]
@@ -31,13 +38,32 @@ pub struct Options {
     /// Permit placement inside holes at the requested clearance. Only outer edges can share cuts.
     #[serde(default, skip_serializing_if = "crate::project::is_false")]
     pub allow_part_in_hole: bool,
+    /// The drawn lines are already the tool paths, with the kerf built in.
+    /// Parts may touch, a shared edge is cut once on the drawn line, and CUT
+    /// keeps only the rest of each outline, so the export can be cut as is.
+    #[serde(default, skip_serializing_if = "crate::project::is_false")]
+    pub tool_paths: bool,
 }
 
 impl Options {
+    /// Placement noise that shared-edge lengths and gaps tolerate. Tool paths
+    /// touch, and noise must not leave an exactly-10 mm contact unshared or a
+    /// sliver between two shared stretches, since either would be cut again.
+    pub(crate) fn noise_mm(self) -> f64 {
+        if self.tool_paths { COLLINEAR_MM } else { EPS }
+    }
+
     pub fn validate(self) -> Result<()> {
+        if self.tool_paths {
+            ensure!(
+                self.kerf_mm == 0.0,
+                "tool-path common lines are cut on the drawn lines, which already include the kerf; leave kerf_mm out or set it to 0"
+            );
+            return Ok(());
+        }
         ensure!(
             self.kerf_mm.is_finite() && self.kerf_mm >= 0.05,
-            "common-line cutting requires a finite kerf of at least 0.05 mm"
+            "common-line cutting requires a finite kerf of at least 0.05 mm, or tool_paths for drawn lines that already include it"
         );
         Ok(())
     }
@@ -66,6 +92,8 @@ pub struct Report {
     pub sheet_id: String,
     pub kerf_mm: f64,
     pub collinearity_tolerance_mm: f64,
+    /// Shortest shared edge; with tool paths, minus up to 0.01 mm of
+    /// placement noise.
     pub minimum_shared_length_mm: f64,
     pub shared_edges: Vec<SharedEdge>,
     pub paths: Vec<Contour>,
@@ -75,11 +103,18 @@ pub struct Report {
     pub saved_length_mm: f64,
     pub saved_fraction: f64,
     pub contours_without_common: usize,
-    /// Unshared source path pieces plus COMMON paths. Closed CUT reference
-    /// contours remain in the export and are not an extra cutting pass.
+    /// Unshared source path pieces plus COMMON paths. Without tool paths,
+    /// closed CUT reference contours remain in the export and are not an
+    /// extra cutting pass; with them, CUT holds exactly these pieces.
     pub paths_with_common: usize,
     #[serde(skip)]
     pub(crate) parts_in_holes: u32,
+    /// With tool paths: each placed copy's cuts in world mm, keyed by
+    /// `part_id#copy_index`. The outer contour comes first: closed when it
+    /// shares nothing, otherwise as open paths without its shared stretches.
+    /// The holes follow, closed.
+    #[serde(skip)]
+    pub cuts: Option<CutPaths>,
 }
 
 #[derive(Clone)]
@@ -179,7 +214,23 @@ fn edges(contour: &Contour, owner: usize, half_kerf: f64) -> Result<(Vec<Edge>, 
     Ok((result, from))
 }
 
-fn match_edges(a: &Edge, b: &Edge, owners: &[String]) -> Option<SharedEdge> {
+/// A point just inside a closed contour, beside the middle of its longest
+/// flattened edge. Unlike the contour's start, it cannot lie on the wall of a
+/// hole that the contour touches.
+fn inside_point(contour: &Contour) -> Result<Point> {
+    let ring = contour.flatten(0.0005)?;
+    let area = signed_area(&ring);
+    let (a, b) = ring
+        .iter()
+        .zip(ring.iter().cycle().skip(1))
+        .max_by(|p, q| distance(*p.0, *p.1).total_cmp(&distance(*q.0, *q.1)))
+        .context("contour has no edges")?;
+    let u = mul(sub(*b, *a), 1.0 / distance(*a, *b));
+    let inward = mul([-u[1], u[0]], area.signum());
+    Ok(add(mul(add(*a, *b), 0.5), mul(inward, INSIDE_MM)))
+}
+
+fn match_edges(a: &Edge, b: &Edge, owners: &[String], length_slack_mm: f64) -> Option<SharedEdge> {
     if a.owner == b.owner || dot(a.normal, b.normal) > -0.999999 {
         return None;
     }
@@ -187,7 +238,7 @@ fn match_edges(a: &Edge, b: &Edge, owners: &[String]) -> Option<SharedEdge> {
     let b1 = dot(sub(b.b, a.a), a.u);
     let lo = 0.0_f64.max(b0.min(b1));
     let hi = a.length.min(b0.max(b1));
-    if hi - lo + EPS < MIN_SHARED_MM {
+    if hi - lo + length_slack_mm < MIN_SHARED_MM {
         return None;
     }
     let from = add(a.a, mul(a.u, lo));
@@ -221,7 +272,14 @@ fn match_edges(a: &Edge, b: &Edge, owners: &[String]) -> Option<SharedEdge> {
     })
 }
 
-fn coverage(length: f64, spans: &[&Coverage]) -> (f64, usize) {
+/// Arc-length intervals of one uncut piece of a closed contour, in cutting
+/// order: a piece that runs through the contour's start has two.
+type Piece = Vec<[f64; 2]>;
+
+/// Sorted, disjoint arc-length intervals within `0..=length` that `spans`
+/// cover on a closed contour of that length. A span past the end wraps.
+/// Intervals at most `gap` apart are joined.
+fn merged(length: f64, spans: &[&Coverage], gap: f64) -> Vec<[f64; 2]> {
     let mut intervals = vec![];
     for span in spans {
         let width = (span.to_mm - span.from_mm).min(length);
@@ -235,23 +293,136 @@ fn coverage(length: f64, spans: &[&Coverage]) -> (f64, usize) {
     let mut merged: Vec<[f64; 2]> = vec![];
     for p in intervals {
         if let Some(last) = merged.last_mut()
-            && p[0] <= last[1] + EPS
+            && p[0] <= last[1] + gap
         {
             last[1] = last[1].max(p[1]);
         } else {
             merged.push(p);
         }
     }
-    let removed: f64 = merged.iter().map(|p| p[1] - p[0]).sum();
-    if removed >= length - EPS {
-        return (length, 0);
+    merged
+}
+
+/// The pieces of a closed contour of `length` left uncut by the `removed`
+/// intervals (from `merged`), in contour order. Pieces no longer than
+/// `shortest` are dropped.
+fn kept(length: f64, removed: &[[f64; 2]], shortest: f64) -> Vec<Piece> {
+    let Some((first, _)) = removed.split_first() else {
+        return vec![vec![[0.0, length]]];
+    };
+    let mut pieces: Vec<Piece> = removed
+        .windows(2)
+        .map(|pair| vec![[pair[0][1], pair[1][0]]])
+        .collect();
+    let last = removed[removed.len() - 1];
+    pieces.push(
+        [[last[1], length], [0.0, first[0]]]
+            .into_iter()
+            .filter(|i| i[1] - i[0] > EPS)
+            .collect(),
+    );
+    pieces.retain(|piece| piece.iter().map(|i| i[1] - i[0]).sum::<f64>() > shortest);
+    pieces
+}
+
+/// The stretch of a closed contour between arc lengths `from` and `to`,
+/// `0 <= from < to <= length`, as an open path. Stretches end on straight
+/// segments, which are split exactly, or within `EPS` of a segment end.
+fn stretch(contour: &Contour, lengths: &[f64], from: f64, to: f64) -> Result<Contour> {
+    let mut segments = vec![];
+    let mut start = None;
+    let mut at = 0.0;
+    let mut current = contour.start;
+    for (segment, &len) in contour.segments.iter().zip(lengths) {
+        if at >= to {
+            break;
+        }
+        let (lo, hi) = ((from - at).max(0.0), (to - at).min(len));
+        if hi - lo > EPS {
+            let t = |x: f64| -> Result<f64> {
+                if x <= EPS {
+                    return Ok(0.0);
+                }
+                if x >= len - EPS {
+                    return Ok(1.0);
+                }
+                ensure!(
+                    matches!(segment, Segment::Line { .. }),
+                    "a shared stretch ends inside a curve"
+                );
+                Ok(x / len)
+            };
+            let (t0, t1) = (t(lo)?, t(hi)?);
+            let head = if t1 < 1.0 {
+                segment.split_at(current, t1)?.0
+            } else {
+                segment.clone()
+            };
+            let piece = if t0 > 0.0 {
+                head.split_at(current, t0 / t1)?.1
+            } else {
+                head
+            };
+            if start.is_none() {
+                start = Some(if t0 > 0.0 {
+                    segment.split_at(current, t0)?.0.end()
+                } else {
+                    current
+                });
+            }
+            segments.push(piece);
+        }
+        at += len;
+        current = segment.end();
     }
-    if merged.is_empty() {
-        return (0.0, 1);
+    Ok(Contour {
+        start: start.context("empty contour stretch")?,
+        segments,
+    })
+}
+
+/// A placed copy's cuts with tool paths: the uncut `pieces` of its outer
+/// contour (from `kept`) as open paths, then its closed holes. An outer
+/// contour without shared stretches stays closed.
+fn tool_path_cuts(contours: &[Contour], length: f64, pieces: &[Piece]) -> Result<Vec<CutPath>> {
+    let (outer, holes) = contours
+        .split_first()
+        .context("part has no outer contour")?;
+    let closed = |curve: &Contour| CutPath {
+        curve: curve.clone(),
+        closed: true,
+    };
+    if let [piece] = pieces
+        && piece[..] == [[0.0, length]]
+    {
+        return Ok(contours.iter().map(closed).collect());
     }
-    let wraps =
-        merged.len() > 1 && merged[0][0] <= EPS && merged.last().unwrap()[1] >= length - EPS;
-    (removed, merged.len() - usize::from(wraps))
+    let mut current = outer.start;
+    let lengths: Vec<f64> = outer
+        .segments
+        .iter()
+        .map(|segment| {
+            let len = length::segment(current, segment);
+            current = segment.end();
+            len
+        })
+        .collect();
+    let mut cuts = vec![];
+    for piece in pieces {
+        let mut curve: Option<Contour> = None;
+        for interval in piece {
+            let next = stretch(outer, &lengths, interval[0], interval[1])?;
+            match &mut curve {
+                Some(c) => c.segments.extend(next.segments),
+                None => curve = Some(next),
+            }
+        }
+        cuts.push(CutPath {
+            curve: curve.context("empty contour piece")?,
+            closed: false,
+        });
+    }
+    Ok(cuts.into_iter().chain(holes.iter().map(closed)).collect())
 }
 
 /// Validate a layout and derive all compensated shared edges in millimetres.
@@ -294,6 +465,14 @@ pub fn analyze(
         let mut contour_count = 0;
         let mut holes = 0;
         let mut inside_hole = vec![false; parts.len()];
+        let inside: Vec<Point> = if parts.iter().any(|(_, contours)| contours.len() > 1) {
+            parts
+                .iter()
+                .map(|(_, contours)| inside_point(&contours[0]))
+                .collect::<Result<_>>()?
+        } else {
+            vec![]
+        };
         for (owner, (_, contours)) in parts.iter().enumerate() {
             let outer = contours.first().context("part has no outer contour")?;
             let (e, len) = edges(outer, owner, options.kerf_mm / 2.0)?;
@@ -303,8 +482,8 @@ pub fn analyze(
             for hole in &contours[1..] {
                 let ring = hole.flatten(0.0005)?;
                 // Independent validation already checked clearance and ruled out crossings.
-                for (i, (_, other)) in parts.iter().enumerate() {
-                    if i != owner && !inside_hole[i] && contains(&ring, other[0].start) {
+                for (i, point) in inside.iter().enumerate() {
+                    if i != owner && !inside_hole[i] && contains(&ring, *point) {
                         ensure!(
                             options.allow_part_in_hole,
                             "common-line mode does not allow parts inside holes; nest again with part-in-hole disabled or enable allow_part_in_hole"
@@ -319,7 +498,7 @@ pub fn analyze(
         }
         // Sweep edge bounds: finger-joint jobs have many short, distant edges.
         // Avoid comparing every one with every other edge in those jobs.
-        all_edges.retain(|e| e.length + EPS >= MIN_SHARED_MM);
+        all_edges.retain(|e| e.length + options.noise_mm() >= MIN_SHARED_MM);
         all_edges.sort_by(|a, b| a.a[0].min(a.b[0]).total_cmp(&b.a[0].min(b.b[0])));
         let mut shared = vec![];
         for (i, a) in all_edges.iter().enumerate() {
@@ -335,7 +514,7 @@ pub fn analyze(
                 // Owner order, not the sweep's endpoint order, selects the
                 // analytic source line when offsets differ within tolerance.
                 let pair = if a.owner < b.owner { (a, b) } else { (b, a) };
-                if let Some(edge) = match_edges(pair.0, pair.1, &owners) {
+                if let Some(edge) = match_edges(pair.0, pair.1, &owners, options.noise_mm()) {
                     shared.push(edge);
                 }
             }
@@ -344,15 +523,20 @@ pub fn analyze(
         let shared_length: f64 = paths.iter().map(length::contour).sum();
         let mut removed = 0.0;
         let mut unshared_count = holes;
-        for (owner, len) in owners.iter().zip(lengths) {
+        let mut cuts = options.tool_paths.then(HashMap::new);
+        for ((owner, contours), len) in parts.iter().zip(lengths) {
             let spans: Vec<_> = shared
                 .iter()
                 .flat_map(|s| &s.owners)
                 .filter(|s| &s.part_copy == owner)
                 .collect();
-            let (amount, pieces) = coverage(len, &spans);
-            removed += amount;
-            unshared_count += pieces;
+            let gap = options.noise_mm();
+            let pieces = kept(len, &merged(len, &spans, gap), gap);
+            removed += len - pieces.iter().flatten().map(|i| i[1] - i[0]).sum::<f64>();
+            unshared_count += pieces.len();
+            if let Some(cuts) = &mut cuts {
+                cuts.insert(owner.clone(), tool_path_cuts(contours, len, &pieces)?);
+            }
         }
         let with_common = (total_length - removed + shared_length).max(0.0);
         let saved = total_length - with_common;
@@ -375,7 +559,80 @@ pub fn analyze(
             },
             contours_without_common: contour_count,
             parts_in_holes: inside_hole.iter().filter(|&&inside| inside).count() as u32,
+            cuts,
         });
     }
     Ok(reports)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn square(x: f64, y: f64, side: f64) -> Contour {
+        Contour {
+            start: [x, y],
+            segments: [[x + side, y], [x + side, y + side], [x, y + side], [x, y]]
+                .into_iter()
+                .map(|to| Segment::Line { to })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn tool_path_cuts_join_across_the_start_and_keep_holes_closed() {
+        let contours = [square(0.0, 0.0, 10.0), square(4.0, 4.0, 2.0)];
+        // Two stretches removed; what is left runs through the contour start.
+        let pieces = kept(40.0, &[[3.0, 7.0], [25.0, 35.0]], EPS);
+        let cuts = tool_path_cuts(&contours, 40.0, &pieces).unwrap();
+        assert_eq!(cuts.len(), 3);
+        let [first, second, hole] = &cuts[..] else {
+            unreachable!()
+        };
+        assert!(!first.closed && !second.closed && hole.closed);
+        assert_eq!(first.curve.start, [7.0, 0.0]);
+        assert_eq!(first.curve.end(), [5.0, 10.0]);
+        assert!((first.curve.length() - 18.0).abs() < EPS);
+        assert_eq!(second.curve.start, [0.0, 5.0]);
+        assert_eq!(second.curve.end(), [3.0, 0.0]);
+        assert!((second.curve.length() - 8.0).abs() < EPS);
+        assert_eq!(hole.curve.start, [4.0, 4.0]);
+    }
+
+    #[test]
+    fn tool_path_cuts_keep_untouched_outlines_closed_and_drop_fully_shared_ones() {
+        let contours = [square(0.0, 0.0, 10.0)];
+        let untouched = tool_path_cuts(&contours, 40.0, &kept(40.0, &[], EPS)).unwrap();
+        assert_eq!(untouched.len(), 1);
+        assert!(untouched[0].closed);
+        let shared = kept(40.0, &[[0.0, 40.0]], EPS);
+        assert!(tool_path_cuts(&contours, 40.0, &shared).unwrap().is_empty());
+    }
+
+    #[test]
+    fn slivers_between_shared_stretches_are_not_cut() {
+        let spans = [
+            Coverage {
+                part_copy: "a".into(),
+                from_mm: 10.0,
+                to_mm: 20.0,
+            },
+            Coverage {
+                part_copy: "a".into(),
+                from_mm: 20.000002,
+                to_mm: 39.999995,
+            },
+        ];
+        let spans: Vec<_> = spans.iter().collect();
+        let removed = merged(40.0, &spans, COLLINEAR_MM);
+        assert_eq!(removed.len(), 1);
+        // The 0.000005 mm left before the contour start joins the piece after it.
+        let pieces = kept(40.0, &removed, COLLINEAR_MM);
+        assert_eq!(pieces, [vec![[39.999995, 40.0], [0.0, 10.0]]]);
+        assert!(kept(40.0, &[[0.000004, 39.999995]], COLLINEAR_MM).is_empty());
+        // A shared stretch that ends a few ulps short of the contour start
+        // leaves no empty interval in the piece that follows it.
+        let pieces = kept(40.0, &[[1e-15, 10.0]], COLLINEAR_MM);
+        assert_eq!(pieces, [vec![[10.0, 40.0]]]);
+    }
 }

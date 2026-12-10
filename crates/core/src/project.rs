@@ -425,6 +425,10 @@ impl Request {
             options.validate()?;
             if let Some(common) = self.common_line {
                 ensure!(
+                    !common.tool_paths,
+                    "lead allowances need part outlines; tool-path common lines cannot add leads"
+                );
+                ensure!(
                     (common.kerf_mm - options.kerf_mm).abs() < 1e-9,
                     "common-line and lead allowances must use the same kerf"
                 );
@@ -542,18 +546,25 @@ impl Request {
         // Straight source segments have no flattening error. In common mode
         // they can meet at exactly one kerf, without a fictitious curve guard.
         // Curved drawings retain the original conservative error allowance.
-        let tolerance = if self.common_line.is_some()
-            && outlines.values().all(|o| {
-                std::iter::once(&o.outer).chain(&o.holes).all(|c| {
+        // Holes face other parts only when parts may go inside them, but
+        // stock defects may always lie inside a hole.
+        let allowance = |holes_count: bool| {
+            let straight = outlines.values().all(|o| {
+                let holes = if holes_count { &o.holes[..] } else { &[] };
+                std::iter::once(&o.outer).chain(holes).all(|c| {
                     c.segments
                         .iter()
                         .all(|s| matches!(s, crate::curves::Segment::Line { .. }))
                 })
-            }) {
-            0.0
-        } else {
-            library.tolerance
+            });
+            if self.common_line.is_some() && straight {
+                0.0
+            } else {
+                library.tolerance
+            }
         };
+        let part_tolerance = allowance(self.common_line.is_some_and(|o| o.allow_part_in_hole));
+        let tolerance = allowance(true);
         Ok((
             Job {
                 version: 1,
@@ -562,7 +573,7 @@ impl Request {
                 parts,
                 stocks,
                 clearance: self.common_line.map_or(self.spacing_mm, |o| o.kerf_mm)
-                    + 2.0 * tolerance,
+                    + 2.0 * part_tolerance,
                 edge_clearance: self.edge_spacing_mm + tolerance + stock_tolerance,
                 mode: self.mode,
             },
@@ -604,6 +615,36 @@ mod tests {
         // Only missing copies are reported for an empty layout.
         let report = nestbolt_validator::job::validate(&job, &empty).unwrap();
         assert!(report.violations.iter().all(|v| v.code == "quantity"));
+        // A round hole adds no curve allowance unless parts may go inside it.
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20">
+            <rect x="0" y="0" width="40" height="20"/><circle cx="20" cy="10" r="3"/></svg>"#;
+        let holed = Library::import(
+            &[("holed.svg".into(), svg.into())],
+            &ImportOptions::default(),
+        )
+        .unwrap();
+        let job = |allow_part_in_hole| {
+            let request: Request = serde_json::from_value(serde_json::json!({
+                "parts": [{"id": "holed-1", "quantity": 2}],
+                "sheets": [{"width_mm": 100, "height_mm": 50}],
+                "edge_spacing_mm": 0,
+                "common_line": {"tool_paths": true, "allow_part_in_hole": allow_part_in_hole}
+            }))
+            .unwrap();
+            request.job(&holed).unwrap().0
+        };
+        assert!(holed.tolerance > 0.0);
+        assert_eq!(job(false).clearance, 0.0);
+        assert!((job(true).clearance - 2.0 * holed.tolerance).abs() < 1e-12);
+        // Stock defects may still lie inside the hole.
+        assert!((job(false).edge_clearance - holed.tolerance).abs() < 1e-12);
+        let kerf: Request = serde_json::from_value(serde_json::json!({
+            "parts": [{"id": "holed-1", "quantity": 2}],
+            "sheets": [{"width_mm": 100, "height_mm": 50}],
+            "common_line": {"kerf_mm": 0.2}
+        }))
+        .unwrap();
+        assert_eq!(kerf.job(&holed).unwrap().0.clearance, 0.2);
         let bad: Request = serde_json::from_value(serde_json::json!({
             "parts": [{"id": "nope"}], "sheets": [{"width_mm": 1, "height_mm": 1}]}))
         .unwrap();

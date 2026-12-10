@@ -207,11 +207,16 @@ impl CuttingReport {
             .map(|p| p.review(layout, sheet_id))
             .transpose()?
             .unwrap_or_default();
-        review.common = self
+        let common = self
             .common_line
             .as_ref()
-            .and_then(|reports| reports.iter().find(|r| r.sheet_id == sheet_id))
-            .map_or_else(Vec::new, |r| r.paths.clone());
+            .and_then(|reports| reports.iter().find(|r| r.sheet_id == sheet_id));
+        if let Some(report) = common {
+            review.common = report.paths.clone();
+            if let Some(cuts) = &report.cuts {
+                review.original_cuts = cuts.clone();
+            }
+        }
         review.outlines_on_cut = self.common_line.is_some() || self.lead_in.is_some();
         if let Some(sources) = &self.sources {
             for p in layout.placements.iter().filter(|p| p.sheet_id == sheet_id) {

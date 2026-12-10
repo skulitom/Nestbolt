@@ -71,8 +71,8 @@ enum Command {
         /// machine slower than the reference PC, allow more so the work finishes.
         #[arg(long, requires = "repeatable")]
         time_limit: Option<f64>,
-        /// Add compensated shared straight toolpaths on COMMON; spacing = kerf.
-        #[arg(long, requires = "kerf")]
+        /// Add shared straight toolpaths on COMMON; spacing = kerf (0 with --tool-paths).
+        #[arg(long)]
         common_line: bool,
         /// Reward shared cutting length during placement; off by default.
         #[arg(long, requires = "common_line")]
@@ -80,6 +80,10 @@ enum Command {
         /// Permit nesting inside holes with kerf clearance. Only outer edges can share cuts.
         #[arg(long, requires = "common_line")]
         common_line_part_in_hole: bool,
+        /// The drawn lines are already the tool paths (kerf built in): parts may
+        /// touch, shared edges are cut once on the drawn line and left out of CUT.
+        #[arg(long, requires = "common_line", conflicts_with = "kerf")]
+        tool_paths: bool,
         /// Physical kerf in mm; common-line needs at least 0.05, leads need > 0.
         #[arg(long)]
         kerf: Option<f64>,
@@ -464,6 +468,7 @@ fn main() -> Result<()> {
             common_line,
             common_line_bonus,
             common_line_part_in_hole,
+            tool_paths,
             kerf,
             lead_in,
             lead_length,
@@ -482,9 +487,14 @@ fn main() -> Result<()> {
             }
             if common_line {
                 request.common_line = Some(nestbolt_core::common_line::Options {
-                    kerf_mm: kerf.context("--common-line requires --kerf")?,
+                    kerf_mm: if tool_paths {
+                        0.0
+                    } else {
+                        kerf.context("--common-line requires --kerf, or --tool-paths")?
+                    },
                     search_bonus: common_line_bonus,
                     allow_part_in_hole: common_line_part_in_hole,
+                    tool_paths,
                 });
             }
             if lead_in {
