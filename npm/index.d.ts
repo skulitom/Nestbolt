@@ -155,6 +155,12 @@ export interface NestRequest {
   lead_in?: LeadOptions | null;
   /** Move each finished sheet's parts into a corner of plain rectangular stock. */
   placement_anchor?: PlacementAnchor;
+  /**
+   * Placements that stay where they are: an earlier result's layout, or some of its
+   * placements with their sheets. The remaining copies are nested around them, on
+   * the kept sheets first. Not combined with `placement_anchor`.
+   */
+  keep?: Layout | null;
 }
 export type PlacementAnchor = 'none' | 'bottom-left' | 'bottom-right';
 /** The translation applied to one layout sheet by a placement anchor, or why it stayed. */

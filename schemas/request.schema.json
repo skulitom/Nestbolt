@@ -1,5 +1,37 @@
 {
   "$defs": {
+    "Layout": {
+      "additionalProperties": false,
+      "properties": {
+        "placements": {
+          "items": {
+            "$ref": "#/$defs/Placement"
+          },
+          "type": "array"
+        },
+        "sheets": {
+          "items": {
+            "$ref": "#/$defs/Sheet"
+          },
+          "type": "array"
+        },
+        "units": {
+          "$ref": "#/$defs/Units"
+        },
+        "version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "units",
+        "sheets",
+        "placements"
+      ],
+      "type": "object"
+    },
     "Margins": {
       "additionalProperties": false,
       "properties": {
@@ -87,6 +119,33 @@
       },
       "required": [
         "kerf_mm"
+      ],
+      "type": "object"
+    },
+    "Placement": {
+      "additionalProperties": false,
+      "properties": {
+        "copy_index": {
+          "description": "Zero-based physical copy within the source quantity.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "part_id": {
+          "type": "string"
+        },
+        "sheet_id": {
+          "type": "string"
+        },
+        "transform": {
+          "$ref": "#/$defs/RigidTransform"
+        }
+      },
+      "required": [
+        "part_id",
+        "copy_index",
+        "sheet_id",
+        "transform"
       ],
       "type": "object"
     },
@@ -246,6 +305,34 @@
       },
       "type": "object"
     },
+    "RigidTransform": {
+      "additionalProperties": false,
+      "description": "Mirror about the local Y axis, then rotate about the origin, then translate.\nCoordinates and translation use the caller's declared units.",
+      "properties": {
+        "mirrored": {
+          "type": "boolean"
+        },
+        "rotation_radians": {
+          "format": "double",
+          "type": "number"
+        },
+        "translation": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "translation",
+        "rotation_radians",
+        "mirrored"
+      ],
+      "type": "object"
+    },
     "Rotations": {
       "oneOf": [
         {
@@ -302,10 +389,34 @@
         }
       ]
     },
+    "Sheet": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "stock_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "stock_id"
+      ],
+      "type": "object"
+    },
     "Style": {
       "enum": [
         "line",
         "arc"
+      ],
+      "type": "string"
+    },
+    "Units": {
+      "enum": [
+        "mm",
+        "inch",
+        "unitless"
       ],
       "type": "string"
     }
@@ -330,6 +441,17 @@
       "description": "Minimum gap between parts and the sheet edge or a defect.",
       "format": "double",
       "type": "number"
+    },
+    "keep": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Layout"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Placements to keep where they are, as a layout: the `layout.json`\nof an earlier nest, or some of its placements with their sheets. The kept\nparts count toward the quantities; the remaining copies are placed around\nthem, first on the kept sheets and then on further sheets, and a sheet\n`count` includes the kept sheets. Kept placements must themselves be a\nvalid layout for this request apart from being complete. Holes of kept\nparts stay empty, the common-line search bonus applies only on further\nsheets, and `placement_anchor` is refused. Reading a kept coordinate from\nJSON can change its last binary digit, far below any cutting accuracy. `validate`, `export`, `offcut`\nand `quote` read the saved layout without looking at this field.\nReleases up to v0.2.0 refuse this field as unknown."
     },
     "lead_in": {
       "anyOf": [

@@ -783,3 +783,81 @@ async fn placement_anchor_nests_revalidates_and_exports_over_stdio() {
         client.cancel().await.unwrap();
     }).await.expect("anchor MCP session timed out");
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn kept_placements_stay_while_more_parts_are_nested_over_stdio() {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let workspace =
+        std::env::temp_dir().join(format!("nestbolt-mcp-keep-{}-{stamp}", std::process::id()));
+    std::fs::create_dir_all(&workspace).unwrap();
+    std::fs::write(
+        workspace.join("panel.svg"),
+        include_str!("../../core/tests/fixtures/common-panels.svg"),
+    )
+    .unwrap();
+    timeout(Duration::from_secs(120), async {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nestbolt-mcp"));
+        command.env("NESTBOLT_WORKSPACE", &workspace);
+        let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
+        let call = |name: &'static str, value: Value| { let client = &client; async move {
+            client.call_tool(CallToolRequestParams::new(name).with_arguments(args(value))).await
+        }};
+        let read = |path: &str| -> Value { serde_json::from_slice(&std::fs::read(workspace.join(path)).unwrap()).unwrap() };
+        // Reading a coordinate from JSON can change its last binary digit.
+        let stays = |kept: &Value, layout: &Value| {
+            let found = layout["placements"].as_array().unwrap().iter()
+                .find(|p| p["part_id"] == kept["part_id"] && p["copy_index"] == kept["copy_index"]).expect("kept placement is missing");
+            assert_eq!(found["sheet_id"], kept["sheet_id"]);
+            assert_eq!(found["transform"]["mirrored"], kept["transform"]["mirrored"]);
+            for (a, b) in [(&found["transform"]["translation"][0], &kept["transform"]["translation"][0]),
+                (&found["transform"]["translation"][1], &kept["transform"]["translation"][1]),
+                (&found["transform"]["rotation_radians"], &kept["transform"]["rotation_radians"])] {
+                assert!((a.as_f64().unwrap() - b.as_f64().unwrap()).abs() < 1e-9, "{kept} moved");
+            }
+        };
+        let imported = call("import_parts", json!({"paths":["panel.svg"]})).await.unwrap().structured_content.unwrap();
+        let library = &imported["library_path"];
+        let request = |quantity: u32| json!({"parts":[{"id":"panel-1","quantity":quantity}],
+            "sheets":[{"width_mm":200,"height_mm":100}],"spacing_mm":1,"edge_spacing_mm":1});
+        let first = call("nest", json!({"library_path":library,"request":request(2),"out_dir":"first","time_budget_s":1})).await.unwrap().structured_content.unwrap();
+        assert_eq!(first["validation"]["metrics"]["placed_parts"], 2);
+        let kept = read("first/layout.json");
+
+        // Add to the layout: the first two placements stay where they are.
+        let more = call("nest", json!({"library_path":library,"request":request(6),"out_dir":"more","time_budget_s":1,
+            "keep_layout_path":"first/layout.json"})).await.unwrap().structured_content.unwrap();
+        assert_eq!(more["validation"]["valid"], true);
+        assert_eq!(more["validation"]["metrics"]["placed_parts"], 6);
+        let layout = read("more/layout.json");
+        for placement in kept["placements"].as_array().unwrap() {
+            stays(placement, &layout);
+        }
+        let checked = call("validate_layout", json!({"library_path":library,"request":request(6),"layout_path":"more/layout.json"})).await.unwrap().structured_content.unwrap();
+        assert_eq!(checked["valid"], true);
+
+        // Keep one chosen placement through the request itself.
+        let mut one = kept.clone();
+        one["placements"].as_array_mut().unwrap().truncate(1);
+        let mut locked = request(4);
+        locked["keep"] = one.clone();
+        let again = call("nest", json!({"library_path":library,"request":locked,"out_dir":"locked","time_budget_s":1})).await.unwrap().structured_content.unwrap();
+        assert_eq!(again["validation"]["metrics"]["placed_parts"], 4);
+        stays(&one["placements"][0], &read("locked/layout.json"));
+
+        // Both sources at once, or kept parts that overlap, are refused with the reason.
+        let both = call("nest", json!({"library_path":library,"request":locked,"out_dir":"both","time_budget_s":1,
+            "keep_layout_path":"first/layout.json"})).await.unwrap_err();
+        assert!(both.to_string().contains("use one"), "{both}");
+        let mut stacked = kept.clone();
+        stacked["placements"][1]["transform"] = stacked["placements"][0]["transform"].clone();
+        let mut invalid = request(4);
+        invalid["keep"] = stacked;
+        let refused = call("nest", json!({"library_path":library,"request":invalid,"out_dir":"stacked","time_budget_s":1})).await.unwrap_err();
+        assert!(refused.to_string().contains("keep is not a valid layout for this request"), "{refused}");
+        assert!(!workspace.join("stacked/layout.json").exists());
+        client.cancel().await.unwrap();
+    }).await.expect("keep MCP session timed out");
+}

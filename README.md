@@ -248,6 +248,18 @@ inside the margins and edge spacing. Use `bottom-right` for the other corner.
 Reported material never increases. Sheets with defects or outlines stay in
 place. `report.json` lists each sheet's move. Releases through v0.2.0 refuse the field.
 
+`nestbolt nest --keep layout.json` (or a `"keep"` layout in the request; the MCP
+`nest` tool also takes `keep_layout_path`) leaves those placements where they
+are and nests the remaining copies around them, on their sheets first and then
+on further sheets. Use it to add parts to a sheet that is already nested, or to
+nest again around parts that must not move. A sheet `count` includes the kept
+sheets, holes of kept parts stay empty, and `--anchor` is refused. In the
+browser, click a part in the result to select it, drag it or use the arrow keys
+to move it, press R to turn it and L to lock it. Every move is checked by the
+validator, downloads wait for a valid layout, and **Nest** places the other
+parts around the locked ones: lock all, change the parts list and press Nest to
+add parts to a layout. Releases through v0.2.0 refuse the field.
+
 File formats are described by the [JSON Schemas](schemas/README.md).
 
 ## Browser app

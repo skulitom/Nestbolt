@@ -18,6 +18,7 @@ independent validator check meaning and geometry.
   Optional `quick_start` tries a conservative initial arrangement before the
   normal improvement search; it defaults to false and may change material use.
   Optional `placement_anchor` moves plain sheets' layouts toward the chosen bottom corner after nesting.
+  Optional `keep` is a layout whose placements stay where they are while the remaining copies are nested around them.
 - [nest-report.schema.json](nest-report.schema.json): the `report.json` written
   next to `job.json` and `layout.json` by `nestbolt nest` and the `nest` tool:
   seed, budget, whether the run is repeatable, parts placed in holes, exported

@@ -39,6 +39,20 @@ count, or worsen a sheet's lead report. The reply and `report.json` list each
 sheet's translation in millimetres or the reason it stayed in place. Releases
 through v0.2.0 refuse the field.
 
+To add parts to an earlier layout, or to nest again around parts that must not
+move, call `nest` with `"keep_layout_path"` set to that run's `layout.json` and
+a request whose quantities include the kept copies. Those placements stay where
+they are and the remaining copies are placed around them, on the kept sheets
+first and then on further sheets. To keep only some placements, put a layout
+with just those placements and their sheets in the request's `"keep"` field
+instead. Kept placements must be a valid layout for the request apart from
+being complete; otherwise the call fails and names the violations. A sheet
+`count` includes the kept sheets, holes of kept parts stay empty, the
+common-line search bonus applies only on further sheets, and `keep` with
+`placement_anchor` is refused. A kept coordinate can differ from its input in
+the last binary digit, because it is read from JSON. Releases through v0.2.0
+refuse the field.
+
 SVG exports from `nest` and `export_layout` keep each SVG part's outline and
 hole colours. Score lines, engraved fills, text and embedded images lying on a
 part move with every placement in one group per copy. Open SVG paths lying on a

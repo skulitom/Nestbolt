@@ -1,6 +1,7 @@
-import { useId } from 'preact/hooks';
+import { useId, useRef, useState } from 'preact/hooks';
+import { placementKey } from './edit';
 import { layoutBounds, previewParts, svgMatrix } from './preview-geometry';
-import type { Layout, LeadReport, Library, NestRequest, Point, Polygon, Transform } from './types';
+import type { Layout, LeadReport, Library, NestRequest, Placement, Point, Polygon, Transform } from './types';
 
 const PALETTE = ['#4e79a7', '#f28e2b', '#59a14f', '#e15759', '#76b7b2', '#edc948', '#b07aa1', '#ff9da7', '#9c755f', '#bab0ac'];
 
@@ -43,9 +44,93 @@ export function sheetUsage(library: Library, request: NestRequest, layout: Layou
     offcut: request.lead_in && !leads ? 0 : Math.max(0, stock.height_mm - y1) };
 }
 
-export function SheetPreview(props: { library: Library; request: NestRequest; layout: Layout; sheet: string; leads?: LeadReport }) {
+/**
+ * Marks and handlers of an editable sheet. Keys are `part_id#copy_index`.
+ * Without `onMove` the sheet only shows the marks.
+ */
+export interface SheetEdit {
+  selected: string | null;
+  locked: ReadonlySet<string>;
+  /** Placements the validator names in a violation. */
+  bad: ReadonlySet<string>;
+  /** The validator's answer for the part being dragged, once it has one. */
+  draft?: { key: string; ok: boolean } | null;
+  onSelect?: (key: string | null) => void;
+  /** A finished move by hand. */
+  onMove?: (key: string, transform: Transform) => void;
+  /** Each position while the part is dragged, for the live check. */
+  onDraft?: (key: string, transform: Transform) => void;
+  onKey?: (key: string, event: KeyboardEvent) => void;
+}
+
+export function SheetPreview(props: { library: Library; request: NestRequest; layout: Layout; sheet: string; leads?: LeadReport; edit?: SheetEdit }) {
   const id = useId();
-  const { library, request, layout, sheet, leads } = props;
+  const { library, request, layout, sheet, leads, edit } = props;
+  // A drag lives here until it ends, so only this sheet redraws while it moves.
+  const [drag, setDrag] = useState<{ key: string; transform: Transform } | null>(null);
+  const grip = useRef<{ key: string; pointer: number; from: Point; origin: Point; moved: boolean } | null>(null);
+  const editable = !!edit?.onMove;
+  const toSheet = (event: PointerEvent): Point | null => {
+    const svg = (event.currentTarget as SVGGElement).ownerSVGElement;
+    const matrix = svg?.getScreenCTM()?.inverse();
+    if (!matrix) return null;
+    const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix);
+    return [p.x, p.y];
+  };
+  const shown = (p: Placement): Transform => (drag && drag.key === placementKey(p) ? drag.transform : p.transform);
+  const handlers = (p: Placement) => {
+    const key = placementKey(p);
+    if (!editable) return {};
+    return {
+      // SVG attribute names are case-sensitive: Firefox ignores `tabIndex` here.
+      tabindex: 0,
+      role: 'button' as const,
+      'aria-pressed': edit!.selected === key,
+      'aria-label': `${p.part_id} #${p.copy_index + 1}${edit!.locked.has(key) ? ', locked' : ''}`,
+      onFocus: () => { if (edit!.selected !== key) edit!.onSelect?.(key); },
+      onKeyDown: (event: KeyboardEvent) => edit!.onKey?.(key, event),
+      onPointerDown: (event: PointerEvent) => {
+        if (event.button !== 0) return;
+        // No text selection or native drag while a part is moved; focus is set by hand.
+        event.preventDefault();
+        (event.currentTarget as SVGGElement).focus();
+        edit!.onSelect?.(key);
+        const from = toSheet(event);
+        if (!from || edit!.locked.has(key)) return;
+        (event.currentTarget as Element).setPointerCapture?.(event.pointerId);
+        grip.current = { key, pointer: event.pointerId, from, origin: p.transform.translation, moved: false };
+      },
+      onPointerMove: (event: PointerEvent) => {
+        const g = grip.current;
+        const at = g && g.pointer === event.pointerId ? toSheet(event) : null;
+        if (!g || !at) return;
+        // Sheet Y grows upward; the drawing's Y grows downward.
+        const [dx, dy] = [at[0] - g.from[0], g.from[1] - at[1]];
+        if (!g.moved && Math.hypot(dx, dy) < 0.2) return;
+        g.moved = true;
+        const transform = { ...p.transform, translation: [g.origin[0] + dx, g.origin[1] + dy] as Point };
+        setDrag({ key, transform });
+        edit!.onDraft?.(key, transform);
+      },
+      onPointerUp: (event: PointerEvent) => {
+        const g = grip.current;
+        if (!g || g.pointer !== event.pointerId) return;
+        grip.current = null;
+        (event.currentTarget as Element).releasePointerCapture?.(event.pointerId);
+        if (g.moved && drag?.key === key) edit!.onMove?.(key, drag.transform);
+        setDrag(null);
+      },
+      onPointerCancel: () => { grip.current = null; setDrag(null); },
+    };
+  };
+  const marks = (p: Placement) => {
+    if (!edit) return 'part';
+    const key = placementKey(p);
+    const dragged = drag?.key === key && edit.draft?.key === key;
+    return ['part', editable ? 'editable' : '', edit.locked.has(key) ? 'locked' : '', edit.selected === key ? 'selected' : '',
+      (dragged ? !edit.draft!.ok : edit.bad.has(key)) ? 'bad' : '', dragged && edit.draft!.ok ? 'fits' : '',
+      drag?.key === key ? 'dragging' : ''].filter(Boolean).join(' ');
+  };
   const stock = stockOf(request, layout, sheet);
   const width = stock.width_mm;
   const height = stock.height_mm;
@@ -59,7 +144,7 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
       <defs>{Array.from(parts, ([key, part]) => <path key={key} id={ids.get(key)} d={part.path} vector-effect="non-scaling-stroke" />)}</defs>
       {stock.outline_mm?.length
         ? stock.outline_mm.map((o, i) => <path key={`o${i}`} d={pathData(o, null, height)} class="stock" fill-rule="evenodd" />)
-        : <rect x={0} y={0} width={width} height={height} class="stock" />}
+        : <rect x={0} y={0} width={width} height={height} class="stock" onPointerDown={editable ? () => edit!.onSelect?.(null) : undefined} />}
       {(m.left || m.right || m.top || m.bottom) ? (
         <rect x={m.left} y={m.top} width={width - m.left - m.right} height={height - m.top - m.bottom} class="margin" />
       ) : null}
@@ -70,13 +155,23 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
       {layout.placements
         .filter((p) => p.sheet_id === sheet)
         .map((p) => {
-          return parts.has(p.part_id) ? (
-            <use key={`${p.part_id}#${p.copy_index}`} href={`#${ids.get(p.part_id)}`} transform={`matrix(${svgMatrix(p.transform, height).join(' ')})`}
-              fill={color.get(p.part_id)} fill-rule="evenodd" class="part">
-              <title>{`${p.part_id} #${p.copy_index + 1}`}</title>
+          const drawn = (
+            <use key={`${p.part_id}#${p.copy_index}`} href={`#${ids.get(p.part_id)}`} transform={`matrix(${svgMatrix(shown(p), height).join(' ')})`}
+              fill={color.get(p.part_id)} fill-rule="evenodd" class={marks(p)}>
+              <title>{`${p.part_id} #${p.copy_index + 1}${edit?.locked.has(placementKey(p)) ? ' (locked)' : ''}`}</title>
             </use>
-          ) : null;
+          );
+          if (!parts.has(p.part_id)) return null;
+          // A group takes keyboard focus in every browser; a bare <use> does not.
+          return editable ? <g key={`${p.part_id}#${p.copy_index}`} class="grip" {...handlers(p)}>{drawn}</g> : drawn;
         })}
+      {/* Outlines on top of every part, so a mark is never hidden by a neighbour. */}
+      {edit ? layout.placements
+        .filter((p) => p.sheet_id === sheet && parts.has(p.part_id) && marks(p) !== 'part' && marks(p) !== 'part editable')
+        .map((p) => (
+          <use key={`mark-${p.part_id}#${p.copy_index}`} href={`#${ids.get(p.part_id)}`} transform={`matrix(${svgMatrix(shown(p), height).join(' ')})`}
+            class={`mark ${marks(p).replace(/^part ?/, '')}`} aria-hidden="true" />
+        )) : null}
       {leads?.parts.filter(p => p.sheet_id === sheet).flatMap(p => {
         const placed = layout.placements.find(q => q.part_id === p.part_id && q.copy_index === p.copy_index);
         if (!placed) return [];

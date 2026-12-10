@@ -14,6 +14,8 @@ try {
   const moves: AnchorMove[] | undefined = result.placement_anchor;
   console.log(moves?.[0]?.dx_mm, result.validation.violations[0]?.placements?.[0]);
   console.log(library.parts[0].artwork?.contour_colors[0], library.parts[0].artwork?.elements?.[0]?.transform[4]);
+  const around: NestRequest = { ...onePart, keep: result.layout };
+  console.log(nest(library, around, { seconds: 1 }).layout.placements.length);
 } catch (error) {
   if (!(error instanceof NestboltError)) throw error;
   console.error(error.code, error.field, error.cause);
@@ -27,5 +29,7 @@ nest(library, request, { seconds: 1, repeatable: 'true' });
 nest(library, 17, { seconds: 1 });
 // @ts-expect-error A blocking search requires an explicit budget.
 nest(library, request, {});
+// @ts-expect-error Kept placements are a layout, not a list of part ids.
+nest(library, { ...request, keep: ['part-1'] }, { seconds: 1 });
 // @ts-expect-error The anchor is one of the named corners.
 nest(library, { ...anchored, placement_anchor: 'top-left' }, { seconds: 1 });

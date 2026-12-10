@@ -59,6 +59,12 @@ Common-line mode still reserves holes by default.
 
 None of this is in a release yet.
 
+- **Editable layouts:** a request's `keep` layout (CLI `--keep`, MCP
+  `keep_layout_path`) leaves those placements where they are and nests the
+  remaining copies around them, to add parts to a nested sheet or to nest again
+  around parts that must not move. In the browser a placed part can be selected,
+  dragged, moved with the arrow keys, turned and locked; the validator checks
+  each move and downloads wait for a valid layout.
 - **Placement anchor:** an opt-in `placement_anchor` (`bottom-left` or
   `bottom-right`, CLI `--anchor`) moves each plain rectangular sheet's parts
   into a corner after the search

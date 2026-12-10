@@ -89,6 +89,26 @@ test('repeatable nest places each copy, reports previews and replays the same la
   else t.diagnostic(`replay not compared: repeatable ${result.repeatable} and ${replay.repeatable} on this computer`);
 });
 
+test('keep leaves chosen placements where they are and nests the other copies around them', () => {
+  const kept = { ...layout, placements: layout.placements.slice(0, 1) };
+  const more = { ...request, parts: request.parts.map(part => ({ ...part, quantity: 2 })), keep: kept };
+  const found = nest(library, more, search);
+  assert.equal(found.validation.valid, true);
+  assert.equal(found.validation.metrics.placed_parts, 4);
+  const [wanted] = kept.placements;
+  const same = found.layout.placements.find(p => p.part_id === wanted.part_id && p.copy_index === wanted.copy_index);
+  assert.equal(same.sheet_id, wanted.sheet_id);
+  assert.equal(same.transform.mirrored, wanted.transform.mirrored);
+  // Reading a coordinate from JSON can change its last binary digit.
+  for (const [a, b] of [[same.transform.translation[0], wanted.transform.translation[0]],
+    [same.transform.translation[1], wanted.transform.translation[1]],
+    [same.transform.rotation_radians, wanted.transform.rotation_radians]]) assert.ok(Math.abs(a - b) < 1e-9);
+  assert.equal(validate(library, more, found.layout).valid, true);
+  // Kept placements that overlap are refused with the reason.
+  const stacked = { ...layout, placements: layout.placements.map(p => ({ ...p, transform: layout.placements[0].transform })) };
+  assert.throws(() => nest(library, { ...request, keep: stacked }, search), /keep is not a valid layout for this request/);
+});
+
 test('nestJob accepts the validator polygon job and reports progress without a preview', async () => {
   const progress = [];
   const job = await example('validation-job.json');

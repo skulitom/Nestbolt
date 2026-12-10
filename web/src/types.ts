@@ -90,6 +90,8 @@ export interface NestRequest {
   lead_in?: LeadOptions;
   edge_spacing_mm: number;
   mode: Mode;
+  /** Placements that stay where they are; the remaining copies are nested around them. */
+  keep?: Layout;
 }
 
 export interface Transform { translation: Point; rotation_radians: number; mirrored: boolean }
@@ -106,6 +108,8 @@ export interface Metrics {
   placed_priority: number;
 }
 export interface Report { valid: boolean; violation_count: number; violations: { code: string; message: string; placements?: number[] }[]; metrics: Metrics | null }
+/** What `validate` returns: the check, with the cutting reports of a valid layout. */
+export type CheckReport = Report & { common_line?: CommonLineReport[] | null; lead_in?: LeadReport | null };
 export interface CommonLineReport { sheet_id: string; kerf_mm: number; shared_length_mm: number; saved_length_mm: number; saved_fraction: number; cut_length_without_common_mm: number; cut_length_with_common_mm: number; contours_without_common: number; paths_with_common: number }
 export interface LeadOptions { kerf_mm: number; length_mm: number; style: 'line' | 'arc'; outer_angle_degrees: number; hole_angle_degrees: number }
 export type LeadPath = { kind: 'line'; from_mm: Point; to_mm: Point } | { kind: 'arc'; center_mm: Point; radius_mm: number; start_radians: number; sweep_radians: number };
@@ -132,6 +136,8 @@ export interface Project { lightburnOutline?: boolean;
   library: Library | null;
   request: NestRequest;
   result: NestResult | null;
+  /** Locked placements of the result, as `part_id#copy_index`. */
+  locked?: string[];
   savedAt: string;
 }
 

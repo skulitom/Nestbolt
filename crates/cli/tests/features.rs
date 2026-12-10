@@ -1773,3 +1773,137 @@ fn placement_anchor_round_trips_through_nest_validate_and_export() {
         }
     }
 }
+
+#[test]
+fn keep_adds_parts_to_a_layout_and_nests_again_around_chosen_parts() {
+    let dir = temp("keep");
+    let library = import(&dir, &[example("parts.svg")]);
+    let request = |brackets: u32, washers: u32| {
+        json!({"parts":[{"id":BRACKET,"quantity":brackets},{"id":WASHER,"quantity":washers}],
+            "sheets":[sheet(300.0, 200.0, 0.0)],"spacing_mm":1,"edge_spacing_mm":1})
+    };
+    let first = nest(&dir, &library, request(3, 2), "0.5");
+    let first_layout = first.dir.join("layout.json");
+    let execute = |name: &str, request: &Value, extra: &[&std::ffi::OsStr]| {
+        let input = dir.join(format!("{name}.json"));
+        fs::write(&input, serde_json::to_vec(request).unwrap()).unwrap();
+        let out = dir.join(name);
+        let mut args: Vec<&std::ffi::OsStr> = vec![
+            "nest".as_ref(),
+            "--library".as_ref(),
+            library.as_os_str(),
+            "--request".as_ref(),
+            input.as_os_str(),
+            "--out-dir".as_ref(),
+            out.as_os_str(),
+            "--seconds".as_ref(),
+            "0.5".as_ref(),
+            "--repeatable".as_ref(),
+            "--time-limit".as_ref(),
+            "120".as_ref(),
+        ];
+        args.extend(extra);
+        (nestbolt(&args), out)
+    };
+    let read = |path: &Path| -> Value { serde_json::from_slice(&fs::read(path).unwrap()).unwrap() };
+    // Reading a coordinate from JSON can change its last binary digit.
+    let same = |kept: &Value, layout: &Value| {
+        let found = layout["placements"].as_array().unwrap();
+        for k in kept["placements"].as_array().unwrap() {
+            let p = found
+                .iter()
+                .find(|p| p["part_id"] == k["part_id"] && p["copy_index"] == k["copy_index"])
+                .unwrap_or_else(|| panic!("{k} is missing"));
+            assert_eq!(p["sheet_id"], k["sheet_id"]);
+            let (a, b) = (&p["transform"], &k["transform"]);
+            assert_eq!(a["mirrored"], b["mirrored"]);
+            for (x, y) in [
+                (&a["translation"][0], &b["translation"][0]),
+                (&a["translation"][1], &b["translation"][1]),
+                (&a["rotation_radians"], &b["rotation_radians"]),
+            ] {
+                assert!(
+                    (x.as_f64().unwrap() - y.as_f64().unwrap()).abs() < 1e-9,
+                    "{k} moved"
+                );
+            }
+        }
+    };
+    let checked = |out: &Path| {
+        let valid = nestbolt(&[
+            "validate".as_ref(),
+            "--library".as_ref(),
+            library.as_os_str(),
+            "--request".as_ref(),
+            out.join("request.json").as_os_str(),
+            "--layout".as_ref(),
+            out.join("layout.json").as_os_str(),
+        ]);
+        assert!(
+            valid.status.success(),
+            "{}",
+            String::from_utf8_lossy(&valid.stderr)
+        );
+    };
+
+    // Add to a layout: every placement of the first run stays, more are added.
+    let (added, out) = execute(
+        "added",
+        &request(5, 6),
+        &["--keep".as_ref(), first_layout.as_os_str()],
+    );
+    assert!(
+        added.status.success(),
+        "{}",
+        String::from_utf8_lossy(&added.stderr)
+    );
+    let layout = read(&out.join("layout.json"));
+    same(&first.layout, &layout);
+    assert_eq!(layout["placements"].as_array().unwrap().len(), 11);
+    let report = read(&out.join("report.json"));
+    assert_eq!(report["validation"]["valid"], true);
+    assert_eq!(report["validation"]["metrics"]["placed_parts"], 11);
+    assert_eq!(report["repeatable"], true);
+    // The saved request holds what was kept, and the separate check passes.
+    same(&first.layout, &read(&out.join("request.json"))["keep"]);
+    checked(&out);
+
+    // Lock some parts and nest the rest again: the request's own keep field.
+    let mut brackets = first.layout.clone();
+    brackets["placements"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|p| p["part_id"] == BRACKET);
+    let mut locked = request(3, 2);
+    locked["keep"] = brackets.clone();
+    let (again, out) = execute("locked", &locked, &[]);
+    assert!(
+        again.status.success(),
+        "{}",
+        String::from_utf8_lossy(&again.stderr)
+    );
+    let layout = read(&out.join("layout.json"));
+    same(&brackets, &layout);
+    assert_eq!(layout["placements"].as_array().unwrap().len(), 5);
+    checked(&out);
+
+    // One source of kept placements, and kept parts that are a valid layout.
+    let (both, out) = execute(
+        "both",
+        &locked,
+        &["--keep".as_ref(), first_layout.as_os_str()],
+    );
+    assert!(!both.status.success() && !out.exists());
+    assert!(String::from_utf8_lossy(&both.stderr).contains("use one"));
+    let mut stacked = locked.clone();
+    stacked["keep"]["placements"][1]["transform"] =
+        stacked["keep"]["placements"][0]["transform"].clone();
+    let (refused, out) = execute("stacked", &stacked, &[]);
+    assert!(!refused.status.success() && !out.join("layout.json").exists());
+    assert!(
+        String::from_utf8_lossy(&refused.stderr)
+            .contains("keep is not a valid layout for this request"),
+        "{}",
+        String::from_utf8_lossy(&refused.stderr)
+    );
+}

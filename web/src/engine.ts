@@ -1,4 +1,4 @@
-import type { ImportSelection, Layout, Library, NestRequest, NestResult, OffcutOptions, OffcutReport, Pricing, Project, QuoteResult, Remnant, Report, SheetImport } from './types';
+import type { CheckReport, ImportSelection, Layout, Library, NestRequest, NestResult, OffcutOptions, OffcutReport, Pricing, Project, QuoteResult, Remnant, SheetImport } from './types';
 import { betterResult } from './scoring';
 
 type Progress = (t: number, material: number, layout?: Layout) => void;
@@ -68,7 +68,7 @@ export async function readDrawingFile(file: File): Promise<{ name: string; text:
   return { name: file.name, text };
 }
 
-export async function validate(library: Library, request: NestRequest, layout: unknown): Promise<Report> {
+export async function validate(library: Library, request: NestRequest, layout: unknown): Promise<CheckReport> {
   return JSON.parse(await tool().call('validate', {
     library: JSON.stringify(library), request: JSON.stringify(request), layout: JSON.stringify(layout) }));
 }

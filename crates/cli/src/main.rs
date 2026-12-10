@@ -67,6 +67,10 @@ enum Command {
         /// Move each plain sheet's layout toward the chosen bottom corner after nesting.
         #[arg(long, value_parser = ["none", "bottom-left", "bottom-right"])]
         anchor: Option<String>,
+        /// Keep the placements of this layout JSON where they are and nest the
+        /// remaining copies around them, on its sheets first.
+        #[arg(long, conflicts_with = "anchor")]
+        keep: Option<PathBuf>,
         /// Real-time limit for a repeatable budget (default: --seconds). On a
         /// machine slower than the reference PC, allow more so the work finishes.
         #[arg(long, requires = "repeatable")]
@@ -460,6 +464,7 @@ fn main() -> Result<()> {
             repeatable,
             quick_start,
             anchor,
+            keep,
             time_limit,
             common_line,
             common_line_bonus,
@@ -476,6 +481,19 @@ fn main() -> Result<()> {
                 serde_json::from_slice(&fs::read(&request)?)
                     .context("invalid nest request JSON")?;
             request.quick_start |= quick_start;
+            if let Some(keep) = keep {
+                ensure!(
+                    request.keep.is_none(),
+                    "--keep and the request's keep field both name placements to keep; use one"
+                );
+                request.keep = Some(
+                    serde_json::from_slice(
+                        &fs::read(&keep)
+                            .with_context(|| format!("cannot read {}", keep.display()))?,
+                    )
+                    .context("invalid --keep layout JSON")?,
+                );
+            }
             if let Some(anchor) = anchor {
                 request.placement_anchor =
                     serde_json::from_value(serde_json::Value::String(anchor))?;

@@ -1,0 +1,264 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { fitting, keptLayout, nextRotation, placementKey, problems, reoriented, usedSheets, violating, withTransform } from '../src/edit.js';
+import type { Layout, Library, Placement, Project } from '../src/types.js';
+
+// Editing a nested layout in the browser app: lock parts and nest the rest
+// again, move a part by hand with the validator checking as it moves, and add
+// parts to a layout. examples/parts.svg imports as parts-1 frame, parts-2
+// washer, parts-3 bracket and parts-4 elliptical tab (36 x 18 mm, turned 15 degrees).
+const example = (name: string) => fileURLToPath(new URL(`../../examples/${name}`, import.meta.url));
+
+const placement = (part_id: string, copy_index: number, x: number, y: number, sheet_id = 'sheet-0'): Placement => (
+  { part_id, copy_index, sheet_id, transform: { translation: [x, y], rotation_radians: 0, mirrored: false } });
+const layout = (...placements: Placement[]): Layout => ({ version: 1, units: 'mm',
+  sheets: [...new Set(placements.map((p) => p.sheet_id))].map((id) => ({ id, stock_id: 'sheet-type-1' })), placements });
+
+test('rotation steps follow the angles a part allows', () => {
+  const degrees = (radians: number) => Math.round(radians * 180 / Math.PI * 1e6) / 1e6;
+  const quarter = { kind: 'list' as const, degrees: [0, 90, 180, 270] };
+  expect(degrees(nextRotation(quarter, 0))).toBe(90);
+  expect(degrees(nextRotation(quarter, 0, -1))).toBe(270);
+  expect(degrees(nextRotation(quarter, 3 * Math.PI / 2))).toBe(0);
+  expect(nextRotation({ kind: 'list', degrees: [0] }, 0)).toBe(0);
+  expect(degrees(nextRotation({ kind: 'list', degrees: [0, 180] }, Math.PI))).toBe(0);
+  expect(degrees(nextRotation({ kind: 'step', degrees: 15 }, 0))).toBe(15);
+  expect(degrees(nextRotation({ kind: 'step', degrees: 15 }, 0, -1))).toBe(345);
+  expect(degrees(nextRotation({ kind: 'step', degrees: 15 }, 345 * Math.PI / 180))).toBe(0);
+  expect(degrees(nextRotation({ kind: 'free' }, 0))).toBe(15);
+  expect(degrees(nextRotation({ kind: 'free' }, 0, 1, true))).toBe(1);
+  expect(degrees(nextRotation({ kind: 'free' }, 0.5 * Math.PI / 180, -1, true))).toBe(359.5);
+});
+
+test('a part turns and mirrors about the middle of its box', () => {
+  const library = { version: 1, tolerance: 0, warnings: [], parts: [{ id: 'a', source: 'a.svg#a', area_mm2: 200, holes: [],
+    bounds_mm: [0, 0, 20, 10], polygon: { outer: [[0, 0], [20, 0], [20, 10], [0, 10]], holes: [] } }] } as Library;
+  const p = placement('a', 0, 100, 50);
+  // The box spans (100..120, 50..60); its middle (110, 55) stays put.
+  const turned = reoriented(library, p, Math.PI / 2, false);
+  expect(turned.translation[0]).toBeCloseTo(115);
+  expect(turned.translation[1]).toBeCloseTo(45);
+  const mirrored = reoriented(library, p, 0, true);
+  expect(mirrored.translation).toEqual([120, 50]);
+});
+
+test('kept layouts hold the chosen placements, their sheets and only what a request still asks for', () => {
+  const all = layout(placement('a', 0, 0, 0), placement('a', 1, 30, 0), placement('b', 0, 0, 0, 'sheet-1'));
+  const kept = keptLayout(all, new Set(['a#1']));
+  expect(kept.placements.map(placementKey)).toEqual(['a#1']);
+  expect(kept.sheets.map((s) => s.id)).toEqual(['sheet-0']);
+  const fewer = fitting(all, { parts: [{ id: 'a', quantity: 1 }] });
+  expect(fewer.placements.map(placementKey)).toEqual(['a#0']);
+  const moved = withTransform(all, 'a#1', { translation: [5, 6], rotation_radians: 0, mirrored: false });
+  expect(moved.placements[1].transform.translation).toEqual([5, 6]);
+  expect(all.placements[1].transform.translation).toEqual([30, 0]);
+  expect(usedSheets({ ...all, placements: all.placements.slice(0, 2) }).sheets).toHaveLength(1);
+  expect(usedSheets(all)).toBe(all);
+});
+
+test('violations name the parts once, in plain words', () => {
+  const all = layout(placement('a', 0, 0, 0), placement('a', 1, 5, 0), placement('b', 0, 300, 0));
+  const violations = [
+    { code: 'overlap', message: 'placements 0/1: overlap ratio 0.4', placements: [0, 1] },
+    { code: 'clearance', message: 'placements 0/1: insufficient clearance', placements: [0, 1] },
+    { code: 'total_overlap', message: 'placement 0: cumulative overlap ratio 0.4', placements: [0] },
+    { code: 'edge_clearance', message: 'placement 2: edge/defect clearance is too small', placements: [2] },
+    { code: 'quantity', message: 'part b: 1 of 2 copies placed' },
+  ];
+  expect(problems(violations, all)).toEqual([
+    'a #1 and a #2 overlap',
+    'b #1 is too close to the sheet edge or a defect',
+    'part b: 1 of 2 copies placed',
+  ]);
+  expect([...violating(all, violations)].sort()).toEqual(['a#0', 'a#1', 'b#0']);
+});
+
+/** Read one entry of the app's stored (uncompressed) ZIP. */
+function zipEntry(path: string, wanted: string): string {
+  const bytes = readFileSync(path);
+  for (let at = 0; bytes.readUInt32LE(at) === 0x04034b50;) {
+    const size = bytes.readUInt32LE(at + 18);
+    const nameLength = bytes.readUInt16LE(at + 26);
+    const extra = bytes.readUInt16LE(at + 28);
+    const name = bytes.subarray(at + 30, at + 30 + nameLength).toString('utf8');
+    const start = at + 30 + nameLength + extra;
+    if (name === wanted) return bytes.subarray(start, start + size).toString('utf8');
+    at = start + size;
+  }
+  throw new Error(`${wanted} not in ${path}`);
+}
+
+async function project(page: Page): Promise<Project> {
+  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
+  return JSON.parse(zipEntry(await archive.path(), 'project.json'));
+}
+
+/** Import the example parts, keep the given ones with quantities, one sheet size, one repeatable worker. */
+async function setUp(page: Page, keep: Record<string, number>, w: number, h: number) {
+  await page.goto('/');
+  await page.locator('.drop input[type=file]').setInputFiles([example('parts.svg')]);
+  await expect(page.locator('table.parts tbody tr').first()).toBeVisible();
+  const ids = await page.getByRole('button', { name: /^Remove / }).evaluateAll((buttons) =>
+    buttons.map((b) => b.getAttribute('aria-label')!.replace('Remove ', '')));
+  for (const id of ids.filter((id) => !(id in keep))) {
+    await page.getByRole('button', { name: `Remove ${id}`, exact: true }).click();
+  }
+  for (const [id, quantity] of Object.entries(keep)) await page.getByLabel(`Quantity of ${id}`).fill(String(quantity));
+  const sheet = page.locator('fieldset.sheet-row').first();
+  await sheet.getByLabel('Width').fill(String(w));
+  await sheet.getByLabel('Height').fill(String(h));
+  await page.getByLabel('Time').fill('3');
+  await page.getByText('Advanced').click();
+  await page.getByLabel('Workers').fill('1');
+}
+
+async function nest(page: Page) {
+  await page.getByRole('button', { name: 'Nest', exact: true }).click();
+  await expect(page.locator('.summary, [role="alert"]').first()).toBeVisible({ timeout: 90_000 });
+  if (await page.getByRole('alert').count()) throw new Error(`nesting failed: ${await page.getByRole('alert').innerText()}`);
+  await expect(page.locator('.summary')).toContainText('valid');
+}
+
+const part = (page: Page, id: string, copy: number, locked = false) =>
+  page.getByRole('button', { name: `${id} #${copy}${locked ? ', locked' : ''}`, exact: true });
+const placed = (p: Project, key: string) => p.result!.layout.placements.find((q) => placementKey(q) === key)!;
+const status = (page: Page) => page.locator('.edit-status');
+
+/**
+ * A whole-pixel point well inside the drawn part: the middle of its box can be
+ * a hole or lie outside a curved outline, and browsers round mouse positions.
+ */
+async function grip(part: Locator): Promise<{ x: number; y: number }> {
+  const point = await part.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const on = (x: number, y: number) => element.contains(document.elementFromPoint(x, y));
+    for (let i = 1; i < 16; i++) for (let j = 1; j < 16; j++) {
+      const [x, y] = [Math.round(box.left + box.width * i / 16), Math.round(box.top + box.height * j / 16)];
+      if ([[0, 0], [-3, 0], [3, 0], [0, -3], [0, 3]].every(([dx, dy]) => on(x + dx, y + dy))) return { x, y };
+    }
+    return null;
+  });
+  if (!point) throw new Error('no point well inside the part');
+  return point;
+}
+
+test('locked parts stay where they are when the others are nested again', async ({ page }) => {
+  await setUp(page, { 'parts-3': 3, 'parts-4': 4 }, 220, 160);
+  await nest(page);
+  const before = await project(page);
+  expect(before.locked).toBeUndefined();
+
+  // Lock one bracket from the toolbar and one tab from the keyboard.
+  await part(page, 'parts-3', 2).focus();
+  await page.getByRole('button', { name: 'Lock', exact: true }).click();
+  await expect(part(page, 'parts-3', 2, true)).toBeVisible();
+  await part(page, 'parts-4', 1).focus();
+  await page.keyboard.press('l');
+  await expect(status(page)).toHaveText('2 of 7 parts locked.');
+  await expect(page.locator('.sheet .mark.locked')).toHaveCount(2);
+  // A locked part does not move.
+  await page.keyboard.press('ArrowUp');
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+  await expect(page.locator('.keep-note')).toHaveText('2 locked parts stay in place.');
+
+  await nest(page);
+  const after = await project(page);
+  expect(after.result!.validation.valid).toBe(true);
+  expect(after.result!.layout.placements).toHaveLength(7);
+  for (const key of ['parts-3#1', 'parts-4#0']) expect(placed(after, key)).toEqual(placed(before, key));
+  expect([...after.locked!].sort()).toEqual(['parts-3#1', 'parts-4#0']);
+  // The locks are still shown, and unlocking returns to an ordinary nest.
+  await expect(page.locator('.sheet .mark.locked')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Unlock all', exact: true }).click();
+  await expect(page.locator('.sheet .mark.locked')).toHaveCount(0);
+  await expect(page.locator('.keep-note')).toHaveCount(0);
+});
+
+test('a part moved or turned by hand is checked by the validator as it moves', async ({ page }) => {
+  await setUp(page, { 'parts-4': 2 }, 200, 150);
+  await nest(page);
+  const before = await project(page);
+  const [x, y] = placed(before, 'parts-4#0').transform.translation;
+
+  // Arrow keys move the selected part; each edit is checked.
+  await part(page, 'parts-4', 1).focus();
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Shift+ArrowUp');
+  await expect(status(page)).toHaveText('Edited layout: valid.');
+  const moved = await project(page);
+  expect(placed(moved, 'parts-4#0').transform.translation[0]).toBeCloseTo(x, 9);
+  expect(placed(moved, 'parts-4#0').transform.translation[1]).toBeCloseTo(y + 13, 9);
+  expect(moved.result!.validation.valid).toBe(true);
+
+  // R turns it to the next allowed angle, about the middle of its box.
+  await part(page, 'parts-4', 1).focus();
+  await page.keyboard.press('r');
+  await expect(status(page)).toHaveText('Edited layout: valid.');
+  const turned = await project(page);
+  const quarter = (placed(turned, 'parts-4#0').transform.rotation_radians - placed(moved, 'parts-4#0').transform.rotation_radians) / (Math.PI / 2);
+  expect(((Math.round(quarter) % 4) + 4) % 4).toBe(1);
+  expect(Math.abs(quarter - Math.round(quarter))).toBeLessThan(1e-9);
+  expect(turned.result!.validation.valid).toBe(true);
+
+  // Dragging it onto the other tab: the check answers while the pointer is still down.
+  const from = await grip(part(page, 'parts-4', 1));
+  const to = await grip(part(page, 'parts-4', 2));
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 4 });
+  await page.mouse.move(to.x, to.y, { steps: 4 });
+  await expect(page.locator('.sheet .mark.dragging.bad')).toBeVisible();
+  await page.mouse.up();
+  await expect(status(page)).toContainText('Move the marked parts or press Undo');
+  await expect(page.locator('.violations')).toContainText('tab (parts-4) #1 and tab (parts-4) #2 overlap');
+  await expect(page.locator('.summary')).toContainText('invalid');
+  await expect(page.locator('.sheet .mark.bad')).toHaveCount(2);
+  await expect(page.getByRole('button', { name: 'Download all sheets (ZIP)' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'SVG', exact: true })).toBeDisabled();
+
+  // Undo returns to the last valid layout, and downloads are offered again.
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(status(page)).toHaveText('Edited layout: valid.');
+  await expect(page.locator('.sheet .mark.bad')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Download all sheets (ZIP)' })).toBeEnabled();
+  expect((await project(page)).result!.layout).toEqual(turned.result!.layout);
+  // Ctrl+Z undoes the turn as well.
+  await part(page, 'parts-4', 1).focus();
+  await page.keyboard.press('Control+z');
+  await expect(status(page)).toHaveText('Edited layout: valid.');
+  expect((await project(page)).result!.layout).toEqual(moved.result!.layout);
+});
+
+test('parts are added to a nested layout without moving what is already placed', async ({ page }) => {
+  await setUp(page, { 'parts-3': 2, 'parts-4': 2 }, 220, 160);
+  await nest(page);
+  const before = await project(page);
+
+  await page.getByRole('button', { name: 'Lock all', exact: true }).click();
+  await expect(status(page)).toHaveText('4 of 4 parts locked.');
+  // Changing the parts list keeps the locked layout on screen instead of clearing it.
+  await page.getByLabel('Quantity of parts-4').fill('5');
+  await expect(page.locator('.kept')).toContainText('4 locked parts are kept in place.');
+  await expect(page.locator('.kept .sheet .mark.locked')).toHaveCount(4);
+  await page.getByLabel('Quantity of parts-3').fill('3');
+  await expect(page.locator('.kept .sheet .mark.locked')).toHaveCount(4);
+
+  await nest(page);
+  await expect(page.locator('.summary')).toContainText('8/8');
+  const after = await project(page);
+  expect(after.result!.validation.valid).toBe(true);
+  expect(after.result!.layout.placements).toHaveLength(8);
+  for (const p of before.result!.layout.placements) expect(placed(after, placementKey(p))).toEqual(p);
+  expect(after.locked).toHaveLength(4);
+  await expect(status(page)).toHaveText('4 of 8 parts locked.');
+  // The saved request describes the parts; what was kept is in the layout and the locks.
+  expect(after.request.keep).toBeUndefined();
+
+  // Reopening the saved project restores the locks.
+  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await expect(page.locator('.summary')).toHaveCount(0);
+  await page.locator('input[type=file][accept*="zip"]').setInputFiles(await archive.path());
+  await expect(status(page)).toHaveText('4 of 8 parts locked.');
+});

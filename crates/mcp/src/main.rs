@@ -69,6 +69,11 @@ struct NestParams {
     seed: Option<u64>,
     /// New output directory; `nestbolt/runs/<name>` by default.
     out_dir: Option<String>,
+    /// A layout JSON file, for example `layout.json` written by an earlier `nest`,
+    /// whose placements stay where they are; the remaining copies of the
+    /// request are nested around them, on its sheets first. To keep only some
+    /// placements, put them in `request.keep` instead.
+    keep_layout_path: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -344,14 +349,33 @@ impl Nestbolt {
     #[tool(
         description = "Nest library parts on fixed sheets with a repeatable budget \
         (time_budget_s, at most 300). Writes job.json, layout.json, report.json and one SVG and \
-        DXF per sheet (preserving LBRN2 for LightBurn); returns the independently checked metrics. Sends progress notifications."
+        DXF per sheet (preserving LBRN2 for LightBurn); returns the independently checked metrics. Sends progress notifications. \
+        To add parts to an earlier layout or nest again around parts that must not move, pass \
+        keep_layout_path (or request.keep): those placements stay where they are."
     )]
     async fn nest(
         &self,
         meta: RequestMetaObject,
         client: Peer<RoleServer>,
-        Parameters(p): Parameters<NestParams>,
+        Parameters(mut p): Parameters<NestParams>,
     ) -> Result<CallToolResult, ErrorData> {
+        if let Some(path) = &p.keep_layout_path {
+            p.request.keep = Some(
+                (|| -> Result<nestbolt_validator::job::Layout> {
+                    ensure!(
+                        p.request.keep.is_none(),
+                        "keep_layout_path and request.keep both name placements to keep; use one"
+                    );
+                    let path = self.inside(path)?;
+                    serde_json::from_slice(
+                        &std::fs::read(&path)
+                            .with_context(|| format!("cannot read {}", path.display()))?,
+                    )
+                    .context("invalid keep layout JSON")
+                })()
+                .map_err(tool_error)?,
+            );
+        }
         let budget = p.time_budget_s.unwrap_or(10.0);
         if !(1.0..=300.0).contains(&budget) {
             return Err(tool_error(anyhow::anyhow!(
@@ -668,7 +692,9 @@ impl ServerHandler for Nestbolt {
                  2) nest with the library_path, a request (parts by id with quantities, sheets in mm, \
                  spacing_mm) and time_budget_s. 3) Use the returned SVG/DXF or preserving LBRN2 files, \
                  quote_layout for cut lengths/pierces/costing, or export_offcut to save leftover remnants \
-                 on the SHEET layer for future jobs. validate_layout and export_layout work on layout files; \
+                 on the SHEET layer for future jobs. To add parts to an earlier layout, call nest again with \
+                 keep_layout_path set to its layout.json and quantities that include the kept copies. \
+                 validate_layout and export_layout work on layout files; \
                  estimate_sheets gives a lower bound only. Lengths are millimetres. Results always pass an independent geometry check.",
                 self.root.display()
             ))

@@ -18,6 +18,7 @@ use crate::import::{Import, Options as ImportOptions, import_dxf, import_svg};
 
 mod anchor;
 mod cutting;
+mod keep;
 mod lightburn;
 pub use anchor::{AnchorMove, AnchorReason, PlacementAnchor};
 pub use cutting::{CuttingReport, PreparedRequest};
@@ -394,6 +395,19 @@ pub struct Request {
     pub edge_spacing_mm: f64,
     #[serde(default = "default_mode")]
     pub mode: Mode,
+    /// Placements to keep where they are, as a layout: the `layout.json`
+    /// of an earlier nest, or some of its placements with their sheets. The kept
+    /// parts count toward the quantities; the remaining copies are placed around
+    /// them, first on the kept sheets and then on further sheets, and a sheet
+    /// `count` includes the kept sheets. Kept placements must themselves be a
+    /// valid layout for this request apart from being complete. Holes of kept
+    /// parts stay empty, the common-line search bonus applies only on further
+    /// sheets, and `placement_anchor` is refused. Reading a kept coordinate from
+    /// JSON can change its last binary digit, far below any cutting accuracy. `validate`, `export`, `offcut`
+    /// and `quote` read the saved layout without looking at this field.
+    /// Releases up to v0.2.0 refuse this field as unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep: Option<nestbolt_validator::job::Layout>,
 }
 
 fn default_mode() -> Mode {

@@ -40,6 +40,18 @@ The published v1 benchmark defaults and work coefficients remain unchanged.
 work counts unchanged. Its checks run after the budget: without lead-ins one
 more final report only when a move is undone, with lead-ins at most two more.
 
+`keep` splits the budget between searches that each follow this contract. The
+kept sheets share up to half of it: half when the remaining copies could fit
+their open area, otherwise a tenth to a half by the share of area they can
+take, divided between the kept sheets by open area. Each kept sheet is searched
+as if any number of sheets carried its kept parts, and takes the fullest sheet
+of that result. If that search finds no layout, a filling search with 0.4 of
+the sheet's share places what it can. The rest of the budget nests the
+remaining copies on further sheets, so a run that places everything on the kept
+sheets ends after about half its budget. Kept parts are keep-out areas in these
+searches, as sheet defects are. The merged layout is checked against the
+original job after the budget.
+
 ## Calibration
 
 Version 5 moves the engine to jagua-rs 2.0.0 and refits the six coefficients

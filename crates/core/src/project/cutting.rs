@@ -2,6 +2,10 @@
 use super::*;
 use nestbolt_validator::job::{Layout, Report};
 
+/// What a search reports while it runs: its figures, and the layout on request.
+pub(super) type ProgressCallback<'a> =
+    dyn FnMut(&crate::sheets::Progress, &dyn Fn() -> Option<Layout>) + 'a;
+
 pub struct PreparedRequest {
     pub job: Job,
     pub outlines: HashMap<String, Outline>,
@@ -11,7 +15,8 @@ pub struct PreparedRequest {
     lead_options: Option<crate::lead_in::Options>,
     common_options: Option<crate::common_line::Options>,
     quick_start: bool,
-    placement_anchor: PlacementAnchor,
+    pub(super) placement_anchor: PlacementAnchor,
+    keep: Option<Layout>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -60,6 +65,7 @@ impl Request {
             common_options: self.common_line,
             quick_start: self.quick_start,
             placement_anchor: self.placement_anchor,
+            keep: self.keep.clone().filter(|k| !k.placements.is_empty()),
         })
     }
 
@@ -123,9 +129,10 @@ impl PreparedRequest {
         mut progress: impl FnMut(&crate::sheets::Progress, &dyn Fn() -> Option<Layout>),
     ) -> Result<(crate::sheets::SheetResult, CuttingReport)> {
         options.quick_start |= self.quick_start;
+        if let Some(keep) = &self.keep {
+            return keep::optimize(self, keep, options, &mut progress);
+        }
         let mut preview;
-        type ProgressCallback<'a> =
-            dyn FnMut(&crate::sheets::Progress, &dyn Fn() -> Option<Layout>) + 'a;
         let progress: &mut ProgressCallback<'_> = if self.placement_anchor.is_none() {
             &mut progress
         } else {
@@ -143,35 +150,7 @@ impl PreparedRequest {
             };
             &mut preview
         };
-        let allow_part_in_hole = self.common_options.is_none_or(|o| o.allow_part_in_hole);
-        let mut result = if let Some(common) = self.common_options.filter(|o| o.search_bonus) {
-            crate::sheets::optimize_with_common_bonus(
-                self.leads.as_ref().map_or(&self.job, |p| &p.collision_job),
-                &crate::common_line::search::Bonus {
-                    job: &self.job,
-                    outlines: &self.outlines,
-                    options: common,
-                },
-                options,
-                progress,
-            )?
-        } else {
-            match &self.leads {
-                Some(leads) => crate::sheets::optimize_with_material(
-                    &leads.collision_job,
-                    &self.job,
-                    options,
-                    allow_part_in_hole,
-                    progress,
-                )?,
-                None => crate::sheets::optimize_with_part_in_hole(
-                    &self.job,
-                    options,
-                    allow_part_in_hole,
-                    progress,
-                )?,
-            }
-        };
+        let mut result = self.search(&self.job, self.collision_job(), true, options, progress)?;
         if !self.placement_anchor.is_none() {
             return anchor::finish(
                 &self.job,
@@ -191,6 +170,55 @@ impl PreparedRequest {
         }
         result.validation.metrics = report.validation.metrics.clone();
         Ok((result, report))
+    }
+}
+
+impl PreparedRequest {
+    /// The job with reserved lead space around its parts, when leads are requested.
+    pub(super) fn collision_job(&self) -> Option<&Job> {
+        self.leads.as_ref().map(|p| &p.collision_job)
+    }
+
+    /// One search of `job`, which is this request's job or a part of it, with
+    /// this request's cutting options. `collision` is the same job with
+    /// reserved lead space. The common-line bonus is used when `bonus` is set.
+    pub(super) fn search(
+        &self,
+        job: &Job,
+        collision: Option<&Job>,
+        bonus: bool,
+        options: crate::sheets::Options,
+        progress: &mut ProgressCallback<'_>,
+    ) -> Result<crate::sheets::SheetResult> {
+        let allow_part_in_hole = self.common_options.is_none_or(|o| o.allow_part_in_hole);
+        if let Some(common) = self.common_options.filter(|o| bonus && o.search_bonus) {
+            crate::sheets::optimize_with_common_bonus(
+                collision.unwrap_or(job),
+                &crate::common_line::search::Bonus {
+                    job,
+                    outlines: &self.outlines,
+                    options: common,
+                },
+                options,
+                progress,
+            )
+        } else {
+            match collision {
+                Some(collision) => crate::sheets::optimize_with_material(
+                    collision,
+                    job,
+                    options,
+                    allow_part_in_hole,
+                    progress,
+                ),
+                None => crate::sheets::optimize_with_part_in_hole(
+                    job,
+                    options,
+                    allow_part_in_hole,
+                    progress,
+                ),
+            }
+        }
     }
 }
 
