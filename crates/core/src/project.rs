@@ -547,7 +547,9 @@ impl Request {
         // they can meet at exactly one kerf, without a fictitious curve guard.
         // Curved drawings retain the original conservative error allowance.
         // Holes face other parts only when parts may go inside them, but
-        // stock defects may always lie inside a hole.
+        // stock defects may always lie inside a hole. On a sheet with
+        // defects, the search compacts a layout only when the edge clearance
+        // is at most the part clearance, so holes count there too.
         let allowance = |holes_count: bool| {
             let straight = outlines.values().all(|o| {
                 let holes = if holes_count { &o.holes[..] } else { &[] };
@@ -563,7 +565,9 @@ impl Request {
                 library.tolerance
             }
         };
-        let part_tolerance = allowance(self.common_line.is_some_and(|o| o.allow_part_in_hole));
+        let has_defects = stocks.iter().any(|s| !s.defects.is_empty());
+        let part_tolerance =
+            allowance(has_defects || self.common_line.is_some_and(|o| o.allow_part_in_hole));
         let tolerance = allowance(true);
         Ok((
             Job {
@@ -623,28 +627,36 @@ mod tests {
             &ImportOptions::default(),
         )
         .unwrap();
-        let job = |allow_part_in_hole| {
+        let plain = serde_json::json!({"width_mm": 100, "height_mm": 50});
+        let defect = serde_json::json!({"width_mm": 100, "height_mm": 50,
+            "defects_mm": [{"outer": [[45, 20], [55, 20], [55, 30], [45, 30]]}]});
+        let job = |sheet: &serde_json::Value, common_line: serde_json::Value| {
             let request: Request = serde_json::from_value(serde_json::json!({
                 "parts": [{"id": "holed-1", "quantity": 2}],
-                "sheets": [{"width_mm": 100, "height_mm": 50}],
+                "sheets": [sheet],
                 "edge_spacing_mm": 0,
-                "common_line": {"tool_paths": true, "allow_part_in_hole": allow_part_in_hole}
+                "common_line": common_line
             }))
             .unwrap();
             request.job(&holed).unwrap().0
         };
-        assert!(holed.tolerance > 0.0);
-        assert_eq!(job(false).clearance, 0.0);
-        assert!((job(true).clearance - 2.0 * holed.tolerance).abs() < 1e-12);
-        // Stock defects may still lie inside the hole.
-        assert!((job(false).edge_clearance - holed.tolerance).abs() < 1e-12);
-        let kerf: Request = serde_json::from_value(serde_json::json!({
-            "parts": [{"id": "holed-1", "quantity": 2}],
-            "sheets": [{"width_mm": 100, "height_mm": 50}],
-            "common_line": {"kerf_mm": 0.2}
-        }))
-        .unwrap();
-        assert_eq!(kerf.job(&holed).unwrap().0.clearance, 0.2);
+        let tool_paths = || serde_json::json!({"tool_paths": true});
+        let in_holes = || serde_json::json!({"tool_paths": true, "allow_part_in_hole": true});
+        let tol = holed.tolerance;
+        assert!(tol > 0.0);
+        assert_eq!(job(&plain, tool_paths()).clearance, 0.0);
+        assert!((job(&plain, in_holes()).clearance - 2.0 * tol).abs() < 1e-12);
+        assert_eq!(
+            job(&plain, serde_json::json!({"kerf_mm": 0.2})).clearance,
+            0.2
+        );
+        // Stock defects may still lie inside the hole, and the search
+        // compacts a sheet with defects only when the edge clearance is at
+        // most the part clearance.
+        assert!((job(&plain, tool_paths()).edge_clearance - tol).abs() < 1e-12);
+        let with_defect = job(&defect, tool_paths());
+        assert!((with_defect.clearance - 2.0 * tol).abs() < 1e-12);
+        assert!(with_defect.edge_clearance <= with_defect.clearance);
         let bad: Request = serde_json::from_value(serde_json::json!({
             "parts": [{"id": "nope"}], "sheets": [{"width_mm": 1, "height_mm": 1}]}))
         .unwrap();

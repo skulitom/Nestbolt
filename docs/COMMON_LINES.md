@@ -86,7 +86,9 @@ drawings, add `--tool-paths` to `--common-line` and leave out `--kerf`, or set
 - Parts may touch: the part spacing is zero. When any outline has curves,
   parts keep the curve allowance described above apart, which usually stops
   their straight edges from being shared. Edge spacing and sheet margins still
-  apply.
+  apply. On a sheet with defects, the search compacts the layout only when the
+  edge spacing is at most the part spacing, so keep the edge spacing at zero
+  there.
 - A shared edge is cut once, on the drawn line itself. COMMON holds that line.
 - CUT holds the rest of each outline. The shared stretches are left out, so an
   outline with a shared edge becomes one or more open paths. Holes stay closed.

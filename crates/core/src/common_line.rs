@@ -26,11 +26,13 @@ const EPS: f64 = 1e-8;
 /// touching parts.
 const INSIDE_MM: f64 = COLLINEAR_MM;
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Options {
-    /// Physical kerf, at least 0.05 mm. Leave it out, or 0, with `tool_paths`.
+    /// Physical kerf, at least 0.05 mm. Required unless `tool_paths` is set;
+    /// with it, leave it out or set it to 0.
     #[serde(default)]
+    #[schemars(transform = without_default)]
     pub kerf_mm: f64,
     /// Spend the last tenth of the search aligning shared cuts. Off by default.
     #[serde(default)]
@@ -43,6 +45,12 @@ pub struct Options {
     /// keeps only the rest of each outline, so the export can be cut as is.
     #[serde(default, skip_serializing_if = "crate::project::is_false")]
     pub tool_paths: bool,
+}
+
+/// Leaves a serde default out of the schema, where a schema-driven client
+/// would fill it in although it is valid only with some other settings.
+fn without_default(schema: &mut schemars::Schema) {
+    schema.remove("default");
 }
 
 impl Options {
@@ -520,7 +528,7 @@ pub fn analyze(
             }
         }
         let paths = chains::paths(shared.iter().map(|s| [s.from_mm, s.to_mm]).collect());
-        let shared_length: f64 = paths.iter().map(length::contour).sum();
+        let shared_length = paths.iter().map(length::contour).fold(0.0, |a, b| a + b);
         let mut removed = 0.0;
         let mut unshared_count = holes;
         let mut cuts = options.tool_paths.then(HashMap::new);

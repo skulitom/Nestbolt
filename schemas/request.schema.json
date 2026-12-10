@@ -44,8 +44,7 @@
           "type": "boolean"
         },
         "kerf_mm": {
-          "default": 0.0,
-          "description": "Physical kerf, at least 0.05 mm. Leave it out, or 0, with `tool_paths`.",
+          "description": "Physical kerf, at least 0.05 mm. Required unless `tool_paths` is set;\nwith it, leave it out or set it to 0.",
           "format": "double",
           "type": "number"
         },

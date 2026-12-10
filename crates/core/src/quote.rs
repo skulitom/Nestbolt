@@ -152,7 +152,8 @@ pub struct JobQuote {
 /// optional shop cost breakdown for a validated layout.
 ///
 /// `common_saved_mm` maps `sheet_id -> saved_length_mm` when common-line
-/// analysis has been run.
+/// analysis has been run. Pierces are counted per contour; for tool-path
+/// common lines, whose export splits outlines, use `for_request`.
 pub fn compute(
     job: &Job,
     layout: &Layout,
