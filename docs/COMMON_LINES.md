@@ -61,7 +61,8 @@ path count. These describe geometry, not cycle time or pierce savings. Some
 layouts have no shared edges and zero savings, even with the optional search.
 Curved outlines retain the conservative flattening allowance used for collision
 checks; this can prevent their otherwise straight edges from meeting the 0.01 mm
-detection tolerance. Curved holes count only when parts may go inside them.
+detection tolerance. Curved holes count only when parts may go inside them,
+or, on a sheet with defects, when the search needs them to compact the layout.
 Ordinary nesting is unchanged.
 
 Editable LightBurn project exports preserve their native artwork and settings.
@@ -87,8 +88,9 @@ drawings, add `--tool-paths` to `--common-line` and leave out `--kerf`, or set
   parts keep the curve allowance described above apart, which usually stops
   their straight edges from being shared. Edge spacing and sheet margins still
   apply. On a sheet with defects, the search compacts the layout only when the
-  edge spacing is at most the part spacing, so keep the edge spacing at zero
-  there.
+  edge clearance is at most the part clearance: keep the edge spacing at zero
+  there, though a curved hole can still prevent it. The layout then still
+  shares edges but is not compacted, and the report's `unsupported` says why.
 - A shared edge is cut once, on the drawn line itself. COMMON holds that line.
 - CUT holds the rest of each outline. The shared stretches are left out, so an
   outline with a shared edge becomes one or more open paths. Holes stay closed.
