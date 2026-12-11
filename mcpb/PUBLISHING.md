@@ -10,8 +10,9 @@ v0.2.0, released on 2026-11-28 on Artem's authorization of that day, was
 listed in the MCP Registry the same day, after the
 downloaded bundle's checksum, provenance and `mcpb/verify.mjs` run passed.
 v0.3.0, released on 2026-12-11 on Artem's authorization of 2026-12-10, is the
-stable Latest; the registry lists v0.2.0 until v0.3.0 is published there.
-Registry publication is always a separate step.
+stable Latest and was listed in the MCP Registry the same day on his word,
+after the downloaded bundle's checksum, provenance and `mcpb/verify.mjs` run
+passed. Registry publication is always a separate step.
 
 Pushing a version tag runs **Release**: locked Rust 1.98.1 builds of `nestbolt`
 and `nestbolt-mcp` for Windows x64 (C runtime linked statically, so no Visual C++
