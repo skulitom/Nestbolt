@@ -41,7 +41,7 @@
           "description": "How an AI agent can nest SVG or DXF parts on sheets: which nesting tools offer an MCP server, a CLI or a library, with a measured run of Nestbolt's MCP server.",
           "url": "https://skulitom.github.io/Nestbolt/compare/nesting-for-ai-agents/",
           "datePublished": "2026-10-20",
-          "dateModified": "2026-12-03",
+          "dateModified": "2026-12-11",
           "inLanguage": "en",
           "author": {"@type": "Person", "name": "skulitom", "url": "https://github.com/skulitom"},
           "about": {"@id": "https://skulitom.github.io/Nestbolt/#software-application"},
@@ -100,7 +100,7 @@
                 <td>Fixed sheets, several sizes; small parts inside holes of larger ones</td>
                 <td>Release archives for Windows x64, Linux x64, macOS Apple silicon; Windows MCPB; Claude Code plugin with a skill, and that skill for other agents with <code>npx skills add skulitom/nestbolt-plugin</code></td>
                 <td>MIT</td>
-                <td>v0.2.0, 2026-11-28 (earlier: v0.1.0, 2026-10-14, and the preview v0.2.0-alpha.1, 2026-10-16; the run of 2026-11-22 on this page used v0.1.0, and the LightBurn run of 2026-12-03 used v0.2.0)</td>
+                <td>v0.3.0, 2026-12-11 (earlier: v0.2.0, 2026-11-28, v0.1.0, 2026-10-14, and the preview v0.2.0-alpha.1, 2026-10-16; the run of 2026-11-22 on this page used v0.1.0, and the LightBurn run of 2026-12-03 used v0.2.0)</td>
               </tr>
               <tr>
                 <th scope="row"><a href="https://github.com/ajisaacs/OpenNest/tree/aea032a24d15bfecfda89a6e5994e4ee6e69281b">OpenNest</a> (ajisaacs)</th>
@@ -231,10 +231,10 @@
             </tbody>
           </table>
         </div>
-        <p>Nestbolt's row is from its <a href="https://github.com/skulitom/Nestbolt/blob/main/README.md">README</a> and <a href="https://github.com/skulitom/Nestbolt/blob/main/docs/AGENT_INTERFACE.md">agent interface</a>, and its MCP behaviour is measured below. LightBurn project nesting in Nestbolt is a preview feature (in v0.2.0-alpha.1 and later). The current release is <a href="https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0">v0.2.0</a> (28 November 2026); the hosted browser app is built from <code>main</code>, so it can be newer.</p>
+        <p>Nestbolt's row is from its <a href="https://github.com/skulitom/Nestbolt/blob/main/README.md">README</a> and <a href="https://github.com/skulitom/Nestbolt/blob/main/docs/AGENT_INTERFACE.md">agent interface</a>, and its MCP behaviour is measured below. LightBurn project nesting in Nestbolt is a preview feature (in v0.2.0-alpha.1 and later). The current release is <a href="https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0">v0.3.0</a> (11 December 2026); the hosted browser app is built from <code>main</code>, so it can be newer.</p>
 
         <h2>Nestbolt over MCP, measured</h2>
-        <p>We downloaded <code>nestbolt-v0.1.0-x86_64-pc-windows-msvc.zip</code> from the <a href="https://github.com/skulitom/Nestbolt/releases/tag/v0.1.0">v0.1.0 release</a> (SHA-256 <code>f3ba7548…167398</code>, matching its <code>SHA256SUMS</code>) and drove <code>nestbolt-mcp.exe</code> over stdio with a small JSON-RPC client, the way an agent's MCP client does. Each of three runs started a fresh server in a new, empty workspace holding only <code>examples/parts.svg</code> from the v0.1.0 tag's source, with that tag's <code>examples/nest-request.json</code> (4 part shapes, 32 parts, one 600 × 400 mm sheet, 1 mm spacing). The release archive itself holds the two programs, licences, README and llms.txt, but no examples. The PC was an AMD Ryzen 9 7950X3D (16 cores) on Windows 11, and it was running other jobs at the time. This is the second run of the same steps: the first was on 2026-10-20, and v0.1.0 was the latest release on both days (v0.2.0 followed on 2026-11-28). The v0.1.0 server's own instructions already mention LightBurn input; Nestbolt's README documents LightBurn project nesting as a preview feature, first in v0.2.0-alpha.1 and still in v0.2.0 (see <a href="#lightburn-mcp">LightBurn and MCP</a>).</p>
+        <p>We downloaded <code>nestbolt-v0.1.0-x86_64-pc-windows-msvc.zip</code> from the <a href="https://github.com/skulitom/Nestbolt/releases/tag/v0.1.0">v0.1.0 release</a> (SHA-256 <code>f3ba7548…167398</code>, matching its <code>SHA256SUMS</code>) and drove <code>nestbolt-mcp.exe</code> over stdio with a small JSON-RPC client, the way an agent's MCP client does. Each of three runs started a fresh server in a new, empty workspace holding only <code>examples/parts.svg</code> from the v0.1.0 tag's source, with that tag's <code>examples/nest-request.json</code> (4 part shapes, 32 parts, one 600 × 400 mm sheet, 1 mm spacing). The release archive itself holds the two programs, licences, README and llms.txt, but no examples. The PC was an AMD Ryzen 9 7950X3D (16 cores) on Windows 11, and it was running other jobs at the time. This is the second run of the same steps: the first was on 2026-10-20, and v0.1.0 was the latest release on both days (v0.2.0 followed on 2026-11-28). The v0.1.0 server's own instructions already mention LightBurn input; Nestbolt's README documents LightBurn project nesting as a preview feature, first in v0.2.0-alpha.1 and still in v0.2.0 and v0.3.0 (see <a href="#lightburn-mcp">LightBurn and MCP</a>).</p>
         <div class="table" role="region" aria-label="Nestbolt MCP probe results" tabindex="0">
           <table>
             <caption>Nestbolt v0.1.0 MCP server, three fresh runs, 2026-11-22 (every reply matched the 2026-10-20 run apart from its timings and folder paths, and every layout, SVG and DXF file was byte-identical; that run's timings are in the last paragraph of this section)</caption>
@@ -338,7 +338,7 @@
                 <td>Nest the groups of a project onto sheets of fixed size and get one <code>.lbrn2</code> per sheet (a preview feature). Of the 7 tools we ran four on a LightBurn project: <code>import_parts</code>, <code>nest</code>, <code>validate_layout</code> and <code>export_layout</code>. As a safeguard, in our run it refused to export the project as SVG; its message says to export as <code>lbrn2</code> to keep the text, images and layer settings</td>
                 <td>It places a project's groups as rigid units: no tool changes a layer's settings, draws or edits a shape, renders a preview or compares projects. Its README adds limits that our example does not exercise, so the run did not test them: Tool-layer and output-disabled shapes stay where they are, older text may need a separate save in LightBurn to embed its outlines, and groups that mix active and fixed artwork need regrouping first</td>
                 <td>As in the first table on this page: release archives, a Windows MCPB and a Claude Code plugin; it runs on your own computer with no account</td>
-                <td>MIT; LightBurn project nesting has been a preview feature since v0.2.0-alpha.1 (2026-10-16) and still is in v0.2.0 (2026-11-28)</td>
+                <td>MIT; LightBurn project nesting has been a preview feature since v0.2.0-alpha.1 (2026-10-16) and still is in v0.2.0 (2026-11-28) and v0.3.0 (2026-12-11)</td>
               </tr>
             </tbody>
           </table>
