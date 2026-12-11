@@ -76,6 +76,7 @@
           "type": "boolean"
         },
         "kerf_mm": {
+          "description": "Physical kerf, at least 0.05 mm. Required unless `tool_paths` is set;\nwith it, leave it out or set it to 0.",
           "format": "double",
           "type": "number"
         },
@@ -83,11 +84,12 @@
           "default": false,
           "description": "Spend the last tenth of the search aligning shared cuts. Off by default.",
           "type": "boolean"
+        },
+        "tool_paths": {
+          "description": "The drawn lines are already the tool paths, with the kerf built in.\nParts may touch, a shared edge is cut once on the drawn line, and CUT\nkeeps only the rest of each outline, so the export can be cut as is.",
+          "type": "boolean"
         }
       },
-      "required": [
-        "kerf_mm"
-      ],
       "type": "object"
     },
     "Options2": {

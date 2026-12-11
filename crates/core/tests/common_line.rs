@@ -90,6 +90,23 @@ fn report(job: &Job, layout: &Layout, kerf: f64) -> common_line::Report {
             kerf_mm: kerf,
             search_bonus: false,
             allow_part_in_hole: false,
+            tool_paths: false,
+        },
+    )
+    .unwrap()
+    .remove(0)
+}
+
+fn tool_path_report(job: &Job, layout: &Layout) -> common_line::Report {
+    common_line::analyze(
+        job,
+        layout,
+        &HashMap::new(),
+        Options {
+            kerf_mm: 0.0,
+            search_bonus: false,
+            allow_part_in_hole: false,
+            tool_paths: true,
         },
     )
     .unwrap()
@@ -279,6 +296,9 @@ fn partial_matches_subdivisions_and_layout_order_preserve_shared_length() {
 fn minimum_length_spacing_and_physical_units_are_enforced() {
     let (job, layout) = fixture(40.0, 9.9, 0.2, 0.0, false, 0.0);
     assert!(report(&job, &layout, 0.2).paths.is_empty());
+    // The tool-path slack for placement noise does not apply with a kerf.
+    let (job, layout) = fixture(40.0, 9.995, 0.2, 0.0, false, 0.0);
+    assert!(report(&job, &layout, 0.2).paths.is_empty());
     let (mut job, layout) = fixture(40.0, 10.0, 0.2, 0.0, false, 0.0);
     assert!((report(&job, &layout, 0.2).shared_length_mm - 10.0).abs() < 1e-8);
     for kerf in [0.0, 0.049, f64::INFINITY, f64::NAN] {
@@ -287,6 +307,7 @@ fn minimum_length_spacing_and_physical_units_are_enforced() {
                 kerf_mm: kerf,
                 search_bonus: false,
                 allow_part_in_hole: false,
+                tool_paths: false,
             }
             .validate()
             .is_err()
@@ -302,6 +323,7 @@ fn minimum_length_spacing_and_physical_units_are_enforced() {
                 kerf_mm: 0.2,
                 search_bonus: false,
                 allow_part_in_hole: false,
+                tool_paths: false,
             }
         )
         .unwrap_err()
@@ -319,6 +341,7 @@ fn minimum_length_spacing_and_physical_units_are_enforced() {
                 kerf_mm: 0.2,
                 search_bonus: false,
                 allow_part_in_hole: false,
+                tool_paths: false,
             }
         )
         .is_err()
@@ -347,6 +370,7 @@ fn holes_sheet_edges_and_other_sheets_are_not_shared() {
             kerf_mm: 0.2,
             search_bonus: false,
             allow_part_in_hole: false,
+            tool_paths: false,
         },
     )
     .unwrap();
@@ -380,6 +404,7 @@ fn holes_sheet_edges_and_other_sheets_are_not_shared() {
                 kerf_mm: 0.2,
                 search_bonus: false,
                 allow_part_in_hole: false,
+                tool_paths: false,
             }
         )
         .unwrap_err()
@@ -414,6 +439,7 @@ fn opted_in_inserts_share_only_their_outer_edges_and_keep_wall_clearance() {
             kerf_mm: kerf,
             search_bonus: false,
             allow_part_in_hole: true,
+            tool_paths: false,
         };
         let r = common_line::analyze(&job, &layout, &HashMap::new(), options)
             .unwrap()
@@ -477,6 +503,7 @@ fn curved_portions_are_counted_but_never_polygonized_into_common_lines() {
             kerf_mm: 0.2,
             search_bonus: false,
             allow_part_in_hole: false,
+            tool_paths: false,
         },
     )
     .unwrap()
@@ -497,5 +524,347 @@ proptest! {
         let r=report(&job,&layout,kerf);
         prop_assert!((r.shared_length_mm-h).abs()<1e-7);
         check_offset(&job,&layout,&r);
+    }
+}
+
+#[test]
+fn tool_paths_cut_a_shared_edge_once_on_the_drawn_line() {
+    // A vertical offset leaves part of each shared edge unshared, so the rest
+    // of both outlines runs through their starts.
+    for y_offset in [0.0, -5.0] {
+        let (job, layout) = fixture(40.0, 30.0, 0.0, 0.0, false, y_offset);
+        let r = tool_path_report(&job, &layout);
+        let shared = 30.0 + y_offset;
+        assert_eq!(r.shared_edges.len(), 1);
+        assert!((r.shared_length_mm - shared).abs() < 1e-8);
+        assert!((r.saved_length_mm - shared).abs() < 1e-8);
+        assert_eq!(r.paths.len(), 1);
+        let line = [r.paths[0].start, r.paths[0].end()];
+        // The first copy's right edge, as drawn: no kerf offset.
+        for p in line {
+            assert!((p[0] - 240.0).abs() < 1e-8);
+        }
+        let cuts = r.cuts.as_ref().unwrap();
+        assert_eq!(cuts.len(), 2);
+        for paths in cuts.values() {
+            assert_eq!(paths.len(), 1);
+            let piece = &paths[0];
+            assert!(!piece.closed);
+            assert!((piece.curve.length() - (140.0 - shared)).abs() < 1e-8);
+            for end in [piece.curve.start, piece.curve.end()] {
+                assert!(
+                    line.iter()
+                        .any(|p| (p[0] - end[0]).hypot(p[1] - end[1]) < 1e-8)
+                );
+            }
+        }
+        let review = ReviewPaths {
+            common: r.paths.clone(),
+            original_cuts: cuts.clone(),
+            outlines_on_cut: true,
+            ..Default::default()
+        };
+        let options = export::Options {
+            sheet_outline: false,
+        };
+        let svg = export::svg_with_review_paths(
+            &job,
+            &layout,
+            "sheet",
+            &HashMap::new(),
+            options,
+            &review,
+        )
+        .unwrap();
+        let cut = svg.split(r#"<g id="CUT""#).nth(1).unwrap();
+        let cut = cut.split("</g>").next().unwrap();
+        assert_eq!(cut.matches("<path").count(), 2);
+        assert!(!cut.contains('Z'));
+        assert!(svg.contains(r#"<g id="COMMON""#));
+        let dxf = export::dxf_with_review_paths(
+            &job,
+            &layout,
+            "sheet",
+            &HashMap::new(),
+            options,
+            &review,
+        )
+        .unwrap();
+        assert!(dxf.contains("COMMON"));
+        let cut_mm = dxf_line_length(&dxf, "CUT");
+        let expected_mm = r.cut_length_with_common_mm - r.shared_length_mm;
+        assert!(
+            (cut_mm - expected_mm).abs() < 1e-6,
+            "{cut_mm} vs {expected_mm}"
+        );
+    }
+}
+
+/// Total length of the LINE entities on `layer` of a DXF.
+fn dxf_line_length(dxf: &str, layer: &str) -> f64 {
+    let lines: Vec<&str> = dxf.lines().collect();
+    let pairs: Vec<(&str, &str)> = lines.chunks(2).map(|p| (p[0].trim(), p[1])).collect();
+    pairs
+        .split(|&(code, _)| code == "0")
+        .filter(|entity| {
+            entity
+                .iter()
+                .any(|&(code, value)| code == "8" && value == layer)
+        })
+        .filter(|entity| {
+            entity
+                .iter()
+                .any(|&(code, value)| code == "100" && value == "AcDbLine")
+        })
+        .map(|entity| {
+            let get = |wanted| {
+                entity
+                    .iter()
+                    .find(|&&(code, _)| code == wanted)
+                    .map(|&(_, value)| value.parse::<f64>().unwrap())
+                    .unwrap()
+            };
+            (get("11") - get("10")).hypot(get("21") - get("20"))
+        })
+        .sum()
+}
+
+#[test]
+fn tool_paths_take_no_kerf() {
+    let parse = |value| serde_json::from_value::<Options>(value).unwrap();
+    assert!(
+        parse(serde_json::json!({"tool_paths": true}))
+            .validate()
+            .is_ok()
+    );
+    assert!(
+        parse(serde_json::json!({"tool_paths": true, "kerf_mm": 0.2}))
+            .validate()
+            .is_err()
+    );
+    assert!(parse(serde_json::json!({})).validate().is_err());
+}
+
+#[test]
+fn tool_paths_leave_no_slivers_where_shared_edges_meet() {
+    // A 2 x 2 grid of touching squares, the top row 0.000002 mm to the right:
+    // each square's two shared sides meet at a corner without a gap to cut.
+    let job = Job {
+        version: 1,
+        name: "tool-path grid".into(),
+        units: Units::Mm,
+        parts: vec![Part {
+            id: "square".into(),
+            quantity: 4,
+            geometry: vec![rectangle(0.0, 0.0, 30.0, 30.0)],
+            rotations: Rotations::Free,
+            allow_mirror: false,
+            priority: 1.0,
+        }],
+        stocks: vec![Stock {
+            id: "stock".into(),
+            width: 200.0,
+            height: 200.0,
+            count: None,
+            margins: Margins::default(),
+            outline: vec![],
+            defects: vec![],
+        }],
+        clearance: 0.0,
+        edge_clearance: 0.0,
+        mode: Mode::All,
+    };
+    let corners = [
+        [50.0, 50.0],
+        [80.0, 50.0],
+        [50.000002, 80.0],
+        [80.000002, 80.0],
+    ];
+    let layout = Layout {
+        version: 1,
+        units: Units::Mm,
+        sheets: vec![Sheet {
+            id: "sheet".into(),
+            stock_id: "stock".into(),
+        }],
+        placements: (0..)
+            .zip(corners)
+            .map(|(i, translation)| Placement {
+                part_id: "square".into(),
+                copy_index: i,
+                sheet_id: "sheet".into(),
+                transform: RigidTransform {
+                    translation,
+                    rotation_radians: 0.0,
+                    mirrored: false,
+                },
+            })
+            .collect(),
+    };
+    let r = tool_path_report(&job, &layout);
+    let cuts = r.cuts.as_ref().unwrap();
+    assert_eq!(cuts.len(), 4);
+    for paths in cuts.values() {
+        // Only the two outer sides are left, as one open path.
+        assert_eq!(paths.len(), 1);
+        assert!(!paths[0].closed);
+        assert!((paths[0].curve.length() - 60.0).abs() < 0.001);
+    }
+    assert_eq!(r.paths_with_common, 4 + r.paths.len());
+}
+
+#[test]
+fn tool_paths_share_an_edge_that_ends_at_a_contour_start_at_any_angle() {
+    // The narrow part's whole bottom edge, which starts at its contour start,
+    // lies on the wide part. The wide part's ID sorts first, so the narrow
+    // part's stretch is projected onto it, and rounding puts its ends a few
+    // ulps either side of that start.
+    let part = |id: &str, width: f64| Part {
+        id: id.into(),
+        quantity: 1,
+        geometry: vec![rectangle(0.0, 0.0, width, 20.0)],
+        rotations: Rotations::Free,
+        allow_mirror: false,
+        priority: 1.0,
+    };
+    let job = Job {
+        version: 1,
+        name: "edge at a start".into(),
+        units: Units::Mm,
+        parts: vec![part("a-wide", 60.0), part("b-narrow", 30.0)],
+        stocks: vec![Stock {
+            id: "stock".into(),
+            width: 1000.0,
+            height: 1000.0,
+            count: None,
+            margins: Margins::default(),
+            outline: vec![],
+            defects: vec![],
+        }],
+        clearance: 0.0,
+        edge_clearance: 0.0,
+        mode: Mode::All,
+    };
+    for degrees in 0..360 {
+        let angle = (degrees as f64 + 0.3).to_radians();
+        let (s, c) = angle.sin_cos();
+        let at = |x: f64, y: f64| [500.0 + c * x - s * y, 500.0 + s * x + c * y];
+        let placement = |id: &str, translation| Placement {
+            part_id: id.into(),
+            copy_index: 0,
+            sheet_id: "sheet".into(),
+            transform: RigidTransform {
+                translation,
+                rotation_radians: angle,
+                mirrored: false,
+            },
+        };
+        let layout = Layout {
+            version: 1,
+            units: Units::Mm,
+            sheets: vec![Sheet {
+                id: "sheet".into(),
+                stock_id: "stock".into(),
+            }],
+            placements: vec![
+                placement("a-wide", at(0.0, 0.0)),
+                placement("b-narrow", at(13.7, 20.0)),
+            ],
+        };
+        let r = tool_path_report(&job, &layout);
+        assert_eq!(r.shared_edges.len(), 1, "{degrees} degrees");
+        let cuts = r.cuts.as_ref().unwrap();
+        for (id, rest) in [("a-wide#0", 130.0), ("b-narrow#0", 70.0)] {
+            assert_eq!(cuts[id].len(), 1, "{id} at {degrees} degrees");
+            assert!((cuts[id][0].curve.length() - rest).abs() < 1e-6);
+        }
+    }
+}
+
+#[test]
+fn tool_paths_share_a_ten_millimetre_contact_despite_placement_noise() {
+    let (job, layout) = fixture(40.0, 10.0, 0.0, 0.0, false, 0.00002);
+    let r = tool_path_report(&job, &layout);
+    assert_eq!(r.shared_edges.len(), 1);
+    assert!((r.shared_length_mm - 9.99998).abs() < 1e-8);
+}
+
+#[test]
+fn an_insert_touching_its_hole_wall_is_still_inside_the_hole() {
+    // Turned half a turn, the insert's contour starts on the hole's top right
+    // corner, which an even-odd test of that point puts outside the hole.
+    let frame = Polygon {
+        outer: rectangle(0.0, 0.0, 100.0, 100.0).outer,
+        holes: vec![rectangle(20.0, 20.0, 60.0, 60.0).outer],
+    };
+    let part = |id: &str, geometry| Part {
+        id: id.into(),
+        quantity: 1,
+        geometry: vec![geometry],
+        rotations: Rotations::Free,
+        allow_mirror: false,
+        priority: 1.0,
+    };
+    let job = Job {
+        version: 1,
+        name: "insert on a hole wall".into(),
+        units: Units::Mm,
+        parts: vec![
+            part("frame", frame),
+            part("insert", rectangle(0.0, 0.0, 30.0, 60.0)),
+        ],
+        stocks: vec![Stock {
+            id: "stock".into(),
+            width: 300.0,
+            height: 300.0,
+            count: None,
+            margins: Margins::default(),
+            outline: vec![],
+            defects: vec![],
+        }],
+        clearance: 0.0,
+        edge_clearance: 0.0,
+        mode: Mode::All,
+    };
+    let placement = |id: &str, translation, rotation_radians| Placement {
+        part_id: id.into(),
+        copy_index: 0,
+        sheet_id: "sheet".into(),
+        transform: RigidTransform {
+            translation,
+            rotation_radians,
+            mirrored: false,
+        },
+    };
+    // Placement noise may push the insert slightly into the hole's wall.
+    let layout = |noise_mm: f64| Layout {
+        version: 1,
+        units: Units::Mm,
+        sheets: vec![Sheet {
+            id: "sheet".into(),
+            stock_id: "stock".into(),
+        }],
+        placements: vec![
+            placement("frame", [100.0, 100.0], 0.0),
+            placement("insert", [180.0 + noise_mm, 180.0], std::f64::consts::PI),
+        ],
+    };
+    let analyze = |noise_mm, allow_part_in_hole| {
+        common_line::analyze(
+            &job,
+            &layout(noise_mm),
+            &HashMap::new(),
+            Options {
+                kerf_mm: 0.0,
+                search_bonus: false,
+                allow_part_in_hole,
+                tool_paths: true,
+            },
+        )
+    };
+    for noise_mm in [0.0, 0.00003] {
+        let refused = analyze(noise_mm, false).unwrap_err().to_string();
+        assert!(refused.contains("inside holes"), "{noise_mm}: {refused}");
+        assert!(analyze(noise_mm, true).is_ok());
     }
 }

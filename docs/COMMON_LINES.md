@@ -1,7 +1,9 @@
 # Common-line cutting (v1.1 development)
 
 Enable **Common-line cutting** after importing SVG/DXF cut outlines and enter
-the measured kerf in millimetres (at least 0.05 mm). Kerf replaces part spacing;
+the measured kerf in millimetres (at least 0.05 mm), or see
+[tool paths](#lines-that-already-include-the-kerf) for drawings whose lines
+already include it. Kerf replaces part spacing;
 edge spacing and sheet margins still apply. Turning the option off restores the
 previous spacing. Common-line cutting reserves holes by default.
 
@@ -46,19 +48,22 @@ edges are shared. Connected edges are chained without adding bridging cuts.
 CUT remains the original, closed, true-size outlines. COMMON is blue (LightBurn
 C01; DXF ACI 5 and true colour `#0000ff`); CUT is black (C00).
 
-**Prepare the cutting operations in CAM:** replace the corresponding shared
-sections of CUT with COMMON. Do not cut both the complete CUT references and
-COMMON. Turn **CAM kerf compensation off for COMMON**, since compensation is
-already in its coordinates. Remaining exterior cuts still need the normal CAM
-setup. The export does not generate machine code or choose pierces or cut order.
+**Prepare the cutting operations in CAM** (except with tool paths): replace
+the corresponding shared sections of CUT with COMMON. Do not cut both the
+complete CUT references and COMMON. Turn **CAM kerf compensation off for
+COMMON**, since compensation is already in its coordinates. Remaining exterior
+cuts still need the normal CAM setup. The export does not generate machine code
+or choose pierces or cut order.
 
 The report compares the original total contour length with the length after
 replacing shared sections, and reports the original contour count and resulting
 path count. These describe geometry, not cycle time or pierce savings. Some
 layouts have no shared edges and zero savings, even with the optional search.
-Curved drawings retain the conservative flattening allowance used for collision
+Curved outlines retain the conservative flattening allowance used for collision
 checks; this can prevent their otherwise straight edges from meeting the 0.01 mm
-detection tolerance. Ordinary nesting is unchanged.
+detection tolerance. Curved holes count only when parts may go inside them,
+or, on a sheet with defects, when the search needs them to compact the layout.
+Ordinary nesting is unchanged.
 
 Editable LightBurn project exports preserve their native artwork and settings.
 For this common-line workflow, first export their cutting outlines as SVG/DXF
@@ -70,6 +75,38 @@ and review the pierce positions and cutting sequence in CAM. Small or narrow
 parts may tip up when freed; support and retention need consideration. See
 [Primecut's kerf and cut-side guidance](https://kineticusa.com/PrimecutHelp/common-line-and-common-crop-cu.html)
 and [OSH Cut's explanation of retention tabs](https://www.oshcut.com/design-guide/understanding-micro-joints).
+
+## Lines that already include the kerf
+
+Some machines, such as many hobby lasers, have no CAM step and cut each line
+where it is drawn, centred on the line. Drawings for them often have the kerf
+built in: each line is the tool path, not the finished outline. For such
+drawings, add `--tool-paths` to `--common-line` and leave out `--kerf`, or set
+`"common_line": {"tool_paths": true}` in a JSON/MCP request.
+
+- Parts may touch: the part spacing is zero. When any outline has curves,
+  parts keep the curve allowance described above apart, which usually stops
+  their straight edges from being shared. Edge spacing and sheet margins still
+  apply. On a sheet with defects, the search compacts the layout only when the
+  edge clearance is at most the part clearance: keep the edge spacing at zero
+  there, though a curved hole can still prevent it. The layout then still
+  shares edges but is not compacted, and the report's `unsupported` says why.
+- A shared edge is cut once, on the drawn line itself. COMMON holds that line.
+- CUT holds the rest of each outline. The shared stretches are left out, so an
+  outline with a shared edge becomes one or more open paths. Holes stay closed.
+  Where two shared stretches meet within 0.01 mm, the gap between them is left
+  to the shared cuts rather than cut on its own.
+- Cut both CUT and COMMON as exported, with no kerf compensation. The file
+  needs no CAM edit.
+
+Shared edges are found as above: straight outer edges within 0.01 mm, with at
+least 10 mm of overlap, minus up to 0.01 mm of placement noise. Other places
+where parts touch are cut once for each part: shorter contacts, curves, and a
+part inside a hole touching the hole's edge. Add `--common-line-bonus`
+(`"search_bonus": true`) so the search slides parts together; without it, parts
+that could share an edge may stay apart.
+Lead allowances need finished outlines, so they cannot be combined with tool
+paths. The quote counts one pierce per exported path.
 
 ## Development measurements
 
