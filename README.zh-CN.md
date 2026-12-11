@@ -38,7 +38,7 @@ Nestbolt 是免费、开源（MIT）的排样（套料）工具，面向在**固
 
 MCP 服务器 `nestbolt-mcp` 有七个工具：`import_parts`、`nest`、`validate_layout`、`export_layout`、`estimate_sheets`、`export_offcut` 和 `quote_layout`。它不需要网络、账号或凭据，所有路径必须位于其工作区内，并且从不覆盖文件。`estimate_sheets` 只给出下限，不是排样结果。Nestbolt 不提供任何机器安全或适配认证。
 
-在 Claude Code 中也可以安装插件（需先把 v0.2.0 发布包里的 `nestbolt-mcp` 放到 PATH 中）：
+在 Claude Code 中也可以安装插件（需先把 v0.3.0 发布包里的 `nestbolt-mcp` 放到 PATH 中）：
 
 ```text
 /plugin marketplace add https://raw.githubusercontent.com/skulitom/Nestbolt/main/.claude-plugin/marketplace.json
@@ -47,7 +47,7 @@ MCP 服务器 `nestbolt-mcp` 有七个工具：`import_parts`、`nest`、`valida
 
 Claude Code 插件附带 `nestbolt` 技能。对于 Codex、Cursor、Kimi Code、OpenCode 以及开源 [skills CLI](https://skills.sh) 支持的其他智能体，可以用 `npx skills add skulitom/nestbolt-plugin` 安装同一个技能。这个小仓库里有同样的技能，所以 CLI 不必克隆本仓库（其中的基准测试结果约占 5 GB）。技能本身不会启动服务器，仍需另外注册 `nestbolt-mcp`（Kimi Code、OpenCode 和 DeepSeek Harness 见下文，Codex 等客户端见[智能体接口文档](https://github.com/skulitom/Nestbolt/blob/main/docs/AGENT_INTERFACE.md#connecting)）。技能自带的安装说明是按 Claude Code 写的；在其他智能体中，请按这里的方式注册服务器。skills CLI 需要 Node.js 22.20 或更高版本；除非设置了 `DISABLE_TELEMETRY=1` 或 `DO_NOT_TRACK=1`，它会把安装次数报告给 skills.sh 排行榜。
 
-**Kimi Code、OpenCode 和 DeepSeek Harness。** 从 [v0.2.0 发布页](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0)下载对应平台的压缩包（可用 `SHA256SUMS` 校验），解压出 `nestbolt-mcp`，并填写它的绝对路径（Windows 上是 `nestbolt-mcp.exe`，可以使用正斜杠，例如 `C:/Tools/nestbolt-mcp.exe`）。请把 `NESTBOLT_WORKSPACE` 设为存放切割文件的文件夹，因为各客户端启动服务器时所在的文件夹并不相同。一次 `nest` 调用最长可运行 300 秒（设置 `time_limit_s` 时最长 600 秒）；Kimi Code 和 DeepSeek Harness 默认只等待工具 60 秒，所以下面的配置都允许 330 秒（如果设置了更长的 `time_limit_s`，请相应调大）；OpenCode 的 `timeout` 同样适用于工具调用。
+**Kimi Code、OpenCode 和 DeepSeek Harness。** 从 [v0.3.0 发布页](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0)下载对应平台的压缩包（可用 `SHA256SUMS` 校验），解压出 `nestbolt-mcp`，并填写它的绝对路径（Windows 上是 `nestbolt-mcp.exe`，可以使用正斜杠，例如 `C:/Tools/nestbolt-mcp.exe`）。请把 `NESTBOLT_WORKSPACE` 设为存放切割文件的文件夹，因为各客户端启动服务器时所在的文件夹并不相同。一次 `nest` 调用最长可运行 300 秒（设置 `time_limit_s` 时最长 600 秒）；Kimi Code 和 DeepSeek Harness 默认只等待工具 60 秒，所以下面的配置都允许 330 秒（如果设置了更长的 `time_limit_s`，请相应调大）；OpenCode 的 `timeout` 同样适用于工具调用。
 
 - **Kimi Code CLI：** 写入 `~/.kimi-code/mcp.json`（或受信任项目中的 `.kimi-code/mcp.json`），`/mcp` 会显示它：
 

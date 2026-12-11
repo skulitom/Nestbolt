@@ -2,7 +2,7 @@
 name: nestbolt
 description: "Nest parts on sheets for laser cutting, CNC routing, plasma, waterjet, fabric or leather: fit SVG or DXF part outlines onto fixed stock sheets with spacing and margins so the job uses the least material, check the layout and save per-sheet SVG/DXF cut files. Use when someone asks to nest parts, fit parts on a sheet or plate, cut down material waste, or work out how many sheets a job needs. Free, local, no account, nothing uploaded."
 license: MIT
-compatibility: "Needs the nestbolt-mcp executable on PATH, from the Nestbolt v0.2.0 release (Windows x64, Linux x64, macOS Apple silicon)."
+compatibility: "Needs the nestbolt-mcp executable on PATH, from the Nestbolt v0.3.0 release (Windows x64, Linux x64, macOS Apple silicon)."
 ---
 
 # Nestbolt sheet nesting
@@ -25,7 +25,7 @@ keep the original arcs and curves.
 | Toolpaths, G-code, feeds and speeds, or machine settings | Not Nestbolt: it writes nested SVG or DXF files (or LightBurn projects, a preview feature) for the user's CAM or laser software |
 | A guarantee that parts fit the machine or are safe to cut | Not given: Nestbolt gives no machine-safety or fit certification |
 
-LightBurn projects (`.lbrn2`, `.lbrn`) are a preview feature in v0.2.0: it nests one project and writes
+LightBurn projects (`.lbrn2`, `.lbrn`) are a preview feature in v0.3.0: it nests one project and writes
 an editable `.lbrn2` per sheet. Say it is a preview whenever you use or mention it.
 
 ## Workflow
@@ -75,6 +75,14 @@ The request accepts `"quick_start": true` (off by default): it tries a conservat
 before improving it, and may change material use. The request schema refuses unknown fields. v0.1.0
 has no `quick_start`, `time_limit_s`, `export_offcut` or `quote_layout`: leave them out with that server.
 
+To add parts to an earlier layout, or to nest again around parts that must not move, call `nest`
+with `keep_layout_path` set to that run's `layout.json` and quantities that include the kept
+copies: those placements stay where they are and the rest are placed around them. To keep only
+some placements, put a layout with just those placements and their sheets in the request's `keep`.
+`"placement_anchor": "bottom-left"` or `"bottom-right"` moves each plain sheet's parts into that
+corner after nesting; it cannot be combined with `keep`. Servers before v0.3.0 refuse `keep`,
+`keep_layout_path` and `placement_anchor`.
+
 `estimate_sheets` is net part area over usable sheet area: a necessary lower bound for planning
 and quotes, never a layout. It also flags parts that fit no sheet in any allowed rotation inside its margins; part and edge spacing aren't counted, so `nest` can still refuse one.
 
@@ -85,9 +93,9 @@ program. Without `nestbolt-mcp` on PATH, the server fails to start (`/mcp` shows
 `plugin:nestbolt:nestbolt` failed) and no Nestbolt tools appear. With the user's agreement:
 
 1. Download the archive for their computer from the
-   [v0.2.0 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0):
-   `nestbolt-v0.2.0-x86_64-pc-windows-msvc.zip`, `nestbolt-v0.2.0-x86_64-unknown-linux-gnu.tar.gz`
-   or `nestbolt-v0.2.0-aarch64-apple-darwin.tar.gz`, and check it against `SHA256SUMS` from the
+   [v0.3.0 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0):
+   `nestbolt-v0.3.0-x86_64-pc-windows-msvc.zip`, `nestbolt-v0.3.0-x86_64-unknown-linux-gnu.tar.gz`
+   or `nestbolt-v0.3.0-aarch64-apple-darwin.tar.gz`, and check it against `SHA256SUMS` from the
    same release.
 2. Extract `nestbolt-mcp` (`nestbolt-mcp.exe` on Windows) into a folder on the user's PATH.
 3. Restart Claude Code from a new terminal, so the plugin finds it.

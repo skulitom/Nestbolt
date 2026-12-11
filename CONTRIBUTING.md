@@ -33,7 +33,7 @@ without Artem's instruction. Do not add telemetry or remote geometry processing.
 
 ## Use the Rust crates from a release's source archive
 
-From the first release after v0.2.0, each GitHub release has a
+From v0.3.0 on, each GitHub release has a
 `nestbolt-<tag>-source.tar.gz` asset of under 1 MB: the Cargo workspace and
 lockfile, `crates/`, `examples/` and the datasets the core tests include, without
 the benchmark evidence. It is listed in the release's `SHA256SUMS` and has a
@@ -54,7 +54,7 @@ beside your application and check out the crates directory. Git's blob filter
 and sparse checkout let the benchmark archives stay on the server.
 
 ```sh
-git clone --filter=blob:none --sparse --depth 1 --branch v0.2.0 https://github.com/skulitom/Nestbolt.git nestbolt-src
+git clone --filter=blob:none --sparse --depth 1 --branch v0.3.0 https://github.com/skulitom/Nestbolt.git nestbolt-src
 git -C nestbolt-src sparse-checkout set crates
 git -C nestbolt-src rev-parse HEAD
 ```

@@ -38,7 +38,7 @@ Nestbolt は、**サイズの決まった板材**から切り出す人のため�
 
 MCP サーバー `nestbolt-mcp` には `import_parts`、`nest`、`validate_layout`、`export_layout`、`estimate_sheets`、`export_offcut`、`quote_layout` の 7 つのツールがあります。ネットワーク、アカウント、認証情報は不要です。すべてのパスはワークスペース内にある必要があり、ファイルを上書きすることはありません。`estimate_sheets` は下限を示すだけで、レイアウトではありません。Nestbolt は機械の安全性や適合性を保証しません。
 
-Claude Code ではプラグインもインストールできます（先に v0.2.0 リリースのアーカイブに含まれる `nestbolt-mcp` を PATH に置いてください）：
+Claude Code ではプラグインもインストールできます（先に v0.3.0 リリースのアーカイブに含まれる `nestbolt-mcp` を PATH に置いてください）：
 
 ```text
 /plugin marketplace add https://raw.githubusercontent.com/skulitom/Nestbolt/main/.claude-plugin/marketplace.json
