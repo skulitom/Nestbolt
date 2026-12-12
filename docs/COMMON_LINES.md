@@ -78,10 +78,13 @@ and [OSH Cut's explanation of retention tabs](https://www.oshcut.com/design-guid
 
 ## Lines that already include the kerf
 
+This option is on `main` after v0.3.0. In the browser, turn on **Common-line
+cutting** and **Drawn lines are tool paths**. Leave **Lead-in allowances**
+off. The project ZIP saves the choice.
+
 Some machines, such as many hobby lasers, have no CAM step and cut each line
 where it is drawn, centred on the line. Drawings for them often have the kerf
-built in: each line is the tool path, not the finished outline. For such
-drawings, add `--tool-paths` to `--common-line` and leave out `--kerf`, or set
+built in. For these drawings, add `--tool-paths` to `--common-line` and leave out `--kerf`, or set
 `"common_line": {"tool_paths": true}` in a JSON/MCP request.
 
 - Parts may touch: the part spacing is zero. When any outline has curves,
@@ -96,8 +99,8 @@ drawings, add `--tool-paths` to `--common-line` and leave out `--kerf`, or set
   outline with a shared edge becomes one or more open paths. Holes stay closed.
   Where two shared stretches meet within 0.01 mm, the gap between them is left
   to the shared cuts rather than cut on its own.
-- Cut both CUT and COMMON as exported, with no kerf compensation. The file
-  needs no CAM edit.
+- Cut both CUT and COMMON as exported, with no kerf compensation. Check any
+  other artwork or sheet outlines separately before sending the file.
 
 Shared edges are found as above: straight outer edges within 0.01 mm, with at
 least 10 mm of overlap, minus up to 0.01 mm of placement noise. Other places

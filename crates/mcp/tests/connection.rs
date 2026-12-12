@@ -305,6 +305,36 @@ async fn common_line_parameter_controls_spacing_and_export_report() {
         let error=call("nest",json!({"library_path":library,"request":bad,"out_dir":"bad","time_budget_s":1})).await.unwrap_err();
         assert!(error.to_string().contains("at least 0.05"));
         }
+        // Drawn tool paths omit kerf_mm. The two panels must touch to fit
+        // despite the 5 mm ordinary spacing. Re-export from the saved layout.
+        let request = json!({
+            "parts":[{"id":"panel-1","quantity":2}],
+            "sheets":[{"width_mm":86,"height_mm":36,"count":1}],
+            "spacing_mm":5,"edge_spacing_mm":1,
+            "common_line":{"tool_paths":true,"search_bonus":true}
+        });
+        let nested = call("nest", json!({
+            "library_path":library,"request":request,"out_dir":"tool-paths","time_budget_s":2
+        })).await.unwrap().structured_content.unwrap();
+        assert_eq!(nested["validation"]["valid"], true);
+        let report = &nested["common_line"][0];
+        assert_eq!(report["kerf_mm"], 0.0);
+        assert!((report["shared_length_mm"].as_f64().unwrap() - 30.0).abs() < 0.01);
+        let exported = call("export_layout", json!({
+            "library_path":library,"request":request,"layout_path":nested["layout_path"],
+            "out_dir":"tool-path-export","format":"svg"
+        })).await.unwrap().structured_content.unwrap();
+        assert_eq!(exported["common_line"], nested["common_line"]);
+        let svg = std::fs::read_to_string(workspace.join(exported["files"][0].as_str().unwrap())).unwrap();
+        let cut = svg.split_once(r#"<g id="CUT""#).unwrap().1.split_once("</g>").unwrap().0;
+        assert_eq!(cut.matches("<path").count(), 2);
+        assert!(!cut.contains('Z'));
+        assert!(svg.contains(r#"<g id="COMMON""#));
+        let quoted = call("quote_layout", json!({
+            "library_path":library,"request":request,"layout_path":nested["layout_path"]
+        })).await.unwrap().structured_content.unwrap();
+        assert_eq!(quoted["quote"]["total_pierces"], 3);
+        assert_eq!(quoted["quote"]["total_pierces"], report["paths_with_common"]);
         client.cancel().await.unwrap();
     }).await.unwrap();
 }

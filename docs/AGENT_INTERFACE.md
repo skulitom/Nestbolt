@@ -53,7 +53,14 @@ common-line search bonus applies only on further sheets, and `keep` with
 the last binary digit, because it is read from JSON. Releases through v0.2.0
 refuse the field.
 
-SVG exports from `nest` and `export_layout` keep each SVG part's outline and
+For drawings that already include the kerf, builds after v0.3.0 accept
+`"common_line": {"tool_paths": true, "search_bonus": true}`. Omit `kerf_mm`
+and `lead_in`. Pass the same request to `nest`, `export_layout` and
+`quote_layout`. Each detected shared straight edge appears once on COMMON
+and is removed from CUT. The quote counts one pierce per exported cut path.
+Check the [limits on shared contacts](COMMON_LINES.md#lines-that-already-include-the-kerf).
+
+Ordinary SVG exports from `nest` and `export_layout` keep each SVG part's outline and
 hole colours. Score lines, engraved fills, text and embedded images lying on a
 part move with every placement in one group per copy. Open SVG paths lying on a
 part import as this artwork rather than failing; other open paths still fail the
@@ -61,7 +68,7 @@ import. DXF parts keep their contour colours too, and, with an explicit layer or
 colour selection, unselected entities lying on them in colours other than the
 cut colours. A request that allows mirroring a part with artwork elements
 (scores, engraves, text) is refused; contour colours alone do not prevent it.
-DXF exports keep one black CUT layer. A library passed to any tool has its
+Ordinary DXF exports keep one black CUT layer. A library passed to any tool has its
 artwork checked on load; an element the SVG reader would not write refuses the
 library with an error naming the part. See [SVG
 artwork](IMPORTING.md#svg-scores-engraves-and-text-move-with-their-part).

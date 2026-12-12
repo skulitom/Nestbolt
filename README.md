@@ -29,8 +29,8 @@ validator. Rebuild it with `python scripts/make_showcase.py --nest 120`.
 
 ## Versions
 
-- **[Browser app](https://skulitom.github.io/Nestbolt/):** built from `main`, so it is
-  the newest build. Nothing is uploaded.
+- **[Browser app](https://skulitom.github.io/Nestbolt/):** deployed manually from
+  `main`. Nothing is uploaded.
 - **[v0.3.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0)** (2026-12-11),
   the current stable release: everything in v0.2.0, plus nesting around kept
   placements (add parts to a nested sheet, or nest again around parts that must
@@ -151,8 +151,9 @@ per-job number, tool revision, seed and the hardware; `python scripts/reproduce.
   **Search for more shared cuts** to let frames carry inserts while the solver aligns
   outer edges. Across 13 development jobs, median cutting distance fell by
   13.031% at 0.2 mm kerf and 13.101% at 1.5 mm. Every job was within the +1%
-  material limit at both kerfs. Prepare shared sections in CAM to avoid cutting them twice,
-  or use tool paths for drawings whose lines already include the kerf.
+  material limit at both kerfs. Prepare shared sections in CAM to avoid cutting them twice.
+  On `main` after v0.3.0, use **Drawn lines are tool paths** or `--common-line --tool-paths`
+  for drawings that already include the kerf. The export removes detected shared edges from CUT.
   [Common-line setup and per-job results](docs/COMMON_LINES.md).
 - **Check** every result with an independent Clipper2 validator (overlap,
   spacing, containment, rotations, quantities). On large sheets it filters placement

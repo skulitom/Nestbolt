@@ -506,12 +506,17 @@ export function App() {
   /** Exports wait for a layout that the validator has passed. */
   const blocked = checking || !result?.validation.valid;
   const keeping = result ? locked.size : kept?.placements.length ?? 0;
-  const commonValid = !request.common_line || (!library?.lightburn && Number.isFinite(request.common_line.kerf_mm) && request.common_line.kerf_mm >= 0.05);
+  const common = request.common_line;
+  const toolPaths = !!common?.tool_paths;
+  const kerf = common?.kerf_mm ?? 0;
+  const commonValid = !common || (!library?.lightburn && (toolPaths
+    ? common.kerf_mm === undefined || common.kerf_mm === 0
+    : Number.isFinite(kerf) && kerf >= 0.05));
   const lead = request.lead_in;
   const leadValid = !lead || (Number.isFinite(lead.kerf_mm) && lead.kerf_mm > 0 && lead.kerf_mm <= 1000
     && lead.length_mm >= 0.5 && lead.length_mm <= 50
     && [lead.outer_angle_degrees, lead.hole_angle_degrees].every(a => Number.isFinite(a) && a >= 0 && a <= 90 && Math.abs(a * 100 - Math.round(a * 100)) <= 1e-9)
-    && (!request.common_line || request.common_line.kerf_mm === lead.kerf_mm));
+    && (!common || (!toolPaths && kerf === lead.kerf_mm)));
   const canRun = !!library && request.parts.length > 0 && request.sheets.length > 0 && !busy && commonValid && leadValid;
   const actualWorkers = library ? workersFor(library, request, workers) : workers;
   const totalCopies = request.parts.reduce((sum, p) => sum + p.quantity, 0);
@@ -705,7 +710,7 @@ export function App() {
           <section aria-labelledby="settings-title">
             <h2 id="settings-title">Settings</h2>
             <div class="grid">
-              <label>Part spacing <input type="number" min={0} step={0.1} disabled={!!request.common_line} value={request.common_line?.kerf_mm ?? request.spacing_mm} onInput={(e) => update({ spacing_mm: num(e) })} /> mm</label>
+              <label>Part spacing <input type="number" min={0} step={0.1} disabled={!!common} value={common ? kerf : request.spacing_mm} onInput={(e) => update({ spacing_mm: num(e) })} /> mm</label>
               <label>Edge spacing <input type="number" min={0} step={0.1} value={request.edge_spacing_mm} onInput={(e) => update({ edge_spacing_mm: num(e) })} /> mm</label>
               <label>Goal <select value={request.mode} onChange={(e) => update({ mode: (e.target as HTMLSelectElement).value as Mode })}>
                 <option value="all">Place every part</option>
@@ -715,16 +720,27 @@ export function App() {
               <label>Time <input type="number" min={1} max={300} value={seconds} onInput={(e) => setSeconds(Math.min(300, Math.max(1, num(e))))} /> s</label>
             </div>
             <label class="check"><input type="checkbox" disabled={!!library?.lightburn && !request.common_line} checked={!!request.common_line} onChange={(e) => update({ common_line: (e.target as HTMLInputElement).checked ? { kerf_mm: request.lead_in?.kerf_mm ?? 0 } : undefined })} /> Common-line cutting</label>
-            {request.common_line ? <>
-              <label>Kerf <input type="number" min={0.05} step={0.05} required value={request.common_line.kerf_mm} onInput={(e) => update({ common_line: { ...request.common_line!, kerf_mm: num(e) }, ...(lead ? { lead_in: { ...lead, kerf_mm: num(e) } } : {}) })} /> mm</label>
-              <label class="check"><input type="checkbox" checked={!!request.common_line.search_bonus} onChange={(e) => update({ common_line: { ...request.common_line!, search_bonus: (e.target as HTMLInputElement).checked } })} /> Search for more shared cuts</label>
+            {common ? <>
+              <label class="check"><input type="checkbox" checked={toolPaths} disabled={!!lead && !toolPaths}
+                onChange={(e) => update({ common_line: e.currentTarget.checked
+                  ? { ...common, tool_paths: true, kerf_mm: undefined }
+                  : { ...common, tool_paths: undefined, kerf_mm: lead?.kerf_mm ?? 0 } })} /> Drawn lines are tool paths</label>
+              {toolPaths ? <>
+                <p class="hint">Use this when the drawing already includes the kerf. Parts may touch. Cut both CUT and COMMON without compensation. CUT omits the shared stretches.</p>
+                <p class="hint">Only straight outer edges with at least 10 mm of overlap can share a cut. Check shorter contacts, curves and hole edges for duplicate cuts.</p>
+                {!commonValid && !library?.lightburn ? <p class="error">Turn tool paths off and on again to clear the kerf.</p> : null}
+              </> : <>
+                <label>Kerf <input type="number" min={0.05} step={0.05} required value={kerf} onInput={(e) => update({ common_line: { ...common, kerf_mm: num(e) }, ...(lead ? { lead_in: { ...lead, kerf_mm: num(e) } } : {}) })} /> mm</label>
+                <p class="hint">Part spacing uses the entered kerf (at least 0.05 mm), including inside holes. Only straight outer edges can share a compensated cut on COMMON.</p>
+                <p class="hint">CUT keeps the closed outlines. In CAM, replace their shared sections with COMMON and turn off kerf compensation for COMMON.</p>
+              </>}
+              <label class="check"><input type="checkbox" checked={!!common.search_bonus} onChange={(e) => update({ common_line: { ...common, search_bonus: e.currentTarget.checked } })} /> Search for more shared cuts</label>
               <p class="hint">Use part of the search time to align shared cuts. Compare cutting savings and material use before cutting.</p>
-              <label class="check"><input type="checkbox" checked={!!request.common_line.allow_part_in_hole} onChange={(e) => update({ common_line: { ...request.common_line!, allow_part_in_hole: (e.target as HTMLInputElement).checked } })} /> Nest parts inside holes</label>
-              <p class="hint">Part spacing uses the entered kerf (at least 0.05 mm), including inside holes. Only straight outer edges can share a compensated cut on COMMON.</p>
-              <p class="hint">CUT keeps the closed outlines. In CAM, replace their shared sections with COMMON and turn off kerf compensation for COMMON.</p>
+              <label class="check"><input type="checkbox" checked={!!common.allow_part_in_hole} onChange={(e) => update({ common_line: { ...common, allow_part_in_hole: e.currentTarget.checked } })} /> Nest parts inside holes</label>
+              {toolPaths || lead ? <p class="hint">Lead-in allowances require finished outlines and cannot be used with drawn tool paths.</p> : null}
             </> : null}
             {library?.lightburn ? <p class="hint">For common-line cutting, export the cut outlines from LightBurn as SVG or DXF and import them here.</p> : null}
-            <label class="check"><input type="checkbox" checked={!!lead} onChange={(e) => update({ lead_in: (e.target as HTMLInputElement).checked ? { kerf_mm: request.common_line?.kerf_mm ?? 0, length_mm: 3, style: 'line', outer_angle_degrees: 45, hole_angle_degrees: 90 } : undefined })} /> Lead-in allowances</label>
+            <label class="check"><input type="checkbox" checked={!!lead} disabled={toolPaths && !lead} onChange={(e) => update({ lead_in: e.currentTarget.checked ? { kerf_mm: kerf, length_mm: 3, style: 'line', outer_angle_degrees: 45, hole_angle_degrees: 90 } : undefined })} /> Lead-in allowances</label>
             {lead ? <>
               <div class="grid">
                 <label>Lead kerf <input type="number" min={0.001} max={1000} step={0.05} value={lead.kerf_mm} onInput={(e) => update({ lead_in: { ...lead, kerf_mm: num(e) }, ...(request.common_line ? { common_line: { ...request.common_line, kerf_mm: num(e) } } : {}) })} /> mm</label>

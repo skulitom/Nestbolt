@@ -13,7 +13,7 @@ const fixture = (name: string) => fileURLToPath(new URL(`./fixtures/${name}`, im
 
 type Layout = { sheets: { id: string; stock_id: string }[];
   placements: { part_id: string; transform: { rotation_radians: number; mirrored: boolean } }[] };
-type ProjectFile = { request: { quick_start?: boolean; common_line?: { kerf_mm: number; search_bonus?: boolean; allow_part_in_hole?: boolean }; spacing_mm: number; edge_spacing_mm: number; sheets: { count?: number | null }[] };
+type ProjectFile = { request: Project['request'];
   result: { layout: Layout; validation: { valid: boolean } } };
 
 /** Read one entry of the app's stored (uncompressed) ZIP. */
@@ -142,6 +142,48 @@ test(`common-line kerf overrides spacing and exports its own compensated layer (
   await expect(page.locator('.common-line-report')).toHaveCount(0);
 });
 }
+
+test('drawn tool paths cut the shared edge once and survive reopening', async ({ page }) => {
+  const source = fileURLToPath(new URL('../../crates/core/tests/fixtures/common-panels.svg', import.meta.url));
+  const sheet = await setUp(page, [source], { 'common-panels-1': 2 }, 86, 36, 1);
+  await sheet.getByLabel('Margin').fill('0');
+  await page.getByLabel('Repeatable', { exact: true }).check();
+  await page.getByLabel('Part spacing').fill('5');
+  await page.getByLabel('Common-line cutting').check();
+  const paths = page.getByLabel('Drawn lines are tool paths');
+  const leads = page.getByLabel('Lead-in allowances', { exact: true });
+  await expect(paths).not.toBeChecked();
+  await leads.check();
+  await expect(paths).toBeDisabled();
+  await leads.uncheck();
+  await page.getByLabel('Kerf mm', { exact: true }).fill('0.2');
+  await page.getByLabel('Search for more shared cuts').check();
+  await paths.check();
+  await expect(leads).toBeDisabled();
+  await expect(page.getByLabel('Part spacing')).toHaveValue('0');
+  await expect(page.getByLabel('Kerf mm', { exact: true })).toHaveCount(0);
+  await nest(page);
+  await expect(page.locator('.common-line-report')).toContainText('30.0 mm saved');
+  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
+  const path = await archive.path();
+  const saved: ProjectFile = JSON.parse(zipEntry(path, 'project.json'));
+  expect(saved.request.common_line).toEqual({ tool_paths: true, search_bonus: true });
+  const svg = zipEntry(path, `sheets/${saved.result.layout.sheets[0].id}.svg`);
+  const cuts = svg.split('<g id="CUT"')[1].split('</g>')[0];
+  expect(cuts.match(/<path /g)).toHaveLength(2);
+  expect(cuts).not.toContain('Z');
+  expect(svg.split('<g id="COMMON"')[1].split('</g>')[0].match(/<path /g)).toHaveLength(1);
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.locator('input[type=file][accept=".zip"]').setInputFiles(path);
+  await expect(paths).toBeChecked();
+  await expect(page.getByLabel('Part spacing')).toHaveValue('0');
+  await expect(page.getByRole('button', { name: 'Nest', exact: true })).toBeEnabled();
+  await paths.uncheck();
+  await expect(page.getByRole('button', { name: 'Nest', exact: true })).toBeDisabled();
+  await expect(leads).toBeEnabled();
+  await page.getByLabel('Common-line cutting').uncheck();
+  await expect(page.getByLabel('Part spacing')).toHaveValue('5');
+});
 
 test('quick initial layout is optional and survives project export and reopening', async ({ page }) => {
   await setUp(page, [example('parts.svg')], { 'parts-3': 8 }, 300, 150, 1);
