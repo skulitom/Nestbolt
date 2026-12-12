@@ -151,7 +151,8 @@ per-job number, tool revision, seed and the hardware; `python scripts/reproduce.
   **Search for more shared cuts** to let frames carry inserts while the solver aligns
   outer edges. Across 13 development jobs, median cutting distance fell by
   13.031% at 0.2 mm kerf and 13.101% at 1.5 mm. Every job was within the +1%
-  material limit at both kerfs. Prepare shared sections in CAM to avoid cutting them twice.
+  material limit at both kerfs. Prepare shared sections in CAM to avoid cutting them twice,
+  or use tool paths for drawings whose lines already include the kerf.
   [Common-line setup and per-job results](docs/COMMON_LINES.md).
 - **Check** every result with an independent Clipper2 validator (overlap,
   spacing, containment, rotations, quantities). On large sheets it filters placement

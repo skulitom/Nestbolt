@@ -33,7 +33,12 @@ fn shifted(edges: &[Edge], delta: Point) -> Vec<Edge> {
         .collect()
 }
 
-fn length_against(edges: &[Edge], others: &[&PartEdges], owners: &[String]) -> f64 {
+fn length_against(
+    edges: &[Edge],
+    others: &[&PartEdges],
+    owners: &[String],
+    length_slack_mm: f64,
+) -> f64 {
     // This is a proposal score. Every accepted move is rescored with analyze's
     // unioned source coverage and unique COMMON paths, never this pair sum.
     edges
@@ -41,7 +46,7 @@ fn length_against(edges: &[Edge], others: &[&PartEdges], owners: &[String]) -> f
         .flat_map(|a| {
             others.iter().flat_map(move |part| {
                 part.edges.iter().filter_map(move |b| {
-                    match_edges(a, b, owners).map(|s| distance(s.from_mm, s.to_mm))
+                    match_edges(a, b, owners, length_slack_mm).map(|s| distance(s.from_mm, s.to_mm))
                 })
             })
         })
@@ -170,7 +175,7 @@ impl Bonus<'_> {
                 },
             );
             let mut edges = edges(outer, index, self.options.kerf_mm / 2.0)?.0;
-            edges.retain(|e| e.length + EPS >= MIN_SHARED_MM);
+            edges.retain(|e| e.length + self.options.noise_mm() >= MIN_SHARED_MM);
             parts.push(PartEdges {
                 sheet: p.sheet_id.clone(),
                 edges,
@@ -210,7 +215,8 @@ impl Bonus<'_> {
                     })
                     .map(|(_, p)| p)
                     .collect();
-                let old_shared = length_against(&part.edges, &nearby, &owners);
+                let slack = self.options.noise_mm();
+                let old_shared = length_against(&part.edges, &nearby, &owners, slack);
                 let mut deltas = vec![];
                 for a in &part.edges {
                     if clock.now() >= finish {
@@ -259,7 +265,7 @@ impl Bonus<'_> {
                             as f64,
                     );
                     let new_edges = shifted(&part.edges, delta);
-                    let gain = length_against(&new_edges, &nearby, &owners) - old_shared;
+                    let gain = length_against(&new_edges, &nearby, &owners, slack) - old_shared;
                     if gain > 1e-6 {
                         candidates.push((gain, delta, new_edges));
                     }
@@ -413,6 +419,7 @@ mod tests {
                 kerf_mm: 0.2,
                 search_bonus: true,
                 allow_part_in_hole: false,
+                tool_paths: false,
             },
         }
         .refine(
@@ -450,6 +457,7 @@ mod tests {
                 kerf_mm: 0.2,
                 search_bonus: true,
                 allow_part_in_hole: true,
+                tool_paths: false,
             },
         )
         .unwrap();
@@ -523,6 +531,7 @@ mod tests {
                 kerf_mm: 0.2,
                 search_bonus: true,
                 allow_part_in_hole: false,
+                tool_paths: false,
             },
         )
         .unwrap();

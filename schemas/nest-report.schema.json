@@ -509,6 +509,7 @@
           "type": "number"
         },
         "minimum_shared_length_mm": {
+          "description": "Shortest shared edge; with tool paths, minus up to 0.01 mm of\nplacement noise.",
           "format": "double",
           "type": "number"
         },
@@ -519,7 +520,7 @@
           "type": "array"
         },
         "paths_with_common": {
-          "description": "Unshared source path pieces plus COMMON paths. Closed CUT reference\ncontours remain in the export and are not an extra cutting pass.",
+          "description": "Unshared source path pieces plus COMMON paths. Without tool paths,\nclosed CUT reference contours remain in the export and are not an\nextra cutting pass; with them, CUT holds exactly these pieces.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"

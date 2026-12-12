@@ -151,7 +151,8 @@ export interface NestRequest {
   edge_spacing_mm?: number;
   mode?: Mode;
   quick_start?: boolean;
-  common_line?: { kerf_mm: number; search_bonus?: boolean; allow_part_in_hole?: boolean } | null;
+  /** `kerf_mm` is required unless `tool_paths` is set; with it, leave it out or set it to 0. */
+  common_line?: { kerf_mm?: number; search_bonus?: boolean; allow_part_in_hole?: boolean; tool_paths?: boolean } | null;
   lead_in?: LeadOptions | null;
   /** Move each finished sheet's parts into a corner of plain rectangular stock. */
   placement_anchor?: PlacementAnchor;
