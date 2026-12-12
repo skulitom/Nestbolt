@@ -33,15 +33,37 @@ without Artem's instruction. Do not add telemetry or remote geometry processing.
 
 ## Use the Rust crates from a release's source archive
 
-From v0.3.0 on, each GitHub release has a
-`nestbolt-<tag>-source.tar.gz` asset of under 1 MB: the Cargo workspace and
-lockfile, `crates/`, `examples/` and the datasets the core tests include, without
-the benchmark evidence. It is listed in the release's `SHA256SUMS` and has a
-build-provenance attestation, like the other assets. Extract it beside your
-application and point path dependencies at its `crates/core` and
-`crates/validator`, as in the next section. GitHub's own tag archives
-(`archive/<tag>.tar.gz`) also leave out `benchmarks/` from that release on,
-apart from `benchmarks/datasets/B`.
+Download [nestbolt-v0.3.0-source.tar.gz](https://github.com/skulitom/Nestbolt/releases/download/v0.3.0/nestbolt-v0.3.0-source.tar.gz)
+(574,098 bytes) to the directory containing your application folder. This
+archive includes the Cargo workspace, lockfile, crates, examples and test
+datasets. It leaves out the benchmark evidence and Git history. Like the
+other assets, it has a build provenance attestation. GitHub's own tag archives
+also omit `benchmarks/` except for `benchmarks/datasets/B` from v0.3.0 onwards.
+
+Check the SHA-256 against [SHA256SUMS](https://github.com/skulitom/Nestbolt/releases/download/v0.3.0/SHA256SUMS)
+before extracting. The v0.3.0 source archive's digest is
+`181a86236602e7594978ec9d9fa5c977fa8e4fb575f2eb5c1e9f87d57fcce7ad`.
+Use `Get-FileHash nestbolt-v0.3.0-source.tar.gz` in PowerShell or
+`sha256sum nestbolt-v0.3.0-source.tar.gz` on Linux. Extract into a new folder
+beside your application.
+
+```sh
+mkdir nestbolt-src
+tar -xzf nestbolt-v0.3.0-source.tar.gz --strip-components=1 -C nestbolt-src
+```
+
+Keep the workspace manifest in place. Add the crates you use to your
+application's `Cargo.toml`.
+
+```toml
+[dependencies]
+nestbolt-core = { path = "../nestbolt-src/crates/core" }
+nestbolt-validator = { path = "../nestbolt-src/crates/validator" }
+```
+
+Cargo still fetches dependencies, including Sparrow for the default search
+feature. For a drawing-only build, add `default-features = false` inside
+the braces for `nestbolt-core` to skip compiling Jagua and Sparrow.
 
 `nestbolt-validator` packages for crates.io (`cargo package -p
 nestbolt-validator`). `nestbolt-core` can only follow once Sparrow, a Git
@@ -60,19 +82,11 @@ git -C nestbolt-src rev-parse HEAD
 ```
 
 For this release, verify that the last command prints
-`1c2a354ce6279005bf544276b306207e8ae1c18f`. Record the revision in your
-build setup so teammates and CI use the same source. With the application
-and `nestbolt-src` in sibling directories, declare these path dependencies in the application’s `Cargo.toml`.
-
-```toml
-[dependencies]
-nestbolt-core = { path = "../nestbolt-src/crates/core" }
-nestbolt-validator = { path = "../nestbolt-src/crates/validator" }
-```
-
-Include the crates your application imports directly. Cargo resolves their
-dependencies normally. On Windows the checkout for this tag used 1,474 KiB of
-Git packs and 4.37 MiB of working files before compiling (2026-12-01). Rust dependencies
+`d0220a474004586d8bb7a9daef9a7f23db79c74c`. Record the revision in your
+build setup so teammates and CI use the same source. Use the same path
+dependencies as for the [release archive](#use-the-rust-crates-from-a-releases-source-archive).
+On Windows this checkout used 1,595 KiB of Git packs and 4.68 MiB of
+working files before compiling (2026-12-12). Rust dependencies
 and build outputs take additional space. A new development revision can be
 pinned by fetching its full commit and then checking it out in the same clone.
 

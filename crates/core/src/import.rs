@@ -28,6 +28,7 @@ pub use diagnostics::{ImportEntry, ImportSource, SkipReason};
 mod svg_style;
 mod svg_viewport;
 mod text;
+#[cfg(feature = "search")]
 pub(crate) use artwork::StoredArtwork;
 pub use artwork::{ArtworkElement, PartArtwork};
 pub use cleanup::Cleanup;

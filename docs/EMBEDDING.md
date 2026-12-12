@@ -1,9 +1,9 @@
 # Embedding Nestbolt
 
 Three ways to call Nestbolt from your own program: run the command line, link the Rust crates, or load the WebAssembly
-build. Nothing here is a package on crates.io or npm; each way starts from the v0.2.0 release or its source.
+build. The [Rust example](#link-the-rust-crates) also works with the small v0.3.0 source archive.
 
-Everything below was run on v0.2.0 (the tag `1c2a354c`, 28 November 2026) on Windows 11 with an AMD Ryzen 9 7950X3D, on
+The original measurements used v0.2.0 (the tag `1c2a354c`, 28 November 2026) on Windows 11 with an AMD Ryzen 9 7950X3D, on
 1 December 2026. [What was not measured](#not-measured) is at the end.
 
 ## Run the command line
@@ -24,9 +24,10 @@ already in `out`, the run stops with an error and may leave the files it had alr
 
 ## Link the Rust crates
 
-Nothing is on crates.io. [CONTRIBUTING.md](../CONTRIBUTING.md#use-the-rust-crates-from-a-small-checkout) has a small
-checkout of the release tag (1.4 MiB of Git packs) to put beside your application. This `Cargo.toml` and program are the ones that
-were built and run against it:
+For v0.3.0, the [source archive](../CONTRIBUTING.md#use-the-rust-crates-from-a-releases-source-archive)
+is 574,098 bytes. Extract it into `nestbolt-src` beside your application, or use
+a [sparse checkout](../CONTRIBUTING.md#use-the-rust-crates-from-a-small-checkout).
+Both avoid downloading the benchmark history. The example below uses path dependencies.
 
 ```toml
 [package]
@@ -73,7 +74,10 @@ fn main() -> anyhow::Result<()> {
 }
 ```
 
-It printed:
+Run `cargo run --release` from the application directory. A debug build can
+hit the five-second search deadline. On a slower machine, set
+`time_limit: Some(60.0)` in `Options` to give the same work more time.
+The v0.3.0 archive produced the same output on Windows on 12 December 2026.
 
 ```text
 valid: true, placed: 12 of 12, repeatable: true
