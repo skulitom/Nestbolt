@@ -264,6 +264,11 @@ validator, downloads wait for a valid layout, and **Nest** places the other
 parts around the locked ones: lock all, change the parts list and press Nest to
 add parts to a layout. Releases through v0.2.0 refuse the field.
 
+`nestbolt completions <shell>` prints a completion script for bash, zsh, fish,
+elvish or PowerShell, for example
+`nestbolt completions fish > ~/.config/fish/completions/nestbolt.fish`. Releases
+through v0.3.0 do not have it.
+
 File formats are described by the [JSON Schemas](schemas/README.md).
 
 ## Browser app
