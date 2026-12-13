@@ -363,10 +363,10 @@ Cut contours are written from the exact curves at 0.1 mm stroke width in the
 colour that selected them; a fill on a cut outline is not repeated. Parts
 without artwork stay on CUT exactly as before. With
 [common-line cutting](COMMON_LINES.md) or [lead allowances](LEAD_INS.md), the
-contours stay on CUT, where those workflows expect them (with common-line tool
-paths, on `main` after v0.3.0 and not in v0.3.0, less their shared stretches,
-which are on COMMON), and each placement's
-group, with id `<part>#<copy>-artwork`, holds only its artwork. DXF exports
+contours stay on CUT, where those workflows expect them, and each placement's
+group, with id `<part>#<copy>-artwork`, holds only its artwork. With common-line
+tool paths (on `main` after v0.3.0; not in v0.3.0), the shared stretches of
+those contours are on COMMON. DXF exports
 write the cut contours on CUT and no artwork; use the DXF when a single black
 cut layer is wanted.
 
@@ -385,12 +385,12 @@ DXF export is now AutoCAD 2007 (`AC1021`), in millimetres. Entities use BYLAYER
 colour; each layer records both its exact RGB and an ACI fallback. SVG uses the
 same RGB strokes. True-size closed part outlines remain on CUT, except that an
 SVG part with [kept colours or artwork](#svg-export-of-parts-with-artwork)
-is written as its own group per placement. With common-line
+is written as its own group per placement. Exporting and
+re-importing a drawing with these groups automatically selects CUT, while the
+other operation layers remain available for explicit selection. With common-line
 [tool paths](COMMON_LINES.md#lines-that-already-include-the-kerf) (on `main`
 after v0.3.0; not in v0.3.0), CUT keeps each outline without its shared
-stretches, which are on COMMON. Exporting and
-re-importing a drawing with these groups automatically selects CUT, while the
-other operation layers remain available for explicit selection.
+stretches, which are on COMMON.
 
 When including a sheet outline, enable **Settings → Import / Export → Allow
 Importing to Tool Layers** in LightBurn before importing. This is required for
