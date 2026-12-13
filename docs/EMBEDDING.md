@@ -24,13 +24,16 @@ already in `out`, the run stops with an error and may leave the files it had alr
 
 ### On a server or in a container
 
-A web service or a container image can drive the same command line. For Linux, v0.3.0's
+Your own web service, or a job in your own container, can run the same command line. For Linux, v0.3.0's
 [release assets](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0) include
-`nestbolt-v0.3.0-x86_64-unknown-linux-gnu.tar.gz`, the Linux x64 tools, and `nestbolt-v0.3.0-source.tar.gz`, the
-574,098-byte [source archive](../CONTRIBUTING.md#use-the-rust-crates-from-a-releases-source-archive), for building them
-yourself. Neither was run on Linux or in a container for this page. Give each job its own new `--out-dir`, since a run stops
-rather than overwrite a file, and go by the exit code. Runs started together on a busy machine may report
-`"repeatable": false`; `--time-limit` gives the same work more time ([repeatable results](#before-you-rely-on-it)).
+`nestbolt-v0.3.0-x86_64-unknown-linux-gnu.tar.gz`, the Linux x64 tools (a glibc build), and
+`nestbolt-v0.3.0-source.tar.gz`, the 574,098-byte
+[source archive](../CONTRIBUTING.md#use-the-rust-crates-from-a-releases-source-archive), from which
+`cargo build --release -p nestbolt-cli -p nestbolt-mcp` builds them. The release workflow builds both on GitHub's Ubuntu
+runner and checks that the tools start; nothing on this page was measured on Linux or in a container. Give each job its own
+new `--out-dir`, since a run stops rather than overwrite a file, and go by the exit code. Repeatable runs (`--repeatable`)
+started together on a busy machine may report `"repeatable": false`; `--time-limit` gives the same work more time
+([repeatable results](#before-you-rely-on-it)).
 
 ## Link the Rust crates
 
