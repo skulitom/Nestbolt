@@ -505,7 +505,10 @@ and the [completed native round-trip checks](../benchmarks/results/h3-complete-2
 
 For compensated shared cuts in SVG/DXF workflows, see
 [Common-line cutting](COMMON_LINES.md), including the required CAM layer setup
-and current development limitations.
+and current development limitations. On `main` after v0.3.0 (not in v0.3.0),
+drawings whose lines already include the kerf can use
+[tool paths](COMMON_LINES.md#lines-that-already-include-the-kerf) instead: CUT
+and COMMON are then cut as exported.
 
 ## Structured diagnostics for library users
 
