@@ -22,6 +22,19 @@ The second command writes `job.json`, `request.json`, `layout.json`, `report.jso
 other than 0; `nest` also prints JSON progress lines to stderr when it succeeds, so go by the exit code. Existing files are never overwritten: if one of its files is
 already in `out`, the run stops with an error and may leave the files it had already written, so give it a new folder. The request format is in [schemas/](../schemas/README.md).
 
+### On a server or in a container
+
+Your own web service, or a job in your own container, can run the same command line. For Linux, v0.3.0's
+[release assets](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0) include
+`nestbolt-v0.3.0-x86_64-unknown-linux-gnu.tar.gz`, the Linux x64 tools (a glibc build), and
+`nestbolt-v0.3.0-source.tar.gz`, the 574,098-byte
+[source archive](../CONTRIBUTING.md#use-the-rust-crates-from-a-releases-source-archive), from which
+`cargo build --release -p nestbolt-cli -p nestbolt-mcp` builds them. The release workflow builds both on GitHub's Ubuntu
+runner and checks that the tools start; nothing on this page was measured on Linux or in a container. Give each job its own
+new `--out-dir`, since a run stops rather than overwrite a file, and go by the exit code. Repeatable runs (`--repeatable`)
+started together on a busy machine may report `"repeatable": false`; `--time-limit` gives the same work more time
+([repeatable results](#before-you-rely-on-it)).
+
 ## Link the Rust crates
 
 For v0.3.0, the [source archive](../CONTRIBUTING.md#use-the-rust-crates-from-a-releases-source-archive)
