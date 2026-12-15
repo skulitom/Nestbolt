@@ -162,11 +162,12 @@ impl Run<'_, '_> {
             .prepared
             .collision_job()
             .map(|c| derived(c, &merged.free, target));
-        if !fresh {
+        if !fresh && target.mode == Mode::All {
             // Kept parts are defects of their sheet. Its search takes the part
             // clearance of a sheet with defects, as a request's own defective
-            // sheet does, so it can compact around them; the merged layout is
-            // still checked against the request's job.
+            // sheet does, so the sheet search can compact around them; the
+            // merged layout is still checked against the request's job. Fill
+            // modes never reach the sheet search and keep their clearance.
             let defects = self.prepared.defect_clearance;
             for job in std::iter::once(&mut job).chain(collision.as_mut()) {
                 job.clearance = job.clearance.max(defects);
