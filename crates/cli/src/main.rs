@@ -1,7 +1,7 @@
-use std::{fs, path::PathBuf};
+use std::{fs, io::Write, path::PathBuf};
 
 use anyhow::{Context, Result, ensure};
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum, ValueHint};
 use nestbolt_core::{Units, inspect_json};
 
 #[derive(Parser)]
@@ -48,7 +48,7 @@ enum Command {
         library: PathBuf,
         #[arg(long)]
         request: PathBuf,
-        #[arg(long)]
+        #[arg(long, value_hint = ValueHint::DirPath)]
         out_dir: PathBuf,
         #[arg(long, default_value_t = 60.0)]
         seconds: f64,
@@ -111,7 +111,7 @@ enum Command {
         request: PathBuf,
         #[arg(long)]
         layout: PathBuf,
-        #[arg(long)]
+        #[arg(long, value_hint = ValueHint::DirPath)]
         out_dir: PathBuf,
         #[arg(long, num_args = 0..=1, default_missing_value = "true")]
         sheet_outline: Option<bool>,
@@ -124,7 +124,7 @@ enum Command {
         request: PathBuf,
         #[arg(long)]
         layout: PathBuf,
-        #[arg(long)]
+        #[arg(long, value_hint = ValueHint::DirPath)]
         out_dir: PathBuf,
         /// Extract only this sheet id; omit to check every sheet in the layout.
         #[arg(long)]
@@ -317,6 +317,11 @@ enum Command {
         #[arg(long, value_enum)]
         units: InputUnits,
     },
+    /// Print a shell completion script on standard output.
+    Completions {
+        #[arg(value_enum)]
+        shell: clap_complete::Shell,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -391,6 +396,19 @@ fn exports(
         written.push(path.display().to_string());
     }
     Ok(written)
+}
+
+/// Marks every path argument of `cmd` and its subcommands as a file path. The bash script
+/// that clap_complete generates splits other path completions at spaces.
+fn hint_paths_as_files(cmd: clap::Command) -> clap::Command {
+    cmd.mut_args(|arg| {
+        if arg.get_value_hint() == ValueHint::AnyPath {
+            arg.value_hint(ValueHint::FilePath)
+        } else {
+            arg
+        }
+    })
+    .mut_subcommands(hint_paths_as_files)
 }
 
 fn main() -> Result<()> {
@@ -1023,6 +1041,15 @@ fn main() -> Result<()> {
                 .with_context(|| format!("cannot read {}", input.display()))?;
             let result = inspect_json(&json, units.into())?;
             println!("{}", serde_json::to_string_pretty(&result)?);
+        }
+        Command::Completions { shell } => {
+            let mut cli = hint_paths_as_files(Cli::command());
+            let name = cli.get_name().to_owned();
+            let mut script = Vec::new();
+            clap_complete::generate(shell, &mut cli, name, &mut script);
+            std::io::stdout()
+                .write_all(&script)
+                .context("cannot write the completion script")?;
         }
     }
     Ok(())

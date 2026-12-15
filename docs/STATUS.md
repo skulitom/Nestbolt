@@ -13,7 +13,7 @@ trial and superseded result up to 2026-11-27 is kept unchanged in the
 | v1.1 (real shop files) | **75% of milestone weight.** Five of six gates complete; import acceptance (H2) stays open |
 | Stable release | [v0.3.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0), 2026-12-11, also on the MCP Registry |
 | Preview release | [v0.2.0-alpha.1](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0-alpha.1), 2026-10-16, superseded by v0.2.0 |
-| `main` | Since v0.3.0, [drawn tool paths](COMMON_LINES.md#lines-that-already-include-the-kerf) let the CLI, browser and MCP export each detected shared edge only once. The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
+| `main` | Since v0.3.0, [drawn tool paths](COMMON_LINES.md#lines-that-already-include-the-kerf) let the CLI, browser and MCP export each detected shared edge only once. `nestbolt completions <shell>` prints shell completion scripts. The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
 
 Progress counts completed milestone weights only. The published benchmark
 figures belong to the frozen build `75cbb32`; nothing on `main` makes a new
