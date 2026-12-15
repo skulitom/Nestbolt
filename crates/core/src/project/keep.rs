@@ -157,11 +157,21 @@ impl Run<'_, '_> {
             time_limit: self.options.time_limit.map(|limit| limit * share),
             ..self.options
         };
-        let job = derived(&self.prepared.job, &merged.free, target);
-        let collision = self
+        let mut job = derived(&self.prepared.job, &merged.free, target);
+        let mut collision = self
             .prepared
             .collision_job()
             .map(|c| derived(c, &merged.free, target));
+        if !fresh {
+            // Kept parts are defects of their sheet. Its search takes the part
+            // clearance of a sheet with defects, as a request's own defective
+            // sheet does, so it can compact around them; the merged layout is
+            // still checked against the request's job.
+            let defects = self.prepared.defect_clearance;
+            for job in std::iter::once(&mut job).chain(collision.as_mut()) {
+                job.clearance = job.clearance.max(defects);
+            }
+        }
         let before = self.spent;
         let sheets = merged.layout.sheets.len();
         let (progress, history) = (&mut *self.progress, &mut self.history);
@@ -751,5 +761,31 @@ mod tests {
         assert_eq!(found.layout.placements.len(), 6);
         let leads = report.lead_in.as_ref().unwrap();
         assert_eq!(leads.reserved_contours, leads.expected_contours);
+    }
+
+    #[test]
+    fn a_kept_sheet_is_searched_in_common_line_kerf_mode_with_a_curved_hole() {
+        // Straight outers meet at one kerf, while the round hole's allowance
+        // widens the edge clearance past it. Kept parts are defects of their
+        // sheet, which the search keeps clear only up to the part clearance.
+        let library = svg(r#"<rect width="20" height="20"/><circle cx="10" cy="10" r="4"/>"#);
+        assert_eq!(library.parts.len(), 1);
+        let request = request(json!({
+            "parts": [{"id": "part-1", "quantity": 6, "rotations": {"kind": "list", "degrees": [0]}}],
+            "sheets": [{"width_mm": 100, "height_mm": 100}], "edge_spacing_mm": 0.2,
+            "common_line": {"kerf_mm": 0.2, "search_bonus": false}
+        }));
+        let prepared = request.prepare(&library).unwrap();
+        assert!((prepared.job.clearance - 0.2).abs() < 1e-12);
+        assert!(prepared.job.edge_clearance > prepared.job.clearance);
+        let (first, _) = nest(&library, &request).unwrap();
+        let keep = subset(&first.layout, |p| p.copy_index < 2);
+        let (found, report) = nest(&library, &with_keep(&request, &keep)).unwrap();
+        assert!(report.validation.valid && found.validation.valid);
+        assert_kept(&keep, &found.layout);
+        assert_eq!(found.layout.placements.len(), 6);
+        assert_eq!(found.layout.sheets.len(), 1);
+        // The kept sheet's search is not refused down to its warm start.
+        assert_eq!(found.unsupported, None);
     }
 }
