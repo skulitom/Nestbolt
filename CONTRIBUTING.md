@@ -22,14 +22,41 @@ with `default-features = false` on their Cargo dependency. This provides
 `curves`, `import`, `export` and `lightburn` without compiling Jagua or Sparrow.
 Enable the default `search` feature to use the nesting and project APIs.
 Cargo combines features when multiple callers depend on the same crate in one
-build. A Git dependency still fetches the repository. Run
-`cargo test -p nestbolt-core --locked --no-default-features` to check the
-drawing-only build.
+build. Check the drawing-only build with
+`cargo test -p nestbolt-core --locked --no-default-features`.
 
 Workflows and bundle scripts are ordinary source files. There is no extension
 allowlist; any future repository guard must allow `.github/workflows/*.yml`, MCPB
 scripts/manifests, schemas and notices. Never publish releases or registry entries
 without Artem's instruction. Do not add telemetry or remote geometry processing.
+
+## Pin the Rust crates in Cargo
+
+For v0.3.0, add these lines under `[dependencies]` in your application's `Cargo.toml`.
+Use the same full revision for both crates so Cargo shares one copy of the validator.
+
+```toml
+nestbolt-core = { git = "https://github.com/skulitom/Nestbolt.git", rev = "01d0b72474904591f52d18332963f7e571ca571a" }
+nestbolt-validator = { git = "https://github.com/skulitom/Nestbolt.git", rev = "01d0b72474904591f52d18332963f7e571ca571a" }
+```
+
+This [snapshot](https://github.com/skulitom/Nestbolt/commit/01d0b72474904591f52d18332963f7e571ca571a)
+contains the same 217 files as the [v0.3.0 source archive](#use-the-rust-crates-from-a-releases-source-archive).
+It has no parent commit. With an empty Cargo cache on Windows, Cargo 1.98.1
+fetched just that commit and stored a 656,109-byte Git pack for Nestbolt.
+Cargo downloads other dependencies, including Sparrow for search, separately.
+Commit your application's `Cargo.lock` and use `cargo build --locked` to repeat the build.
+
+For the changes through [`f0a32baf`](https://github.com/skulitom/Nestbolt/commit/f0a32baf095c7545b4cddae80f13c7b856ddd27c),
+set both revisions to [`51bbba066b6654482b4e7fb21e4ea649c8b48c47`](https://github.com/skulitom/Nestbolt/commit/51bbba066b6654482b4e7fb21e4ea649c8b48c47).
+Using the release tag or a commit from `main` directly in Cargo still pulls in
+the multi-gigabyte benchmark history. For other revisions, use a
+[sparse checkout](#use-the-rust-crates-from-a-small-checkout).
+
+Maintainers add snapshots to [`codex/rust-source`](https://github.com/skulitom/Nestbolt/tree/codex/rust-source)
+by hand. Copy the paths from the [source archive job](.github/workflows/release.yml),
+record the original commit in the message and use the previous snapshot as the
+only parent. Merging `main` into that branch would bring back the full history.
 
 ## Use the Rust crates from a release's source archive
 

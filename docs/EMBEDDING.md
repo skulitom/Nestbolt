@@ -37,10 +37,12 @@ started together on a busy machine may report `"repeatable": false`; `--time-lim
 
 ## Link the Rust crates
 
-For v0.3.0, the [source archive](../CONTRIBUTING.md#use-the-rust-crates-from-a-releases-source-archive)
-is 574,098 bytes. Extract it into `nestbolt-src` beside your application, or use
-a [sparse checkout](../CONTRIBUTING.md#use-the-rust-crates-from-a-small-checkout).
-Both avoid downloading the benchmark history. The example below uses path dependencies.
+To let Cargo download v0.3.0 without the benchmark history, replace the two
+`nestbolt-*` lines below with the [pinned Git dependencies](../CONTRIBUTING.md#pin-the-rust-crates-in-cargo).
+For local path dependencies as shown, extract the 574,098-byte
+[source archive](../CONTRIBUTING.md#use-the-rust-crates-from-a-releases-source-archive)
+into `nestbolt-src` beside your application, or use a
+[sparse checkout](../CONTRIBUTING.md#use-the-rust-crates-from-a-small-checkout).
 
 ```toml
 [package]
