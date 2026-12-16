@@ -2,7 +2,7 @@
 name: nestbolt
 description: "Nest parts on sheets for laser cutting, CNC routing, plasma, waterjet, fabric or leather: fit SVG or DXF part outlines onto fixed stock sheets with spacing and margins so the job uses the least material, check the layout and save per-sheet SVG/DXF cut files. Use when someone asks to nest parts, fit parts on a sheet or plate, cut down material waste, or work out how many sheets a job needs. Free, local, no account, nothing uploaded."
 license: MIT
-compatibility: "Needs the nestbolt-mcp executable on PATH, from the Nestbolt v0.3.0 release (Windows x64, Linux x64, macOS Apple silicon)."
+compatibility: "Needs the nestbolt-mcp executable on PATH, from the Nestbolt v0.4.0 release (Windows x64, Linux x64, macOS Apple silicon)."
 ---
 
 # Nestbolt sheet nesting
@@ -25,7 +25,7 @@ keep the original arcs and curves.
 | Toolpaths, G-code, feeds and speeds, or machine settings | Not Nestbolt: it writes nested SVG or DXF files (or LightBurn projects, a preview feature) for the user's CAM or laser software |
 | A guarantee that parts fit the machine or are safe to cut | Not given: Nestbolt gives no machine-safety or fit certification |
 
-LightBurn projects (`.lbrn2`, `.lbrn`) are a preview feature in v0.3.0: it nests one project and writes
+LightBurn projects (`.lbrn2`, `.lbrn`) are a preview feature in v0.4.0: it nests one project and writes
 an editable `.lbrn2` per sheet. Say it is a preview whenever you use or mention it.
 
 ## Workflow
@@ -93,9 +93,9 @@ program. Without `nestbolt-mcp` on PATH, the server fails to start (`/mcp` shows
 `plugin:nestbolt:nestbolt` failed) and no Nestbolt tools appear. With the user's agreement:
 
 1. Download the archive for their computer from the
-   [v0.3.0 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0):
-   `nestbolt-v0.3.0-x86_64-pc-windows-msvc.zip`, `nestbolt-v0.3.0-x86_64-unknown-linux-gnu.tar.gz`
-   or `nestbolt-v0.3.0-aarch64-apple-darwin.tar.gz`, and check it against `SHA256SUMS` from the
+   [v0.4.0 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0):
+   `nestbolt-v0.4.0-x86_64-pc-windows-msvc.zip`, `nestbolt-v0.4.0-x86_64-unknown-linux-gnu.tar.gz`
+   or `nestbolt-v0.4.0-aarch64-apple-darwin.tar.gz`, and check it against `SHA256SUMS` from the
    same release.
 2. Extract `nestbolt-mcp` (`nestbolt-mcp.exe` on Windows) into a folder on the user's PATH.
 3. Restart Claude Code from a new terminal, so the plugin finds it.
