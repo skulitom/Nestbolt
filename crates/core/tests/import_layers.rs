@@ -1,4 +1,6 @@
-use nestbolt_core::import::{Options, import_dxf, import_svg, inspect_svg};
+use nestbolt_core::import::{
+    ImportEntry, Options, SkipReason, import_dxf, import_svg, inspect_svg,
+};
 
 const SVG: &str = r##"<?xml version="1.0"?>
 <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
@@ -441,7 +443,10 @@ fn hidden_dxf_geometry_stays_in_the_layer_inventory() {
             (off.entities, off.geometry_entities, off.selected_entities),
             (9, 7, 0)
         );
-        let warning = "ignored 3 LINE on layer \"OFF\": hidden DXF entity or layer";
+        let warning = "ignored 2 LINE on layer \"OFF\": hidden DXF entity or layer";
+        assert!(r.warnings.iter().any(|w| w == warning), "{:?}", r.warnings);
+        let warning =
+            "ignored 1 LINE on layer \"OFF\": paper-space entity; move cut outlines to model space";
         assert!(r.warnings.iter().any(|w| w == warning), "{:?}", r.warnings);
         assert!(
             !r.warnings.iter().any(|w| w.contains("widths ignored")),
@@ -580,6 +585,69 @@ fn paper_space_insert_ignores_its_block() {
     }
     let cut = r.report.layers.iter().find(|l| l.name == "CUT").unwrap();
     assert_eq!((cut.entities, cut.selected_entities), (4, 1));
+}
+
+/// Paper space takes precedence over hiding and non-cut kinds, including block
+/// children placed by a paper-space INSERT. Model-space reasons and the layer
+/// inventory stay unchanged.
+#[test]
+fn paper_space_reason_precedes_hidden_and_not_cut_geometry() {
+    let blocks = "0\nBLOCK\n2\nNOTES\n10\n0\n20\n0\n\
+        0\nTEXT\n8\n0\n10\n10\n20\n10\n40\n2\n1\nblock note\n\
+        0\nCIRCLE\n8\n0\n60\n1\n10\n20\n20\n20\n40\n5\n0\nENDBLK\n";
+    let entities = format!(
+        "{}\
+        0\nCIRCLE\n8\nCUT\n67\n1\n60\n1\n10\n20\n20\n20\n40\n5\n\
+        0\nTEXT\n8\nCUT\n67\n1\n10\n10\n20\n10\n40\n2\n1\npaper note\n\
+        0\nCIRCLE\n8\nCUT\n60\n1\n10\n20\n20\n20\n40\n5\n\
+        0\nTEXT\n8\nCUT\n10\n10\n20\n10\n40\n2\n1\nmodel note\n\
+        0\nINSERT\n8\nCUT\n67\n1\n2\nNOTES\n10\n0\n20\n0\n",
+        rectangle("CUT", [0.0, 0.0, 100.0, 50.0])
+    );
+    let text = dxf_with_layers(&layer("CUT", 7, 0), &entities, blocks);
+    let r = import_dxf(&text, &Options::default()).unwrap();
+    assert_eq!(r.parts.len(), 1, "{:?}", r.warnings);
+    assert_eq!(r.parts[0].bounds, [0.0, 0.0, 100.0, 50.0]);
+    assert!(r.parts[0].holes.is_empty());
+    let cut = r.report.layers.iter().find(|l| l.name == "CUT").unwrap();
+    assert_eq!(
+        (cut.entities, cut.geometry_entities, cut.selected_entities),
+        (8, 2, 1)
+    );
+    let skipped: Vec<_> = r
+        .report
+        .entries
+        .iter()
+        .filter_map(|entry| match entry {
+            ImportEntry::Skipped {
+                source,
+                reason,
+                count,
+            } => Some((
+                source.layer.as_str(),
+                source.entity.as_str(),
+                *reason,
+                *count,
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        skipped,
+        [
+            ("CUT", "CIRCLE", SkipReason::Hidden, 1),
+            ("CUT", "CIRCLE", SkipReason::PaperSpace, 2),
+            ("CUT", "INSERT", SkipReason::PaperSpace, 1),
+            ("CUT", "TEXT", SkipReason::NotCutGeometry, 1),
+            ("CUT", "TEXT", SkipReason::PaperSpace, 2),
+        ]
+    );
+    for (kind, count) in [("CIRCLE", 2), ("TEXT", 2), ("INSERT", 1)] {
+        let warning = format!(
+            "ignored {count} {kind} on layer \"CUT\": paper-space entity; move cut outlines to model space"
+        );
+        assert!(r.warnings.contains(&warning), "{:?}", r.warnings);
+    }
 }
 
 /// A MINSERT places a copy of its block at every row and column, spaced along

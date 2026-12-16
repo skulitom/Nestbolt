@@ -1921,7 +1921,12 @@ fn dxf_pieces(
         let style = dxf_style(e, parent_style, layers, options);
         let mut pieces = vec![];
         let mut hidden_geometry = false;
-        let ignored = if style.hidden {
+        let ignored = if style.paper_space {
+            Some((
+                SkipReason::PaperSpace,
+                "paper-space entity; move cut outlines to model space",
+            ))
+        } else if style.hidden {
             Some((SkipReason::Hidden, "hidden DXF entity or layer"))
         } else if matches!(
             e.kind,
@@ -1939,11 +1944,6 @@ fn dxf_pieces(
             Some((
                 SkipReason::NotCutGeometry,
                 "not a cut outline; explode/convert it to closed paths in the source drawing if it must be cut",
-            ))
-        } else if style.paper_space {
-            Some((
-                SkipReason::PaperSpace,
-                "paper-space entity; move cut outlines to model space",
             ))
         } else {
             None
