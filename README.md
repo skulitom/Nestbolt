@@ -391,8 +391,8 @@ only inside `NESTBOLT_WORKSPACE`.
 
 ## Development
 
-Rust applications can use the engine and validator with a small checkout.
-[Rust library setup](CONTRIBUTING.md#use-the-rust-crates-from-a-small-checkout).
+Rust applications can [pin the engine and validator in Cargo](CONTRIBUTING.md#pin-the-rust-crates-in-cargo)
+without downloading the benchmark history.
 
 ```sh
 python scripts/check.py
