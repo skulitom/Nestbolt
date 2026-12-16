@@ -367,7 +367,7 @@ without artwork stay on CUT exactly as before. With
 [common-line cutting](COMMON_LINES.md) or [lead allowances](LEAD_INS.md), the
 contours stay on CUT, where those workflows expect them, and each placement's
 group, with id `<part>#<copy>-artwork`, holds only its artwork. With common-line
-tool paths (on `main` after v0.3.0; not in v0.3.0), the shared stretches of
+tool paths (v0.4.0 and later), the shared stretches of
 those contours are on COMMON. DXF exports
 write the cut contours on CUT and no artwork; use the DXF when a single black
 cut layer is wanted.
@@ -390,8 +390,8 @@ SVG part with [kept colours or artwork](#svg-export-of-parts-with-artwork)
 is written as its own group per placement. Exporting and
 re-importing a drawing with these groups automatically selects CUT, while the
 other operation layers remain available for explicit selection. With common-line
-[tool paths](COMMON_LINES.md#lines-that-already-include-the-kerf) (on `main`
-after v0.3.0; not in v0.3.0), CUT keeps each outline without its shared
+[tool paths](COMMON_LINES.md#lines-that-already-include-the-kerf) (v0.4.0
+and later), CUT keeps each outline without its shared
 stretches, which are on COMMON.
 
 When including a sheet outline, enable **Settings → Import / Export → Allow
@@ -512,7 +512,7 @@ and the [completed native round-trip checks](../benchmarks/results/h3-complete-2
 
 For compensated shared cuts in SVG/DXF workflows, see
 [Common-line cutting](COMMON_LINES.md), including the required CAM layer setup
-and current development limitations. On `main` after v0.3.0 (not in v0.3.0),
+and current development limitations. From v0.4.0,
 SVG/DXF drawings whose lines already include the kerf can use
 [tool paths](COMMON_LINES.md#lines-that-already-include-the-kerf) instead: CUT
 and COMMON are then cut as exported, with no kerf compensation.

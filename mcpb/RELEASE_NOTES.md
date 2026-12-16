@@ -16,19 +16,21 @@ does not claim that all of its acceptance checks are complete.
 - **Shell completions:** `nestbolt completions <shell>` prints a completion script for bash, zsh, fish, elvish or
   PowerShell, generated from the command line's own definitions, for example
   `nestbolt completions fish > ~/.config/fish/completions/nestbolt.fish`. Packagers can run it at build time (#80).
-- **Common-line cutting in kerf mode:** a curved hole no longer adds the curve allowance between parts unless parts
-  may go inside it, so the straight outer edges of holed parts can meet at exactly one kerf and be shared (#77). On a
-  sheet with defects the allowance stays where the search needs it to compact the layout.
+- **Common-line cutting in kerf mode:** when every outer outline is straight, a curved hole no longer adds the curve
+  allowance between parts unless parts may go inside it, so holed parts can meet at exactly one kerf and share their
+  straight outer edges (#77). On a sheet with defects the allowance stays where the search needs it to compact the
+  layout.
 - **For library users:** CONTRIBUTING.md shows how to pin `nestbolt-core` and `nestbolt-validator` in Cargo to a
-  small source snapshot, without downloading the benchmark history (#13, #87). The crates are still not on
+  small Git snapshot of a release's source, without downloading the benchmark history (#13, #87). The crates are still not on
   crates.io, and the npm package is not published.
 
 ### Fixes
 
 - **Nesting around kept parts in common-line kerf mode:** with the clearances above, a kept sheet whose parts have
-  curved holes was refused down to its starting layout on `main` (`--keep`, the MCP `nest` tool's `keep`, the
-  browser's Lock). Kept-sheet searches now take the clearance a sheet with defects gets, as v0.3.0 did, and the kept
-  layout and the result are still checked at the request's own clearance (#83).
+  curved holes was refused down to its starting layout on `main` (never in a release) when the edge clearance was
+  larger than the kerf (`--keep`, the MCP `nest` tool's `keep`, the browser's Lock). Kept-sheet searches now take the
+  clearance a sheet with defects gets, and the kept layout and the result are still checked at the request's own
+  clearance (#83).
 - **DXF import reports:** an entity in paper space is reported as `paper_space` even when it is also hidden or is
   text, a dimension or another entity that is not a cut outline, so a title block's notes can be told from text on a
   cut layer. Only the reason, its warning and the per-reason counts change; no part or nest does (#82, #85).
@@ -45,22 +47,25 @@ sending sheets to LightBurn, jobs of up to 10,000 parts and the move to jagua-rs
 
 ### Check before you upgrade
 
-- A common-line job in kerf mode whose parts have curved holes, with parts kept out of the holes, can give a
-  different layout than v0.3.0 with the same seed and budget, because those parts may now meet at one kerf. Other
+- A common-line job in kerf mode whose outer outlines are all straight and whose parts have curved holes, with parts
+  kept out of the holes, can give a different layout than v0.3.0 with the same seed and budget, because those parts
+  may now meet at one kerf. Other
   jobs nest as in v0.3.0. The repeatable work clock is unchanged (`nestbolt-work-v5`).
 - A DXF import report can name `paper_space` where v0.3.0 named `hidden` or `not_cut_geometry`, and its per-reason
   counts move with it. The imported parts are the same.
 - v0.3.0 and earlier refuse a request with `common_line.tool_paths` as an unknown field, and need `kerf_mm`.
-- Rust: `common_line::Options` has a new public field, `tool_paths`.
-- Schemas: `request` gained `common_line.tool_paths`, and `kerf_mm` is required only without it; `nest-report`'s
-  descriptions of its common-line figures changed.
+- Rust: `common_line::Options` has a new public field, `tool_paths`, so code that builds it as a struct literal needs
+  it (or `..Default::default()`); `common_line::Report` has a new public field, `cuts`, and `export::CutPaths` is new.
+- Schemas: `request` gained `common_line.tool_paths` and no longer lists `kerf_mm` as required (a request without it
+  is still refused unless tool paths are on); `nest-report`'s descriptions of its common-line figures changed.
 
 ### Current limits
 
-Tool paths: when any outline has curves, parts keep the curve allowance apart, which usually stops their straight
-edges from being shared. On a sheet with defects the search compacts the layout only when the edge clearance is at
-most the part clearance, so keep the edge spacing at zero there; otherwise the layout still shares edges but is not
-compacted, and the report's `unsupported` says why. Tool paths cannot be combined with lead-in allowances. The
+Tool paths: when any outer outline, or a hole parts may enter, has curves, parts keep the curve allowance apart,
+which usually stops their straight edges from being shared. On a sheet with defects (a sheet with kept or locked
+parts counts as one) the search compacts the layout only when the edge clearance is at most the part clearance, so
+keep the edge spacing at zero there, though a curved hole can still prevent it; otherwise the layout still shares
+edges but is not compacted, and the report's `unsupported` says why. Tool paths cannot be combined with lead-in allowances. The
 browser does not show a search's `unsupported` reason yet; `report.json` and the MCP reply do.
 
 Nesting around kept placements: holes of kept parts stay empty, `keep` with `placement_anchor` is refused, and the
