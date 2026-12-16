@@ -1,0 +1,29 @@
+[package]
+name = "nestbolt-validator"
+description = "Independent Clipper2 polygon nesting validator without the nesting search engine"
+repository = "https://github.com/skulitom/Nestbolt"
+homepage = "https://skulitom.github.io/Nestbolt/"
+documentation = "https://docs.rs/nestbolt-validator"
+readme = "README.md"
+keywords = ["nesting", "geometry", "validation", "clipper2", "cad"]
+categories = ["algorithms", "graphics", "mathematics"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+# Packages cleanly for crates.io (`cargo package -p nestbolt-validator`); it
+# has no Git dependencies. Publishing it is the maintainer's call (#13).
+publish = true
+
+[dependencies]
+anyhow.workspace = true
+clipper2-rust.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+schemars.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

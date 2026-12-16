@@ -1,0 +1,454 @@
+//! WebAssembly entry points for the browser app. Call them from a Web Worker:
+//! `nest` runs for its whole budget on the calling thread. Inputs and outputs
+//! are JSON strings; errors are thrown as JavaScript strings that say what to fix.
+use nestbolt_core::{
+    Units,
+    project::{CuttingReport, Library, Request},
+    sheets::SheetResult,
+};
+use wasm_bindgen::prelude::*;
+
+fn fail(error: impl std::fmt::Display) -> JsValue {
+    JsValue::from_str(&error.to_string())
+}
+
+fn parse<T: serde::de::DeserializeOwned>(json: &str, what: &str) -> Result<T, JsValue> {
+    serde_json::from_str(json).map_err(|e| fail(format!("invalid {what}: {e}")))
+}
+
+/// Same geometry inspection as the native CLI; units are explicit.
+#[wasm_bindgen]
+pub fn inspect_job(json: &str, units: &str) -> Result<String, JsValue> {
+    let units = match units {
+        "mm" => Units::Mm,
+        "inch" => Units::Inch,
+        "unitless" => Units::Unitless,
+        _ => return Err(fail("units must be mm, inch or unitless")),
+    };
+    let inspection =
+        nestbolt_core::inspect_json(json, units).map_err(|e| fail(format!("{e:#}")))?;
+    serde_json::to_string(&inspection).map_err(fail)
+}
+
+/// Import files given as `[{"name": "a.svg", "text": "..."}]` into a library.
+#[wasm_bindgen]
+pub fn import_files(
+    files_json: &str,
+    tolerance_mm: f64,
+    svg_user_unit_mm: f64,
+) -> Result<String, JsValue> {
+    let mut options = nestbolt_core::import::Options::default();
+    if tolerance_mm > 0.0 {
+        options.tolerance = tolerance_mm;
+    }
+    if svg_user_unit_mm > 0.0 {
+        options.svg_user_unit = svg_user_unit_mm;
+    }
+    import_with_options(files_json, options)
+}
+
+/// Structured options shared with the native importer. The legacy entry point
+/// remains available for existing integrations and published benchmark runners.
+#[wasm_bindgen]
+pub fn import_files_with_options(files_json: &str, options_json: &str) -> Result<String, JsValue> {
+    import_with_options(files_json, parse(options_json, "import options")?)
+}
+
+/// Stock-outline import uses its own selection, preferring SHEET over CUT.
+#[wasm_bindgen]
+pub fn import_sheet(name: &str, text: &str, options_json: &str) -> Result<String, JsValue> {
+    let options = parse(options_json, "sheet import options")?;
+    let imported = nestbolt_core::project::SheetImport::read(name, text, &options)
+        .map_err(|e| fail(format!("{e:#}")))?;
+    serde_json::to_string(&imported).map_err(fail)
+}
+
+/// Decode file bytes using the same DXF/XML rules as the native tools.
+#[wasm_bindgen]
+pub fn decode_drawing(name: &str, bytes: &[u8]) -> Result<String, JsValue> {
+    nestbolt_core::import::decode_drawing(name, bytes).map_err(|e| fail(format!("{name}: {e:#}")))
+}
+
+/// Show layer/colour choices even when a drawing has no closed selected outline.
+#[wasm_bindgen]
+pub fn inspect_files(files_json: &str, options_json: &str) -> Result<String, JsValue> {
+    #[derive(serde::Deserialize)]
+    struct File {
+        name: String,
+        text: String,
+    }
+    let files: Vec<File> = parse(files_json, "file list")?;
+    let options = parse(options_json, "import options")?;
+    let mut reports = vec![];
+    for file in files {
+        let lower = file.name.to_ascii_lowercase();
+        let report = if lower.ends_with(".svg") {
+            nestbolt_core::import::inspect_svg(&file.text, &options)
+        } else if lower.ends_with(".dxf") {
+            nestbolt_core::import::inspect_dxf(&file.text, &options)
+        } else {
+            return Err(fail("choose an SVG or DXF drawing"));
+        }
+        .map_err(|e| fail(format!("{}: {e:#}", file.name)))?;
+        reports.push(nestbolt_core::project::FileImportReport {
+            file: file.name,
+            report,
+        });
+    }
+    serde_json::to_string(&reports).map_err(fail)
+}
+
+fn import_with_options(
+    files_json: &str,
+    options: nestbolt_core::import::Options,
+) -> Result<String, JsValue> {
+    #[derive(serde::Deserialize)]
+    struct File {
+        name: String,
+        text: String,
+    }
+    let files: Vec<File> = parse(files_json, "file list")?;
+    let files: Vec<(String, String)> = files.into_iter().map(|f| (f.name, f.text)).collect();
+    let library = Library::import(&files, &options).map_err(|e| fail(format!("{e:#}")))?;
+    serde_json::to_string(&library).map_err(fail)
+}
+
+/// Nest with a wall-clock (`repeatable = false`) or work budget. `progress` is
+/// called with `(seconds, material)` whenever a better layout is checked, and
+/// with that layout's JSON as a third argument at most once per
+/// `live_interval_s` seconds when it is positive (for a live preview; the
+/// search already pauses to check every improvement, so this costs one
+/// serialisation per shown layout).
+#[wasm_bindgen]
+pub fn nest(
+    library_json: &str,
+    request_json: &str,
+    seconds: f64,
+    seed: u32,
+    repeatable: bool,
+    live_interval_s: f64,
+    progress: &js_sys::Function,
+) -> Result<String, JsValue> {
+    let library: Library = parse(library_json, "library")?;
+    let request: Request = parse(request_json, "request")?;
+    let prepared = request
+        .prepare(&library)
+        .map_err(|e| fail(format!("{e:#}")))?;
+    let mut shown = f64::NEG_INFINITY;
+    let (result, cutting) = prepared
+        .optimize(
+            nestbolt_core::sheets::Options {
+                seconds,
+                seed: u64::from(seed),
+                timing: if repeatable {
+                    nestbolt_core::clock::Timing::Work
+                } else {
+                    nestbolt_core::clock::Timing::Wall
+                },
+                ..Default::default()
+            },
+            |p, layout| {
+                let live = (live_interval_s > 0.0 && p.elapsed_seconds - shown >= live_interval_s)
+                    .then(layout)
+                    .flatten()
+                    .and_then(|l| serde_json::to_string(&l).ok());
+                let (t, m) = (
+                    JsValue::from_f64(p.elapsed_seconds),
+                    JsValue::from_f64(p.material),
+                );
+                let _ = match live {
+                    Some(json) => {
+                        shown = p.elapsed_seconds;
+                        progress.call3(&JsValue::NULL, &t, &m, &JsValue::from_str(&json))
+                    }
+                    None => progress.call2(&JsValue::NULL, &t, &m),
+                };
+            },
+        )
+        .map_err(|e| fail(format!("{e:#}")))?;
+    serde_json::to_string(&nest_reply(&result, cutting, seed, seconds)).map_err(fail)
+}
+
+fn nest_reply(
+    result: &SheetResult,
+    cutting: CuttingReport,
+    seed: u32,
+    seconds: f64,
+) -> serde_json::Value {
+    let mut reply = serde_json::json!({
+        "layout": result.layout,
+        "validation": result.validation,
+        "seed": seed,
+        "seconds": seconds,
+        "repeatable": result.repeatable,
+        "parts_in_holes": result.riders,
+        "elapsed_seconds": result.elapsed_seconds,
+        "common_line":cutting.common_line,
+        "lead_in":cutting.lead_in,
+    });
+    if let Some(moves) = cutting.placement_anchor {
+        reply["placement_anchor"] = serde_json::json!(moves);
+    }
+    reply
+}
+
+/// Benchmark entry: the same search as `nestbolt sheets` on a polygon job
+/// (validator job JSON), with default search options. Returns the full sheet
+/// result, so browser and native runs are scored identically.
+#[wasm_bindgen]
+pub fn nest_job(
+    job_json: &str,
+    seconds: f64,
+    seed: u32,
+    repeatable: bool,
+    progress: &js_sys::Function,
+) -> Result<String, JsValue> {
+    let job: nestbolt_validator::job::Job = parse(job_json, "job")?;
+    let result = nestbolt_core::sheets::optimize(
+        &job,
+        nestbolt_core::sheets::Options {
+            seconds,
+            seed: u64::from(seed),
+            timing: if repeatable {
+                nestbolt_core::clock::Timing::Work
+            } else {
+                nestbolt_core::clock::Timing::Wall
+            },
+            ..Default::default()
+        },
+        |p, _| {
+            let _ = progress.call2(
+                &JsValue::NULL,
+                &JsValue::from_f64(p.elapsed_seconds),
+                &JsValue::from_f64(p.material),
+            );
+        },
+    )
+    .map_err(|e| fail(format!("{e:#}")))?;
+    serde_json::to_string(&result).map_err(fail)
+}
+
+/// Bytes of WebAssembly linear memory this engine instance has reserved.
+#[wasm_bindgen]
+pub fn memory_bytes() -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    return (core::arch::wasm32::memory_size(0) * 65536) as f64;
+    #[cfg(not(target_arch = "wasm32"))]
+    0.0
+}
+
+/// Independent check of a layout against a request.
+#[wasm_bindgen]
+pub fn validate(
+    library_json: &str,
+    request_json: &str,
+    layout_json: &str,
+) -> Result<String, JsValue> {
+    let library: Library = parse(library_json, "library")?;
+    let request: Request = parse(request_json, "request")?;
+    let layout: nestbolt_validator::job::Layout = parse(layout_json, "layout")?;
+    let report = request
+        .cutting_report(&library, &layout)
+        .map_err(|e| fail(format!("{e:#}")))?;
+    serde_json::to_string(&report).map_err(fail)
+}
+
+/// One sheet of a valid layout as `"svg"`, `"dxf"` or preserving `"lbrn2"` text.
+#[wasm_bindgen]
+pub fn export_sheet(
+    library_json: &str,
+    request_json: &str,
+    layout_json: &str,
+    sheet_id: &str,
+    format: &str,
+    sheet_outline: bool,
+) -> Result<String, JsValue> {
+    let library: Library = parse(library_json, "library")?;
+    let request: Request = parse(request_json, "request")?;
+    let layout: nestbolt_validator::job::Layout = parse(layout_json, "layout")?;
+    library
+        .export_sheet(&request, &layout, sheet_id, format, Some(sheet_outline))
+        .map_err(|e| fail(format!("{e:#}")))
+}
+
+/// Net part area over usable sheet area: a necessary lower bound only.
+#[wasm_bindgen]
+pub fn estimate_sheets(library_json: &str, request_json: &str) -> Result<String, JsValue> {
+    let library: Library = parse(library_json, "library")?;
+    let request: Request = parse(request_json, "request")?;
+    let (job, _) = request.job(&library).map_err(|e| fail(format!("{e:#}")))?;
+    let area: f64 = job
+        .parts
+        .iter()
+        .map(|p| {
+            p.quantity as f64
+                * p.geometry
+                    .iter()
+                    .map(nestbolt_core::curves::polygon_area)
+                    .sum::<f64>()
+        })
+        .sum();
+    let largest = job
+        .stocks
+        .iter()
+        .map(|s| {
+            (s.width - s.margins.left - s.margins.right).max(0.0)
+                * (s.height - s.margins.bottom - s.margins.top).max(0.0)
+        })
+        .fold(0.0, f64::max);
+    if largest <= 0.0 {
+        return Err(fail("no sheet has usable area after margins"));
+    }
+    serde_json::to_string(&serde_json::json!({
+        "net_part_area_mm2": area,
+        "sheets_lower_bound": (area / largest - 1e-9).ceil().max(1.0),
+        "kind": "necessary lower bound, not a layout",
+    }))
+    .map_err(fail)
+}
+
+/// Extract reusable rectangular or true-shape remnants from one sheet (or all sheets when `sheet_id` is empty).
+#[wasm_bindgen]
+pub fn extract_offcuts(
+    library_json: &str,
+    request_json: &str,
+    layout_json: &str,
+    sheet_id: &str,
+    options_json: &str,
+) -> Result<String, JsValue> {
+    let library: Library = parse(library_json, "library")?;
+    let request: Request = parse(request_json, "request")?;
+    let layout: nestbolt_validator::job::Layout = parse(layout_json, "layout")?;
+    let options: nestbolt_core::offcut::Options = if options_json.trim().is_empty() {
+        Default::default()
+    } else {
+        parse(options_json, "offcut options")?
+    };
+    let sheet = (!sheet_id.trim().is_empty()).then_some(sheet_id);
+    let report = nestbolt_core::offcut::for_request(&request, &library, &layout, sheet, options)
+        .map_err(|e| fail(format!("{e:#}")))?;
+    serde_json::to_string(&report).map_err(fail)
+}
+
+/// Export one extracted remnant as a SHEET-layer `"svg"` or `"dxf"` string.
+#[wasm_bindgen]
+pub fn export_offcut(remnant_json: &str, format: &str) -> Result<String, JsValue> {
+    let remnant: nestbolt_core::offcut::Remnant = parse(remnant_json, "remnant")?;
+    match format {
+        "svg" => remnant.to_svg().map_err(|e| fail(format!("{e:#}"))),
+        "dxf" => remnant.to_dxf().map_err(|e| fail(format!("{e:#}"))),
+        _ => Err(fail("offcut format must be svg or dxf")),
+    }
+}
+
+/// Compute exact curve cut lengths, pierces, material utilization and optional cost breakdown.
+#[wasm_bindgen]
+pub fn quote_layout(
+    library_json: &str,
+    request_json: &str,
+    layout_json: &str,
+    pricing_json: &str,
+) -> Result<String, JsValue> {
+    let library: Library = parse(library_json, "library")?;
+    let request: Request = parse(request_json, "request")?;
+    let layout: nestbolt_validator::job::Layout = parse(layout_json, "layout")?;
+    let pricing: nestbolt_core::quote::Pricing = if pricing_json.trim().is_empty() {
+        Default::default()
+    } else {
+        parse(pricing_json, "pricing")?
+    };
+    let quote = nestbolt_core::quote::for_request(&request, &library, &layout, &pricing)
+        .map_err(|e| fail(format!("{e:#}")))?;
+    let csv = quote.to_csv();
+    let markdown = quote.to_markdown();
+    serde_json::to_string(&serde_json::json!({
+        "quote": quote,
+        "csv": csv,
+        "markdown": markdown,
+    }))
+    .map_err(fail)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nestbolt_core::{clock::Timing, project::PlacementAnchor, sheets::Options};
+    use serde_json::{json, to_value};
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn nest_reply_includes_sheet_moves_only_when_requested() {
+        let seed = 1;
+        let seconds = 0.5;
+        for (shape, leads) in [
+            (r#"<rect width="10" height="10"/>"#, None),
+            (
+                r#"<circle cx="15" cy="15" r="9"/>"#,
+                Some(json!({"kerf_mm":0.15})),
+            ),
+        ] {
+            let svg = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="30mm" height="30mm" viewBox="0 0 30 30">{shape}</svg>"#
+            );
+            let lib = Library::import(&[("part.svg".into(), svg)], &Default::default()).unwrap();
+            let mut req: Request = serde_json::from_value(json!({
+                "sheets":[{"width_mm":30,"height_mm":30}], "spacing_mm":0.5, "edge_spacing_mm":0.5, "lead_in":leads
+            })).unwrap();
+            for anchor in [PlacementAnchor::None, PlacementAnchor::BottomRight] {
+                // The first request exercises the default from an absent field.
+                if anchor == PlacementAnchor::BottomRight {
+                    req.placement_anchor = anchor;
+                }
+                let (result, cutting) = req
+                    .prepare(&lib)
+                    .unwrap()
+                    .optimize(
+                        Options {
+                            timing: Timing::Work,
+                            seconds,
+                            seed: u64::from(seed),
+                            // A slow debug runner must not hit the real-time limit.
+                            time_limit: Some(30.0),
+                            ..Default::default()
+                        },
+                        |_, _| {},
+                    )
+                    .unwrap();
+                assert!(result.repeatable && cutting.validation.valid);
+                assert_eq!(result.layout.sheets.len(), 1);
+                let expected_moves = to_value(&cutting.placement_anchor).unwrap();
+                let reply = nest_reply(&result, cutting, seed, seconds);
+                let mut keys = BTreeSet::from([
+                    "layout",
+                    "validation",
+                    "seed",
+                    "seconds",
+                    "repeatable",
+                    "parts_in_holes",
+                    "elapsed_seconds",
+                    "common_line",
+                    "lead_in",
+                ]);
+                if anchor == PlacementAnchor::BottomRight {
+                    keys.insert("placement_anchor");
+                    assert_eq!(reply["placement_anchor"], expected_moves);
+                    let moves = reply["placement_anchor"].as_array().unwrap();
+                    assert_eq!(moves.len(), result.layout.sheets.len());
+                    for (m, sheet) in moves.iter().zip(&result.layout.sheets) {
+                        assert_eq!(m["sheet_id"], sheet.id);
+                        assert_eq!(m["moved"], true, "{shape}: {m}");
+                    }
+                }
+                assert_eq!(
+                    reply
+                        .as_object()
+                        .unwrap()
+                        .keys()
+                        .map(String::as_str)
+                        .collect::<BTreeSet<_>>(),
+                    keys
+                );
+            }
+        }
+    }
+}

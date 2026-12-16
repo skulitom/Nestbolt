@@ -1,0 +1,755 @@
+//! Nesting around kept placements (`Request::keep`).
+//!
+//! The kept parts stay where they are. On their sheets they become
+//! keep-out areas, as sheet defects are, and the ordinary search places the
+//! remaining copies around them: first on the kept sheets, then on further
+//! sheets. The merged layout is checked against the original job by the
+//! independent validator, as every result is.
+//!
+//! A kept sheet is searched as if any number of sheets had its kept parts.
+//! That is the one-size job the whole search handles, sheet removal and
+//! compression included, and its fullest sheet is what the kept sheet takes.
+use std::collections::HashSet;
+
+use super::cutting::ProgressCallback;
+use super::*;
+use crate::clock::Timing;
+use crate::sheets::{Options, Progress, SheetResult, Stats};
+use jagua_rs::Instant;
+use nestbolt_validator::Footprint;
+use nestbolt_validator::job::{Layout, Placement, Sheet, validate};
+
+/// The kept layout plus what the search has added to it so far.
+#[derive(Clone)]
+struct Merged {
+    layout: Layout,
+    /// Copy indexes still to place, per part id; the lowest is taken first.
+    free: HashMap<String, Vec<u32>>,
+    /// Derived stock id of each kept sheet, and that sheet's id.
+    kept: HashMap<String, String>,
+    next_sheet: usize,
+}
+
+impl Merged {
+    fn left(&self) -> usize {
+        self.free.values().map(Vec::len).sum()
+    }
+
+    /// Add a search result over derived stocks: its placements take the free
+    /// copy indexes, kept stocks map back to their sheets and other sheets get
+    /// ids the layout does not use yet.
+    fn absorb(&mut self, found: &Layout) -> Result<()> {
+        let mut names: HashMap<&str, String> = HashMap::new();
+        for sheet in &found.sheets {
+            let id = match self.kept.get(&sheet.stock_id) {
+                Some(id) => id.clone(),
+                None => {
+                    let id = loop {
+                        let id = format!("sheet-{}", self.next_sheet);
+                        self.next_sheet += 1;
+                        if !self.layout.sheets.iter().any(|s| s.id == id) {
+                            break id;
+                        }
+                    };
+                    self.layout.sheets.push(Sheet {
+                        id: id.clone(),
+                        stock_id: sheet.stock_id.clone(),
+                    });
+                    id
+                }
+            };
+            names.insert(&sheet.id, id);
+        }
+        for p in &found.placements {
+            let copy_index = self
+                .free
+                .get_mut(&p.part_id)
+                .and_then(Vec::pop)
+                .context("the search placed more copies than were left to place")?;
+            self.layout.placements.push(Placement {
+                part_id: p.part_id.clone(),
+                copy_index,
+                sheet_id: names
+                    .get(p.sheet_id.as_str())
+                    .context("the search placed a part on an unknown sheet")?
+                    .clone(),
+                transform: p.transform,
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Where one search places copies.
+#[derive(Clone, Copy)]
+struct Target<'a> {
+    stocks: &'a [Stock],
+    mode: Mode,
+    /// Stocks without kept parts, so their sheets are new ones.
+    fresh: bool,
+    /// Keep only the fullest sheet of the result.
+    fullest: bool,
+    /// Parts left out of this search.
+    skip: &'a HashSet<String>,
+}
+
+/// `base` with the copies still to place, on the target's stocks.
+fn derived(base: &Job, free: &HashMap<String, Vec<u32>>, target: Target<'_>) -> Job {
+    let mut job = base.clone();
+    job.parts.retain_mut(|p| {
+        p.quantity = free.get(&p.id).map_or(0, |copies| copies.len() as u32);
+        p.quantity > 0 && !target.skip.contains(&p.id)
+    });
+    job.stocks = target.stocks.to_vec();
+    job.mode = target.mode;
+    job
+}
+
+/// The sheet of `found` that holds the most part area, with its placements.
+fn fullest(job: &Job, found: &Layout) -> Layout {
+    let area = |sheet: &Sheet| -> f64 {
+        found
+            .placements
+            .iter()
+            .filter(|p| p.sheet_id == sheet.id)
+            .filter_map(|p| job.parts.iter().find(|q| q.id == p.part_id))
+            .map(part_area)
+            .sum()
+    };
+    let best = found.sheets.iter().map(|s| (area(s), s)).fold(
+        None,
+        |best: Option<(f64, &Sheet)>, next| match best {
+            Some(best) if best.0 >= next.0 => Some(best),
+            _ => Some(next),
+        },
+    );
+    let mut only = found.clone();
+    only.sheets.retain(|s| best.is_some_and(|b| b.1.id == s.id));
+    only.placements
+        .retain(|p| best.is_some_and(|b| b.1.id == p.sheet_id));
+    only
+}
+
+fn part_area(part: &Part) -> f64 {
+    part.geometry.iter().map(crate::curves::polygon_area).sum()
+}
+
+/// The searches of one request, which share its budget and progress callback.
+struct Run<'a, 'p> {
+    prepared: &'a PreparedRequest,
+    options: Options,
+    progress: &'a mut ProgressCallback<'p>,
+    /// Search seconds used by earlier searches.
+    spent: f64,
+    work: f64,
+    riders: u32,
+    repeatable: bool,
+    history: Vec<Progress>,
+    last: Option<SheetResult>,
+}
+
+impl Run<'_, '_> {
+    /// Search the copies still to place on the target with `share` of the budget.
+    fn search(&mut self, merged: &Merged, target: Target<'_>, share: f64) -> Result<SheetResult> {
+        let fresh = target.fresh;
+        let options = Options {
+            seconds: self.options.seconds * share,
+            time_limit: self.options.time_limit.map(|limit| limit * share),
+            ..self.options
+        };
+        let job = derived(&self.prepared.job, &merged.free, target);
+        let collision = self
+            .prepared
+            .collision_job()
+            .map(|c| derived(c, &merged.free, target));
+        let before = self.spent;
+        let sheets = merged.layout.sheets.len();
+        let (progress, history) = (&mut *self.progress, &mut self.history);
+        let started = Instant::now();
+        let mut found = self.prepared.search(
+            &job,
+            collision.as_ref(),
+            fresh,
+            options,
+            &mut |p, layout| {
+                // Search figures count only the copies of this search; kept
+                // sheets are in use whether or not it reaches them.
+                let shown = Progress {
+                    elapsed_seconds: before + p.elapsed_seconds,
+                    stage: p.stage,
+                    sheets: if fresh {
+                        sheets + p.sheets
+                    } else {
+                        sheets.max(p.sheets)
+                    },
+                    material: if fresh {
+                        sheets as f64 + p.material
+                    } else {
+                        (sheets as f64).max(p.material)
+                    },
+                };
+                history.push(shown);
+                progress(&shown, &|| {
+                    let mut preview = merged.clone();
+                    let found = layout()?;
+                    if target.fullest {
+                        preview.absorb(&fullest(&job, &found)).ok()?;
+                    } else {
+                        preview.absorb(&found).ok()?;
+                    }
+                    Some(preview.layout)
+                });
+            },
+        );
+        match &mut found {
+            Ok(result) => {
+                self.spent += result.elapsed_seconds;
+                self.work += result.work;
+                self.repeatable &= result.repeatable;
+                if target.fullest && result.layout.sheets.len() > 1 {
+                    // Parts in holes are counted for the whole result only.
+                    result.layout = fullest(&job, &result.layout);
+                } else {
+                    self.riders += result.riders;
+                }
+            }
+            // A part too large for the sheet is known before any search time is used.
+            Err(error) if error.downcast_ref::<crate::construct::Unfit>().is_some() => {}
+            Err(_) => {
+                self.spent += options.seconds;
+                // A work budget that ended without a layout repeats unless the
+                // real-time limit ended it.
+                let limit = options.time_limit.unwrap_or(options.seconds);
+                self.repeatable &=
+                    options.timing == Timing::Work && started.elapsed().as_secs_f64() < 0.9 * limit;
+            }
+        }
+        found
+    }
+
+    fn keep(&mut self, merged: &mut Merged, result: SheetResult) -> Result<()> {
+        merged.absorb(&result.layout)?;
+        self.last = Some(result);
+        Ok(())
+    }
+}
+
+pub(super) fn optimize(
+    prepared: &PreparedRequest,
+    keep: &Layout,
+    options: Options,
+    progress: &mut ProgressCallback<'_>,
+) -> Result<(SheetResult, CuttingReport)> {
+    let job = &prepared.job;
+    ensure!(
+        prepared.placement_anchor.is_none(),
+        "keep cannot be combined with placement_anchor: anchoring would move the kept parts"
+    );
+    ensure!(
+        keep.units == job.units,
+        "keep: a kept layout uses millimetres, as the layout of a nest result does"
+    );
+    // Sheets without a kept part are not kept.
+    let mut keep = keep.clone();
+    keep.sheets
+        .retain(|s| keep.placements.iter().any(|p| p.sheet_id == s.id));
+    // Every rule of a layout except completeness: the rest is still to place.
+    let mut partial = job.clone();
+    partial.mode = Mode::FillArea;
+    let check = validate(&partial, &keep)?;
+    if !check.valid {
+        let shown: Vec<&str> = check
+            .violations
+            .iter()
+            .take(3)
+            .map(|v| v.message.as_str())
+            .collect();
+        anyhow::bail!(
+            "keep is not a valid layout for this request ({} violation{}): {}",
+            check.violation_count,
+            if check.violation_count == 1 { "" } else { "s" },
+            shown.join("; ")
+        );
+    }
+
+    // Kept shapes come from the job the search collides with, so reserved
+    // lead space around a kept part stays clear as well.
+    let shapes = prepared.collision_job().unwrap_or(job);
+    let mut free: HashMap<String, Vec<u32>> = job
+        .parts
+        .iter()
+        .map(|p| (p.id.clone(), (0..p.quantity).rev().collect()))
+        .collect();
+    for p in &keep.placements {
+        if let Some(copies) = free.get_mut(&p.part_id) {
+            copies.retain(|c| *c != p.copy_index);
+        }
+    }
+    let mut kept_stocks = vec![];
+    let mut kept = HashMap::new();
+    let mut kept_free_area = vec![];
+    for (i, sheet) in keep.sheets.iter().enumerate() {
+        let mut stock = shapes
+            .stocks
+            .iter()
+            .find(|s| s.id == sheet.stock_id)
+            .context("keep: unknown stock")?
+            .clone();
+        let mut id = format!("kept-{}", i + 1);
+        while shapes.stocks.iter().any(|s| s.id == id) {
+            id.push('+');
+        }
+        let mut open = if stock.outline.is_empty() {
+            (stock.width - stock.margins.left - stock.margins.right)
+                * (stock.height - stock.margins.bottom - stock.margins.top)
+        } else {
+            stock.outline.iter().map(crate::curves::polygon_area).sum()
+        } - stock
+            .defects
+            .iter()
+            .map(crate::curves::polygon_area)
+            .sum::<f64>();
+        for p in keep.placements.iter().filter(|p| p.sheet_id == sheet.id) {
+            let part = shapes
+                .parts
+                .iter()
+                .find(|q| q.id == p.part_id)
+                .context("keep: unknown part")?;
+            let placed = Footprint::from_polygons(&part.geometry, shapes.units, p.transform)?;
+            open -= placed.area();
+            stock.defects.extend(placed.polygons()?);
+        }
+        stock.id = id.clone();
+        stock.count = Some(1);
+        kept.insert(id, sheet.id.clone());
+        kept_stocks.push(stock);
+        kept_free_area.push(open.max(0.0));
+    }
+    let free_stocks: Vec<Stock> = shapes
+        .stocks
+        .iter()
+        .filter_map(|s| {
+            let used = keep.sheets.iter().filter(|k| k.stock_id == s.id).count() as u32;
+            let mut stock = s.clone();
+            if let (Some(count), true) = (s.count, used > 0) {
+                stock.count = Some(count.saturating_sub(used));
+                if stock.count == Some(0) {
+                    return None;
+                }
+            }
+            Some(stock)
+        })
+        .collect();
+
+    let mut merged = Merged {
+        layout: keep,
+        free,
+        kept,
+        next_sheet: 0,
+    };
+    let mut run = Run {
+        prepared,
+        options,
+        progress,
+        spent: 0.0,
+        work: 0.0,
+        riders: 0,
+        repeatable: options.timing == Timing::Work,
+        history: vec![],
+        last: None,
+    };
+    if merged.left() > 0 {
+        let waiting = || {
+            job.parts
+                .iter()
+                .filter_map(|p| Some((part_area(p), merged.free.get(&p.id)?.len())))
+                .filter(|(_, copies)| *copies > 0)
+        };
+        let left_area: f64 = waiting().map(|(area, copies)| area * copies as f64).sum();
+        let open: f64 = kept_free_area.iter().sum();
+        let none = HashSet::new();
+        if job.mode == Mode::All {
+            let mut share = 1.0;
+            // The kept sheets take up to half the budget, by the area they can hold.
+            let kept_share = if left_area <= open {
+                0.5
+            } else {
+                (0.5 * open / left_area).clamp(0.1, 0.5)
+            };
+            for (stock, &room) in kept_stocks.iter().zip(&kept_free_area) {
+                // A part larger than the open area of this sheet cannot go on it.
+                let mut skip: HashSet<String> = job
+                    .parts
+                    .iter()
+                    .filter(|p| part_area(p) > room)
+                    .map(|p| p.id.clone())
+                    .collect();
+                let mine = kept_share * room / open.max(f64::MIN_POSITIVE);
+                let mut any = stock.clone();
+                any.count = None;
+                loop {
+                    let waiting = job.parts.iter().any(|p| {
+                        !skip.contains(&p.id)
+                            && merged.free.get(&p.id).is_some_and(|c| !c.is_empty())
+                    });
+                    if !waiting || mine <= 0.0 {
+                        break;
+                    }
+                    let target = Target {
+                        stocks: std::slice::from_ref(&any),
+                        mode: Mode::All,
+                        fresh: false,
+                        fullest: true,
+                        skip: &skip,
+                    };
+                    match run.search(&merged, target, mine) {
+                        Ok(result) => {
+                            share -= mine;
+                            run.keep(&mut merged, result)?;
+                        }
+                        Err(error) => {
+                            let unfit = error
+                                .downcast_ref::<crate::construct::Unfit>()
+                                .map(|unfit| unfit.part.clone());
+                            if let Some(part) = unfit
+                                && skip.insert(part)
+                            {
+                                continue;
+                            }
+                            // No layout of every copy in that time: the sheet
+                            // takes what a filling search can place on it.
+                            let fill = 0.4 * mine;
+                            share -= mine + fill;
+                            let target = Target {
+                                stocks: std::slice::from_ref(stock),
+                                mode: Mode::FillArea,
+                                fresh: false,
+                                fullest: false,
+                                skip: &skip,
+                            };
+                            if let Ok(result) = run.search(&merged, target, fill) {
+                                run.keep(&mut merged, result)?;
+                            }
+                        }
+                    }
+                    break;
+                }
+            }
+            if merged.left() > 0 {
+                ensure!(
+                    !free_stocks.is_empty(),
+                    "{} part cop{} do not fit on the kept sheets and the request allows no \
+                     further sheet: raise a sheet count, keep fewer parts or request fewer copies",
+                    merged.left(),
+                    if merged.left() == 1 { "y" } else { "ies" }
+                );
+                let target = Target {
+                    stocks: &free_stocks,
+                    mode: Mode::All,
+                    fresh: true,
+                    fullest: false,
+                    skip: &none,
+                };
+                let result = run.search(&merged, target, share)?;
+                run.keep(&mut merged, result)?;
+            }
+        } else {
+            let stocks: Vec<Stock> = kept_stocks.iter().chain(&free_stocks).cloned().collect();
+            let target = Target {
+                stocks: &stocks,
+                mode: job.mode,
+                fresh: false,
+                fullest: false,
+                skip: &none,
+            };
+            let result = run.search(&merged, target, 1.0)?;
+            run.keep(&mut merged, result)?;
+        }
+    }
+
+    let report = prepared.report(&merged.layout)?;
+    ensure!(
+        report.validation.valid,
+        "final layout failed independent validation"
+    );
+    let metrics = report
+        .validation
+        .metrics
+        .clone()
+        .context("missing material metrics")?;
+    let Run {
+        spent,
+        work,
+        mut riders,
+        repeatable,
+        mut history,
+        last,
+        ..
+    } = run;
+    if let Some(sheets) = &report.common_line {
+        riders = sheets.iter().map(|s| s.parts_in_holes).sum();
+    }
+    history.push(Progress {
+        elapsed_seconds: spent,
+        stage: "keep",
+        sheets: metrics.sheets_used,
+        material: metrics.normalized_material,
+    });
+    let result = match last {
+        Some(last) => SheetResult {
+            seconds: options.seconds,
+            riders,
+            layout: merged.layout,
+            validation: report.validation.clone(),
+            history,
+            accepted_at_seconds: spent - last.elapsed_seconds + last.accepted_at_seconds,
+            elapsed_seconds: spent,
+            work,
+            repeatable,
+            ..last
+        },
+        // Nothing was left to place: the kept layout is the result.
+        None => SheetResult {
+            algorithm: "nestbolt-sheet-separator-v1",
+            seed: options.seed,
+            seconds: options.seconds,
+            warm_start: metrics,
+            unsupported: None,
+            riders,
+            layout: merged.layout,
+            validation: report.validation.clone(),
+            history,
+            stats: Stats::default(),
+            accepted_at_seconds: 0.0,
+            elapsed_seconds: 0.0,
+            work: 0.0,
+            counts: Default::default(),
+            repeatable,
+        },
+    };
+    Ok((result, report))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    fn svg(shapes: &str) -> Library {
+        let text = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">{shapes}</svg>"#
+        );
+        Library::import(&[("part.svg".into(), text)], &ImportOptions::default()).unwrap()
+    }
+
+    fn request(value: Value) -> Request {
+        serde_json::from_value(value).unwrap()
+    }
+
+    fn options(seed: u64) -> Options {
+        Options {
+            timing: Timing::Work,
+            seconds: 0.5,
+            time_limit: Some(60.0),
+            seed,
+            ..Default::default()
+        }
+    }
+
+    fn nest(library: &Library, request: &Request) -> Result<(SheetResult, CuttingReport)> {
+        request.prepare(library)?.optimize(options(0), |_, _| {})
+    }
+
+    fn with_keep(request: &Request, keep: &Layout) -> Request {
+        let mut next = request.clone();
+        next.keep = Some(keep.clone());
+        next
+    }
+
+    /// Kept placements are in the result unchanged, with their sheet.
+    fn assert_kept(keep: &Layout, found: &Layout) {
+        for k in &keep.placements {
+            let same = found
+                .placements
+                .iter()
+                .find(|p| p.part_id == k.part_id && p.copy_index == k.copy_index)
+                .unwrap_or_else(|| panic!("{} #{} is missing", k.part_id, k.copy_index));
+            assert_eq!(same.sheet_id, k.sheet_id);
+            assert_eq!(
+                serde_json::to_value(same.transform).unwrap(),
+                serde_json::to_value(k.transform).unwrap()
+            );
+        }
+    }
+
+    fn squares(quantity: u32, sheet: Value) -> (Library, Request) {
+        let library = svg(r#"<rect width="20" height="20"/>"#);
+        let request = request(json!({
+            "parts": [{"id": "part-1", "quantity": quantity, "rotations": {"kind": "list", "degrees": [0]}}],
+            "sheets": [sheet], "spacing_mm": 2, "edge_spacing_mm": 1
+        }));
+        (library, request)
+    }
+
+    fn subset(layout: &Layout, keep: impl Fn(&Placement) -> bool) -> Layout {
+        let mut kept = layout.clone();
+        kept.placements.retain(|p| keep(p));
+        kept
+    }
+
+    #[test]
+    fn kept_parts_stay_and_the_rest_nest_around_them_on_the_same_sheet() {
+        let (library, request) = squares(6, json!({"width_mm": 100, "height_mm": 100}));
+        let (first, _) = nest(&library, &request).unwrap();
+        assert_eq!(first.layout.sheets.len(), 1);
+        let keep = subset(&first.layout, |p| p.copy_index < 2);
+        let (found, report) = nest(&library, &with_keep(&request, &keep)).unwrap();
+        assert!(report.validation.valid && found.validation.valid);
+        assert!(found.repeatable);
+        assert_eq!(found.layout.placements.len(), 6);
+        assert_eq!(found.layout.sheets.len(), 1);
+        assert_kept(&keep, &found.layout);
+        let metrics = found.validation.metrics.as_ref().unwrap();
+        assert_eq!((metrics.placed_parts, metrics.requested_parts), (6, 6));
+        // The same request, seed and budget repeat.
+        let (again, _) = nest(&library, &with_keep(&request, &keep)).unwrap();
+        assert_eq!(
+            serde_json::to_value(&found.layout).unwrap(),
+            serde_json::to_value(&again.layout).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_part_spacing_larger_than_the_edge_spacing_is_kept_from_kept_parts() {
+        let library = svg(r#"<rect width="20" height="20"/>"#);
+        let request = request(json!({
+            "parts": [{"id": "part-1", "quantity": 9, "rotations": {"kind": "list", "degrees": [0]}}],
+            "sheets": [{"width_mm": 76, "height_mm": 76}], "spacing_mm": 8, "edge_spacing_mm": 0
+        }));
+        // One kept square in the middle of the sheet: 28 mm free on each side
+        // holds one more square with its 8 mm gap, and nothing closer.
+        let keep: Layout = serde_json::from_value(json!({
+            "version": 1, "units": "mm", "sheets": [{"id": "a", "stock_id": "sheet-type-1"}],
+            "placements": [{"part_id": "part-1", "copy_index": 4, "sheet_id": "a",
+                "transform": {"translation": [28.0, 28.0], "rotation_radians": 0.0, "mirrored": false}}]
+        }))
+        .unwrap();
+        let (found, report) = nest(&library, &with_keep(&request, &keep)).unwrap();
+        assert!(report.validation.valid);
+        assert_kept(&keep, &found.layout);
+        assert_eq!(found.layout.placements.len(), 9);
+        // Copy 4 is taken; the others are used once each.
+        let mut copies: Vec<u32> = found
+            .layout
+            .placements
+            .iter()
+            .map(|p| p.copy_index)
+            .collect();
+        copies.sort_unstable();
+        assert_eq!(copies, (0..9).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn copies_that_do_not_fit_the_kept_sheet_go_to_new_sheets() {
+        let (library, request) = squares(4, json!({"width_mm": 50, "height_mm": 50}));
+        let (first, _) = nest(&library, &request).unwrap();
+        assert_eq!(first.layout.sheets.len(), 1);
+        let mut more = request.clone();
+        more.parts[0].quantity = 9;
+        let (found, report) = nest(&library, &with_keep(&more, &first.layout)).unwrap();
+        assert!(report.validation.valid);
+        assert_kept(&first.layout, &found.layout);
+        assert_eq!(found.layout.placements.len(), 9);
+        assert_eq!(found.layout.sheets.len(), 3);
+        // The kept sheet keeps its id; new sheets take ids that are free.
+        let ids: Vec<&str> = found.layout.sheets.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids[0], first.layout.sheets[0].id);
+        assert_eq!(
+            ids.iter().collect::<std::collections::HashSet<_>>().len(),
+            3
+        );
+    }
+
+    #[test]
+    fn a_sheet_count_includes_the_kept_sheets() {
+        let (library, request) = squares(4, json!({"width_mm": 50, "height_mm": 50, "count": 1}));
+        let (first, _) = nest(&library, &request).unwrap();
+        let mut more = request.clone();
+        more.parts[0].quantity = 5;
+        let error = nest(&library, &with_keep(&more, &first.layout)).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("1 part copy do not fit on the kept sheets"),
+            "{error:#}"
+        );
+        more.sheets[0].count = Some(2);
+        let (found, _) = nest(&library, &with_keep(&more, &first.layout)).unwrap();
+        assert_eq!(found.layout.sheets.len(), 2);
+        assert_kept(&first.layout, &found.layout);
+    }
+
+    #[test]
+    fn a_complete_kept_layout_is_returned_as_it_is() {
+        let (library, request) = squares(4, json!({"width_mm": 50, "height_mm": 50}));
+        let (first, _) = nest(&library, &request).unwrap();
+        let (found, report) = nest(&library, &with_keep(&request, &first.layout)).unwrap();
+        assert!(report.validation.valid);
+        assert_eq!(
+            serde_json::to_value(&found.layout).unwrap(),
+            serde_json::to_value(&first.layout).unwrap()
+        );
+    }
+
+    #[test]
+    fn an_invalid_keep_is_refused_with_its_violations() {
+        let (library, request) = squares(4, json!({"width_mm": 50, "height_mm": 50}));
+        let (first, _) = nest(&library, &request).unwrap();
+        let mut overlapping = first.layout.clone();
+        overlapping.placements[1].transform = overlapping.placements[0].transform;
+        let error = nest(&library, &with_keep(&request, &overlapping)).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("keep is not a valid layout for this request"),
+            "{error:#}"
+        );
+        let mut anchored = with_keep(&request, &first.layout);
+        anchored.placement_anchor = PlacementAnchor::BottomLeft;
+        let error = nest(&library, &anchored).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("placement_anchor"),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn fill_modes_place_what_fits_around_the_kept_parts() {
+        let (library, mut request) =
+            squares(4, json!({"width_mm": 50, "height_mm": 50, "count": 1}));
+        let (first, _) = nest(&library, &request).unwrap();
+        let keep = subset(&first.layout, |p| p.copy_index == 0);
+        request.mode = Mode::FillArea;
+        request.parts[0].quantity = 7;
+        let (found, report) = nest(&library, &with_keep(&request, &keep)).unwrap();
+        assert!(report.validation.valid);
+        assert_kept(&keep, &found.layout);
+        assert_eq!(found.layout.sheets.len(), 1);
+        assert_eq!(found.layout.placements.len(), 4);
+    }
+
+    #[test]
+    fn lead_space_of_kept_parts_stays_clear() {
+        let library = svg(r#"<rect width="20" height="20"/>"#);
+        let request = request(json!({
+            "parts": [{"id": "part-1", "quantity": 6, "rotations": {"kind": "list", "degrees": [0]}}],
+            "sheets": [{"width_mm": 100, "height_mm": 100}], "spacing_mm": 2, "edge_spacing_mm": 1,
+            "lead_in": {"kerf_mm": 0.2, "length_mm": 3, "style": "line",
+                "outer_angle_degrees": 45, "hole_angle_degrees": 45}
+        }));
+        let (first, _) = nest(&library, &request).unwrap();
+        let keep = subset(&first.layout, |p| p.copy_index < 3);
+        let (found, report) = nest(&library, &with_keep(&request, &keep)).unwrap();
+        assert!(report.validation.valid);
+        assert_kept(&keep, &found.layout);
+        assert_eq!(found.layout.placements.len(), 6);
+        let leads = report.lead_in.as_ref().unwrap();
+        assert_eq!(leads.reserved_contours, leads.expected_contours);
+    }
+}
