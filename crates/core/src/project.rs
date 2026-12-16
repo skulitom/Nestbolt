@@ -435,6 +435,17 @@ impl Request {
     /// Derive the polygon job and the exact outlines for export. Clearances
     /// grow by the library tolerance so the true curves keep the requested gaps.
     pub fn job(&self, library: &Library) -> Result<(Job, HashMap<String, Outline>)> {
+        self.job_and_defect_clearance(library)
+            .map(|(job, outlines, _)| (job, outlines))
+    }
+
+    /// [`Request::job`], and the part clearance of a sheet with defects. Kept
+    /// parts become defects of their sheet, which the request's own sheets do
+    /// not show, so a kept sheet's search takes this clearance.
+    pub(crate) fn job_and_defect_clearance(
+        &self,
+        library: &Library,
+    ) -> Result<(Job, HashMap<String, Outline>, f64)> {
         if let Some(options) = self.lead_in {
             options.validate()?;
             if let Some(common) = self.common_line {
@@ -585,10 +596,15 @@ impl Request {
         // edge clearance is at most the part clearance. In kerf mode, holes
         // count when that needs them, as before; tool paths keep sharing
         // edges and leave such a layout uncompacted.
-        let has_defects = stocks.iter().any(|s| !s.defects.is_empty());
         let tool_paths = self.common_line.is_some_and(|o| o.tool_paths);
-        if has_defects && !tool_paths && spacing + 2.0 * part_tolerance < edge_clearance {
-            part_tolerance = tolerance;
+        let defect_part_tolerance =
+            if !tool_paths && spacing + 2.0 * part_tolerance < edge_clearance {
+                tolerance
+            } else {
+                part_tolerance
+            };
+        if stocks.iter().any(|s| !s.defects.is_empty()) {
+            part_tolerance = defect_part_tolerance;
         }
         Ok((
             Job {
@@ -602,6 +618,7 @@ impl Request {
                 mode: self.mode,
             },
             outlines,
+            spacing + 2.0 * defect_part_tolerance,
         ))
     }
 }

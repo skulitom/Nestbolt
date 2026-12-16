@@ -63,6 +63,8 @@ Curved outlines retain the conservative flattening allowance used for collision
 checks; this can prevent their otherwise straight edges from meeting the 0.01 mm
 detection tolerance. Curved holes count only when parts may go inside them,
 or, on a sheet with defects, when the search needs them to compact the layout.
+A sheet that keeps parts with `--keep`, `keep` or the browser's Lock counts as one
+with defects, since its kept parts are keep-out areas for that search.
 Ordinary nesting is unchanged.
 
 Editable LightBurn project exports preserve their native artwork and settings.
