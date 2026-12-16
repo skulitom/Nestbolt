@@ -271,6 +271,8 @@ export interface NestResult {
   lead_in: LeadReport | null;
   /** Present when the request asked for a placement anchor, in layout sheet order. */
   placement_anchor?: AnchorMove[];
+  /** Present when the fixed-sheet search did not apply: why, as `report.json` says it. The general search ran instead. */
+  unsupported?: string;
 }
 /** Nest synchronously. A positive preview interval permits layouts in progress events. */
 export function nest(library: Document<Library>, request: Document<NestRequest>, options: NestOptions): NestResult;

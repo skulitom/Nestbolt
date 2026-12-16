@@ -47,6 +47,9 @@ function download(name: string, data: string | Uint8Array | Blob, type: string) 
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** The engine's reason, in the words `report.json` and the MCP reply use for it. */
+const searchNote = (reason: string) => `The fixed-sheet search did not apply (${reason}), so the general search ran instead.`;
+
 const num = (e: Event) => Number((e.target as HTMLInputElement).value);
 const cores = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2) - 1));
 
@@ -309,7 +312,8 @@ export function App() {
       // The layout before this run already holds the same parts around the same locks.
       if (asked.keep && before?.validation.valid && betterResult(before, r, req.mode)) {
         setResult(before);
-        setEditNote('The search found no better layout around the locked parts, so the layout is unchanged.');
+        setEditNote('The search found no better layout around the locked parts, so the layout is unchanged.'
+          + (r.unsupported ? ` ${searchNote(r.unsupported)}` : ''));
       } else setResult(r);
       setKept(null);
       setLocked(new Set((asked.keep?.placements ?? []).map(placementKey)));
@@ -861,6 +865,7 @@ export function App() {
                 <div><dt>Check</dt><dd>{checking ? 'checking…' : result.validation.valid ? 'valid' : 'invalid'}</dd></div>
                 {result.parts_in_holes ? <div><dt>In holes</dt><dd>{result.parts_in_holes}</dd></div> : null}
               </dl>
+              {result.unsupported ? <p class="hint search-note" role="note">{searchNote(result.unsupported)}</p> : null}
               {result.common_line?.length ? <div class="common-line-report">
                 <h3>Common-line cuts</h3>
                 {result.common_line.map((r) => <p key={r.sheet_id}>{r.sheet_id}: {r.cut_length_without_common_mm.toFixed(1)} → {r.cut_length_with_common_mm.toFixed(1)} mm of cutting; {r.saved_length_mm.toFixed(1)} mm saved ({(100 * r.saved_fraction).toFixed(1)}%). {r.contours_without_common} closed contours become {r.paths_with_common} cutting paths after replacing the shared sections.</p>)}

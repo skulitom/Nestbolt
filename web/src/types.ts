@@ -128,7 +128,9 @@ export interface AnchorMove {
   dy_mm: number;
   reason?: 'already_anchored' | 'not_plain_stock' | 'reverted_report' | 'reverted_material' | 'reverted_leads';
 }
-export interface NestResult { layout: Layout; validation: Report; seed: number; seconds: number; repeatable: boolean; parts_in_holes: number; common_line?: CommonLineReport[] | null; lead_in?: LeadReport | null; placement_anchor?: AnchorMove[] | null }
+export interface NestResult { layout: Layout; validation: Report; seed: number; seconds: number; repeatable: boolean; parts_in_holes: number; common_line?: CommonLineReport[] | null; lead_in?: LeadReport | null; placement_anchor?: AnchorMove[] | null;
+  /** Why the fixed-sheet search did not apply; the general search ran instead. Absent when it applied. */
+  unsupported?: string | null }
 
 export interface Project { lightburnOutline?: boolean;
   version: 1;
