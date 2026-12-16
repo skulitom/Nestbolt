@@ -1,0 +1,75 @@
+LightBurn's own MCP endpoint: what was read on 2026-12-16 for the "LightBurn and MCP" section
+The reads were made between 14:56 and 15:26 UTC on 2026-12-16, with a last look at 15:33 UTC (section 8), with curl and GitHub's API.
+Nothing of LightBurn's was installed or run, and no account was made. We make Nestbolt.
+
+1. The guide
+   Repository LightBurnSoftware/LightBurn-REST ("LightBurn Software REST API documentation"), file docs/mcp.md, title "AI assistants (MCP)".
+   Read at commit f9e51bba (head of main, committed 2026-12-16 14:36:06 UTC, "Switching to a versioned Zensical site."; it does not touch the guide).
+   Six commits touch the guide:
+     c4688d0d  2026-12-14T17:24:41Z  Document the MCP endpoint and the shape endpoints
+     9889e02a  2026-12-14T18:15:21Z  Document Add to Claude Desktop
+     f28f987b  2026-12-14T18:59:48Z  Document the Mac install of Claude Desktop
+     3e3d1373  2026-12-14T19:45:41Z  Document shape export and the No Machine fix
+     a6163c88  2026-12-15T08:41:03Z  Add ChatGPT desktop setup steps to the MCP guide
+     94c07220  2026-12-15T08:47:41Z  Warn against exposing /mcp to the internet
+   Pull request 8 of that repository (branch main@lightburn-mcp, "Document the MCP endpoint and the shape endpoints") was merged on 2026-12-15 08:51:08 UTC.
+   The same guide was served at https://apidocs.lightburnsoftware.com/guide/mcp/ at 14:56 UTC (HTTP 200); the sentences this page relies on were found in both.
+   The guide's tool table has 17 rows: get_status, get_position, get_state, get_units, get_project, get_layers, get_cuts, get_cut, get_material_library, update_cut, get_shapes, move_shapes, copy_shapes, delete_shapes, export_shapes, import_file, open_project.
+   The guide holds no "nest", and none of the words licence, license, Pro, Core, paid or price (the control word "token" is there).
+
+2. The changelog
+   CHANGELOG.md at the same commit has two sections headed "Unreleased" above "1.0 — Initial public release".
+   The first of them lists under "Added": the /mcp endpoint, "Add to Claude Desktop", examples/mcp-bridge/, and REST endpoints for shapes
+   (GET /api/shapes, POST /api/shapes/move, /copy, /delete and /export).
+   The second, which the file already had at tag v1.0.0 (2026-10-21), lists the project_write capability, POST /api/cuts/{index} and the camera overlay
+   endpoint. The third-party LightBurn MCP (README at commit d6e2e828, last commit 2026-11-09) uses those with "LightBurn 2.2.00 or newer", so the
+   heading does not by itself show that no LightBurn build has what is under it.
+   The changelog's opening lines say it records changes to the REST API documentation and specification.
+   docs/versioning.md says the API version is not the LightBurn or MillMage application version.
+   API-EULA.md (LightBurn's terms for its APIs) does not contain "MCP". examples/mcp-bridge/README.md: the bridge script is MIT licensed.
+
+3. A search of the whole repository at that commit
+   86 files. "nest" (any case, as part of a word): 3 files, 3 hits, none a tool:
+     CHANGELOG.md: nests
+     docs/openapi.yaml: nested
+     docs/shapes.md: nested
+   Control: "shapes" is in 16 files.
+
+4. Which LightBurn version has the endpoint: not stated in anything read
+   Tags of the repository: v1.0.0 only, at commit 8c01878f (2026-10-21); docs/mcp.md does not exist at that tag.
+   Branches besides main: the guide is in main@lightburn-mcp (merged, see above) and in none of LightBurn-2.3-MillMage-1.0-updates, APIPreview and apidocs-site.
+   The branch the documentation site is published from (gh-pages) was rebuilt on 2026-12-16 at 14:36:54 UTC ("Deployed f9e51bb to dev") and its
+   versions.json then held one version: "dev", titled "dev (unreleased)", with no alias. PUBLISHING.md: a commit to main is published as "dev",
+   a tagged version under its own number.
+   Index of LightBurn's beta downloads (release.lightburnsoftware.com/LightBurn/Beta/): folders for 2.3.00 Beta 2, Beta 3 and Beta 5; "latest" points to Beta 5.
+   Forum thread "LightBurn v2.3.00 Beta 5" (forum.lightburnsoftware.com/t/194308, opened by staff on 2026-12-02 21:27 UTC): 13 posts read; none contains
+   "MCP", "Model Context" or "AI assistant" (control: "REST" is in the first post).
+
+5. LightBurn's forum
+   forum.lightburnsoftware.com/search.json?q=MCP: 14 results, no further page; 13 are the topics found on 2026-12-03, and the new one is topic 194700,
+   opened on 2026-12-16. In it, post 3 (2026-12-16 11:52 UTC, by a member with the title "Support Team" and LightBurn's staff flair) reads:
+   "An official LightBurn and MillMage MCP is coming shortly", then tells readers to watch the beta threads for news.
+   A search for the setting's name, "Allow AI Assistants", returned nothing.
+
+6. The two third-party servers, looked at only for changes
+   DerChris2011/Lightburn_MCP: last push 2026-11-09, no commit since 2026-12-03, one tag (v0.1.0). npm lightburn-mcp: latest 0.1.0 (2026-11-09).
+   rdominelli/lightburn-mcp: last push 2026-11-28, no commit since 2026-12-03, no tag.
+   ENCY Nest, the MCP directories and the other programs named in the section were not looked at on 2026-12-16.
+
+7. Nestbolt
+   README.md at the v0.3.0 tag and on main: LightBurn projects are "a preview feature"; "nestbolt lightburn-send" sends a file to a local LightBurn 2.2+
+   REST listener (127.0.0.1:19520) with a paired bearer token. The README says nothing about LightBurn's MCP endpoint. Nestbolt was not run on 2026-12-16; the run this
+   section reports is the one of 2026-12-03 on v0.2.0.
+
+8. A last look before publishing, at 15:33 UTC
+   main is at f9e51bba (2026-12-16T14:36:06Z).
+   docs/mcp.md: newest commit 94c07220 (2026-12-15T08:47:41Z).
+   CHANGELOG.md on main: the /mcp endpoint is still under the first "Unreleased" heading.
+   Tags: v1.0.0.
+   Published branch, versions.json: dev "dev (unreleased)".
+   apidocs.lightburnsoftware.com/guide/mcp/: HTTP 200, the guide
+   apidocs.lightburnsoftware.com/dev/guide/mcp/: HTTP 404
+   apidocs.lightburnsoftware.com/latest/guide/mcp/: HTTP 404
+   Beta download index: HTTP 200; latest -> LightBurn-v2.3.00-Beta-5; folders LightBurn-v2.3.00-Beta-2, LightBurn-v2.3.00-Beta-3, LightBurn-v2.3.00-Beta-5.
+   Forum search "MCP": HTTP 200, 14 results.
+   Forum topic 194700: HTTP 200, 6 posts, staff posts [(3, '2026-12-16T11:52'), (7, '2026-12-16T14:00')].
