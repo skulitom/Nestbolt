@@ -2,17 +2,21 @@ use std::{
     fs,
     path::PathBuf,
     process::Command,
+    sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 fn output_path() -> PathBuf {
+    // Parallel tests can read the same clock tick; the counter tells them apart.
+    static NEXT: AtomicU64 = AtomicU64::new(0);
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
     std::env::temp_dir().join(format!(
-        "nestbolt-controlled-{}-{stamp}.json",
-        std::process::id()
+        "nestbolt-controlled-{}-{stamp}-{}.json",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
     ))
 }
 
@@ -116,4 +120,26 @@ fn incomplete_stopped_search_skips_the_followup_fit_scan() {
     assert!(String::from_utf8_lossy(&stopped.stderr).contains("no complete validated layout"));
     assert!(!layout_path.exists());
     fs::remove_file(job_path).unwrap();
+}
+
+#[test]
+fn output_paths_stay_unique_across_parallel_tests() {
+    // The tests above run in parallel threads of one process, and a clock tick
+    // can last 100 ns (Windows), so the time alone can repeat a name.
+    let start = std::sync::Barrier::new(8);
+    let paths: std::collections::HashSet<PathBuf> = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..8)
+            .map(|_| {
+                scope.spawn(|| {
+                    start.wait();
+                    (0..500).map(|_| output_path()).collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        threads
+            .into_iter()
+            .flat_map(|t| t.join().unwrap())
+            .collect()
+    });
+    assert_eq!(paths.len(), 8 * 500);
 }

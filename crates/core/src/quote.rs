@@ -152,7 +152,8 @@ pub struct JobQuote {
 /// optional shop cost breakdown for a validated layout.
 ///
 /// `common_saved_mm` maps `sheet_id -> saved_length_mm` when common-line
-/// analysis has been run.
+/// analysis has been run. Pierces are counted per contour; for tool-path
+/// common lines, whose export splits outlines, use `for_request`.
 pub fn compute(
     job: &Job,
     layout: &Layout,
@@ -165,18 +166,26 @@ pub fn compute(
         job,
         layout,
         &report,
-        |sheet| {
-            (
-                common_saved_mm
-                    .and_then(|m| m.get(sheet))
-                    .copied()
-                    .unwrap_or(0.0),
-                0.0,
-            )
+        |sheet| SheetCuts {
+            saved_mm: common_saved_mm
+                .and_then(|m| m.get(sheet))
+                .copied()
+                .unwrap_or(0.0),
+            ..Default::default()
         },
         pricing,
         |part| Ok(CutMetrics::from_part(part, curves)),
     )
+}
+
+/// What common-line cutting and leads change on one sheet.
+#[derive(Default)]
+struct SheetCuts {
+    saved_mm: f64,
+    lead_mm: f64,
+    /// Paths to pierce when the export replaces the part outlines, as with
+    /// tool-path common lines; otherwise one per contour.
+    pierces: Option<usize>,
 }
 
 #[derive(Default)]
@@ -212,7 +221,7 @@ fn compute_checked(
     job: &Job,
     layout: &Layout,
     report: &nestbolt_validator::job::Report,
-    sheet_lengths: impl Fn(&str) -> (f64, f64),
+    sheet_cuts: impl Fn(&str) -> SheetCuts,
     pricing: &Pricing,
     cuts: impl Fn(&nestbolt_validator::job::Part) -> Result<CutMetrics>,
 ) -> Result<JobQuote> {
@@ -243,6 +252,7 @@ fn compute_checked(
     let mut total_outer = 0_usize;
     let mut total_open = 0;
     let mut total_holes = 0_usize;
+    let mut total_pierces = 0_usize;
     let mut total_gross_cut = 0.0_f64;
     let mut total_saved_cut = 0.0_f64;
     let mut total_est_seconds = 0.0_f64;
@@ -284,10 +294,12 @@ fn compute_checked(
             gross_cut += pm.length * scale;
             placed_area += area;
         }
-        let pierce_count = outer_contours + hole_contours + open_contours;
-        let (saved, leads) = sheet_lengths(&sheet.id);
-        gross_cut += leads;
-        let saved = saved.clamp(0.0, gross_cut);
+        let sheet_cuts = sheet_cuts(&sheet.id);
+        let pierce_count = sheet_cuts
+            .pierces
+            .unwrap_or(outer_contours + hole_contours + open_contours);
+        gross_cut += sheet_cuts.lead_mm;
+        let saved = sheet_cuts.saved_mm.clamp(0.0, gross_cut);
         let net_cut = (gross_cut - saved).max(0.0);
 
         let is_last_offcut_sheet = metrics
@@ -348,6 +360,7 @@ fn compute_checked(
         total_outer += outer_contours;
         total_open += open_contours;
         total_holes += hole_contours;
+        total_pierces += pierce_count;
         total_gross_cut += gross_cut;
         total_saved_cut += saved;
 
@@ -410,7 +423,7 @@ fn compute_checked(
         outer_contours: total_outer,
         hole_contours: total_holes,
         open_contours: total_open,
-        total_pierces: total_outer + total_holes + total_open,
+        total_pierces,
         gross_cut_length_mm: total_gross_cut,
         common_line_saved_mm: total_saved_cut,
         net_cut_length_mm: total_net_cut,
@@ -435,12 +448,13 @@ pub fn for_request(
 ) -> Result<JobQuote> {
     let prepared = request.prepare(library)?;
     let report = prepared.report(layout)?;
-    let saved: HashMap<String, f64> = report
+    let tool_paths = request.common_line.is_some_and(|c| c.tool_paths);
+    let common: HashMap<&str, &crate::common_line::Report> = report
         .common_line
         .as_deref()
         .unwrap_or_default()
         .iter()
-        .map(|r| (r.sheet_id.clone(), r.saved_length_mm))
+        .map(|r| (r.sheet_id.as_str(), r))
         .collect();
     let mut lead_lengths = HashMap::<&str, f64>::new();
     if let Some(plan) = &report.lead_in {
@@ -466,11 +480,13 @@ pub fn for_request(
         &prepared.job,
         layout,
         &report.validation,
-        |sheet| {
-            (
-                saved.get(sheet).copied().unwrap_or(0.0),
-                lead_lengths.get(sheet).copied().unwrap_or(0.0),
-            )
+        |sheet| SheetCuts {
+            saved_mm: common.get(sheet).map_or(0.0, |r| r.saved_length_mm),
+            lead_mm: lead_lengths.get(sheet).copied().unwrap_or(0.0),
+            pierces: common
+                .get(sheet)
+                .filter(|_| tool_paths)
+                .map(|r| r.paths_with_common),
         },
         pricing,
         |part| {

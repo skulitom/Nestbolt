@@ -435,9 +435,24 @@ impl Request {
     /// Derive the polygon job and the exact outlines for export. Clearances
     /// grow by the library tolerance so the true curves keep the requested gaps.
     pub fn job(&self, library: &Library) -> Result<(Job, HashMap<String, Outline>)> {
+        self.job_and_defect_clearance(library)
+            .map(|(job, outlines, _)| (job, outlines))
+    }
+
+    /// [`Request::job`], and the part clearance of a sheet with defects. Kept
+    /// parts become defects of their sheet, which the request's own sheets do
+    /// not show, so a kept sheet's search takes this clearance.
+    pub(crate) fn job_and_defect_clearance(
+        &self,
+        library: &Library,
+    ) -> Result<(Job, HashMap<String, Outline>, f64)> {
         if let Some(options) = self.lead_in {
             options.validate()?;
             if let Some(common) = self.common_line {
+                ensure!(
+                    !common.tool_paths,
+                    "lead allowances need part outlines; tool-path common lines cannot add leads"
+                );
                 ensure!(
                     (common.kerf_mm - options.kerf_mm).abs() < 1e-9,
                     "common-line and lead allowances must use the same kerf"
@@ -556,18 +571,41 @@ impl Request {
         // Straight source segments have no flattening error. In common mode
         // they can meet at exactly one kerf, without a fictitious curve guard.
         // Curved drawings retain the original conservative error allowance.
-        let tolerance = if self.common_line.is_some()
-            && outlines.values().all(|o| {
-                std::iter::once(&o.outer).chain(&o.holes).all(|c| {
+        // Holes face other parts only when parts may go inside them, but
+        // stock defects may always lie inside a hole.
+        let allowance = |holes_count: bool| {
+            let straight = outlines.values().all(|o| {
+                let holes = if holes_count { &o.holes[..] } else { &[] };
+                std::iter::once(&o.outer).chain(holes).all(|c| {
                     c.segments
                         .iter()
                         .all(|s| matches!(s, crate::curves::Segment::Line { .. }))
                 })
-            }) {
-            0.0
-        } else {
-            library.tolerance
+            });
+            if self.common_line.is_some() && straight {
+                0.0
+            } else {
+                library.tolerance
+            }
         };
+        let tolerance = allowance(true);
+        let edge_clearance = self.edge_spacing_mm + tolerance + stock_tolerance;
+        let spacing = self.common_line.map_or(self.spacing_mm, |o| o.kerf_mm);
+        let mut part_tolerance = allowance(self.common_line.is_some_and(|o| o.allow_part_in_hole));
+        // On a sheet with defects, the search compacts a layout only when the
+        // edge clearance is at most the part clearance. In kerf mode, holes
+        // count when that needs them, as before; tool paths keep sharing
+        // edges and leave such a layout uncompacted.
+        let tool_paths = self.common_line.is_some_and(|o| o.tool_paths);
+        let defect_part_tolerance =
+            if !tool_paths && spacing + 2.0 * part_tolerance < edge_clearance {
+                tolerance
+            } else {
+                part_tolerance
+            };
+        if stocks.iter().any(|s| !s.defects.is_empty()) {
+            part_tolerance = defect_part_tolerance;
+        }
         Ok((
             Job {
                 version: 1,
@@ -575,12 +613,12 @@ impl Request {
                 units: Units::Mm,
                 parts,
                 stocks,
-                clearance: self.common_line.map_or(self.spacing_mm, |o| o.kerf_mm)
-                    + 2.0 * tolerance,
-                edge_clearance: self.edge_spacing_mm + tolerance + stock_tolerance,
+                clearance: spacing + 2.0 * part_tolerance,
+                edge_clearance,
                 mode: self.mode,
             },
             outlines,
+            spacing + 2.0 * defect_part_tolerance,
         ))
     }
 }
@@ -618,6 +656,50 @@ mod tests {
         // Only missing copies are reported for an empty layout.
         let report = nestbolt_validator::job::validate(&job, &empty).unwrap();
         assert!(report.violations.iter().all(|v| v.code == "quantity"));
+        // A round hole adds no curve allowance unless parts may go inside it.
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20">
+            <rect x="0" y="0" width="40" height="20"/><circle cx="20" cy="10" r="3"/></svg>"#;
+        let holed = Library::import(
+            &[("holed.svg".into(), svg.into())],
+            &ImportOptions::default(),
+        )
+        .unwrap();
+        let plain = serde_json::json!({"width_mm": 100, "height_mm": 50});
+        let defect = serde_json::json!({"width_mm": 100, "height_mm": 50,
+            "defects_mm": [{"outer": [[45, 20], [55, 20], [55, 30], [45, 30]]}]});
+        let job_at = |sheet: &serde_json::Value, edge_mm: f64, common_line: serde_json::Value| {
+            let request: Request = serde_json::from_value(serde_json::json!({
+                "parts": [{"id": "holed-1", "quantity": 2}],
+                "sheets": [sheet],
+                "edge_spacing_mm": edge_mm,
+                "common_line": common_line
+            }))
+            .unwrap();
+            request.job(&holed).unwrap().0
+        };
+        let job = |sheet: &serde_json::Value, common_line| job_at(sheet, 0.0, common_line);
+        let tool_paths = || serde_json::json!({"tool_paths": true});
+        let in_holes = || serde_json::json!({"tool_paths": true, "allow_part_in_hole": true});
+        let tol = holed.tolerance;
+        assert!(tol > 0.0);
+        assert_eq!(job(&plain, tool_paths()).clearance, 0.0);
+        assert!((job(&plain, in_holes()).clearance - 2.0 * tol).abs() < 1e-12);
+        assert_eq!(
+            job(&plain, serde_json::json!({"kerf_mm": 0.2})).clearance,
+            0.2
+        );
+        // Stock defects may still lie inside the hole.
+        assert!((job(&plain, tool_paths()).edge_clearance - tol).abs() < 1e-12);
+        // The search compacts a sheet with defects only when the edge
+        // clearance is at most the part clearance. Kerf mode keeps the hole
+        // allowance when that needs it, and only then.
+        let kerf = || serde_json::json!({"kerf_mm": 0.2});
+        let needed = job_at(&defect, 0.2, kerf());
+        assert!((needed.clearance - (0.2 + 2.0 * tol)).abs() < 1e-12);
+        assert!(needed.edge_clearance <= needed.clearance);
+        assert_eq!(job_at(&defect, 0.19, kerf()).clearance, 0.2);
+        // Tool paths keep sharing edges on such a sheet, uncompacted.
+        assert_eq!(job(&defect, tool_paths()).clearance, 0.0);
         let bad: Request = serde_json::from_value(serde_json::json!({
             "parts": [{"id": "nope"}], "sheets": [{"width_mm": 1, "height_mm": 1}]}))
         .unwrap();

@@ -164,6 +164,16 @@ fn lead_request_rejects_invalid_options_and_accepts_preserved_project_sidecars()
             .to_string()
             .contains("same kerf")
     );
+    let r: Request = serde_json::from_value(json!({"sheets":[{"width_mm":100,"height_mm":50}],
+        "common_line":{"tool_paths":true},"lead_in":{"kerf_mm":0.2}}))
+    .unwrap();
+    assert!(
+        r.prepare(&svg)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("tool-path")
+    );
     let lb = Library::import(
         &[(
             "project.lbrn2".into(),

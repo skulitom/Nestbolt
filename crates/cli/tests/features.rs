@@ -436,6 +436,93 @@ fn common_line_cli_flags_override_spacing_and_export_compensated_paths() {
 }
 
 #[test]
+fn common_line_tool_paths_cut_shared_edges_once_on_the_drawn_lines() {
+    let dir = temp("tool-paths");
+    let source = dir.join("panel.svg");
+    fs::write(
+        &source,
+        include_str!("../../core/tests/fixtures/common-panels.svg"),
+    )
+    .unwrap();
+    let library = import(&dir, &[source]);
+    let request = dir.join("request.json");
+    let output = dir.join("nested");
+    fs::write(
+        &request,
+        serde_json::to_vec(&json!({"parts":[{"id":"panel-1","quantity":2}],
+        "sheets":[{"width_mm":86,"height_mm":36}],"spacing_mm":5,"edge_spacing_mm":1}))
+        .unwrap(),
+    )
+    .unwrap();
+    let mut args: Vec<&std::ffi::OsStr> = vec![
+        "nest".as_ref(),
+        "--library".as_ref(),
+        library.as_os_str(),
+        "--request".as_ref(),
+        request.as_os_str(),
+        "--out-dir".as_ref(),
+        output.as_os_str(),
+        "--seconds".as_ref(),
+        "1".as_ref(),
+        "--repeatable".as_ref(),
+        "--time-limit".as_ref(),
+        "15".as_ref(),
+        "--common-line".as_ref(),
+        "--common-line-bonus".as_ref(),
+        "--tool-paths".as_ref(),
+    ];
+    let run = nestbolt(&args);
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let report: Value = serde_json::from_slice(&run.stdout).unwrap();
+    assert_eq!(report["validation"]["valid"], true);
+    let common = &report["common_line"][0];
+    assert_eq!(common["kerf_mm"], 0.0);
+    assert!((common["shared_length_mm"].as_f64().unwrap() - 30.0).abs() < 0.01);
+    let job: Value = serde_json::from_slice(&fs::read(output.join("job.json")).unwrap()).unwrap();
+    assert_eq!(job["clearance"], 0.0);
+    let saved: Value =
+        serde_json::from_slice(&fs::read(output.join("request.json")).unwrap()).unwrap();
+    assert_eq!(saved["common_line"]["tool_paths"], true);
+    let svg = fs::read_to_string(output.join("sheet-0.svg")).unwrap();
+    let cut = svg.split(r#"<g id="CUT""#).nth(1).unwrap();
+    let cut = cut.split("</g>").next().unwrap();
+    // Both outlines lose their shared edge: open paths only.
+    assert_eq!(cut.matches("<path").count(), 2);
+    assert!(!cut.contains('Z'));
+    assert!(svg.contains(r#"<g id="COMMON""#));
+
+    // Two open outline pieces and the shared edge: three pierces.
+    let saved_request = output.join("request.json");
+    let layout = output.join("layout.json");
+    let quote = nestbolt(&[
+        "quote".as_ref(),
+        "--library".as_ref(),
+        library.as_os_str(),
+        "--request".as_ref(),
+        saved_request.as_os_str(),
+        "--layout".as_ref(),
+        layout.as_os_str(),
+    ]);
+    assert!(
+        quote.status.success(),
+        "{}",
+        String::from_utf8_lossy(&quote.stderr)
+    );
+    let quote: Value = serde_json::from_slice(&quote.stdout).unwrap();
+    assert_eq!(quote["total_pierces"], 3);
+
+    // The drawn lines already include the kerf.
+    args.push("--kerf".as_ref());
+    args.push("0.2".as_ref());
+    let run = nestbolt(&args);
+    assert!(!run.status.success());
+}
+
+#[test]
 fn lightburn_import_and_direct_nest_preserve_editable_units_and_sheet_files() {
     let dir = temp("lightburn");
     let source = dir.join("roundtrip.lbrn2");

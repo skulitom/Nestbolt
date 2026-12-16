@@ -89,9 +89,10 @@ impl Layer {
     }
 }
 
-/// Optional toolpaths in sheet coordinates, in millimetres. These are for
-/// review only; the exporter never generates compensation, leads or cut order.
-/// Open paths stay open. True-size part outlines always remain on CUT.
+/// Optional toolpaths in sheet coordinates, in millimetres, computed by the
+/// caller: the exporter never generates compensation, leads or cut order.
+/// Open paths stay open. Part outlines remain on CUT, as drawn or as given by
+/// `original_cuts`.
 #[derive(Default)]
 pub struct ReviewPaths {
     pub common: Vec<Contour>,
@@ -100,13 +101,18 @@ pub struct ReviewPaths {
     /// `part_id#copy_index`. None retains that contour's original start.
     /// Overrides for placements on other sheets are ignored.
     pub starts: HashMap<String, Vec<Option<ContourStart>>>,
-    /// Original cutting paths in world mm, reconstructed from the retained
-    /// source document. Non-cutting artwork never belongs in this map.
-    pub original_cuts: HashMap<String, Vec<CutPath>>,
+    /// Cutting paths in world mm that replace each placed copy's contours on
+    /// CUT, keyed like `starts`: originals reconstructed from the retained
+    /// source document, or tool-path outlines without their shared stretches.
+    /// Non-cutting artwork never belongs in this map.
+    pub original_cuts: CutPaths,
     /// Keep every part's contours on CUT, as common-line and lead workflows
     /// expect; SVG artwork elements still move with each placement.
     pub outlines_on_cut: bool,
 }
+
+/// Each placed copy's cutting paths, keyed by `part_id#copy_index`.
+pub type CutPaths = HashMap<String, Vec<CutPath>>;
 
 #[derive(Clone, Debug)]
 pub struct CutPath {
@@ -218,11 +224,11 @@ fn placed_with_review(
     let (mut parts, width, height) = placed(job, layout, sheet_id, curves)?;
     if !review.original_cuts.is_empty() {
         for (id, contours) in &mut parts {
-            let original = review
+            let paths = review
                 .original_cuts
                 .get(id)
-                .context("missing original cutting paths for placed copy")?;
-            *contours = original.iter().map(|p| p.curve.clone()).collect();
+                .context("missing cutting paths for placed copy")?;
+            *contours = paths.iter().map(|p| p.curve.clone()).collect();
         }
     }
     apply_starts(&mut parts, review)?;

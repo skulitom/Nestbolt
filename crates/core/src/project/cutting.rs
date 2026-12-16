@@ -17,6 +17,8 @@ pub struct PreparedRequest {
     quick_start: bool,
     pub(super) placement_anchor: PlacementAnchor,
     keep: Option<Layout>,
+    /// The part clearance of a sheet with defects, which a kept sheet is.
+    pub(super) defect_clearance: f64,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -35,7 +37,7 @@ pub struct CuttingReport {
 
 impl Request {
     pub fn prepare(&self, library: &Library) -> Result<PreparedRequest> {
-        let (job, outlines) = self.job(library)?;
+        let (job, outlines, defect_clearance) = self.job_and_defect_clearance(library)?;
         let cutting_sidecars = self.lead_in.is_some() && library.lightburn.is_some();
         let sources = if cutting_sidecars {
             library
@@ -66,6 +68,7 @@ impl Request {
             quick_start: self.quick_start,
             placement_anchor: self.placement_anchor,
             keep: self.keep.clone().filter(|k| !k.placements.is_empty()),
+            defect_clearance,
         })
     }
 
@@ -235,11 +238,16 @@ impl CuttingReport {
             .map(|p| p.review(layout, sheet_id))
             .transpose()?
             .unwrap_or_default();
-        review.common = self
+        let common = self
             .common_line
             .as_ref()
-            .and_then(|reports| reports.iter().find(|r| r.sheet_id == sheet_id))
-            .map_or_else(Vec::new, |r| r.paths.clone());
+            .and_then(|reports| reports.iter().find(|r| r.sheet_id == sheet_id));
+        if let Some(report) = common {
+            review.common = report.paths.clone();
+            if let Some(cuts) = &report.cuts {
+                review.original_cuts = cuts.clone();
+            }
+        }
         review.outlines_on_cut = self.common_line.is_some() || self.lead_in.is_some();
         if let Some(sources) = &self.sources {
             for p in layout.placements.iter().filter(|p| p.sheet_id == sheet_id) {
