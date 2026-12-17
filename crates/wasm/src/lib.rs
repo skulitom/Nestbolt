@@ -189,6 +189,11 @@ fn nest_reply(
     if let Some(moves) = cutting.placement_anchor {
         reply["placement_anchor"] = serde_json::json!(moves);
     }
+    // Why the fixed-sheet search did not apply, as `report.json` and the MCP
+    // reply say it, so the browser can show it too.
+    if let Some(reason) = &result.unsupported {
+        reply["unsupported"] = serde_json::json!(reason);
+    }
     reply
 }
 
@@ -450,5 +455,51 @@ mod tests {
                 );
             }
         }
+    }
+    #[test]
+    fn nest_reply_says_why_the_sheet_search_did_not_apply() {
+        // A sheet with a defect whose edge spacing is larger than the kerf:
+        // the sheet search refuses it and the general search runs instead
+        // (docs/COMMON_LINES.md). report.json and the MCP reply say why; the
+        // browser's reply must too.
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect width="20" height="10"/></svg>"#;
+        let lib = Library::import(&[("part.svg".into(), svg.into())], &Default::default()).unwrap();
+        let defect = json!({"width_mm": 100, "height_mm": 50,
+            "defects_mm": [{"outer": [[45, 20], [55, 20], [55, 30], [45, 30]]}]});
+        let reply_for = |sheet: &serde_json::Value| {
+            let req: Request = serde_json::from_value(json!({
+                "parts": [{"id": "part-1", "quantity": 4}],
+                "sheets": [sheet],
+                "edge_spacing_mm": 1,
+                "common_line": {"kerf_mm": 0.2}
+            }))
+            .unwrap();
+            let (result, cutting) = req
+                .prepare(&lib)
+                .unwrap()
+                .optimize(
+                    Options {
+                        timing: Timing::Work,
+                        seconds: 0.5,
+                        seed: 1,
+                        // A slow debug runner must not hit the real-time limit.
+                        time_limit: Some(30.0),
+                        ..Default::default()
+                    },
+                    |_, _| {},
+                )
+                .unwrap();
+            assert!(cutting.validation.valid);
+            let unsupported = result.unsupported.clone();
+            (nest_reply(&result, cutting, 1, 0.5), unsupported)
+        };
+        let (reply, unsupported) = reply_for(&defect);
+        let reason = unsupported.expect("the sheet search refuses this sheet");
+        assert!(reason.contains("defect clearance"), "{reason}");
+        assert_eq!(reply["unsupported"], json!(reason));
+        // Without the defect the sheet search runs and the field is left out.
+        let (reply, unsupported) = reply_for(&json!({"width_mm": 100, "height_mm": 50}));
+        assert_eq!(unsupported, None);
+        assert!(reply.get("unsupported").is_none(), "{reply}");
     }
 }

@@ -280,6 +280,8 @@ test('fewest sheets with margins; the last sheet keeps one offcut', async ({ pag
   await expect(page.locator('.summary')).toContainText('20/20');
   await expect(page.locator('svg.sheet')).toHaveCount(2);
   await expect(page.locator('svg.sheet rect.margin').first()).toBeVisible();
+  // One rectangular sheet size: the fixed-sheet search ran, so there is no note.
+  await expect(page.locator('.search-note')).toHaveCount(0);
 });
 
 test('a capped sheet count fails in place-all mode and fills by area or priority', async ({ page }) => {
@@ -335,6 +337,9 @@ test('a remnant outline from a drawing is used as the sheet', async ({ page }) =
   await nest(page);
   await expect(page.locator('.summary')).toContainText('12/12');
   await expect(page.locator('svg.sheet path.stock')).toHaveCount(1);
+  // The fixed-sheet search needs a rectangle: the app says why the general
+  // search ran, as report.json and the MCP reply do.
+  await expect(page.locator('.search-note')).toContainText('one rectangular stock size');
 });
 
 test('a prearranged drawing keeps CUT parts separate from its SHEET boundary', async ({ page }) => {
