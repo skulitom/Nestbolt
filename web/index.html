@@ -61,6 +61,8 @@
       .about ul { margin: 0; padding-left: 20px; }
       .about a { color: var(--accent, #2f6db5); }
     </style>
+    <!-- Without JavaScript the app never mounts: drop its skeleton and its wide-window scroll lock so the text below can be read. -->
+    <noscript><style>html, body { height: auto !important; overflow: auto !important; } .boot { display: none !important; }</style></noscript>
   </head>
   <body>
     <div id="app"><div class="boot" role="status" aria-label="Loading Nestbolt"><i class="bar"></i><div class="main"><i></i><i></i></div></div></div>

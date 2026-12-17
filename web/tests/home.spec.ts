@@ -22,6 +22,19 @@ test.describe('without JavaScript', () => {
       expect(await response.text(), href).not.toContain('<div id="app">');
     }
   });
+
+  test('a wide window shows the text, not the loading skeleton, and scrolls to the links', async ({ page }) => {
+    // Short enough that the last link starts below the window, wide enough for the app's scroll lock.
+    await page.setViewportSize({ width: 1280, height: 360 });
+    await page.goto('/');
+    await expect(page.locator('.boot')).toBeHidden();
+    await expect(page.locator('.about h1')).toBeInViewport();
+    const last = page.locator('.about nav li').last();
+    await expect(last).not.toBeInViewport();
+    await page.mouse.move(640, 180);
+    await page.mouse.wheel(0, 2000);
+    await expect(last).toBeInViewport();
+  });
 });
 
 test('the app still fills a wide window, with the text kept below it', async ({ page }) => {
