@@ -11,7 +11,8 @@ Free, open-source nesting for people who cut **fixed sheets**: laser cutters, CN
 routers, plasma, waterjet, fabric and leather. Nestbolt arranges parts so they use
 the least material. It runs [in your browser](https://skulitom.github.io/Nestbolt/)
 (nothing is uploaded), on the command line, and as an MCP server that AI agents
-can call.
+can call. It opens and writes LightBurn projects (a preview feature), and
+`nestbolt lightburn-send` hands an exported file to a local LightBurn's REST listener.
 
 [Open the browser app](https://skulitom.github.io/Nestbolt/) ·
 [Download a release](https://github.com/skulitom/Nestbolt/releases) ·
@@ -31,14 +32,14 @@ validator. Rebuild it with `python scripts/make_showcase.py --nest 120`.
 
 - **[Browser app](https://skulitom.github.io/Nestbolt/):** deployed manually from
   `main`. Nothing is uploaded.
-- **[v0.3.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0)** (2026-12-11),
-  the current stable release: everything in v0.2.0, plus nesting around kept
-  placements (add parts to a nested sheet, or nest again around parts that must
-  not move), a placement anchor, SVG and DXF artwork kept through to the
-  exported sheet, corrected part and edge spacing and rational DXF splines.
-  Windows x64, Linux x64 and macOS Apple silicon tools, plus the Windows MCP
-  bundle. LightBurn project nesting is still a preview feature.
-- **Earlier:** [v0.2.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0)
+- **[v0.4.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0)** (2026-12-17),
+  the current stable release: everything in v0.3.0, plus common-line cutting for
+  drawings whose lines already include the kerf (drawn tool paths: a shared edge
+  is cut once), shell completion scripts, and DXF import reports that name paper
+  space first. Windows x64, Linux x64 and macOS Apple silicon tools, plus the
+  Windows MCP bundle. LightBurn project nesting is still a preview feature.
+- **Earlier:** [v0.3.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0)
+  (2026-12-11), [v0.2.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0)
   (2026-11-28), the [v0.2.0-alpha.1 preview](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0-alpha.1)
   (2026-10-16; its [published-download checks](benchmarks/results/preview-depth-published-20261016.md)
   pass) and [v0.1.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.1.0) (2026-10-14).
@@ -152,7 +153,7 @@ per-job number, tool revision, seed and the hardware; `python scripts/reproduce.
   outer edges. Across 13 development jobs, median cutting distance fell by
   13.031% at 0.2 mm kerf and 13.101% at 1.5 mm. Every job was within the +1%
   material limit at both kerfs. Prepare shared sections in CAM to avoid cutting them twice.
-  On `main` after v0.3.0, use **Drawn lines are tool paths** or `--common-line --tool-paths`
+  From v0.4.0, use **Drawn lines are tool paths** or `--common-line --tool-paths`
   for drawings that already include the kerf. The export removes detected shared edges from CUT.
   [Common-line setup and per-job results](docs/COMMON_LINES.md).
 - **Check** every result with an independent Clipper2 validator (overlap,
@@ -189,7 +190,7 @@ Nestbolt runs unmodified Sparrow for the rest of the budget.
 Use the [browser app](https://skulitom.github.io/Nestbolt/) without installing
 anything, or download native tools for **Windows x64, Linux x64 or macOS Apple
 silicon** from the [latest release](https://github.com/skulitom/Nestbolt/releases/latest)
-(v0.3.0). Each
+(v0.4.0). Each
 archive contains `nestbolt`, `nestbolt-mcp` and licences; download checksums are
 provided alongside it. The separate Windows MCPB bundle installs the server in
 Claude Desktop; see
@@ -267,7 +268,7 @@ add parts to a layout. Releases through v0.2.0 refuse the field.
 `nestbolt completions <shell>` prints a completion script for bash, zsh, fish,
 elvish or PowerShell, for example
 `nestbolt completions fish > ~/.config/fish/completions/nestbolt.fish`. Releases
-through v0.3.0 do not have it.
+before v0.4.0 do not have it.
 
 File formats are described by the [JSON Schemas](schemas/README.md).
 
@@ -277,7 +278,7 @@ File formats are described by the [JSON Schemas](schemas/README.md).
 (finger-jointed boxes, letters inside letters, a 138-part mechanical kit, a
 FreeSewing T-shirt pattern on a fabric roll, interlocking gears), or drop your
 own SVG/DXF files. LightBurn import (a preview feature), lead allowances and the
-newer large-drawing features are in v0.3.0, the hosted app and a local build.
+newer large-drawing features are in v0.4.0, the hosted app and a local build.
 The best layout so far is drawn while the search runs, and each sheet shows the
 box around its parts and the clear offcut left above them.
 Guides: [free nesting for laser cutting](https://skulitom.github.io/Nestbolt/free-nesting-software-laser-cutting/), [Nestbolt vs Deepnest and SVGnest](https://skulitom.github.io/Nestbolt/deepnest-alternative/), [nesting SVG and DXF in the browser](https://skulitom.github.io/Nestbolt/nest-svg-dxf-in-browser/) and [the five examples](https://skulitom.github.io/Nestbolt/nesting-examples/).
@@ -310,7 +311,7 @@ Claude Code, Codex and Claude Desktop, the request format and the rules.
 
 In Claude Code you can install the plugin instead. It registers the server and adds the `nestbolt` skill, and starts
 `nestbolt-mcp` from your PATH, so put it there first from the
-[v0.3.0 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0):
+[v0.4.0 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0):
 
 ```text
 /plugin marketplace add https://raw.githubusercontent.com/skulitom/Nestbolt/main/.claude-plugin/marketplace.json
@@ -328,7 +329,7 @@ setup notes assume Claude Code; in other agents, register the server as shown he
 or newer, and it reports installs to the skills.sh leaderboard unless `DISABLE_TELEMETRY=1` or `DO_NOT_TRACK=1` is set.
 
 **Kimi Code, OpenCode and DeepSeek Harness.** Extract `nestbolt-mcp` from the
-[v0.3.0 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0) archive for your platform (check it against
+[v0.4.0 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0) archive for your platform (check it against
 `SHA256SUMS`) and give its absolute path (`nestbolt-mcp.exe` on Windows, where forward slashes work, for example
 `C:/Tools/nestbolt-mcp.exe`). Set `NESTBOLT_WORKSPACE` to the folder with your cutting files, because clients start
 servers in different folders. A `nest` call can run for up to 300 seconds, or up to 600 when its `time_limit_s` is set. Kimi Code and

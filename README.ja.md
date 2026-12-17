@@ -29,16 +29,17 @@ Nestbolt は、**サイズの決まった板材**から切り出す人のため�
 
 ## バージョン
 
-- **[v0.3.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0)**（2026-12-11）が現在の安定版です。v0.2.0 のすべての機能に加え、固定した配置のまわりへのネスティング（配置済みのシートへの部品の追加や、動かしたくない部品を残したままの再ネスティング）、配置アンカー、SVG と DXF のアートワークを書き出したシートまで保持する機能、部品間隔と端の間隔の修正、有理 DXF スプラインを含みます。Windows x64、Linux x64、macOS Apple シリコン向けのツールと、Windows 用 MCP バンドルがあります。LightBurn プロジェクトのネスティングは引き続きプレビュー機能です。[v0.2.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0)（2026-11-28）と v0.1.0 も引き続きダウンロードできます。ホストされているブラウザ版は `main` から手動でデプロイされます。
+- **[v0.4.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0)**（2026-12-17）が現在の安定版です。v0.3.0 のすべての機能に加え、カーフをすでに含む図面向けの共通線カット（描かれた線をツールパスとして扱い、共有辺を一度だけ切ります）、シェル補完スクリプト、ペーパー空間を最初に報告する DXF インポートレポートを含みます。Windows x64、Linux x64、macOS Apple シリコン向けのツールと、Windows 用 MCP バンドルがあります。LightBurn プロジェクトのネスティングは引き続きプレビュー機能です。[v0.3.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0)（2026-12-11）、[v0.2.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0)（2026-11-28）と v0.1.0 も引き続きダウンロードできます。ホストされているブラウザ版は `main` から手動でデプロイされます。
 - `main` では AutoCAD 2007 形式の DXF 出力を修正しました。挿入したブロック内でも、平面上の 3D ポリラインをワールド座標で読み取ります。ペーパー空間のブロック参照はスキップされ、表題欄の図形が部品リストに混入するのを防ぎます。
-- `main` の共通線カットは既定で穴を空けておきます。穴の中への配置と共通線の探索を両方有効にした開発用13件の比較では、切断距離の削減率の中央値はカーフ幅0.2 mmで13.031%、1.5 mmで13.101%でした。両方のカーフ幅で、全ジョブの材料使用量は通常の配置に対して+1%以内でした。[ジョブ別の結果](benchmarks/results/h5-rigid-host-rows-20261120.md)。共有部分を二度切らないよう、CAM で準備してください。v0.3.0 より後の `main`（v0.3.0 には含まれません）では、カーフをすでに含む図面に **Drawn lines are tool paths** または `--common-line --tool-paths` を使えます。この場合、書き出しでは検出した共有辺を CUT から除きます。[ツールパスの制限](docs/COMMON_LINES.md#lines-that-already-include-the-kerf)。
+- `main` の共通線カットは既定で穴を空けておきます。穴の中への配置と共通線の探索を両方有効にした開発用13件の比較では、切断距離の削減率の中央値はカーフ幅0.2 mmで13.031%、1.5 mmで13.101%でした。両方のカーフ幅で、全ジョブの材料使用量は通常の配置に対して+1%以内でした。[ジョブ別の結果](benchmarks/results/h5-rigid-host-rows-20261120.md)。共有部分を二度切らないよう、CAM で準備してください。v0.4.0 からは、カーフをすでに含む図面に **Drawn lines are tool paths** または `--common-line --tool-paths` を使えます。この場合、書き出しでは検出した共有辺を CUT から除きます。[ツールパスの制限](docs/COMMON_LINES.md#lines-that-already-include-the-kerf)。
+- `nestbolt completions <shell>` は bash、zsh、fish、elvish、PowerShell 用の補完スクリプトを出力します（例：`nestbolt completions fish > ~/.config/fish/completions/nestbolt.fish`）。v0.4.0 より前のリリースにはありません。
 - **[v0.2.0-alpha.1 プレビュー](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0-alpha.1)**：編集可能な LightBurn プロジェクトのネスティング（**プレビュー機能**）、リードイン用の余白、大きな曲線図面の改善を含みます。Windows x64、Linux x64、macOS Apple シリコン向けのツールと、Windows 用 MCP バンドルがあります。インポートの受け入れ検証は継続中で、v1.1 計画は 75% 完了しています。上のベンチマークの数値は凍結された `75cbb32` ビルドのもので、このプレビューでは競合ツールとの新しい比較は行っていません。
 
 ## AI エージェントでの利用
 
 MCP サーバー `nestbolt-mcp` には `import_parts`、`nest`、`validate_layout`、`export_layout`、`estimate_sheets`、`export_offcut`、`quote_layout` の 7 つのツールがあります。ネットワーク、アカウント、認証情報は不要です。すべてのパスはワークスペース内にある必要があり、ファイルを上書きすることはありません。`estimate_sheets` は下限を示すだけで、レイアウトではありません。Nestbolt は機械の安全性や適合性を保証しません。
 
-Claude Code ではプラグインもインストールできます（先に v0.3.0 リリースのアーカイブに含まれる `nestbolt-mcp` を PATH に置いてください）：
+Claude Code ではプラグインもインストールできます（先に v0.4.0 リリースのアーカイブに含まれる `nestbolt-mcp` を PATH に置いてください）：
 
 ```text
 /plugin marketplace add https://raw.githubusercontent.com/skulitom/Nestbolt/main/.claude-plugin/marketplace.json

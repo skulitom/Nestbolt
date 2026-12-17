@@ -1,4 +1,4 @@
-# Status — 2026-12-12
+# Status — 2026-12-17
 
 This page is the current state in one screen. Every dated checkpoint, failed
 trial and superseded result up to 2026-11-27 is kept unchanged in the
@@ -11,9 +11,9 @@ trial and superseded result up to 2026-11-27 is kept unchanged in the
 | --- | --- |
 | v1 (fixed-sheet nesting) | **Accepted** on 2026-10-13. Final run: 8.5% less material at the median at 60 s; the 60-second win-rate bar was missed |
 | v1.1 (real shop files) | **75% of milestone weight.** Five of six gates complete; import acceptance (H2) stays open |
-| Stable release | [v0.3.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0), 2026-12-11, also on the MCP Registry |
+| Stable release | [v0.4.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0), 2026-12-17. The MCP Registry lists [v0.3.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0) (2026-12-11) until v0.4.0 is published there |
 | Preview release | [v0.2.0-alpha.1](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0-alpha.1), 2026-10-16, superseded by v0.2.0 |
-| `main` | Since v0.3.0, [drawn tool paths](COMMON_LINES.md#lines-that-already-include-the-kerf) let the CLI, browser and MCP export each detected shared edge only once. `nestbolt completions <shell>` prints shell completion scripts. The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
+| `main` | The source of v0.4.0; see [what it added to v0.3.0](#in-v040-since-v030). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
 
 Progress counts completed milestone weights only. The published benchmark
 figures belong to the frozen build `75cbb32`; nothing on `main` makes a new
@@ -54,6 +54,33 @@ for more shared cuts*. The 13-job development comparison saved a median 13.031%
 of cutting distance at 0.2 mm kerf and 13.101% at 1.5 mm. All 234 layouts
 validated, and every job stayed within +1% material of ordinary nesting.
 Common-line mode still reserves holes by default.
+
+## In v0.4.0 since v0.3.0
+
+All of this is in v0.4.0.
+
+- **Drawn tool paths:** for drawings whose lines already include the kerf,
+  `--common-line --tool-paths` (`"common_line": {"tool_paths": true}`, the
+  browser's **Drawn lines are tool paths**) lets parts touch, exports each
+  detected shared edge once on COMMON and keeps the rest of each outline on CUT
+  ([#76](https://github.com/skulitom/Nestbolt/issues/76),
+  [#77](https://github.com/skulitom/Nestbolt/pull/77)); see
+  [common-line cutting](COMMON_LINES.md#lines-that-already-include-the-kerf).
+- **Common-line kerf mode:** a curved hole adds the curve allowance between
+  parts only when parts may go inside it, or on a sheet with defects when the
+  search needs it ([#77](https://github.com/skulitom/Nestbolt/pull/77)); kept
+  sheets get the same clearance as other sheets with defects
+  ([#83](https://github.com/skulitom/Nestbolt/pull/83)).
+- **Shell completions:** `nestbolt completions <shell>` prints a completion
+  script for bash, zsh, fish, elvish or PowerShell
+  ([#80](https://github.com/skulitom/Nestbolt/pull/80)).
+- **DXF import reports:** an entity in paper space is reported as
+  `paper_space` even when it is also hidden or not a cut outline
+  ([#82](https://github.com/skulitom/Nestbolt/issues/82),
+  [#85](https://github.com/skulitom/Nestbolt/pull/85)).
+- **Docs:** pinning the Rust crates in Cargo without the benchmark history
+  ([#87](https://github.com/skulitom/Nestbolt/pull/87)) and a
+  [privacy page](PRIVACY.md).
 
 ## In v0.3.0 since v0.2.0
 
@@ -147,9 +174,10 @@ All of this is in v0.2.0.
   ([#13](https://github.com/skulitom/Nestbolt/issues/13)): the crates are not on
   crates.io. `nestbolt-core` depends on Sparrow from Git, which crates.io does
   not accept; `nestbolt-validator` has no such dependency.
-- **Releases:** v0.3.0 is the newest tagged build and is listed in the MCP
-  Registry. Releases and registry publication happen only on Artem's
-  instruction.
+- **Releases:** v0.4.0 is the newest tagged build; the MCP Registry lists
+  v0.3.0 until v0.4.0 is published there. Releases and registry publication
+  happen on Artem's instruction; since 2026-12-15 that includes a weekly
+  release when `main` is green and has user-facing changes.
 
 ## v1 — accepted
 

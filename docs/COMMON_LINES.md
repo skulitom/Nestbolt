@@ -80,7 +80,7 @@ and [OSH Cut's explanation of retention tabs](https://www.oshcut.com/design-guid
 
 ## Lines that already include the kerf
 
-This option is on `main` after v0.3.0. In the browser, turn on **Common-line
+This option is in v0.4.0 and later. In the browser, turn on **Common-line
 cutting** and **Drawn lines are tool paths**. Leave **Lead-in allowances**
 off. The project ZIP saves the choice.
 
