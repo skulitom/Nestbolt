@@ -18,8 +18,10 @@ def main():
         ["cargo", "clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"],
         ["cargo", "test", "--workspace", "--locked"],
         ["cargo", "test", "--locked", "-p", "nestbolt-core", "--no-default-features"],
-        ["cargo", "test", "--release", "--locked", "-p", "nestbolt-cli", "--test", "features"],
-        ["cargo", "test", "--release", "--locked", "-p", "nestbolt-core", "--lib", "sparrow_"],
+        # Tests that upstream debug assertions slow down or stop run in release.
+        # One command builds the CLI and the core unit tests in parallel.
+        ["cargo", "test", "--release", "--locked", "-p", "nestbolt-cli", "--test", "features",
+            "-p", "nestbolt-core", "--lib"],
         ["cargo", "test", "--locked", "-p", "nestbolt-validator", "--example", "stock_adapter"],
         ["cargo", "build", "-p", "nestbolt-wasm", "--target", "wasm32-unknown-unknown", "--locked"],
         ["cargo", "build", "-p", "nestbolt-validator", "--target", "wasm32-unknown-unknown", "--locked"],
