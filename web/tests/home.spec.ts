@@ -10,6 +10,8 @@ test.describe('without JavaScript', () => {
     await page.goto('/');
     await expect(page.locator('h1')).toHaveCount(1);
     await expect(page.locator('h1')).toContainText('Nestbolt');
+    // LightBurn project nesting is a preview feature wherever the text mentions it.
+    await expect(page.locator('.about')).toContainText('LightBurn project nesting is a preview feature');
     const words = (await page.locator('.about').innerText()).split(/\s+/).filter(Boolean).length;
     expect(words).toBeGreaterThanOrEqual(120);
     const hrefs = await page.locator('.about a').evaluateAll((links) => links.map((a) => a.getAttribute('href') ?? ''));
@@ -34,6 +36,16 @@ test.describe('without JavaScript', () => {
     await page.mouse.move(640, 180);
     await page.mouse.wheel(0, 2000);
     await expect(last).toBeInViewport();
+  });
+});
+
+test.describe('without JavaScript, in a dark colour scheme', () => {
+  test.use({ javaScriptEnabled: false, colorScheme: 'dark' });
+
+  test('the page is dark too, so the light text stays readable', async ({ page }) => {
+    await page.goto('/');
+    expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(21, 24, 28)');
+    expect(await page.evaluate(() => getComputedStyle(document.body).color)).toBe('rgb(230, 232, 235)');
   });
 });
 

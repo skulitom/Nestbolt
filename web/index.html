@@ -61,8 +61,9 @@
       .about ul { margin: 0; padding-left: 20px; }
       .about a { color: var(--accent, #2f6db5); }
     </style>
-    <!-- Without JavaScript the app never mounts: drop its skeleton and its wide-window scroll lock so the text below can be read. -->
-    <noscript><style>html, body { height: auto !important; overflow: auto !important; } .boot { display: none !important; }</style></noscript>
+    <!-- Without JavaScript the app never mounts: drop its skeleton and its wide-window scroll lock so the text below can be read,
+         and take the page colour from styles.css, which follows the light or dark scheme like its text colour. -->
+    <noscript><style>html, body { height: auto !important; overflow: auto !important; } body { background: var(--bg, #f6f5f1) !important; } .boot { display: none !important; }</style></noscript>
   </head>
   <body>
     <div id="app"><div class="boot" role="status" aria-label="Loading Nestbolt"><i class="bar"></i><div class="main"><i></i><i></i></div></div></div>
@@ -71,10 +72,10 @@
       <p>Nestbolt arranges parts on fixed sheets so they use less material. Open SVG and DXF drawings or LightBurn
         projects (.lbrn2 and .lbrn; LightBurn project nesting is a preview feature). Set sheet sizes, or an SVG or DXF
         outline for an irregular offcut, then margins, spacing, rotations and mirroring; small parts can go inside the
-        holes of larger ones. An independent validator checks every layout. Download each sheet as SVG and DXF (or all
-        sheets in one ZIP), plus an editable .lbrn2 if you started from a LightBurn project, with reusable offcuts, a
-        job quote and a project ZIP you can open again.</p>
-      <p>The app runs in your browser; your files are never uploaded. The same engine comes as a command-line tool
+        holes of larger ones. An independent validator checks every layout. Download each sheet as SVG and DXF, or all
+        sheets in one ZIP. A LightBurn project (a preview feature) comes back as an editable .lbrn2 for each sheet. You
+        can also download reusable offcuts and a job quote, and save a project ZIP to open again.</p>
+      <p>The browser app runs on your device and never uploads your files. The same engine comes as a command-line tool
         and an MCP server that AI agents can call, for Windows x64, Linux x64 and macOS Apple silicon, with a Windows
         bundle for Claude Desktop. Nestbolt is free and open source under the MIT licence.</p>
       <nav>
@@ -85,7 +86,7 @@
           <li><a href="./free-nesting-software-laser-cutting/">Free nesting software for laser cutting and CNC</a></li>
           <li><a href="./nest-svg-dxf-in-browser/">Nest SVG and DXF in the browser</a></li>
           <li><a href="./compare/">Nesting tools compared</a>: <a href="./deepnest-alternative/">Deepnest and SVGnest</a>,
-            <a href="./compare/lightburn-nesting-without-pro/">LightBurn nesting without Pro</a>,
+            <a href="./compare/lightburn-nesting-without-pro/">LightBurn nesting without Pro (Nestbolt's LightBurn support is a preview)</a>,
             <a href="./compare/nesting-for-ai-agents/">nesting for AI agents</a></li>
           <li><a href="./results/">Benchmark results</a></li>
           <li><a href="https://github.com/skulitom/Nestbolt/blob/main/docs/AGENT_INTERFACE.md">Connect an AI agent</a></li>
