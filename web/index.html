@@ -54,10 +54,43 @@
       @media (max-width: 860px) { .boot .main { grid-template-columns: 1fr; height: auto; } .boot .main i { height: 40vh; } }
       @keyframes boot { from { background-position: 100% 0; } to { background-position: 0 0; } }
       @media (prefers-reduced-motion: reduce) { .boot i { animation: none; } }
+      /* Plain text outside the app's mount element, for readers and crawlers without the app; on wide screens the app fills the window above it. */
+      .about { max-width: 1400px; margin: 0 auto; padding: 24px 16px; }
+      .about h1 { margin: 0 0 8px; font-size: 20px; }
+      .about p { margin: 0 0 8px; max-width: 80ch; }
+      .about ul { margin: 0; padding-left: 20px; }
+      .about a { color: var(--accent, #2f6db5); }
     </style>
   </head>
   <body>
     <div id="app"><div class="boot" role="status" aria-label="Loading Nestbolt"><i class="bar"></i><div class="main"><i></i><i></i></div></div></div>
+    <div class="about">
+      <h1>Nestbolt: free nesting software for laser, CNC and fabric cutting</h1>
+      <p>Nestbolt arranges parts on fixed sheets so they use less material. Open SVG and DXF drawings or LightBurn
+        projects (.lbrn2 and .lbrn; LightBurn project nesting is a preview feature). Set sheet sizes, or an SVG or DXF
+        outline for an irregular offcut, then margins, spacing, rotations and mirroring; small parts can go inside the
+        holes of larger ones. An independent validator checks every layout. Download each sheet as SVG and DXF (or all
+        sheets in one ZIP), plus an editable .lbrn2 if you started from a LightBurn project, with reusable offcuts, a
+        job quote and a project ZIP you can open again.</p>
+      <p>The app runs in your browser; your files are never uploaded. The same engine comes as a command-line tool
+        and an MCP server that AI agents can call, for Windows x64, Linux x64 and macOS Apple silicon, with a Windows
+        bundle for Claude Desktop. Nestbolt is free and open source under the MIT licence.</p>
+      <nav>
+        <ul>
+          <li><a href="https://github.com/skulitom/Nestbolt">Source code on GitHub</a></li>
+          <li><a href="https://github.com/skulitom/Nestbolt/releases">Releases: the command-line tool and the MCP server</a></li>
+          <li><a href="./nesting-examples/">Nesting examples</a></li>
+          <li><a href="./free-nesting-software-laser-cutting/">Free nesting software for laser cutting and CNC</a></li>
+          <li><a href="./nest-svg-dxf-in-browser/">Nest SVG and DXF in the browser</a></li>
+          <li><a href="./compare/">Nesting tools compared</a>: <a href="./deepnest-alternative/">Deepnest and SVGnest</a>,
+            <a href="./compare/lightburn-nesting-without-pro/">LightBurn nesting without Pro</a>,
+            <a href="./compare/nesting-for-ai-agents/">nesting for AI agents</a></li>
+          <li><a href="./results/">Benchmark results</a></li>
+          <li><a href="https://github.com/skulitom/Nestbolt/blob/main/docs/AGENT_INTERFACE.md">Connect an AI agent</a></li>
+          <li><a href="https://github.com/skulitom/Nestbolt/blob/main/docs/PRIVACY.md">Privacy</a></li>
+        </ul>
+      </nav>
+    </div>
     <noscript>Nestbolt needs JavaScript and WebAssembly.</noscript>
     <script type="module" src="./src/main.tsx"></script>
   </body>
