@@ -1,7 +1,7 @@
 # Embedding Nestbolt
 
 Three ways to call Nestbolt from your own program: run the command line, link the Rust crates, or load the WebAssembly
-build. The [Rust example](#link-the-rust-crates) also works with the small v0.3.0 source archive.
+build. The [Rust example](#link-the-rust-crates) also works with the small v0.4.0 source archive.
 
 The original measurements used v0.2.0 (the tag `1c2a354c`, 28 November 2026) on Windows 11 with an AMD Ryzen 9 7950X3D, on
 1 December 2026. [What was not measured](#not-measured) is at the end.
@@ -24,10 +24,10 @@ already in `out`, the run stops with an error and may leave the files it had alr
 
 ### On a server or in a container
 
-Your own web service, or a job in your own container, can run the same command line. For Linux, v0.3.0's
-[release assets](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0) include
-`nestbolt-v0.3.0-x86_64-unknown-linux-gnu.tar.gz`, the Linux x64 tools (a glibc build), and
-`nestbolt-v0.3.0-source.tar.gz`, the 574,098-byte
+Your own web service, or a job in your own container, can run the same command line. For Linux, v0.4.0's
+[release assets](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0) include
+`nestbolt-v0.4.0-x86_64-unknown-linux-gnu.tar.gz`, the Linux x64 tools (a glibc build), and
+`nestbolt-v0.4.0-source.tar.gz`, the 584,394-byte
 [source archive](../CONTRIBUTING.md#use-the-rust-crates-from-a-releases-source-archive), from which
 `cargo build --release -p nestbolt-cli -p nestbolt-mcp` builds them. The release workflow builds both on GitHub's Ubuntu
 runner and checks that the tools start; nothing on this page was measured on Linux or in a container. Give each job its own
@@ -37,9 +37,9 @@ started together on a busy machine may report `"repeatable": false`; `--time-lim
 
 ## Link the Rust crates
 
-To let Cargo download v0.3.0 without the benchmark history, replace the two
+To let Cargo download v0.4.0's code without the benchmark history, replace the two
 `nestbolt-*` lines below with the [pinned Git dependencies](../CONTRIBUTING.md#pin-the-rust-crates-in-cargo).
-For local path dependencies as shown, extract the 574,098-byte
+For local path dependencies as shown, extract the 584,394-byte
 [source archive](../CONTRIBUTING.md#use-the-rust-crates-from-a-releases-source-archive)
 into `nestbolt-src` beside your application, or use a
 [sparse checkout](../CONTRIBUTING.md#use-the-rust-crates-from-a-small-checkout).
@@ -92,7 +92,7 @@ fn main() -> anyhow::Result<()> {
 Run `cargo run --release` from the application directory. A debug build can
 hit the five-second search deadline. On a slower machine, set
 `time_limit: Some(60.0)` in `Options` to give the same work more time.
-The v0.3.0 archive produced the same output on Windows on 12 December 2026.
+The v0.3.0 archive (12 December 2026) and the v0.4.0 archive (17 December 2026, Rust 1.98.1) produced the same output on Windows.
 
 ```text
 valid: true, placed: 12 of 12, repeatable: true

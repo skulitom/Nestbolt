@@ -1,6 +1,6 @@
 # Privacy
 
-Last updated 14 December 2026; changes to this page are in its history on GitHub. It applies to Nestbolt v0.3.0 and to `main`.
+Last updated 17 December 2026; changes to this page are in its history on GitHub. It applies to Nestbolt v0.3.0 and v0.4.0 and to `main`.
 
 Nestbolt is local software: a command-line tool (`nestbolt`), an MCP server for AI agents (`nestbolt-mcp`) and a browser app. It has no accounts, telemetry, analytics or update check, and it sends nothing to its maintainers. This page covers the files it reads and writes, what it keeps between runs, how to delete that, and what it sends over the network or shares.
 

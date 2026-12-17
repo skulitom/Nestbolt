@@ -47,8 +47,11 @@ fetched just that commit and stored a 656,109-byte Git pack for Nestbolt.
 Cargo downloads other dependencies, including Sparrow for search, separately.
 Commit your application's `Cargo.lock` and use `cargo build --locked` to repeat the build.
 
-For the changes through [`f0a32baf`](https://github.com/skulitom/Nestbolt/commit/f0a32baf095c7545b4cddae80f13c7b856ddd27c),
-set both revisions to [`51bbba066b6654482b4e7fb21e4ea649c8b48c47`](https://github.com/skulitom/Nestbolt/commit/51bbba066b6654482b4e7fb21e4ea649c8b48c47).
+For v0.4.0's code, set both revisions to [`51bbba066b6654482b4e7fb21e4ea649c8b48c47`](https://github.com/skulitom/Nestbolt/commit/51bbba066b6654482b4e7fb21e4ea649c8b48c47).
+That snapshot of [`f0a32baf`](https://github.com/skulitom/Nestbolt/commit/f0a32baf095c7545b4cddae80f13c7b856ddd27c)
+has the same 218 files as the v0.4.0 source archive, with the same crates and
+examples. Only the version number in `Cargo.toml` and `Cargo.lock` (0.3.0 in the
+snapshot) and the wording of `README.md` and `llms.txt` differ (compared on 17 December 2026).
 Using the release tag or a commit from `main` directly in Cargo still pulls in
 the multi-gigabyte benchmark history. For other revisions, use a
 [sparse checkout](#use-the-rust-crates-from-a-small-checkout).
@@ -60,23 +63,23 @@ only parent. Merging `main` into that branch would bring back the full history.
 
 ## Use the Rust crates from a release's source archive
 
-Download [nestbolt-v0.3.0-source.tar.gz](https://github.com/skulitom/Nestbolt/releases/download/v0.3.0/nestbolt-v0.3.0-source.tar.gz)
-(574,098 bytes) to the directory containing your application folder. This
+Download [nestbolt-v0.4.0-source.tar.gz](https://github.com/skulitom/Nestbolt/releases/download/v0.4.0/nestbolt-v0.4.0-source.tar.gz)
+(584,394 bytes) to the directory containing your application folder. This
 archive includes the Cargo workspace, lockfile, crates, examples and test
 datasets. It leaves out the benchmark evidence and Git history. Like the
 other assets, it has a build provenance attestation. GitHub's own tag archives
 also omit `benchmarks/` except for `benchmarks/datasets/B` from v0.3.0 onwards.
 
-Check the SHA-256 against [SHA256SUMS](https://github.com/skulitom/Nestbolt/releases/download/v0.3.0/SHA256SUMS)
-before extracting. The v0.3.0 source archive's digest is
-`181a86236602e7594978ec9d9fa5c977fa8e4fb575f2eb5c1e9f87d57fcce7ad`.
-Use `Get-FileHash nestbolt-v0.3.0-source.tar.gz` in PowerShell or
-`sha256sum nestbolt-v0.3.0-source.tar.gz` on Linux. Extract into a new folder
+Check the SHA-256 against [SHA256SUMS](https://github.com/skulitom/Nestbolt/releases/download/v0.4.0/SHA256SUMS)
+before extracting. The v0.4.0 source archive's digest is
+`3182f9a6aaf0e547d3943162525db76303602022c5f2d299c230def4b92793b6`.
+Use `Get-FileHash nestbolt-v0.4.0-source.tar.gz` in PowerShell or
+`sha256sum nestbolt-v0.4.0-source.tar.gz` on Linux. Extract into a new folder
 beside your application.
 
 ```sh
 mkdir nestbolt-src
-tar -xzf nestbolt-v0.3.0-source.tar.gz --strip-components=1 -C nestbolt-src
+tar -xzf nestbolt-v0.4.0-source.tar.gz --strip-components=1 -C nestbolt-src
 ```
 
 Keep the workspace manifest in place. Add the crates you use to your
@@ -103,17 +106,17 @@ beside your application and check out the crates directory. Git's blob filter
 and sparse checkout let the benchmark archives stay on the server.
 
 ```sh
-git clone --filter=blob:none --sparse --depth 1 --branch v0.3.0 https://github.com/skulitom/Nestbolt.git nestbolt-src
+git clone --filter=blob:none --sparse --depth 1 --branch v0.4.0 https://github.com/skulitom/Nestbolt.git nestbolt-src
 git -C nestbolt-src sparse-checkout set crates
 git -C nestbolt-src rev-parse HEAD
 ```
 
 For this release, verify that the last command prints
-`d0220a474004586d8bb7a9daef9a7f23db79c74c`. Record the revision in your
+`f1400a6e24f6b519118b081aef54341a86cf35ca`. Record the revision in your
 build setup so teammates and CI use the same source. Use the same path
 dependencies as for the [release archive](#use-the-rust-crates-from-a-releases-source-archive).
-On Windows this checkout used 1,595 KiB of Git packs and 4.68 MiB of
-working files before compiling (2026-12-12). Rust dependencies
+On Windows this checkout used 1,608 KiB of Git packs and 4.72 MiB of
+working files before compiling (2026-12-17). Rust dependencies
 and build outputs take additional space. A new development revision can be
 pinned by fetching its full commit and then checking it out in the same clone.
 
