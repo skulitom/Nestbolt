@@ -1,4 +1,6 @@
 //! Experimental one-design, one-sheet fill, gated by NESTBOLT_FILL_COUNT.
+//! Only a stock of exactly one sheet takes it: with more sheets allowed the
+//! ordinary fill spreads copies over them, which a one-sheet count cannot.
 //! All phases share the caller's clock. Counts are only accepted after the
 //! original fill job's independent check; failed trials preserve the incumbent.
 use super::*;
@@ -8,7 +10,7 @@ pub(super) fn eligible(job: &Job) -> bool {
     job.mode == Mode::FillArea
         && job.parts.len() == 1
         && job.stocks.len() == 1
-        && job.stocks[0].count != Some(0)
+        && job.stocks[0].count == Some(1)
         && job.stocks[0].outline.is_empty()
         && (job.stocks[0].defects.is_empty() || job.edge_clearance <= job.clearance)
 }
@@ -19,8 +21,9 @@ fn count_bound(job: &Job) -> Result<u32> {
             .area();
     let usable = usable_stock(&job.stocks[0], job.units)?.map_or(0.0, |s| s.area());
     // Net area is a necessary condition only. Ignoring spacing makes the bound
-    // loose, never a claim that this many copies can actually be placed.
-    Ok(((usable / area).floor() as u32).min(job.parts[0].quantity))
+    // loose, never a claim that this many copies can actually be placed. The
+    // tolerance keeps an exact tiling's count from rounding down by one.
+    Ok(((usable / area * (1.0 + 1e-9)).floor() as u32).min(job.parts[0].quantity))
 }
 
 /// The ordinary construction portfolio with an absolute, shared deadline,
@@ -103,44 +106,35 @@ pub(super) fn optimize(
         Timing::Wall => (budget - 0.25).max(0.0),
         Timing::Work => budget,
     };
-    let mut single = job.clone();
-    single.stocks[0].count = Some(1);
-    let bound = count_bound(&single)?;
-    let empty = Layout {
-        version: 1,
-        units: job.units,
-        sheets: vec![],
-        placements: vec![],
-    };
-    // The first tenth of what is left, not of the whole budget: a part-in-hole
-    // pre-pass may already have spent some of it. If that is too short for a
-    // first fill, construction keeps the rest, as the ordinary fill does.
+    let bound = count_bound(job)?;
+    // The ordinary fill's own warm start, so the first fill is never worse
+    // placed or less sure than without the switch: pass 0 is never stopped
+    // for the work budget (only the real limit stops it), and in wall time
+    // not before a first complete layout except at the deadline. Later passes
+    // stop after a tenth of what is left, which the count search then uses.
     let now = clock.now();
-    let mut initial = construct(
-        &single,
+    let warm = warm_start(
+        job,
         options.seed,
         clock,
         now + (finish - now).max(0.0) * 0.1,
+        finish,
+        options.seconds,
         material,
+        Fit::Scan,
     )?;
-    if initial.is_none() && clock.now() < finish {
-        initial = construct(&single, options.seed, clock, finish, material)?;
-    }
-    let (layout, validation) = match initial {
-        Some(initial) => initial,
-        None => {
-            let report = validate(job, &empty)?;
-            clock.validated(job, &empty);
-            ensure!(report.valid, "invalid fill job: {:?}", report.violations);
-            (empty, report)
-        }
-    };
-    let warm_start = validation.metrics.clone().expect("checked fill");
+    ensure!(
+        warm.best.complete && warm.validation.valid,
+        "could not place every part in {} s: allow more time, more sheets or fewer parts",
+        options.seconds
+    );
+    let (layout, validation) = (warm.best.layout, warm.validation);
+    let warm_metrics = validation.metrics.clone().expect("checked fill");
     let mut result = SheetResult {
         algorithm: "nestbolt-fill-count-v1",
         seed: options.seed,
         seconds: options.seconds,
-        warm_start,
+        warm_start: warm_metrics,
         unsupported: None,
         riders: 0,
         layout,
@@ -159,71 +153,93 @@ pub(super) fn optimize(
         && clock.now() < finish
     {
         let q = result.layout.placements.len() as u32 + 1;
-        let mut sub = single.clone();
+        let mut sub = job.clone();
         sub.mode = Mode::All;
         sub.parts[0].quantity = q;
         sub.stocks[0].count = None;
-        let model = Model::new(&sub)?;
-        let mut accepted = false;
-        for retry in 0..2 {
-            let now = clock.now();
-            if now >= finish {
+        // A shape the separation model cannot take keeps the construction and
+        // says why, as the ordinary route does, rather than failing the nest.
+        let model = match Model::new(&sub) {
+            Ok(model) => model,
+            Err(reason) => {
+                result.unsupported = Some(reason.to_string());
                 break;
             }
-            let until = now + (finish - now) * if retry == 0 { 0.25 } else { 0.5 };
-            let seed = options.seed.wrapping_add(retry);
-            let start = if retry == 0 {
-                let layout = next_start(&result.layout);
-                let report = validate(&sub, &layout)?;
-                clock.validated(&sub, &layout);
-                Some((layout, report))
-            } else {
-                construct(&sub, seed, clock, now + (until - now) * 0.1, None)?
-            };
-            let Some((layout, report)) = start else {
-                continue;
-            };
-            ensure!(report.valid, "invalid count-search warm start");
-            let sheets = model.sheets_of(&layout)?;
-            let mut search = Search {
-                model: &model,
-                rng: Xoshiro256PlusPlus::seed_from_u64(seed),
-                clock: clock.clone(),
-                best: (layout, report, clock.now()),
-                history: vec![],
-                stats: Stats::default(),
-                progress: |_: &Progress, _: &dyn Fn() -> Option<Layout>| {},
-                check_cost: 0.0,
-                check_every: (until - now) * 0.1,
-            };
-            if search.metrics().sheets_used > 1 && clock.now() < until {
-                search.window_search(sheets, until, options.compress_fraction, options.window)?;
+        };
+        // One count: the incumbent plus a copy, then one fresh try. An error in
+        // a trial keeps the checked incumbent, as a failed count does.
+        let trial = (|| -> Result<bool> {
+            for retry in 0..2 {
+                let now = clock.now();
+                if now >= finish {
+                    break;
+                }
+                let until = now + (finish - now) * if retry == 0 { 0.25 } else { 0.5 };
+                let seed = options.seed.wrapping_add(retry);
+                let start = if retry == 0 {
+                    let layout = next_start(&result.layout);
+                    let report = validate(&sub, &layout)?;
+                    clock.validated(&sub, &layout);
+                    Some((layout, report))
+                } else {
+                    construct(&sub, seed, clock, now + (until - now) * 0.1, None)?
+                };
+                let Some((layout, report)) = start else {
+                    continue;
+                };
+                ensure!(report.valid, "invalid count-search warm start");
+                let sheets = model.sheets_of(&layout)?;
+                let mut search = Search {
+                    model: &model,
+                    rng: Xoshiro256PlusPlus::seed_from_u64(seed),
+                    clock: clock.clone(),
+                    best: (layout, report, clock.now()),
+                    history: vec![],
+                    stats: Stats::default(),
+                    progress: |_: &Progress, _: &dyn Fn() -> Option<Layout>| {},
+                    check_cost: 0.0,
+                    check_every: (until - now) * 0.1,
+                };
+                if search.metrics().sheets_used > 1 && clock.now() < until {
+                    search.window_search(
+                        sheets,
+                        until,
+                        options.compress_fraction,
+                        options.window,
+                    )?;
+                }
+                result.stats.direct_insertions += search.stats.direct_insertions;
+                result.stats.separated_insertions += search.stats.separated_insertions;
+                result.stats.failed_insertions += search.stats.failed_insertions;
+                result.stats.ejections += search.stats.ejections;
+                result.stats.ejection_moves += search.stats.ejection_moves;
+                result.stats.eliminated_sheets += search.stats.eliminated_sheets;
+                result.stats.compressions += search.stats.compressions;
+                result.stats.rejected_layouts += search.stats.rejected_layouts;
+                if search.metrics().sheets_used != 1 || search.best.0.placements.len() != q as usize
+                {
+                    continue;
+                }
+                let validation = validate(job, &search.best.0)?;
+                clock.validated(job, &search.best.0);
+                if validation.valid {
+                    result.layout = search.best.0;
+                    result.validation = validation;
+                    result.accepted_at_seconds = clock.now();
+                    publish(&mut result, "fill-count", clock, &mut progress);
+                    return Ok(true);
+                }
+                result.stats.rejected_layouts += 1;
             }
-            result.stats.direct_insertions += search.stats.direct_insertions;
-            result.stats.separated_insertions += search.stats.separated_insertions;
-            result.stats.failed_insertions += search.stats.failed_insertions;
-            result.stats.ejections += search.stats.ejections;
-            result.stats.ejection_moves += search.stats.ejection_moves;
-            result.stats.eliminated_sheets += search.stats.eliminated_sheets;
-            result.stats.compressions += search.stats.compressions;
-            result.stats.rejected_layouts += search.stats.rejected_layouts;
-            if search.metrics().sheets_used != 1 || search.best.0.placements.len() != q as usize {
-                continue;
-            }
-            let validation = validate(job, &search.best.0)?;
-            clock.validated(job, &search.best.0);
-            if validation.valid {
-                result.layout = search.best.0;
-                result.validation = validation;
-                result.accepted_at_seconds = clock.now();
-                publish(&mut result, "fill-count", clock, &mut progress);
-                accepted = true;
+            Ok(false)
+        })();
+        match trial {
+            Ok(true) => {}
+            Ok(false) => break,
+            Err(error) => {
+                result.unsupported = Some(format!("the count search stopped: {error:#}"));
                 break;
             }
-            result.stats.rejected_layouts += 1;
-        }
-        if !accepted {
-            break;
         }
     }
     // Even the construction fallback is checked against the original cap and
@@ -322,15 +338,21 @@ mod tests {
     }
 
     #[test]
-    fn cap_and_unlimited_stock_still_mean_one_sheet() {
+    fn only_a_one_sheet_stock_takes_the_count_search() {
         let mut job = job();
         job.parts[0].quantity = 2;
-        for count in [Some(1), None, Some(3)] {
+        let result = run(&job, true);
+        assert_eq!(result.layout.placements.len(), 2);
+        assert_eq!(result.validation.metrics.unwrap().sheets_used, 1);
+        assert!(result.validation.valid);
+        // With more sheets allowed, the ordinary fill spreads 20 copies over
+        // two sheets; a one-sheet count would stop near 14.
+        job.parts[0].quantity = 20;
+        for count in [None, Some(3)] {
             job.stocks[0].count = count;
-            let result = run(&job, true);
-            assert_eq!(result.layout.placements.len(), 2);
-            assert_eq!(result.validation.metrics.unwrap().sheets_used, 1);
-            assert!(result.validation.valid);
+            assert!(!eligible(&job));
+            unchanged(&job);
+            assert_eq!(run(&job, true).layout.placements.len(), 20);
         }
     }
 
@@ -423,21 +445,33 @@ mod tests {
         clock.charge(Work::ConstructorCheck, CHECKS_PER_SECOND);
         assert!(construct(&job, 0, &clock, 0.5, None).unwrap().is_none());
         assert_eq!(clock.work(), 1.0);
-        let result = optimize(&job, Options::default(), &clock, 0.5, None, |_, _| {}).unwrap();
-        assert!(result.validation.valid);
-        assert!(result.layout.placements.is_empty());
-        assert_eq!(clock.work(), 1.0);
     }
 
     #[test]
-    fn time_spent_before_the_fill_still_leaves_construction_its_share() {
-        // A part-in-hole pre-pass can spend part of the budget before the fill
-        // starts; the first construction's share is measured from then.
+    fn a_work_budget_too_short_for_the_first_fill_still_gets_it() {
+        // The ordinary fill never stops its first construction pass for the
+        // work budget, only for the real limit; neither may the count search.
         let job = job();
-        let clock = Clock::new(Timing::Work, 60.0);
-        clock.charge(Work::ConstructorCheck, 2.0 * CHECKS_PER_SECOND);
-        let result = optimize(&job, Options::default(), &clock, 4.0, None, |_, _| {}).unwrap();
-        assert!(result.validation.valid);
-        assert!(!result.layout.placements.is_empty());
+        let tiny = |enabled| {
+            optimize_with_areas_switched(
+                &job,
+                Options {
+                    seconds: 0.001,
+                    timing: Timing::Work,
+                    time_limit: Some(60.0),
+                    ..Default::default()
+                },
+                true,
+                None,
+                None,
+                enabled,
+                |_, _| {},
+            )
+            .unwrap()
+        };
+        let (off, on) = (tiny(false), tiny(true));
+        assert!(!off.layout.placements.is_empty());
+        assert!(on.layout.placements.len() >= off.layout.placements.len());
+        assert!(on.validation.valid);
     }
 }
