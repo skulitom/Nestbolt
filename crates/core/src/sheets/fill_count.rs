@@ -106,12 +106,13 @@ pub(super) fn optimize(
         Timing::Wall => (budget - 0.25).max(0.0),
         Timing::Work => budget,
     };
-    let bound = count_bound(job)?;
-    // The ordinary fill's own warm start, so the first fill is never worse
-    // placed or less sure than without the switch: pass 0 is never stopped
-    // for the work budget (only the real limit stops it), and in wall time
-    // not before a first complete layout except at the deadline. Later passes
-    // stop after a tenth of what is left, which the count search then uses.
+    // The ordinary fill's own warm start: pass 0 is stopped as it would be
+    // without the switch (in work time only by the real limit; in wall time
+    // not before a first complete layout except at the deadline), and errors
+    // read the same. Later passes stop after a tenth of what is left, which
+    // the count search then uses, so the first fill can hold fewer copies than
+    // the ordinary fill's full portfolio would; the climb is meant to win that
+    // back, and the benchmark in the pull request checks it.
     let now = clock.now();
     let warm = warm_start(
         job,
@@ -129,6 +130,7 @@ pub(super) fn optimize(
         options.seconds
     );
     let (layout, validation) = (warm.best.layout, warm.validation);
+    let bound = count_bound(job)?;
     let warm_metrics = validation.metrics.clone().expect("checked fill");
     let mut result = SheetResult {
         algorithm: "nestbolt-fill-count-v1",
