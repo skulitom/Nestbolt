@@ -37,8 +37,7 @@ export function isSvgDocument(text: string): boolean {
   return /<\/(?:[A-Za-z_][\w.-]*:)?svg\s*>$/.test(end) || /^<[^>]*\/>$/.test(end);
 }
 
-/** The browser's own XML parser: a pasted document that is not well-formed would fail to import, and a failed import
- * drops the parts of the previous paste (they share the name pasted.svg). */
+/** The browser's own XML parser: a pasted document that is not well-formed would only fail to import. */
 function wellFormed(text: string) {
   if (typeof DOMParser === 'undefined') return true;
   const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
@@ -47,12 +46,16 @@ function wellFormed(text: string) {
     && doc.getElementsByTagNameNS('http://www.w3.org/1999/xhtml', 'parsererror').length === 0;
 }
 
+// Each pasted text gets a name of its own (pasted-1.svg, pasted-2.svg, ...): importing a name again replaces that
+// name's parts, and a failed import removes them, so a shared name would let one paste undo another.
+let pastes = 0;
+
 export function pastedDrawings(data: DataTransfer): File[] {
   const files = Array.from(data.files).filter(file => /\.(svg|dxf)$/i.test(file.name));
   if (files.length) return files;
   for (const type of ['image/svg+xml', 'text/plain']) {
     const text = data.getData(type).trim();
-    if (isSvgDocument(text) && wellFormed(text)) return [new File([text], 'pasted.svg', { type: 'image/svg+xml' })];
+    if (isSvgDocument(text) && wellFormed(text)) return [new File([text], `pasted-${++pastes}.svg`, { type: 'image/svg+xml' })];
   }
   return [];
 }

@@ -98,7 +98,7 @@ function paste(page: Page, ...items: { text: string; file?: string }[]) {
   }), items);
 }
 
-test('paste respects focus and busy imports, keeps file names and names raw SVG pasted.svg', async ({ page, browserName }) => {
+test('paste respects focus and busy imports, keeps file names and gives each raw SVG paste its own name', async ({ page, browserName }) => {
   // Firefox hands listeners an empty copy of a script-made paste event's clipboardData (probed 2026-12-18), so only a
   // real clipboard paste reaches the importer there; Chromium passes the event's data through.
   test.skip(browserName === 'firefox', 'Firefox empties the clipboardData of a script-made paste event');
@@ -119,7 +119,14 @@ test('paste respects focus and busy imports, keeps file names and names raw SVG 
   // Not well-formed: refused before the import, so the previous paste's parts stay.
   expect(await paste(page, { text: '<svg><svg></svg>' })).toEqual([false]);
   await expect(parts(page)).toHaveCount(8);
-  await expect(page.getByLabel('Quantity of pasted-1')).toBeAttached();
+  await expect(page.getByLabel('Quantity of pasted-1-1')).toBeAttached();
+  // A second drawing that fails to import (one open path) leaves the first paste's parts alone.
+  const openPath = '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10">'
+    + '<path d="M0 0 L5 5" fill="none" stroke="#000"/></svg>';
+  expect(await paste(page, { text: openPath })).toEqual([true]);
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(parts(page)).toHaveCount(8);
+  await expect(page.getByLabel('Quantity of pasted-1-1')).toBeAttached();
 
   const dxf = readFileSync(new URL('../../examples/fidelity/plate-in.dxf', import.meta.url), 'utf8');
   expect(await paste(page, { text: dxf, file: 'plate.DXF' })).toEqual([true]);
