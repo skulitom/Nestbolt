@@ -79,10 +79,6 @@ export async function exportSheet(library: Library, request: NestRequest, layout
     layout: JSON.stringify(layout), sheet, format, outline });
 }
 
-export async function estimate(library: Library, request: NestRequest): Promise<{ sheets_lower_bound: number }> {
-  return JSON.parse(await tool().call('estimate', { library: JSON.stringify(library), request: JSON.stringify(request) }));
-}
-
 export async function extractOffcuts(library: Library, request: NestRequest, layout: unknown,
   sheet = '', options: OffcutOptions = {}): Promise<OffcutReport> {
   return JSON.parse(await tool().call('extract_offcuts', {
