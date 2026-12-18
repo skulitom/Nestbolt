@@ -58,6 +58,9 @@ competing tools.
 - **LightBurn users without Pro:** [True Nest, Quick Nest and Nestbolt compared](https://skulitom.github.io/Nestbolt/compare/lightburn-nesting-without-pro/),
   with a measured run of the v0.2.0-alpha.1 preview nesting a layered `.lbrn2`
   project onto a full sheet and two offcuts.
+- **Inside LightBurn or MillMage:** [use Nestbolt as a Web Tool](https://skulitom.github.io/Nestbolt/lightburn-web-tool/):
+  send a design, nest it, and bring the sheet back as SVG (LightBurn 2.3 beta; not
+  tried inside LightBurn yet).
 - **Remnants** from SVG, DXF or LightBurn (LightBurn support is a preview):
   [nest parts onto a remnant or irregular offcut](https://skulitom.github.io/Nestbolt/nesting-examples/nest-parts-onto-scrap-offcut/),
   measured on 2026-11-13, with what LightBurn 2.2, its 2.3 beta and

@@ -7,6 +7,7 @@ import { PALETTE, PartThumb, SheetPreview, sheetUsage } from './preview';
 import type { SheetEdit } from './preview';
 import { betterResult } from './scoring';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, saveProject, saveSheetPresets, saveShopPricing } from './storage';
+import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
 import { workersFor } from './worker-policy';
 import type { Example, ImportSelection, Layout, Library, LibraryPart, Mode, NestRequest, NestResult, OffcutMode, Placement, Pricing, Project, QuoteResult, RequestPart, RequestSheet, Rotations, SheetOutline, SheetPreset, Transform } from './types';
 import { unzip } from './zip';
@@ -34,7 +35,7 @@ const PRESETS: SheetPreset[] = [
 const blankSheet = (w = 600, h = 400, m = 5): RequestSheet => ({
   width_mm: w, height_mm: h, count: null, margins_mm: { left: m, right: m, bottom: m, top: m }, defects_mm: [] });
 
-const emptyRequest = (): NestRequest => ({ parts: [], sheets: [blankSheet()], spacing_mm: 1, edge_spacing_mm: 1, mode: 'all' });
+const emptyRequest = (sheet = blankSheet()): NestRequest => ({ parts: [], sheets: [sheet], spacing_mm: 1, edge_spacing_mm: 1, mode: 'all' });
 
 function download(name: string, data: string | Uint8Array | Blob, type: string) {
   const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data as BlobPart], { type }));
@@ -52,6 +53,7 @@ const searchNote = (reason: string) => `The fixed-sheet search did not apply (${
 
 const num = (e: Event) => Number((e.target as HTMLInputElement).value);
 const cores = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2) - 1));
+const host = webToolHost(navigator.userAgent);
 
 /** Until the first layout arrives: the sheet's own shape, shimmering, and what is happening. */
 function Pending(props: { sheet: RequestSheet; label: string }) {
@@ -70,14 +72,26 @@ function Pending(props: { sheet: RequestSheet; label: string }) {
 export function App() {
   const [name, setName] = useState('Untitled project');
   const [library, setLibrary] = useState<Library | null>(null);
-  const [request, setRequest] = useState<NestRequest>(emptyRequest);
+  const [request, setRequest] = useState<NestRequest>(() => {
+    const bed = parseBedSize(location.search);
+    return emptyRequest(blankSheet(bed?.width_mm, bed?.height_mm));
+  });
   const [result, setResult] = useState<NestResult | null>(null);
   const [seconds, setSeconds] = useState(30);
   const [runSeconds, setRunSeconds] = useState(30);
   const [workers, setWorkers] = useState(Math.min(4, cores));
   const [seed, setSeed] = useState(0);
   const [repeatable, setRepeatable] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, showBusy] = useState<string | null>(null);
+  // A paste can arrive in the same event turn as a file hand-over, before the busy UI renders.
+  const busyNow = useRef(false);
+  // Nests still running: an import dropped in during a nest clears busyNow when it ends, and can let a second
+  // nest start before the first one's finally.
+  const nestingNow = useRef(0);
+  function setBusy(activity: string | null) {
+    busyNow.current = activity !== null;
+    showBusy(activity);
+  }
   const [error, setError] = useState<string | null>(null);
   const [lightburnOutline, setLightburnOutline] = useState(true);
   const [closeGaps, setCloseGaps] = useState(false);
@@ -196,7 +210,7 @@ export function App() {
     update({ parts: request.parts.filter((p) => ids.has(p.id)) });
   }
 
-  async function onFiles(list: FileList | null) {
+  async function onFiles(list: FileList | File[] | null) {
     if (!list?.length) return;
     setError(null); setBusy('Importing…');
     setAside(); setLastFiles([]); setImportChoices({}); setImportInventory([]);
@@ -210,6 +224,27 @@ export function App() {
       setError(`${String(e)}. No parts from this import were kept.`); setBusy(null);
     }
   }
+
+  // The document listener stays mounted while the importer and its project state change.
+  const pasteImport = useRef(onFiles);
+  pasteImport.current = onFiles;
+  // SVG/DXF parts cannot join an open LightBurn project; say so before the import clears the layout.
+  const lightburnOpen = useRef(false);
+  lightburnOpen.current = !!library?.lightburn;
+  useEffect(() => {
+    function paste(event: ClipboardEvent) {
+      const target = event.target instanceof Element ? event.target : document.activeElement;
+      if (busyNow.current || nestingNow.current > 0 || !event.clipboardData || target?.closest('input, textarea')
+        || (target instanceof HTMLElement && target.isContentEditable)) return;
+      const files = pastedDrawings(event.clipboardData);
+      if (!files.length) return;
+      event.preventDefault();
+      if (lightburnOpen.current) { setError('Choose New before importing SVG/DXF parts into a separate project.'); return; }
+      void pasteImport.current(files);
+    }
+    document.addEventListener('paste', paste);
+    return () => document.removeEventListener('paste', paste);
+  }, []);
 
   async function importDrawings(files: { name: string; text: string }[], choices = importChoices) {
     setError(null);
@@ -287,7 +322,7 @@ export function App() {
     setEditNote(null);
     setResult(null); setSelected(null); setUndo([]); setDraft(null);
     setKept(asked.keep ?? null);
-    setBusy('Nesting…');
+    setBusy('Nesting…'); nestingNow.current += 1;
     const started = performance.now();
     let best: number | null = null;
     // The best layout any worker has shown so far, drawn at most four times a second.
@@ -325,6 +360,7 @@ export function App() {
     } finally {
       clearInterval(tick);
       portfolio.current = null;
+      nestingNow.current -= 1;
       setBusy(null);
       setLive(null);
       setProgress({ elapsed: 0, best: null });
@@ -340,17 +376,17 @@ export function App() {
     const sheet = blankSheet(w, h);
     sheet.margins_mm = { left: example.margin, right: example.margin, bottom: example.margin, top: example.margin };
     // The example's sheet first, so the loading skeleton already has its shape.
-    setRequest({ ...emptyRequest(), sheets: [sheet] });
+    setRequest(emptyRequest(sheet));
     setBusy('Importing…');
     try {
       const text = await (await fetch(`./examples/${example.file}`)).text();
       const lib = await importFiles([{ name: example.file, text }]);
       const element = (p: LibraryPart) => p.source.split('#')[1]?.split(':')[0] ?? '';
       const req: NestRequest = {
-        ...emptyRequest(),
+        ...emptyRequest(sheet),
         parts: lib.parts.map((p) => ({ id: p.id, quantity: example.quantities[element(p)] ?? example.default_quantity ?? 1,
           rotations: example.overrides?.[element(p)] ?? example.rotations, allow_mirror: false, priority: 1 })),
-        sheets: [sheet], spacing_mm: example.spacing, edge_spacing_mm: example.edge,
+        spacing_mm: example.spacing, edge_spacing_mm: example.edge,
       };
       setName(`Example: ${example.title}`);
       setLibrary(lib);
@@ -551,6 +587,8 @@ export function App() {
         <aside>
           <section aria-labelledby="parts-title">
             <h2 id="parts-title">Parts</h2>
+            {host && !library?.lightburn ? <p class="hint">In {host.product}, use <strong>Send Design to Web Tool</strong> to put your selection in Parts.
+              After nesting, use the sheet’s <strong>SVG</strong> button to return it to your open project (enable <strong>Keep the file's coordinates</strong> to keep the sheet positions).</p> : null}
             <label class="drop"
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => { e.preventDefault(); onFiles(e.dataTransfer?.files ?? null); }}>
