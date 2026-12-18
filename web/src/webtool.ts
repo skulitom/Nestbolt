@@ -21,14 +21,15 @@ const doctype = /^<!DOCTYPE\s+(?:"[^"]*"|'[^']*'|[^["'>])*(?:\[[\s\S]*?\]\s*)?>/
 
 export function isSvgDocument(text: string): boolean {
   let start = text.trimStart();
-  // A whole document ends with a tag: text such as "<svg width is…" is prose, not a drawing.
-  if (!start.trimEnd().endsWith('>')) return false;
   while (!/^<(?:[A-Za-z_][\w.-]*:)?svg(?=[\s/>])/.test(start)) {
     const prefix = processingInstruction.exec(start) ?? comment.exec(start) ?? doctype.exec(start);
     if (!prefix) return false;
     start = start.slice(prefix[0].length).trimStart();
   }
-  return true;
+  // A whole document: the root closes at the end. "<svg width=…>" alone, or prose after "<svg", is not a drawing,
+  // and importing it would fail and drop the parts of the previous paste.
+  const end = start.trimEnd();
+  return /<\/(?:[A-Za-z_][\w.-]*:)?svg\s*>$/.test(end) || /^<[^>]*\/>$/.test(end);
 }
 
 export function pastedDrawings(data: DataTransfer): File[] {

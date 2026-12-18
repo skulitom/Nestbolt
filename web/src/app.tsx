@@ -85,8 +85,9 @@ export function App() {
   const [busy, showBusy] = useState<string | null>(null);
   // A paste can arrive in the same event turn as a file hand-over, before the busy UI renders.
   const busyNow = useRef(false);
-  // An import dropped in during a nest clears busyNow when it ends; the nest still owns the layout.
-  const nestingNow = useRef(false);
+  // Nests still running: an import dropped in during a nest clears busyNow when it ends, and can let a second
+  // nest start before the first one's finally.
+  const nestingNow = useRef(0);
   function setBusy(activity: string | null) {
     busyNow.current = activity !== null;
     showBusy(activity);
@@ -227,14 +228,18 @@ export function App() {
   // The document listener stays mounted while the importer and its project state change.
   const pasteImport = useRef(onFiles);
   pasteImport.current = onFiles;
+  // SVG/DXF parts cannot join an open LightBurn project; say so before the import clears the layout.
+  const lightburnOpen = useRef(false);
+  lightburnOpen.current = !!library?.lightburn;
   useEffect(() => {
     function paste(event: ClipboardEvent) {
       const target = event.target instanceof Element ? event.target : document.activeElement;
-      if (busyNow.current || nestingNow.current || !event.clipboardData || target?.closest('input, textarea')
+      if (busyNow.current || nestingNow.current > 0 || !event.clipboardData || target?.closest('input, textarea')
         || (target instanceof HTMLElement && target.isContentEditable)) return;
       const files = pastedDrawings(event.clipboardData);
       if (!files.length) return;
       event.preventDefault();
+      if (lightburnOpen.current) { setError('Choose New before importing SVG/DXF parts into a separate project.'); return; }
       void pasteImport.current(files);
     }
     document.addEventListener('paste', paste);
@@ -317,7 +322,7 @@ export function App() {
     setEditNote(null);
     setResult(null); setSelected(null); setUndo([]); setDraft(null);
     setKept(asked.keep ?? null);
-    setBusy('Nesting…'); nestingNow.current = true;
+    setBusy('Nesting…'); nestingNow.current += 1;
     const started = performance.now();
     let best: number | null = null;
     // The best layout any worker has shown so far, drawn at most four times a second.
@@ -355,7 +360,7 @@ export function App() {
     } finally {
       clearInterval(tick);
       portfolio.current = null;
-      nestingNow.current = false;
+      nestingNow.current -= 1;
       setBusy(null);
       setLive(null);
       setProgress({ elapsed: 0, best: null });
@@ -582,7 +587,7 @@ export function App() {
         <aside>
           <section aria-labelledby="parts-title">
             <h2 id="parts-title">Parts</h2>
-            {host ? <p class="hint">In {host.product}, use <strong>Send Design to Web Tool</strong> to put your selection in Parts.
+            {host && !library?.lightburn ? <p class="hint">In {host.product}, use <strong>Send Design to Web Tool</strong> to put your selection in Parts.
               After nesting, use the sheet’s <strong>SVG</strong> button to return it to your open project (enable <strong>Keep the file's coordinates</strong> to keep the sheet positions).</p> : null}
             <label class="drop"
               onDragOver={(e) => e.preventDefault()}
