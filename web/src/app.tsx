@@ -312,8 +312,6 @@ export function App() {
   }
 
   async function run(lib: Library | null = library, req: NestRequest = request, budget = seconds, fresh = false) {
-    // An import dropped in during a nest re-enables Nest when it ends; one search at a time.
-    if (nestingNow.current > 0) return;
     if (!lib) return;
     // Locked parts stay where they are; the search places the other copies around them.
     const before = fresh ? null : result;

@@ -42,7 +42,9 @@ export function isSvgDocument(text: string): boolean {
 function wellFormed(text: string) {
   if (typeof DOMParser === 'undefined') return true;
   const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
-  return doc.documentElement.localName === 'svg' && doc.getElementsByTagName('parsererror').length === 0;
+  // Firefox makes the error the document element; Chromium puts an XHTML parsererror inside the root.
+  return doc.documentElement.localName === 'svg'
+    && doc.getElementsByTagNameNS('http://www.w3.org/1999/xhtml', 'parsererror').length === 0;
 }
 
 export function pastedDrawings(data: DataTransfer): File[] {
