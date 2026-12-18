@@ -85,6 +85,8 @@ export function App() {
   const [busy, showBusy] = useState<string | null>(null);
   // A paste can arrive in the same event turn as a file hand-over, before the busy UI renders.
   const busyNow = useRef(false);
+  // An import dropped in during a nest clears busyNow when it ends; the nest still owns the layout.
+  const nestingNow = useRef(false);
   function setBusy(activity: string | null) {
     busyNow.current = activity !== null;
     showBusy(activity);
@@ -228,7 +230,7 @@ export function App() {
   useEffect(() => {
     function paste(event: ClipboardEvent) {
       const target = event.target instanceof Element ? event.target : document.activeElement;
-      if (busyNow.current || !event.clipboardData || target?.closest('input, textarea')
+      if (busyNow.current || nestingNow.current || !event.clipboardData || target?.closest('input, textarea')
         || (target instanceof HTMLElement && target.isContentEditable)) return;
       const files = pastedDrawings(event.clipboardData);
       if (!files.length) return;
@@ -315,7 +317,7 @@ export function App() {
     setEditNote(null);
     setResult(null); setSelected(null); setUndo([]); setDraft(null);
     setKept(asked.keep ?? null);
-    setBusy('Nesting…');
+    setBusy('Nesting…'); nestingNow.current = true;
     const started = performance.now();
     let best: number | null = null;
     // The best layout any worker has shown so far, drawn at most four times a second.
@@ -353,6 +355,7 @@ export function App() {
     } finally {
       clearInterval(tick);
       portfolio.current = null;
+      nestingNow.current = false;
       setBusy(null);
       setLive(null);
       setProgress({ elapsed: 0, best: null });

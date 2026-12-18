@@ -15,14 +15,16 @@ export function webToolHost(userAgent: string) {
 }
 
 // Recognise the root without parsing the whole drawing on the UI thread.
-const xmlDeclaration = /^<\?xml\s[\s\S]*?\?>/;
+const processingInstruction = /^<\?[\s\S]*?\?>/;
 const comment = /^<!--[\s\S]*?-->/;
 const doctype = /^<!DOCTYPE\s+(?:"[^"]*"|'[^']*'|[^["'>])*(?:\[[\s\S]*?\]\s*)?>/;
 
 export function isSvgDocument(text: string): boolean {
   let start = text.trimStart();
-  while (!/^<svg(?=[\s/>])/.test(start)) {
-    const prefix = xmlDeclaration.exec(start) ?? comment.exec(start) ?? doctype.exec(start);
+  // A whole document ends with a tag: text such as "<svg width is…" is prose, not a drawing.
+  if (!start.trimEnd().endsWith('>')) return false;
+  while (!/^<(?:[A-Za-z_][\w.-]*:)?svg(?=[\s/>])/.test(start)) {
+    const prefix = processingInstruction.exec(start) ?? comment.exec(start) ?? doctype.exec(start);
     if (!prefix) return false;
     start = start.slice(prefix[0].length).trimStart();
   }

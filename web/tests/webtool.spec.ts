@@ -27,7 +27,9 @@ test('host detection requires the final product and version token', () => {
 test('SVG text can start with XML declarations, comments and a doctype', () => {
   expect(isSvgDocument(design)).toBe(true);
   expect(isSvgDocument(' \n<?xml version="1.0"?>\n<!-- header -->\n<!DOCTYPE svg [<!ENTITY mm "mm">]>\n<!-- drawing --><svg/>')).toBe(true);
-  for (const text of ['a note', '<svg-icon/>', '<html><svg/></html>', '<!-- <svg/> -->', '<!-- one --><html/><!-- two --><svg/>'])
+  expect(isSvgDocument('<?xml-stylesheet href="a.css"?>\n<svg:svg xmlns:svg="http://www.w3.org/2000/svg"/>')).toBe(true);
+  for (const text of ['a note', '<svg-icon/>', '<html><svg/></html>', '<!-- <svg/> -->', '<!-- one --><html/><!-- two --><svg/>',
+    '<svg width is set in the file', '<svg:rect/>'])
     expect(isSvgDocument(text)).toBe(false);
 });
 
