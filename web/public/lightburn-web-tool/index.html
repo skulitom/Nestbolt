@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Use Nestbolt as a LightBurn or MillMage Web Tool</title>
+    <meta name="description" content="Set the first sheet from your bed size, send parts to Nestbolt and return the nested sheet as SVG. Includes the beta settings and an untried MCP workflow.">
+    <link rel="canonical" href="https://skulitom.github.io/Nestbolt/lightburn-web-tool/">
+    <link rel="stylesheet" href="../site.css">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%234e79a7'/%3E%3Cpath d='M3 3h5v5H3zM9 9h4v4H9zM9 3h4v4H9z' fill='white'/%3E%3C/svg%3E">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Nestbolt">
+    <meta property="og:title" content="Use Nestbolt as a LightBurn or MillMage Web Tool">
+    <meta property="og:description" content="Set the first sheet from your bed size, send parts to Nestbolt and return the nested sheet as SVG. Includes the beta settings and an untried MCP workflow.">
+    <meta property="og:url" content="https://skulitom.github.io/Nestbolt/lightburn-web-tool/">
+    <meta property="og:image" content="https://skulitom.github.io/Nestbolt/og/nest-svg-dxf-in-browser.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="The Nestbolt browser app after the finger-jointed boxes example: parts list on the left, 12/12 panels on one sheet on the right">
+    <meta name="twitter:card" content="summary_large_image">
+    <script type="application/ld+json">
+      {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "SoftwareApplication",
+          "@id": "https://skulitom.github.io/Nestbolt/#software-application",
+          "name": "Nestbolt",
+          "url": "https://skulitom.github.io/Nestbolt/",
+          "applicationCategory": "DesignApplication",
+          "operatingSystem": "Web browser, Windows, Linux, macOS",
+          "offers": {
+            "@type": "Offer",
+            "price": "0",
+            "priceCurrency": "USD"
+          },
+          "license": "https://opensource.org/licenses/MIT",
+          "downloadUrl": "https://github.com/skulitom/Nestbolt/releases",
+          "sameAs": "https://github.com/skulitom/Nestbolt",
+          "description": "Free, open-source nesting for people who cut fixed sheets: laser cutters, CNC routers, plasma, waterjet, fabric and leather. Nestbolt arranges parts so they use the least material. It runs in your browser (nothing is uploaded), on the command line, and as an MCP server that AI agents can call.",
+          "author": {
+            "@type": "Person",
+            "name": "skulitom",
+            "url": "https://github.com/skulitom"
+          }
+        },
+        {
+          "@type": "TechArticle",
+          "@id": "https://skulitom.github.io/Nestbolt/lightburn-web-tool/#page",
+          "name": "Use Nestbolt as a LightBurn or MillMage Web Tool",
+          "description": "Set the first sheet from your bed size, send parts to Nestbolt and return the nested sheet as SVG. Includes the beta settings and an untried MCP workflow.",
+          "url": "https://skulitom.github.io/Nestbolt/lightburn-web-tool/",
+          "isPartOf": {
+            "@type": "WebSite",
+            "@id": "https://skulitom.github.io/Nestbolt/#website",
+            "name": "Nestbolt",
+            "url": "https://skulitom.github.io/Nestbolt/"
+          },
+          "about": {
+            "@id": "https://skulitom.github.io/Nestbolt/#software-application"
+          },
+          "headline": "Use Nestbolt as a LightBurn or MillMage Web Tool"
+        }
+      ]
+    }
+    </script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header>
+      <nav aria-label="Main navigation">
+        <ul>
+          <li><a href="../"><strong>Nestbolt</strong></a></li>
+          <li>
+            <span>Guides:</span>
+            <ul>
+              <li><a href="../free-nesting-software-laser-cutting/">Free nesting</a></li>
+              <li><a href="../deepnest-alternative/">Deepnest alternative</a></li>
+              <li><a href="../nest-svg-dxf-in-browser/">SVG/DXF in the browser</a></li>
+            </ul>
+          </li>
+          <li><a href="../nesting-examples/">Examples</a></li>
+          <li><a href="../results/">Benchmark results</a></li>
+          <li><a href="https://github.com/skulitom/Nestbolt">GitHub</a></li>
+        </ul>
+      </nav>
+    </header>
+    <main id="main">
+      <article>
+        <h1>Use Nestbolt as a LightBurn or MillMage Web Tool</h1>
+        <p>Send a drawing to Nestbolt, arrange the parts on your stock and use the sheet’s <strong>SVG</strong> button to bring the layout back to your open project. Nestbolt imports, nests and exports locally in the browser. It never uploads your drawing or nested sheets. <a href="https://forum.lightburnsoftware.com/t/193274">LightBurn 2.2’s announcement of custom Web Tools</a>.</p>
+        <p><strong>Browser workflow — not tried inside LightBurn or MillMage.</strong> A Chromium probe used a stand-in <code>design.svg</code> with four closed shapes. The Chromium and Firefox tests imitate the file and clipboard hand-over.</p>
+
+        <h2>Add Nestbolt to Web Tools</h2>
+        <p>LightBurn 2.2 added custom entries to the Web Tools menu. <strong>Send Design to Web Tool</strong> and the address placeholders arrived in LightBurn <strong>2.3.00 Beta 6</strong> and MillMage <strong>1.0.00 Beta 9</strong>. <a href="https://forum.lightburnsoftware.com/t/193274">LightBurn 2.2 release notes</a> · <a href="https://forum.lightburnsoftware.com/t/194711">Send Design and web tool settings</a>.</p>
+        <p>In the <strong>Web Tools</strong> menu, open <strong>Manage Web Tools</strong> (LightBurn 2.2’s announcement calls it <strong>Manage User Tools</strong>) and choose <strong>Add</strong>. Name the tool <strong>Nestbolt</strong> and paste this address into its URL field. <a href="https://docs.lightburnsoftware.com/latest/Reference/UI/WebTools/">Web Tools Menu</a> · <a href="https://forum.lightburnsoftware.com/t/194711">Web tool settings</a>.</p>
+        <p class="cta"><code>https://skulitom.github.io/Nestbolt/?bed_width={bed_width}&amp;bed_height={bed_height}</code></p>
+        <p>When you open the tool at its URL or click <strong>Home</strong>, the host fills in <code>{bed_width}</code> and <code>{bed_height}</code> with the bed’s width and height, always in millimetres. Placeholders the host does not know stay in the address unchanged. <a href="https://forum.lightburnsoftware.com/t/194711">URL placeholders</a>.</p>
+        <p>Nestbolt uses the pair for the first sheet of an empty project and keeps the usual 5 mm margins. An incomplete or invalid pair leaves the sheet at 600 × 400 mm. The address omits <code>{product}</code> because Nestbolt reads only the two bed dimensions from the URL.</p>
+
+        <h2>Send the design and return a nested sheet</h2>
+        <ol>
+          <li>Open Nestbolt from <strong>Web Tools</strong>. Select the shapes you want and click <strong>Send Design to Web Tool</strong> at the top of the tool window. The host sends <code>design.svg</code> to the SVG file box. With nothing selected it sends the whole design. <a href="https://forum.lightburnsoftware.com/t/194711">Send Design to Web Tool</a>.</li>
+          <li>Look in <strong>Parts</strong>. If the file did not arrive, click the Parts heading and paste. The host also copies the design to the clipboard. Check the part count, quantities, sheet dimensions, margins and spacing. <a href="https://forum.lightburnsoftware.com/t/194711">Clipboard fallback</a>.</li>
+          <li>Click <strong>Nest</strong>. Check how many parts were placed and that the result shows <strong>Check valid</strong>.</li>
+          <li>Click <strong>SVG</strong> beneath the sheet you want. The sheet SVG contains the arranged parts in millimetres, without a sheet outline. LightBurn imports this download into the open project. <a href="https://forum.lightburnsoftware.com/t/193274">Web tool downloads</a> · <a href="https://forum.lightburnsoftware.com/t/194711">Download Handling</a>.</li>
+        </ol>
+        <p>This workflow uses SVG. Nestbolt’s separate support for nesting LightBurn project files (<code>.lbrn2</code> and <code>.lbrn</code>) is a preview feature. <a href="https://github.com/skulitom/Nestbolt/blob/main/docs/LBRN2.md">Nestbolt’s project format notes</a>.</p>
+
+        <h2>Coordinates, downloads and links</h2>
+        <p>Under <strong>Manage Web Tools</strong>, select your user tool and expand <strong>Advanced</strong>. <a href="https://forum.lightburnsoftware.com/t/194711">User tool settings</a>.</p>
+        <ul>
+          <li><strong>Keep the file's coordinates</strong> is off by default, which centres the import in the view. Turn it on to use the positions in the downloaded file. For Nestbolt’s SVG those are the positions on the nested sheet. <a href="https://forum.lightburnsoftware.com/t/194711">File coordinates</a>.</li>
+          <li><strong>Download Handling</strong> applies only to project files. The default is <strong>Import into current project</strong>. Other files, including the sheet SVG, are always imported. <a href="https://forum.lightburnsoftware.com/t/194711">Download Handling</a>.</li>
+          <li>To open Nestbolt’s repository and release links from the tool, add <code>github.com</code> to <strong>Allowed Domains</strong>. <a href="https://docs.lightburnsoftware.com/latest/Reference/UI/WebTools/">Allowed Domains in the Web Tools Menu</a>.</li>
+        </ul>
+
+        <h2>With LightBurn's own MCP endpoint</h2>
+        <p><strong>Recipe — not tried inside LightBurn.</strong> LightBurn 2.3.00 Beta 6 and MillMage 1.0.00 Beta 9 include a local MCP endpoint, a Labs feature that is off until you turn it on. It can inspect a project and its layers, move and copy shapes, export shapes as one SVG document and import a file with placement. It cannot move the machine, frame, start, pause or stop a job, or see the camera. <a href="https://forum.lightburnsoftware.com/t/194704">AI assistants (MCP) in LightBurn and MillMage</a>.</p>
+        <p>Tick <strong>Allow AI Assistants (MCP)</strong> in <strong>Edit &gt; Settings &gt; Extensions</strong>. <strong>Add to Claude Desktop</strong> (Windows and macOS) hands you <code>LightBurn.mcpb</code>; on Windows it opens a file window with it selected. Nestbolt provides its own server as <code>nestbolt-windows-x64.mcpb</code>. Drag both bundles into Claude Desktop’s <strong>Settings &gt; Desktop app &gt; Extensions</strong> and choose a workspace folder for Nestbolt. <a href="https://forum.lightburnsoftware.com/t/194704">LightBurn MCP setup</a> · <a href="https://github.com/skulitom/Nestbolt/releases">Nestbolt release bundles</a>.</p>
+        <ol>
+          <li>Ask the assistant to call LightBurn’s <code>export_shapes</code> for the shapes you want. It returns them together as one SVG document. <a href="https://forum.lightburnsoftware.com/t/194704">LightBurn MCP tools</a>.</li>
+          <li>Have the assistant save that document as <code>design.svg</code> inside Nestbolt’s workspace. Nestbolt’s <code>import_parts</code> reads SVG or DXF files from disk. Give it the saved file’s path to create the parts library. <a href="https://github.com/skulitom/Nestbolt/blob/main/docs/AGENT_INTERFACE.md">Nestbolt agent interface</a>.</li>
+          <li>Call Nestbolt’s <code>nest</code> with that library, the part quantities and your sheet dimensions in millimetres. Take the per-sheet SVG path from the result. <a href="https://github.com/skulitom/Nestbolt/blob/main/docs/AGENT_INTERFACE.md">Nest requests and output paths</a>.</li>
+          <li>Give the sheet SVG file to LightBurn’s <code>import_file</code> to place it in the project. <a href="https://forum.lightburnsoftware.com/t/194704">LightBurn import_file</a>.</li>
+        </ol>
+        <p>For LightBurn’s own nesting options, see its <a href="https://docs.lightburnsoftware.com/latest/Reference/Nesting/">Nesting reference</a> and <a href="https://docs.lightburnsoftware.com/latest/Reference/Nesting/SVGNest/">SVGNest (External) guide</a>.</p>
+        <p class="muted">LightBurn’s pages were read on 2026-12-17; this page was checked on 2026-12-18. 2.3 is in beta, and LightBurn has named no release date. Nestbolt is not affiliated with or endorsed by LightBurn.</p>
+      </article>
+    </main>
+    <footer>
+      <nav aria-label="Footer navigation">
+        <ul>
+          <li><a href="../">App</a></li>
+          <li><a href="https://github.com/skulitom/Nestbolt">GitHub</a></li>
+          <li><a href="https://github.com/skulitom/Nestbolt/releases">Releases</a></li>
+          <li><a href="../results/">Benchmark results</a></li>
+          <li><a href="https://github.com/skulitom/Nestbolt/blob/main/docs/AGENT_INTERFACE.md">AI agents / MCP</a></li>
+        </ul>
+      </nav>
+      <p>From the same author: <a href="https://github.com/skulitom/Anode">Anode</a>, <a href="https://github.com/skulitom/Pixelbolt">Pixelbolt</a>, <a href="https://github.com/skulitom/Cutbolt">Cutbolt</a> and <a href="https://github.com/skulitom/Inkbolt">Inkbolt</a>.</p>
+      <p>Nestbolt is MIT licensed. It gives no machine-safety or fit certification.</p>
+    </footer>
+  </body>
+</html>

@@ -1,0 +1,40 @@
+/** The sheet inputs start at 1 mm. Cap dimensions supplied in an address at 100 metres. */
+export function parseBedSize(search: string) {
+  const params = new URLSearchParams(search);
+  const dimension = (name: string) => {
+    const text = params.get(name)?.trim() ?? '';
+    return /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text) ? Number(text) : NaN;
+  };
+  const width_mm = dimension('bed_width'), height_mm = dimension('bed_height');
+  return [width_mm, height_mm].every(n => n >= 1 && n <= 100_000) ? { width_mm, height_mm } : null;
+}
+
+export function webToolHost(userAgent: string) {
+  const match = /(?:^|\s)(LightBurn|MillMage)\/(\d[\w.+-]*)$/.exec(userAgent);
+  return match ? { product: match[1] as 'LightBurn' | 'MillMage', version: match[2] } : null;
+}
+
+// Recognise the root without parsing the whole drawing on the UI thread.
+const xmlDeclaration = /^<\?xml\s[\s\S]*?\?>/;
+const comment = /^<!--[\s\S]*?-->/;
+const doctype = /^<!DOCTYPE\s+(?:"[^"]*"|'[^']*'|[^["'>])*(?:\[[\s\S]*?\]\s*)?>/;
+
+export function isSvgDocument(text: string): boolean {
+  let start = text.trimStart();
+  while (!/^<svg(?=[\s/>])/.test(start)) {
+    const prefix = xmlDeclaration.exec(start) ?? comment.exec(start) ?? doctype.exec(start);
+    if (!prefix) return false;
+    start = start.slice(prefix[0].length).trimStart();
+  }
+  return true;
+}
+
+export function pastedDrawings(data: DataTransfer): File[] {
+  const files = Array.from(data.files).filter(file => /\.(svg|dxf)$/i.test(file.name));
+  if (files.length) return files;
+  for (const type of ['image/svg+xml', 'text/plain']) {
+    const text = data.getData(type).trim();
+    if (isSvgDocument(text)) return [new File([text], 'pasted.svg', { type: 'image/svg+xml' })];
+  }
+  return [];
+}

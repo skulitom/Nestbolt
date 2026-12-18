@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { zip } from '../src/zip.js';
 import type { Project } from '../src/types.js';
+import { nest } from './nest.js';
 
 // One end-to-end test per v1 feature through the browser app (the CLI has the
 // same set in crates/cli/tests/features.rs). examples/parts.svg imports as
@@ -54,14 +55,6 @@ async function setUp(page: Page, files: string[], keep: Record<string, number>, 
   await page.getByText('Advanced').click();
   await page.getByLabel('Workers').fill('1');
   return sheet;
-}
-
-async function nest(page: Page) {
-  await page.getByRole('button', { name: 'Nest' }).click();
-  // Lead review flags also use .error; only the app alert means nesting failed.
-  await expect(page.locator('.summary, [role="alert"]').first()).toBeVisible({ timeout: 90_000 });
-  if (await page.getByRole('alert').count()) throw new Error(`nesting failed: ${await page.getByRole('alert').innerText()}`);
-  await expect(page.locator('.summary')).toContainText('valid');
 }
 
 const metric = async (page: Page, name: string) =>

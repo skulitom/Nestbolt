@@ -1,0 +1,146 @@
+import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { isSvgDocument, parseBedSize, webToolHost } from '../src/webtool.js';
+import { nest } from './nest.js';
+
+const design = readFileSync(new URL('./fixtures/lightburn-design.svg', import.meta.url), 'utf8');
+const bed = '?bed_width=400&bed_height=300';
+const firstSheet = (page: Page) => page.locator('fieldset.sheet-row').first();
+const parts = (page: Page) => page.locator('table.parts tbody tr');
+
+test('both bed dimensions must be numbers within the sheet limits', () => {
+  expect(parseBedSize('?bed_width=304.8&bed_height=100000')).toEqual({ width_mm: 304.8, height_mm: 100000 });
+  expect(parseBedSize('?bed_width=1&bed_height=1')).toEqual({ width_mm: 1, height_mm: 1 });
+  for (const width of ['', '{bed_width}', '400mm', '0x10', 'NaN', 'Infinity', '1e999', '-1', '0', '0.9', '100001'])
+    expect(parseBedSize(`?bed_width=${width}&bed_height=300`), width).toBeNull();
+  expect(parseBedSize('?bed_width=400')).toBeNull();
+  expect(parseBedSize('?bed_width=400&bed_height={bed_height}')).toBeNull();
+});
+
+test('host detection requires the final product and version token', () => {
+  expect(webToolHost('Mozilla/5.0 LightBurn/2.3.00')).toEqual({ product: 'LightBurn', version: '2.3.00' });
+  expect(webToolHost('MillMage/1.0.00')).toEqual({ product: 'MillMage', version: '1.0.00' });
+  for (const ua of ['Mozilla/5.0', 'LightBurn/2.3.00 Firefox/150', 'NotLightBurn/2.3.00', 'MillMage/'])
+    expect(webToolHost(ua)).toBeNull();
+});
+
+test('SVG text can start with XML declarations, comments and a doctype', () => {
+  expect(isSvgDocument(design)).toBe(true);
+  expect(isSvgDocument(' \n<?xml version="1.0"?>\n<!-- header -->\n<!DOCTYPE svg [<!ENTITY mm "mm">]>\n<!-- drawing --><svg/>')).toBe(true);
+  for (const text of ['a note', '<svg-icon/>', '<html><svg/></html>', '<!-- <svg/> -->', '<!-- one --><html/><!-- two --><svg/>'])
+    expect(isSvgDocument(text)).toBe(false);
+});
+
+test('the address sizes only the initial sheet, and saved sheets keep their sizes', async ({ page }) => {
+  await page.goto('/' + bed);
+  const sheet = firstSheet(page);
+  await expect(sheet.getByLabel('Width')).toHaveValue('400');
+  await expect(sheet.getByLabel('Height')).toHaveValue('300');
+  await expect(sheet.getByLabel('Margin')).toHaveValue('5');
+  await page.getByLabel('Add a sheet size').selectOption('Diode laser 300×200');
+  await page.getByRole('button', { name: 'Remove sheet size 1', exact: true }).click();
+  await page.getByLabel('Project name').fill('Diode bed');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
+
+  await page.reload();
+  await expect(sheet.getByLabel('Width')).toHaveValue('400');
+  await page.getByLabel('Open saved project').selectOption('Diode bed');
+  await expect(sheet.getByLabel('Width')).toHaveValue('300');
+  await expect(sheet.getByLabel('Height')).toHaveValue('200');
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await expect(sheet.getByLabel('Width')).toHaveValue('600');
+  await page.locator('input[accept=".zip"]').setInputFiles(await archive.path());
+  await expect(sheet.getByLabel('Width')).toHaveValue('300');
+  await expect(sheet.getByLabel('Height')).toHaveValue('200');
+});
+
+test('incomplete placeholders and invalid bed values leave the blank sheet at 600 × 400', async ({ page }) => {
+  for (const query of ['?bed_width={bed_width}', '?bed_width=400&bed_height=junk', '?bed_width=-1&bed_height=300']) {
+    await page.goto('/' + query);
+    await expect(firstSheet(page).getByLabel('Width')).toHaveValue('600');
+    await expect(firstSheet(page).getByLabel('Height')).toHaveValue('400');
+  }
+});
+
+for (const [product, version] of [['LightBurn', '2.3.00'], ['MillMage', '1.0.00']]) {
+  test(`the Parts hint names ${product} and the return settings`, async ({ browser, baseURL }) => {
+    const context = await browser.newContext({ baseURL, userAgent: `Mozilla/5.0 ${product}/${version}` });
+    try {
+      const page = await context.newPage();
+      await page.goto('/');
+      const hint = page.locator('#parts-title + p');
+      await expect(hint).toContainText(`In ${product}, use Send Design to Web Tool`);
+      await expect(hint).toContainText('SVG');
+      await expect(hint).toContainText("Keep the file's coordinates");
+    } finally { await context.close(); }
+  });
+}
+
+test('an ordinary browser has no host hint, even with a product in the address', async ({ page }) => {
+  await page.goto('/?product=lightburn');
+  await expect(page.locator('#parts-title')).toBeVisible();
+  await expect(page.getByText('Send Design to Web Tool', { exact: true })).toHaveCount(0);
+});
+
+// Dispatch at the focused element so editable fields receive a real bubbling paste.
+function paste(page: Page, ...items: { text: string; file?: string }[]) {
+  return page.evaluate(items => items.map(({ text, file }) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', text);
+    if (file) data.items.add(new File([text], file));
+    const event = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
+    document.activeElement!.dispatchEvent(event);
+    return event.defaultPrevented;
+  }), items);
+}
+
+test('paste respects focus and busy imports, keeps file names and names raw SVG pasted.svg', async ({ page, browserName }) => {
+  // Firefox hands listeners an empty copy of a script-made paste event's clipboardData (probed 2026-12-18), so only a
+  // real clipboard paste reaches the importer there; Chromium passes the event's data through.
+  test.skip(browserName === 'firefox', 'Firefox empties the clipboardData of a script-made paste event');
+  await page.goto('/');
+  // Examples arrive after the app has mounted its document listener.
+  await expect(page.getByRole('button', { name: 'Try an example: two finger-jointed boxes' })).toBeAttached();
+  expect(await paste(page, { text: 'ordinary text' }, { file: 'notes.txt', text: 'notes' })).toEqual([false, false]);
+  const width = firstSheet(page).getByLabel('Width');
+  await width.focus();
+  expect(await paste(page, { text: design })).toEqual([false]);
+  await expect(parts(page)).toHaveCount(0);
+  await width.blur();
+  expect(await paste(page, { text: design, file: 'design.svg' }, { text: design })).toEqual([true, false]);
+  await expect(parts(page)).toHaveCount(4);
+  await expect(page.getByLabel('Quantity of design-1')).toBeAttached();
+  expect(await paste(page, { text: design })).toEqual([true]);
+  await expect(parts(page)).toHaveCount(8);
+  await expect(page.getByLabel('Quantity of pasted-1')).toBeAttached();
+
+  const dxf = readFileSync(new URL('../../examples/fidelity/plate-in.dxf', import.meta.url), 'utf8');
+  expect(await paste(page, { text: dxf, file: 'plate.DXF' })).toEqual([true]);
+  await expect(parts(page).locator('td[title^="plate.DXF#"]').first()).toBeAttached();
+});
+
+test('the first SVG file box takes design.svg and Offcut SVG downloads with the quote open at 900 × 600', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 600 });
+  await page.goto('/');
+  await page.locator('input[type=file][accept*=".svg" i]').first().setInputFiles({
+    name: 'design.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(design),
+  });
+  await expect(parts(page)).toHaveCount(4);
+  await page.getByLabel('Time').fill('5');
+  await page.getByText('Advanced', { exact: true }).click();
+  await page.getByLabel('Workers').fill('1');
+  const pasteDuringNest = page.getByLabel('Search progress').waitFor({ state: 'attached' })
+    .then(() => paste(page, { text: design }));
+  const [, handled] = await Promise.all([nest(page), pasteDuringNest]);
+  expect(handled).toEqual([false]);
+  await expect(page.locator('.summary')).toContainText('4/4');
+  await page.locator('.quote-report summary').click();
+  await expect(page.getByLabel('Sheet cost', { exact: true })).toBeVisible();
+  await expect(page.locator('.sheets svg.sheet').first()).toBeVisible();
+  const offcut = page.getByRole('button', { name: 'Offcut SVG', exact: true }).first();
+  await expect(offcut).toBeVisible();
+  const [download] = await Promise.all([page.waitForEvent('download'), offcut.click()]);
+  expect(download.suggestedFilename()).toMatch(/^sheet-0-offcut-\d+\.svg$/);
+  expect(readFileSync(await download.path(), 'utf8')).toContain('id="SHEET"');
+});

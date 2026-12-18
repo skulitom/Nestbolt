@@ -1,5 +1,7 @@
 # LightBurn project format: local observations
 
+For the SVG workflow, see [Use Nestbolt as a LightBurn or MillMage Web Tool](https://skulitom.github.io/Nestbolt/lightburn-web-tool/).
+
 Probed with the installed LightBurn **2.1.01** in the hidden Anode desktop on
 2026-10-13, using the `No Machine` device. These are saved projects and observed
 UI behaviour; no LightBurn executable was inspected or decompiled. The title bar

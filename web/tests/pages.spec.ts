@@ -17,3 +17,16 @@ test('the deployed app nests the example from GitHub Pages', async ({ page }) =>
   await expect(page.locator('.summary')).toContainText('valid');
   expect(errors).toEqual([]);
 });
+
+test('the Web Tool guide publishes the setup address and is listed in the site indexes', async ({ page, request }) => {
+  const base = 'https://skulitom.github.io/Nestbolt/';
+  const guide = base + 'lightburn-web-tool/';
+  await page.goto('/lightburn-web-tool/');
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', guide);
+  await expect(page.getByText(base + '?bed_width={bed_width}&bed_height={bed_height}', { exact: true })).toBeVisible();
+  for (const path of ['/sitemap.xml', '/llms.txt']) {
+    const response = await request.get(path);
+    expect(response.ok()).toBe(true);
+    expect(await response.text()).toContain(guide);
+  }
+});
