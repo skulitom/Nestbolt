@@ -28,6 +28,7 @@ test('SVG text can start with XML declarations, comments and a doctype', () => {
   expect(isSvgDocument(design)).toBe(true);
   expect(isSvgDocument(' \n<?xml version="1.0"?>\n<!-- header -->\n<!DOCTYPE svg [<!ENTITY mm "mm">]>\n<!-- drawing --><svg/>')).toBe(true);
   expect(isSvgDocument('<?xml-stylesheet href="a.css"?>\n<svg:svg xmlns:svg="http://www.w3.org/2000/svg"/>')).toBe(true);
+  expect(isSvgDocument(design + '\n<!-- exported -->\n<?done?>\n')).toBe(true);
   for (const text of ['a note', '<svg-icon/>', '<html><svg/></html>', '<!-- <svg/> -->', '<!-- one --><html/><!-- two --><svg/>',
     '<svg width is set in the file', '<svg:rect/>', '<svg width="20">', '<svg><path d="M0 0"/>'])
     expect(isSvgDocument(text)).toBe(false);
@@ -114,6 +115,9 @@ test('paste respects focus and busy imports, keeps file names and names raw SVG 
   await expect(parts(page)).toHaveCount(4);
   await expect(page.getByLabel('Quantity of design-1')).toBeAttached();
   expect(await paste(page, { text: design })).toEqual([true]);
+  await expect(parts(page)).toHaveCount(8);
+  // Not well-formed: refused before the import, so the previous paste's parts stay.
+  expect(await paste(page, { text: '<svg><svg></svg>' })).toEqual([false]);
   await expect(parts(page)).toHaveCount(8);
   await expect(page.getByLabel('Quantity of pasted-1')).toBeAttached();
 

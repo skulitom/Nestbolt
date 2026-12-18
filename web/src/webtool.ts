@@ -26,10 +26,23 @@ export function isSvgDocument(text: string): boolean {
     if (!prefix) return false;
     start = start.slice(prefix[0].length).trimStart();
   }
-  // A whole document: the root closes at the end. "<svg width=…>" alone, or prose after "<svg", is not a drawing,
-  // and importing it would fail and drop the parts of the previous paste.
-  const end = start.trimEnd();
+  // A whole document: the root closes at the end, before any trailing comments or processing instructions.
+  // "<svg width=…>" alone, or prose after "<svg", is not a drawing.
+  let end = start.trimEnd();
+  for (let i = 0; (end.endsWith('-->') || end.endsWith('?>')) && i < 64; i++) {
+    const open = end.lastIndexOf(end.endsWith('-->') ? '<!--' : '<?');
+    if (open <= 0) return false;
+    end = end.slice(0, open).trimEnd();
+  }
   return /<\/(?:[A-Za-z_][\w.-]*:)?svg\s*>$/.test(end) || /^<[^>]*\/>$/.test(end);
+}
+
+/** The browser's own XML parser: a pasted document that is not well-formed would fail to import, and a failed import
+ * drops the parts of the previous paste (they share the name pasted.svg). */
+function wellFormed(text: string) {
+  if (typeof DOMParser === 'undefined') return true;
+  const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+  return doc.documentElement.localName === 'svg' && doc.getElementsByTagName('parsererror').length === 0;
 }
 
 export function pastedDrawings(data: DataTransfer): File[] {
@@ -37,7 +50,7 @@ export function pastedDrawings(data: DataTransfer): File[] {
   if (files.length) return files;
   for (const type of ['image/svg+xml', 'text/plain']) {
     const text = data.getData(type).trim();
-    if (isSvgDocument(text)) return [new File([text], 'pasted.svg', { type: 'image/svg+xml' })];
+    if (isSvgDocument(text) && wellFormed(text)) return [new File([text], 'pasted.svg', { type: 'image/svg+xml' })];
   }
   return [];
 }
