@@ -48,7 +48,8 @@ dispatch checkbox is an explicit fallback only when the release has no bundle.
 
 ## Release
 
-Bump `[workspace.package] version` in `Cargo.toml`, commit, then tag that commit
+Bump `[workspace.package] version` in `Cargo.toml` and `version` in
+`npm/package.json` (the checks require them equal), commit, then tag that commit
 and push the tag:
 
 ```sh
@@ -75,8 +76,8 @@ characters on a word boundary. A test checks the manifest names the server's too
 
 ## Test the download, then publish
 
-On Windows, in a checkout whose Cargo.toml matches the release, with Node 20 or
-newer (substitute the tag):
+On Windows, in a checkout whose Cargo.toml matches the release, with Node 24
+(substitute the tag):
 
 ```sh
 gh release download vX.Y.Z -R skulitom/Nestbolt -p nestbolt-windows-x64.mcpb -p nestbolt-windows-x64.mcpb.sha256 -D target/release-test
@@ -116,6 +117,8 @@ the entry with checksum-pinned mcp-publisher 1.8.1 and reads back the published
 
 ```sh
 cargo build --release --locked -p nestbolt-cli -p nestbolt-mcp
+python scripts/build_web.py --skip-bundle
+python scripts/npm_package.py --pack target/npm-pack
 node --test mcpb/mcpb.test.mjs
 node mcpb/build.mjs --binary target/release/nestbolt-mcp.exe
 node mcpb/verify.mjs target/dist/mcpb/nestbolt-windows-x64.mcpb

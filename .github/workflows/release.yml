@@ -212,7 +212,7 @@ jobs:
           python-version: '3.13'
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 24
+          node-version: '24.19.0'
           package-manager-cache: false
       - name: Resolve release version (dry runs use the Cargo version)
         run: |
@@ -232,39 +232,12 @@ jobs:
           version=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' Cargo.lock)
           test -n "$version"
           cargo install wasm-bindgen-cli --version "$version" --locked
-      - name: Build the engine into npm/ and pack it
+      - name: Build the engine into npm/, pack it and run the packed file's README example from an empty folder
         run: |
           set -euo pipefail
           python scripts/build_web.py --skip-bundle
-          name=$(node -p "require('./npm/package.json').name")
-          version=$(node -p "require('./npm/package.json').version")
-          test "v$version" = "$RELEASE_TAG"
-          test "$(node -p "require('./npm/package.json').private")" = true
-          mkdir -p target/dist/release
-          (cd npm && npm pack --pack-destination ../target/dist/release)
-          file="target/dist/release/$name-$version.tgz"
-          test -f "$file"
+          python scripts/npm_package.py --pack target/dist/release --expect-version "${RELEASE_TAG#v}"
           ls -l target/dist/release
-          echo "PACKED=$GITHUB_WORKSPACE/$file" >> "$GITHUB_ENV"
-      - name: Install the packed file in an empty folder and run the README's Node example
-        run: |
-          set -euo pipefail
-          node --input-type=module <<'NODE' > "$RUNNER_TEMP/example.mjs"
-          import { readFileSync } from 'node:fs';
-          const readme = readFileSync('npm/README.md', 'utf8');
-          const match = readme.match(/<!-- example:node -->\s*```js\r?\n([\s\S]*?)\r?\n```\s*<!-- \/example:node -->/);
-          if (!match) throw new Error('npm/README.md has no marked Node example');
-          process.stdout.write(match[1] + '\n');
-          NODE
-          dir="$RUNNER_TEMP/nestbolt-wasm-install"
-          mkdir "$dir"
-          cd "$dir"
-          npm init --yes > /dev/null
-          npm install --no-audit --no-fund "$PACKED"
-          cp "$RUNNER_TEMP/example.mjs" example.mjs
-          output=$(node example.mjs)
-          echo "$output"
-          test "$output" = 'valid=true, placed=2'
       - name: Upload the packed package (including dry runs)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
