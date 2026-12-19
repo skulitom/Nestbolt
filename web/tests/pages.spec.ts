@@ -23,7 +23,7 @@ test('the Web Tool guide publishes the setup address and is listed in the site i
   const guide = base + 'lightburn-web-tool/';
   await page.goto('/lightburn-web-tool/');
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', guide);
-  await expect(page.getByText(base + '?bed_width={bed_width}&bed_height={bed_height}', { exact: true })).toBeVisible();
+  await expect(page.getByText(base + '?bed_width={bed_width}&bed_height={bed_height}&units={units}', { exact: true })).toBeVisible();
   for (const path of ['/sitemap.xml', '/llms.txt']) {
     const response = await request.get(path);
     expect(response.ok()).toBe(true);

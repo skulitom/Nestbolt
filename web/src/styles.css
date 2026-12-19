@@ -60,6 +60,16 @@ button.icon { padding: 0 6px; border: none; background: none; font-size: 18px; l
 .parts th, .parts td { padding: 3px 4px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; font-size: 13px; }
 .parts small { display: block; color: var(--muted); }
 .thumb { width: 36px; height: 36px; display: block; }
+.section-head { display: flex; gap: 8px 12px; align-items: center; justify-content: space-between; margin: 0 0 8px; }
+.section-head h2 { margin: 0; }
+.units { display: inline-flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; font-size: 13px; }
+.units label { position: relative; display: block; padding: 1px 10px; cursor: pointer; }
+.units label + label { border-left: 1px solid var(--line); }
+.units label:has(input:checked) { background: var(--accent); color: var(--panel); }
+.units label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* The radio covers its label, unseen, so a click anywhere on the segment is a click on it. */
+.units input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.quote-actions .hint { flex-basis: 100%; margin: 0; }
 .sheet-row { border: 1px solid var(--line); border-radius: 6px; margin: 0 0 8px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
 .sheet-row legend { font-size: 13px; color: var(--muted); }
 .defect-form { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
