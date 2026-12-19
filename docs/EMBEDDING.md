@@ -151,6 +151,11 @@ checked on 1 December 2026; its file name is a content hash, so it changes whene
 The repository includes an unpublished ESM package in `npm/`. It wraps the browser engine with a typed object API
 and checks arguments before calling WebAssembly. See the [package examples and API](../npm/README.md).
 
+Each GitHub release after v0.4.0 attaches it, packed, as `nestbolt-wasm-<version>.tgz` (checked by `SHA256SUMS`), so
+it installs by the release's address with no registry:
+`npm install https://github.com/skulitom/Nestbolt/releases/download/vX.Y.Z/nestbolt-wasm-X.Y.Z.tgz`.
+It is not on npm, and its name there is not decided.
+
 ## Before you rely on it
 
 - **The first checked layout.** In three runs of the bundled example on this PC, the first progress line on standard error came

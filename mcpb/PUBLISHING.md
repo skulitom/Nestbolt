@@ -20,10 +20,13 @@ Pushing a version tag runs **Release**: locked Rust 1.98.1 builds of `nestbolt`
 and `nestbolt-mcp` for Windows x64 (C runtime linked statically, so no Visual C++
 Redistributable is needed), Linux x64 and macOS arm64; version checks of both
 executables; native archives; the Windows MCPB build, a real import-nest-validate
-smoke test of the bundled server, the Node tests and MCPB 2.1.2 validation; and
+smoke test of the bundled server, the Node tests and MCPB 2.1.2 validation; the
+WebAssembly package in `npm/` packed with `npm pack` as it stands (its own name
+and version, `"private": true` kept, never `npm publish`ed), installed from the
+packed file in an empty folder on Node 24 to run its README's Node example; and
 `mcp-publisher validate` of the generated registry entry. After every check
-passes, it attests the archives and bundle and creates the GitHub release with
-checksums. Reruns skip identical release assets and fail on different bytes; they
+passes, it attests the archives, bundle and package and creates the GitHub
+release with checksums. Reruns skip identical release assets and fail on different bytes; they
 never replace assets. Tags with a prerelease suffix produce a GitHub prerelease
 and never become Latest. Only the highest stable tag becomes Latest. A rerun
 refuses to change an existing release's preview status.
@@ -87,6 +90,16 @@ two seconds and validates the layout. It fails on writes outside the workspace,
 changes to the extracted bundle or to repository sources, then removes its
 folders. This is a regression check, not an OS sandbox. Non-Windows runs fail
 unless given `--allow-skip`; a skip is not verification.
+
+Then install the WebAssembly package by the release's address in a new, empty
+folder and run the Node example from [npm/README.md](../npm/README.md) there
+(saved as `example.mjs`); it prints `valid=true, placed=2`:
+
+```sh
+npm init --yes
+npm install https://github.com/skulitom/Nestbolt/releases/download/vX.Y.Z/nestbolt-wasm-X.Y.Z.tgz
+node example.mjs
+```
 
 Optionally install the bundle in Claude Desktop (**Settings > Extensions >
 Install from file**), choose an existing workspace and nest a drawing. Then:
