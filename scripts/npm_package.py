@@ -65,20 +65,20 @@ def pack(destination, expect_version=None):
     # npm's own file name: a scope loses its @ and its / becomes a hyphen.
     name = f'{manifest["name"].lstrip("@").replace("/", "-")}-{manifest["version"]}.tgz'
     packed = destination / name
-    if packed.exists():
-        sys.exit(f'{packed} exists already; pack into an empty folder')
+    packed.unlink(missing_ok=True)  # npm would overwrite it; a stale file must not pass the check below
     run(['npm', 'pack', '--pack-destination', str(destination)], cwd=package)
     if not packed.is_file():
         sys.exit(f'npm pack did not write {packed}')
     example = EXAMPLE.search((package / 'README.md').read_text(encoding='utf-8'))
     if not example:
         sys.exit('npm/README.md has no marked Node example')
-    with tempfile.TemporaryDirectory(prefix='nestbolt-wasm-install-') as folder:
+    with tempfile.TemporaryDirectory(prefix='nestbolt-wasm-install-', ignore_cleanup_errors=True) as folder:
         run(['npm', 'init', '--yes'], cwd=folder, stdout=subprocess.DEVNULL)
         run(['npm', 'install', '--no-audit', '--no-fund', str(packed)], cwd=folder)
         # An .mjs file is a module whatever type `npm init` wrote.
         Path(folder, 'example.mjs').write_text(example.group(1) + '\n', encoding='utf-8')
-        output = run(['node', 'example.mjs'], cwd=folder, capture_output=True, text=True).stdout.strip()
+        # Only stdout is read, so a failing example's error and stack reach the log.
+        output = run(['node', 'example.mjs'], cwd=folder, stdout=subprocess.PIPE, text=True).stdout.strip()
     if output != EXAMPLE_OUTPUT:
         sys.exit(f'The README example printed {output!r}, not {EXAMPLE_OUTPUT!r}')
     print(f'{packed.name}: {packed.stat().st_size} bytes; installed from the file, the README example printed '
@@ -91,7 +91,8 @@ def main():
     parser.add_argument('--from', dest='source', type=Path, default=DEFAULT_SOURCE)
     parser.add_argument('--test', action='store_true')
     parser.add_argument('--pack', type=Path, metavar='DIR',
-                        help='pack npm/ into DIR, install the file in an empty folder and run the README example')
+                        help='after copying the engine from --from into npm/, pack npm/ into DIR, install the '
+                             'file in an empty folder and run the README example')
     parser.add_argument('--expect-version', help='with --pack: the version npm/package.json must have')
     args = parser.parse_args()
     copy(args.source)
