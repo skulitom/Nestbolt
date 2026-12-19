@@ -280,6 +280,7 @@ test('engine messages keep millimetres, and inch mode says so beside them', asyn
   await page.getByLabel('Close larger gaps').check();
   await page.getByLabel('Close gaps up to (in)').fill('0.007874');
   await expect(page.locator('.import-options small.hint')).toHaveText('= 0.2 mm');
+  await expect(page.getByLabel('Close gaps up to (in)')).toHaveAccessibleDescription('= 0.2 mm');
   await page.getByRole('button', { name: 'Apply import options' }).click();
   await expect(page.locator('table.parts tbody tr')).toHaveCount(2);
   await expect(page.locator('.warnings')).toContainText('closed gap 0.200000 mm');
@@ -356,4 +357,7 @@ test('the LightBurn layers table gives kerf in the shown unit', async ({ page })
   await radio(page, 'in').check();
   await expect(table.locator('th').nth(3)).toHaveText('Kerf (in)');
   await expect(table.locator('tbody tr td:nth-child(4)')).toHaveText(kerfs.map((mm) => lengthText(mm, 'in')));
+  // The fixture's 0.2 mm layer, written out, so a fault in lengthText itself would show.
+  expect(kerfs).toContain(0.2);
+  await expect(table.locator('tbody')).toContainText('0.00787');
 });

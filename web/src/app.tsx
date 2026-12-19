@@ -629,8 +629,8 @@ export function App() {
               <label><input type="checkbox" checked={closeGaps} disabled={!!busy}
                 onChange={(e) => setCloseGaps((e.target as HTMLInputElement).checked)} /> Close larger gaps</label>
               {closeGaps ? <label>Close gaps up to ({unit})<LengthInput limits={LIMITS.gap} unit={unit}
-                mm={gapLimit} disabled={!!busy} onMm={setGapLimit} /></label> : null}
-              {closeGaps && unit === 'in' ? <small class="hint">= {withUnit(gapLimit, 'mm')}</small> : null}
+                mm={gapLimit} disabled={!!busy} onMm={setGapLimit} aria-describedby={unit === 'in' ? 'gap-limit-mm' : undefined} /></label> : null}
+              {closeGaps && unit === 'in' ? <small class="hint" id="gap-limit-mm">= {withUnit(gapLimit, 'mm')}</small> : null}
               <p class="hint">Gaps up to {withUnit(0.005, unit)} join automatically. Larger repairs are listed with their positions.</p>
               {importInventory.map(({ file, report }) => <details open key={file} class="import-channels">
                 <summary>Layers and colours — {file}</summary>
