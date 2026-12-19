@@ -50,7 +50,7 @@ pub enum Work {
 // 0.95); the v4 values gave 0.87-4.61 (median 1.65) on this engine. Constructor
 // checks, validation and rectangle packing keep their v4 values.
 //
-// v6 keeps the v5 values; a one-design `fill_area` on a one-sheet stock takes
+// v6 keeps the v5 values; the jobs `sheets::fill_count::eligible` accepts take
 // the count search, so those repeatable layouts differ from v5.
 const COEFFICIENTS: [f64; 9] = [
     1.2e-6,
