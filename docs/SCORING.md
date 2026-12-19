@@ -57,9 +57,13 @@ ordinary fill's first layout the search adds one copy at a time, keeps a count
 only after the original job's independent check, and reports
 `nestbolt-fill-count-v1` as its algorithm; the layout's placements are the count.
 `nestbolt nest`, the MCP `nest` tool and the browser app's **Fill the sheets
-(most area)** all reach it through the same core search. With more sheets
-allowed, several designs, a shaped stock, defects nearer the edge than the
-spacing, or common-line cutting, the ordinary fill runs. On the six ornament
+(most area)** all reach it through the same core search, common-line cutting
+included. The ordinary fill runs instead with more sheets allowed, several
+designs, a shaped stock, a sheet with defects whose edge spacing is larger than
+the part spacing, or the common-line search bonus (`search_bonus`). The search
+uses its whole work budget: in a repeatable run of 60 seconds it took 15 to 50
+seconds of real time on the reference PC, so a slower computer may need a
+larger real-time limit (`--time-limit`, `time_limit_s`) to stay repeatable. On the six ornament
 designs at 60 seconds (repeatable, seeds 0 to 2) it placed 1 to 3 more copies
 than the ordinary fill in every run and never fewer than raising an all-parts
 count by hand, in 15 to 50 seconds where that took 76 to 234

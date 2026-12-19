@@ -5,7 +5,7 @@
  "command": "nestbolt nest --library library.json --request <fill request> --seconds 60 --repeatable --seed <0|1|2>",
  "machine": "the reference PC (AMD Ryzen 9 7950X3D), Windows 11, one nest at a time",
  "main_build": "2529da55 (its fill_area equals main b229bcc0: the count search there is off by default, checked byte for byte on 6 of 6 designs on 18 Dec)",
- "branch_build": "c53d2d41 (b229bcc0 plus this change)",
+ "branch_build": "pull request 100 on b229bcc0, built before its last test and comment edits (no production code change); local build id c53d2d41",
  "main_rising_count_17_dec": {
   "bauble": {
    "quantity": 18,
