@@ -36,6 +36,7 @@ use crate::construct::{
 use crate::control::{Control, StopReason};
 use crate::optimize::Fit;
 
+mod fill_count;
 mod native;
 mod vstrip;
 
@@ -621,6 +622,26 @@ fn optimize_with_areas(
     allow_part_in_hole: bool,
     material: Option<&crate::scoring::MaterialAreas>,
     bonus: Option<&crate::common_line::search::Bonus<'_>>,
+    progress: impl FnMut(&Progress, &dyn Fn() -> Option<Layout>),
+) -> Result<SheetResult> {
+    optimize_with_areas_switched(
+        job,
+        options,
+        allow_part_in_hole,
+        material,
+        bonus,
+        std::env::var_os("NESTBOLT_FILL_COUNT").is_some(),
+        progress,
+    )
+}
+
+fn optimize_with_areas_switched(
+    job: &Job,
+    options: Options,
+    allow_part_in_hole: bool,
+    material: Option<&crate::scoring::MaterialAreas>,
+    bonus: Option<&crate::common_line::search::Bonus<'_>>,
+    fill_count: bool,
     mut progress: impl FnMut(&Progress, &dyn Fn() -> Option<Layout>),
 ) -> Result<SheetResult> {
     ensure!(
@@ -682,14 +703,25 @@ fn optimize_with_areas(
     } else {
         budget
     };
-    let mut result = optimize_job(
-        &grouped.job,
-        options,
-        &clock,
-        search_budget,
-        fill_material,
-        live,
-    )
+    let mut result = if fill_count && bonus.is_none() && fill_count::eligible(&grouped.job) {
+        fill_count::optimize(
+            &grouped.job,
+            options,
+            &clock,
+            search_budget,
+            fill_material,
+            live,
+        )
+    } else {
+        optimize_job(
+            &grouped.job,
+            options,
+            &clock,
+            search_budget,
+            fill_material,
+            live,
+        )
+    }
     .map_err(|mut error| {
         // A filled host that fits no sheet is named by its own id.
         if let Some(unfit) = error.downcast_mut::<crate::construct::Unfit>()
