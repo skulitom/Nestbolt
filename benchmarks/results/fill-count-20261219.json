@@ -1,0 +1,497 @@
+{
+ "date": "2026-12-19",
+ "what": "fill_area with one design (quantity 40) on one 304.8 x 304.8 mm sheet (count 1): main against the count search on by default",
+ "kit": "web/public/nesting-examples/nest-christmas-ornaments-on-one-sheet (examples/ornaments.svg); development jobs, not held-out",
+ "command": "nestbolt nest --library library.json --request <fill request> --seconds 60 --repeatable --seed <0|1|2>",
+ "machine": "the reference PC (AMD Ryzen 9 7950X3D), Windows 11, one nest at a time",
+ "main_build": "2529da55 (its fill_area equals main b229bcc0: the count search there is off by default, checked byte for byte on 6 of 6 designs on 18 Dec)",
+ "branch_build": "c53d2d41 (b229bcc0 plus this change)",
+ "main_rising_count_17_dec": {
+  "bauble": {
+   "quantity": 18,
+   "cumulative_wall_s": 75.76
+  },
+  "star": {
+   "quantity": 23,
+   "cumulative_wall_s": 108.08
+  },
+  "tree": {
+   "quantity": 26,
+   "cumulative_wall_s": 153.3
+  },
+  "bell": {
+   "quantity": 21,
+   "cumulative_wall_s": 120.22
+  },
+  "snowflake": {
+   "quantity": 19,
+   "cumulative_wall_s": 234.49
+  },
+  "stocking": {
+   "quantity": 25,
+   "cumulative_wall_s": 96.78
+  }
+ },
+ "main": [
+  {
+   "design": "bauble",
+   "seed": 0,
+   "placed": 17,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 9.24,
+   "repeatable": true,
+   "algorithm": "nestbolt-sheet-separator-v1",
+   "layout_sha256": "304afc16f2f65146615a224f3b84307e1db719ac87c69c3c71e668955e2f5d2f"
+  },
+  {
+   "design": "bauble",
+   "seed": 1,
+   "placed": 17,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 9.22,
+   "repeatable": true,
+   "algorithm": "nestbolt-sheet-separator-v1",
+   "layout_sha256": "4c02fbce011ff9282ac67b505f24707daf956ef141f777468395be1a354cab86"
+  },
+  {
+   "design": "bauble",
+   "seed": 2,
+   "placed": 16,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 9.45,
+   "repeatable": true,
+   "algorithm": "nestbolt-sheet-separator-v1",
+   "layout_sha256": "91e67e8dd53a061761d6b3c993c7b99b1429b0d44b372aca1b1674b72210c77c"
+  },
+  {
+   "design": "star",
+   "seed": 0,
+   "placed": 20,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 23.8,
+   "repeatable": true,
+   "algorithm": "nestbolt-sheet-separator-v1",
+   "layout_sha256": "28539b8ef976d321fa97830d725ce0ad32580451e64b2eec0e599372eef2249c"
+  },
+  {
+   "design": "star",
+   "seed": 1,
+   "placed": 21,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 23.61,
+   "repeatable": true,
+   "algorithm": "nestbolt-sheet-separator-v1",
+   "layout_sha256": "b3cf1bae5c2c4ace9ba2af40bdcde2fcc72e623c79ab23c22073f2716002dacd"
+  },
+  {
+   "design": "star",
+   "seed": 2,
+   "placed": 21,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 23.74,
+   "repeatable": true,
+   "algorithm": "nestbolt-sheet-separator-v1",
+   "layout_sha256": "e9b72f044ace0d8bfa564876e81d61eda39b72560139376bed0514c1cc18f05e"
+  },
+  {
+   "design": "tree",
+   "seed": 0,
+   "placed": 24,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 33.81,
+   "repeatable": true,
+   "algorithm": "nestbolt-sheet-separator-v1",
+   "layout_sha256": "0b8ac61939af5370357ce621e9335da6fee7c04d88087e292b94b19b77d8ebf7"
+  },
+  {
+   "design": "tree",
+   "seed": 1,
+   "placed": 25,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 33.8,
+   "repeatable": true,
+   "algorithm": "nestbolt-sheet-separator-v1",
+   "layout_sha256": "dd55b71cb1c77f62b1295dc4913e20c3adbcf92b61e911f41d57fe050078d31e"
+  },
+  {
+   "design": "tree",
+   "seed": 2,
+   "placed": 25,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 33.48,
+   "repeatable": true,
+   "algorithm": "nestbolt-sheet-separator-v1",
+   "layout_sha256": "58cfc7ae5fdcb44a1d1a52cbe9c4a99cb03f5f90cc4972e1b2fb1053198ddee6"
+  },
+  {
+   "design": "bell",
+   "seed": 0,
+   "placed": 20,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 13.29,
+   "repeatable": true,
+   "algorithm": "nestbolt-sheet-separator-v1",
+   "layout_sha256": "6f2a701b32caacd6584e5c9331affaf484deb7d44f3442308eee07e81159cbea"
+  },
+  {
+   "design": "bell",
+   "seed": 1,
+   "placed": 20,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 13.96,
+   "repeatable": true,
+   "algorithm": "nestbolt-sheet-separator-v1",
+   "layout_sha256": "69ebf7451a844f8dce1b5d55fe9d514f5b881f58293c7ed10463cbb17644cc27"
+  },
+  {
+   "design": "bell",
+   "seed": 2,
+   "placed": 20,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 13.55,
+   "repeatable": true,
+   "algorithm": "nestbolt-sheet-separator-v1",
+   "layout_sha256": "4842709c4b0998a681d6937c0092e2ecf739528ceed492d2a9810569dd7778dc"
+  },
+  {
+   "design": "snowflake",
+   "seed": 0,
+   "placed": 18,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 39.26,
+   "repeatable": true,
+   "algorithm": "nestbolt-sheet-separator-v1",
+   "layout_sha256": "ec6f36b68bded5c7ead12ebf678a5770518e0b1c372776730d107911c9161985"
+  },
+  {
+   "design": "snowflake",
+   "seed": 1,
+   "placed": 17,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 42.51,
+   "repeatable": true,
+   "algorithm": "nestbolt-sheet-separator-v1",
+   "layout_sha256": "1d2724eadcad711d2c7b448ae11017a7c213a945712b2529c99c17506216aea5"
+  },
+  {
+   "design": "snowflake",
+   "seed": 2,
+   "placed": 18,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 43.92,
+   "repeatable": true,
+   "algorithm": "nestbolt-sheet-separator-v1",
+   "layout_sha256": "ad0fa483fd86d1a5719645da0813599f8c8c1fb784c1d4fcd3ca679a7d0358e5"
+  },
+  {
+   "design": "stocking",
+   "seed": 0,
+   "placed": 22,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 13.87,
+   "repeatable": true,
+   "algorithm": "nestbolt-sheet-separator-v1",
+   "layout_sha256": "6cb74b65a782cda92607dbf6b00c46d1206c1c78c1dcee0b1cdd18372566f159"
+  },
+  {
+   "design": "stocking",
+   "seed": 1,
+   "placed": 22,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 12.79,
+   "repeatable": true,
+   "algorithm": "nestbolt-sheet-separator-v1",
+   "layout_sha256": "b8d501c584cf016632b65f35668409ba1c5f3d1695d69f690620860e920bf930"
+  },
+  {
+   "design": "stocking",
+   "seed": 2,
+   "placed": 22,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 13.03,
+   "repeatable": true,
+   "algorithm": "nestbolt-sheet-separator-v1",
+   "layout_sha256": "1380613a0424220407079d2701b3faf498d356c5e61f46d170839c2416424326"
+  }
+ ],
+ "branch": [
+  {
+   "design": "bauble",
+   "seed": 0,
+   "placed": 18,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 16.34,
+   "repeatable": true,
+   "algorithm": "nestbolt-fill-count-v1",
+   "layout_sha256": "4daadf3b7b113c83f144ba14870e3e2ea87998a1296af3197dc80ad9bad415f0"
+  },
+  {
+   "design": "bauble",
+   "seed": 1,
+   "placed": 18,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 18.6,
+   "repeatable": true,
+   "algorithm": "nestbolt-fill-count-v1",
+   "layout_sha256": "9fa1603cf7f9b0d8c3d6594370028e6a308b24538b771d635ce18b1536b39fbe"
+  },
+  {
+   "design": "bauble",
+   "seed": 2,
+   "placed": 18,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 14.99,
+   "repeatable": true,
+   "algorithm": "nestbolt-fill-count-v1",
+   "layout_sha256": "4857556dcd3dc93fe4dd4e786b022b52ef0a8faa39cfa2457f2accd192f1a02e"
+  },
+  {
+   "design": "star",
+   "seed": 0,
+   "placed": 23,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 33.09,
+   "repeatable": true,
+   "algorithm": "nestbolt-fill-count-v1",
+   "layout_sha256": "db57dce1ffbeef904797f4a706fdcfafedab393419d18b1882852aceb68a81fc"
+  },
+  {
+   "design": "star",
+   "seed": 1,
+   "placed": 23,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 32.49,
+   "repeatable": true,
+   "algorithm": "nestbolt-fill-count-v1",
+   "layout_sha256": "b03d6e061ec5646c2474aebb1664f54a1b26f4765af5ae051bae5767eab7bc1a"
+  },
+  {
+   "design": "star",
+   "seed": 2,
+   "placed": 23,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 45.69,
+   "repeatable": true,
+   "algorithm": "nestbolt-fill-count-v1",
+   "layout_sha256": "c52b5257e946998f761c7d3236b7a4df6aec960babcfaa454bd67b8dfb3a4bc1"
+  },
+  {
+   "design": "tree",
+   "seed": 0,
+   "placed": 26,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 44.19,
+   "repeatable": true,
+   "algorithm": "nestbolt-fill-count-v1",
+   "layout_sha256": "69f591a22ae10402a42a1cf5ef03be887a71cab1b1a9f3a73e361f13bc06b3b5"
+  },
+  {
+   "design": "tree",
+   "seed": 1,
+   "placed": 26,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 48.3,
+   "repeatable": true,
+   "algorithm": "nestbolt-fill-count-v1",
+   "layout_sha256": "373441e7f077e838ec6301a4573406a3853f9d755c1bd876c0574b95122b5f44"
+  },
+  {
+   "design": "tree",
+   "seed": 2,
+   "placed": 26,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 50.13,
+   "repeatable": true,
+   "algorithm": "nestbolt-fill-count-v1",
+   "layout_sha256": "4353a1947fdb74cf4279278c50a57918aaa0fb1dd2767eb038c6c09302ddeb28"
+  },
+  {
+   "design": "bell",
+   "seed": 0,
+   "placed": 21,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 42.77,
+   "repeatable": true,
+   "algorithm": "nestbolt-fill-count-v1",
+   "layout_sha256": "0c4cb497a16d95eb9039ae9350c26b1f51aad0556542c530ed3a17ad683e59b5"
+  },
+  {
+   "design": "bell",
+   "seed": 1,
+   "placed": 21,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 48.81,
+   "repeatable": true,
+   "algorithm": "nestbolt-fill-count-v1",
+   "layout_sha256": "22791671bd2fa148b83301d01259569bfa5e37556db4b1dae5ced532658f0ec9"
+  },
+  {
+   "design": "bell",
+   "seed": 2,
+   "placed": 21,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 40.84,
+   "repeatable": true,
+   "algorithm": "nestbolt-fill-count-v1",
+   "layout_sha256": "a9889121dd36ab8a82c4339bdbba939b89b9e499977e406662e7a38e06d1c26f"
+  },
+  {
+   "design": "snowflake",
+   "seed": 0,
+   "placed": 20,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 37.26,
+   "repeatable": true,
+   "algorithm": "nestbolt-fill-count-v1",
+   "layout_sha256": "ebc67e2bc50f8d0b55c34f6002c15d657ce04b12c1bde2e339c478d2c98a9098"
+  },
+  {
+   "design": "snowflake",
+   "seed": 1,
+   "placed": 19,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 32.45,
+   "repeatable": true,
+   "algorithm": "nestbolt-fill-count-v1",
+   "layout_sha256": "7cb52d4e2d5a0c68fe8dbfd902aaa41033194a52cb5845a4099fed045a53fbf0"
+  },
+  {
+   "design": "snowflake",
+   "seed": 2,
+   "placed": 19,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 38.35,
+   "repeatable": true,
+   "algorithm": "nestbolt-fill-count-v1",
+   "layout_sha256": "a9aef4c960d0fac136abaa87c4713997aa3e15b7a2c799baf6e19b8a5b3e3647"
+  },
+  {
+   "design": "stocking",
+   "seed": 0,
+   "placed": 25,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 17.23,
+   "repeatable": true,
+   "algorithm": "nestbolt-fill-count-v1",
+   "layout_sha256": "aec259f50518ef91e21146d003ba5a360afcf2256ec3be17f9cae7782232ca2a"
+  },
+  {
+   "design": "stocking",
+   "seed": 1,
+   "placed": 25,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 18.43,
+   "repeatable": true,
+   "algorithm": "nestbolt-fill-count-v1",
+   "layout_sha256": "c097f297d6994c29024e751cfc3719bef14576b4dc851418c2763d69ab51b9f2"
+  },
+  {
+   "design": "stocking",
+   "seed": 2,
+   "placed": 25,
+   "sheets": 1,
+   "valid": true,
+   "wall_s": 19.76,
+   "repeatable": true,
+   "algorithm": "nestbolt-fill-count-v1",
+   "layout_sha256": "107ec8638f5cf23c8f90081fa187688f3c8ec778dc816fa2bd49336697ab63f1"
+  }
+ ],
+ "all_parts_identity": {
+  "seconds": 20,
+  "seed": 0,
+  "rows": [
+   {
+    "request": "all-bauble-17-request.json",
+    "main_sha256_16": "bc3895174c003dd5",
+    "branch_sha256_16": "bc3895174c003dd5",
+    "identical": true,
+    "valid": true
+   },
+   {
+    "request": "all-bell-22-request.json",
+    "main_sha256_16": "a09ba846ef4d9694",
+    "branch_sha256_16": "a09ba846ef4d9694",
+    "identical": true,
+    "valid": true
+   },
+   {
+    "request": "all-snowflake-18-request.json",
+    "main_sha256_16": "595a7fd21441483b",
+    "branch_sha256_16": "595a7fd21441483b",
+    "identical": true,
+    "valid": true
+   },
+   {
+    "request": "all-star-23-request.json",
+    "main_sha256_16": "8dc49698f9e0299d",
+    "branch_sha256_16": "8dc49698f9e0299d",
+    "identical": true,
+    "valid": true
+   },
+   {
+    "request": "all-stocking-26-request.json",
+    "main_sha256_16": "4997e39d52a231d6",
+    "branch_sha256_16": "4997e39d52a231d6",
+    "identical": true,
+    "valid": true
+   },
+   {
+    "request": "all-tree-26-request.json",
+    "main_sha256_16": "b529a1cb483c2c75",
+    "branch_sha256_16": "b529a1cb483c2c75",
+    "identical": true,
+    "valid": true
+   },
+   {
+    "request": "mixed-18-request.json",
+    "main_sha256_16": "9d5acd43ecb32a22",
+    "branch_sha256_16": "9d5acd43ecb32a22",
+    "identical": true,
+    "valid": true
+   },
+   {
+    "request": "mixed-24-request.json",
+    "main_sha256_16": "487567b08eddc5e9",
+    "branch_sha256_16": "487567b08eddc5e9",
+    "identical": true,
+    "valid": true
+   }
+  ]
+ }
+}

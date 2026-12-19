@@ -50,6 +50,21 @@ placed-copy priorities. Both still report material and utilisation; an empty fil
 layout has zero area/priority/material. A validity pass alone says nothing about
 the quality of that empty solution.
 
+**As many as fit** (on `main` after v0.4.0). A `fill_area` job with one design on
+a rectangular stock of exactly one sheet (`count: 1`) asks how many copies fit:
+set the design's `quantity` higher than can fit; it stays a cap. From the
+ordinary fill's first layout the search adds one copy at a time, keeps a count
+only after the original job's independent check, and reports
+`nestbolt-fill-count-v1` as its algorithm; the layout's placements are the count.
+`nestbolt nest`, the MCP `nest` tool and the browser app's **Fill the sheets
+(most area)** all reach it through the same core search. With more sheets
+allowed, several designs, a shaped stock, defects nearer the edge than the
+spacing, or common-line cutting, the ordinary fill runs. On the six ornament
+designs at 60 seconds (repeatable, seeds 0 to 2) it placed 1 to 3 more copies
+than the ordinary fill in every run and never fewer than raising an all-parts
+count by hand, in 15 to 50 seconds where that took 76 to 234
+([measurements](../benchmarks/results/fill-count-20261219.md)).
+
 Strip jobs retain strip length as their metric. The Sparrow adapter feeds the
 same job validator but returns the original strip-width value for comparison.
 M0's predeclared reference/method is unchanged by these sheet conventions.

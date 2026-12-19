@@ -13,7 +13,7 @@ does not satisfy that promise: scheduling changes how many search steps finish.
   are never reported as repeatable.
 - **Work** (MCP `nest`, CLI `--repeatable`): the search clock is charged with
   deterministic work counts converted to reference seconds by fixed coefficients
-  (`crates/core/src/clock.rs`, version `nestbolt-work-v5`): sample evaluations,
+  (`crates/core/src/clock.rs`, version `nestbolt-work-v6`): sample evaluations,
   evaluated vertices, collision-tracker items and vertices, re-registered items,
   container builds, constructor collision checks (weighted by the square root of
   the mean outline vertex count), validated vertices and bounding-rectangle
@@ -53,6 +53,12 @@ searches, as sheet defects are. The merged layout is checked against the
 original job after the budget.
 
 ## Calibration
+
+Version 6 keeps version 5's coefficients. It changes one route: a `fill_area`
+job with one design on a stock of exactly one sheet (`count: 1`) now searches
+for as many copies as fit (see [scoring](SCORING.md#fill-and-strip-jobs)), so
+its repeatable layouts differ from version 5. Every other job replays as in
+version 5.
 
 Version 5 moves the engine to jagua-rs 2.0.0 and refits the six coefficients
 that measure collision-engine work (sample evaluations, evaluated vertices,

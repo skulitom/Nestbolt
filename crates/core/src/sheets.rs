@@ -630,7 +630,7 @@ fn optimize_with_areas(
         allow_part_in_hole,
         material,
         bonus,
-        std::env::var_os("NESTBOLT_FILL_COUNT").is_some(),
+        true,
         progress,
     )
 }
