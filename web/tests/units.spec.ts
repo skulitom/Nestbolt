@@ -8,6 +8,7 @@ import { nest } from './nest.js';
 // `units` (LightBurn's {units}), else the switch's saved choice, else millimetres. Requests, nests,
 // exports and saved projects stay in millimetres.
 const example = (name: string) => fileURLToPath(new URL(`../../examples/${name}`, import.meta.url));
+const coreFixture = (name: string) => fileURLToPath(new URL(`../../crates/core/tests/fixtures/${name}`, import.meta.url));
 const firstSheet = (page: Page) => page.locator('fieldset.sheet-row').first();
 const units = (page: Page) => page.getByRole('radiogroup', { name: 'Units' });
 const radio = (page: Page, unit: 'mm' | 'in') => units(page).getByRole('radio', { name: unit, exact: true });
@@ -36,11 +37,11 @@ async function download(page: Page, button: string) {
 const projectText = async (page: Page) => zipEntry(await download(page, 'Project ZIP'), 'project.json');
 const projectJson = async (page: Page) => JSON.parse(await projectText(page));
 
-/** Import parts.svg and keep only `keep`, one worker, so the request is small. */
-async function importParts(page: Page, keep: Record<string, number>) {
-  await page.locator('.drop input[type=file]').setInputFiles(example('parts.svg'));
+/** Import a drawing (parts.svg by default) and keep only `keep`, one worker, so the request is small. */
+async function importParts(page: Page, keep: Record<string, number>, file = example('parts.svg')) {
+  await page.locator('.drop input[type=file]').setInputFiles(file);
   await expect(page.locator('table.parts tbody tr').first()).toBeVisible();
-  const ids = await page.getByRole('button', { name: /^Remove parts-/ }).evaluateAll((buttons) =>
+  const ids = await page.locator('table.parts').getByRole('button', { name: /^Remove / }).evaluateAll((buttons) =>
     buttons.map((b) => b.getAttribute('aria-label')!.replace('Remove ', '')));
   for (const id of ids.filter((id) => !(id in keep))) await page.getByRole('button', { name: `Remove ${id}`, exact: true }).click();
   for (const [id, quantity] of Object.entries(keep)) await page.getByLabel(`Quantity of ${id}`).fill(String(quantity));
@@ -220,6 +221,7 @@ test('readouts follow the unit: areas, offcut, quote, cut speed and presets', as
   await expect(page.locator('table.parts tbody')).not.toContainText('cm²');
   await nest(page);
   await expect(page.locator('figcaption .usage')).toHaveText(/^offcut 16 × [\d.]+ in$/);
+  await expect(page.locator('svg.sheet rect.offcut title')).toHaveText(/^Offcut 16 × [\d.]+ in$/);
   const quote = page.locator('.quote-report');
   await expect(quote.locator('summary')).toContainText('ft cut');
   await quote.locator('summary').click();
@@ -264,4 +266,94 @@ test('arrow keys move a selected part by 0.1 in, and Shift by 1 in', async ({ pa
   const after = (await projectJson(page)).result.layout.placements[0].transform.translation;
   expect(after[0] - before[0]).toBeCloseTo(2.54, 9);
   expect(after[1] - before[1]).toBeCloseTo(25.4, 9);
+});
+
+test('engine messages keep millimetres, and inch mode says so beside them', async ({ page }) => {
+  await page.goto('/?units=in');
+  await page.locator('.drop input[type=file]').setInputFiles({
+    name: 'gaps.svg', mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg width="100mm" height="100mm" viewBox="0 0 100 100"><path id="broken" d="M0 0 H20 V20 H0 V0.2"/><rect id="complete" x="40" width="10" height="10"/></svg>'),
+  });
+  await expect(page.locator('.error')).toContainText('Close gaps up to 0.200000 mm');
+  await expect(page.locator('.error-box .engine-units')).toHaveText('Lengths in the engine’s messages are in millimetres (1 in = 25.4 mm).');
+  await expect(page.locator('.import-options .hint').first()).toHaveText('Gaps up to 0.000197 in join automatically. Larger repairs are listed with their positions.');
+  await page.getByLabel('Close larger gaps').check();
+  await page.getByLabel('Close gaps up to (in)').fill('0.007874');
+  await expect(page.locator('.import-options small.hint')).toHaveText('= 0.2 mm');
+  await page.getByRole('button', { name: 'Apply import options' }).click();
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(2);
+  await expect(page.locator('.warnings')).toContainText('closed gap 0.200000 mm');
+  await expect(page.locator('.engine-units')).toHaveCount(1);
+  await radio(page, 'mm').check();
+  await expect(page.locator('.engine-units')).toHaveCount(0);
+  await expect(page.locator('.import-options small.hint')).toHaveCount(0);
+});
+
+test('lead lengths, their tooltips and the common-line report follow the unit', async ({ page }) => {
+  await page.goto('/');
+  await importParts(page, { 'leads-1': 2 }, coreFixture('leads.svg'));
+  const sheet = firstSheet(page);
+  await sheet.getByLabel('Width mm').fill('60');
+  await sheet.getByLabel('Height mm').fill('35');
+  await sheet.getByLabel('Margin mm').fill('0');
+  await page.getByLabel('Time').fill('5');
+  await page.getByLabel('Lead-in allowances', { exact: true }).check();
+  await page.getByLabel('Lead kerf mm').fill('0.2');
+  await page.getByLabel('Lead length mm').fill('3');
+  await page.getByLabel('Lead style').selectOption('arc');
+  await radio(page, 'in').check();
+  await expect(page.getByLabel('Lead length in')).toHaveValue('0.11811');
+  await nest(page);
+  await expect(page.locator('.lead-report')).toContainText('4/6 contours have checked space', { timeout: 90_000 });
+  await expect(page.locator('.lead-report')).toContainText('use a 0.047 in lead.');
+  await expect(page.locator('.lead-preview title').first()).toHaveText(/: 0\.\d{3} in lead$/);
+  await radio(page, 'mm').check();
+  await expect(page.locator('.lead-report')).toContainText('use a 1.2 mm lead.');
+  await expect(page.locator('.lead-preview title').first()).toHaveText(/: \d+\.\d mm lead$/);
+});
+
+test('the common-line report gives its lengths in inches', async ({ page }) => {
+  await page.goto('/');
+  await importParts(page, { 'common-panels-1': 2 }, coreFixture('common-panels.svg'));
+  const sheet = firstSheet(page);
+  await sheet.getByLabel('Width mm').fill('86');
+  await sheet.getByLabel('Height mm').fill('36');
+  await sheet.getByLabel('Margin mm').fill('0');
+  await page.getByLabel('Time').fill('1');
+  await page.getByLabel('Repeatable', { exact: true }).check();
+  await page.getByLabel('Part spacing').fill('5');
+  await page.getByLabel('Common-line cutting', { exact: true }).check();
+  await page.getByLabel('Kerf mm', { exact: true }).fill('0.2');
+  await radio(page, 'in').check();
+  await expect(page.getByLabel('Part spacing in')).toHaveValue('0.007874');
+  await nest(page);
+  await expect(page.locator('.common-line-report')).toContainText(' in of cutting; 1.181 in saved');
+  await radio(page, 'mm').check();
+  await expect(page.locator('.common-line-report')).toContainText(' mm of cutting; 30.0 mm saved');
+});
+
+test('an imported sheet outline is offered and reported in inches', async ({ page }) => {
+  await page.goto('/?units=in');
+  await importParts(page, { 'prearranged-sheet-1': 1, 'prearranged-sheet-2': 1 }, coreFixture('prearranged-sheet.svg'));
+  const sheet = firstSheet(page);
+  const outline = sheet.getByLabel('Imported sheet outline for sheet size 1');
+  await expect(outline.locator('option', { hasText: 'prearranged-sheet-sheet-1' })).toHaveText('prearranged-sheet-sheet-1 — 7.874 × 3.937 in');
+  await outline.selectOption('prearranged-sheet-sheet-1');
+  await expect(page.locator('.sheet-messages')).toContainText(', 7.874 × 3.937 in. Moved to the sheet origin.');
+  await expect(sheet.getByLabel('Width in')).toHaveValue('7.87402');
+  await radio(page, 'mm').check();
+  await expect(page.locator('.sheet-messages')).toContainText(', 200 × 100 mm. Moved to the sheet origin.');
+  await expect(sheet.getByLabel('Width mm')).toHaveValue('200');
+});
+
+test('the LightBurn layers table gives kerf in the shown unit', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.drop input[type=file]').setInputFiles(coreFixture('roundtrip.lbrn2'));
+  const table = page.locator('table.lightburn-layers');
+  await expect(table.locator('th').nth(3)).toHaveText('Kerf (mm)');
+  const kerfs = (await table.locator('tbody tr td:nth-child(4)').allInnerTexts()).map(Number);
+  expect(kerfs.length).toBeGreaterThan(0);
+  await radio(page, 'in').check();
+  await expect(table.locator('th').nth(3)).toHaveText('Kerf (in)');
+  await expect(table.locator('tbody tr td:nth-child(4)')).toHaveText(kerfs.map((mm) => lengthText(mm, 'in')));
 });

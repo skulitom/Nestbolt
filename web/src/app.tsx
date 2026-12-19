@@ -588,6 +588,9 @@ export function App() {
   const actualWorkers = library ? workersFor(library, request, workers) : workers;
   const totalCopies = request.parts.reduce((sum, p) => sum + p.quantity, 0);
   const allPresets = [...customPresets, ...PRESETS];
+  /** In inch mode, a message from the engine that gives a length in millimetres. */
+  const inMm = (text: string | null | undefined) => unit === 'in' && !!text && /\d\s*mm\b/.test(text);
+  const engineNote = () => <p class="hint engine-units">Lengths in the engine’s messages are in millimetres (1 in = 25.4 mm).</p>;
 
   return (
     <div class="app">
@@ -627,6 +630,7 @@ export function App() {
                 onChange={(e) => setCloseGaps((e.target as HTMLInputElement).checked)} /> Close larger gaps</label>
               {closeGaps ? <label>Close gaps up to ({unit})<LengthInput limits={LIMITS.gap} unit={unit}
                 mm={gapLimit} disabled={!!busy} onMm={setGapLimit} /></label> : null}
+              {closeGaps && unit === 'in' ? <small class="hint">= {withUnit(gapLimit, 'mm')}</small> : null}
               <p class="hint">Gaps up to {withUnit(0.005, unit)} join automatically. Larger repairs are listed with their positions.</p>
               {importInventory.map(({ file, report }) => <details open key={file} class="import-channels">
                 <summary>Layers and colours — {file}</summary>
@@ -687,6 +691,7 @@ export function App() {
               <label><input type="checkbox" checked={lightburnOutline} onChange={e => setLightburnOutline((e.target as HTMLInputElement).checked)} />Include sheet outline on T1</label>
             </details> : null}
             {library?.warnings.length ? <ul class="warnings">{library.warnings.slice(0, 5).map((w) => <li>{w}</li>)}</ul> : null}
+            {library?.warnings.some((w) => inMm(w)) ? engineNote() : null}
             {(library?.warnings.length ?? 0) > 5 ? <details><summary>Show all import messages ({library!.warnings.length})</summary>
               <ul class="warnings">{library!.warnings.map((w) => <li>{w}</li>)}</ul></details> : null}
             <table class="parts">
@@ -728,6 +733,7 @@ export function App() {
               </div>
             </div>
             {sheetMessages.length ? <ul class="sheet-messages">{sheetMessages.map((message) => <li>{typeof message === 'string' ? message : message(unit)}</li>)}</ul> : null}
+            {sheetMessages.some((m) => typeof m === 'string' && inMm(m)) ? engineNote() : null}
             {request.sheets.map((s, i) => (
               <fieldset key={i} class="sheet-row">
                 <legend>Sheet size {i + 1}</legend>
@@ -762,7 +768,7 @@ export function App() {
                     return <div key={k} class="defect-row">{`${at(Math.min(...xs))}, ${at(Math.min(...ys))} → ${at(Math.max(...xs))}, ${at(Math.max(...ys))} ${unit}`}
                       <button class="icon" aria-label="Remove defect" onClick={() => updateSheet(i, { defects_mm: s.defects_mm.filter((_, j) => j !== k) })}>×</button></div>;
                   })}
-                  <form class="defect-form" onSubmit={(e) => {
+                  <form key={unit} class="defect-form" onSubmit={(e) => {
                     e.preventDefault();
                     const f = new FormData(e.target as HTMLFormElement);
                     const [x, y, w, h] = ['x', 'y', 'w', 'h'].map((k) => Number(f.get(k)));
@@ -770,7 +776,7 @@ export function App() {
                     const c = (v: number) => toMm(v, unit);
                     if (w > 0 && h > 0) updateSheet(i, { defects_mm: [...s.defects_mm, { outer: [[c(x), c(y)], [c(x + w), c(y)], [c(x + w), c(y + h)], [c(x), c(y + h)]], holes: [] }] });
                   }}>
-                    {['x', 'y', 'w', 'h'].map((k) => <input key={k} name={k} type="number" step={unit === 'in' ? 'any' : undefined} placeholder={`${k} (${unit})`} aria-label={`Defect ${k}`} />)}
+                    {['x', 'y', 'w', 'h'].map((k) => <input key={k} name={k} type="number" step={unit === 'in' ? 'any' : undefined} placeholder={unit === 'mm' ? k : `${k} (in)`} aria-label={`Defect ${k}`} />)}
                     <button type="submit">Add defect</button>
                   </form>
                 </details>
@@ -866,6 +872,7 @@ export function App() {
           </div>
           {error ? <div class="error-box">
             <p class="error" role="alert">{error}</p>
+            {inMm(error) ? engineNote() : null}
             {!request.quick_start && /allow more time|within \d+/i.test(error) ? (
               <button type="button" onClick={() => {
                 const next = { ...request, quick_start: true };
@@ -950,6 +957,7 @@ export function App() {
               {result.lead_in ? <div class="lead-report" tabIndex={0} role="region" aria-label="Lead allowance details">
                 <h3>Lead allowances</h3>
                 <p>{result.lead_in.reserved_contours}/{result.lead_in.expected_contours} contours have checked space. {result.lead_in.flagged_contours} need manual attention.</p>
+                {result.lead_in.parts.some(p => p.flags.some(f => inMm(f.reason))) ? engineNote() : null}
                 {result.lead_in.parts.flatMap(p => [
                   ...p.flags.map(f => <p class="error" key={`${p.part_id}-${p.copy_index}-f${f.contour_index}`}>{p.part_id} #{p.copy_index + 1}, contour {f.contour_index + 1}: {f.reason} Disable the native lead for this contour or change its start manually.</p>),
                   ...p.reservations.filter(r => r.shortened).map(r => <p key={`${p.part_id}-${p.copy_index}-s${r.contour_index}`}>{p.part_id} #{p.copy_index + 1}, contour {r.contour_index + 1}: use a {withUnit(r.length_mm, unit, 1)} lead.</p>),
