@@ -1,5 +1,6 @@
 // Projects stay in this browser (IndexedDB); nothing is uploaded.
 import type { Pricing, Project, SheetPreset } from './types';
+import type { Unit } from './units';
 
 const DB = 'nestbolt';
 const STORE = 'projects';
@@ -57,4 +58,18 @@ export function loadShopPricing(): Pricing {
 
 export function saveShopPricing(pricing: Pricing) {
   try { localStorage.setItem(PRICING_KEY, JSON.stringify(pricing)); } catch { /* ignore storage restrictions */ }
+}
+
+const UNITS_KEY = 'nestbolt.units.v1';
+
+/** The display unit last chosen with the switch, if any. */
+export function loadUnit(): Unit | null {
+  try {
+    const raw = localStorage.getItem(UNITS_KEY);
+    return raw === 'mm' || raw === 'in' ? raw : null;
+  } catch { return null; }
+}
+
+export function saveUnit(unit: Unit) {
+  try { localStorage.setItem(UNITS_KEY, unit); } catch { /* ignore storage restrictions */ }
 }

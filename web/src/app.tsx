@@ -6,10 +6,13 @@ import { SheetCanvas } from './canvas';
 import { PALETTE, PartThumb, SheetPreview, sheetUsage } from './preview';
 import type { SheetEdit } from './preview';
 import { betterResult } from './scoring';
-import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, saveProject, saveSheetPresets, saveShopPricing } from './storage';
+import { LengthInput } from './length-input';
+import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
 import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
 import { workersFor } from './worker-policy';
 import type { Example, ImportSelection, Layout, Library, LibraryPart, Mode, NestRequest, NestResult, OffcutMode, Placement, Pricing, Project, QuoteResult, RequestPart, RequestSheet, Rotations, SheetOutline, SheetPreset, Transform } from './types';
+import { areaText, cutLengthText, lengthText, nudgeStep, toMm, unitFromAddress, withUnit } from './units';
+import type { LengthLimits, Unit } from './units';
 import { unzip } from './zip';
 
 const ROTATIONS: { label: string; value: Rotations }[] = [
@@ -22,15 +25,35 @@ const ROTATIONS: { label: string; value: Rotations }[] = [
 const rotationLabel = (r: Rotations) =>
   ROTATIONS.find((o) => JSON.stringify(o.value) === JSON.stringify(r))?.label ?? 'Custom';
 
-const PRESETS: SheetPreset[] = [
-  { label: 'Diode laser 300×200', w: 300, h: 200, margin: 5 },
-  { label: 'Glowforge / 12×12 in (304.8×304.8)', w: 304.8, h: 304.8, margin: 5 },
-  { label: 'CO2 bed 600×400', w: 600, h: 400, margin: 5 },
-  { label: 'Plywood 1220×2440', w: 1220, h: 2440, margin: 5 },
-  { label: 'Sheet metal 1250×2500', w: 1250, h: 2500, margin: 5 },
-  { label: 'Sheet metal 1500×3000', w: 1500, h: 3000, margin: 5 },
-  { label: 'Fabric roll 1500 × 10 m', w: 1500, h: 10000, margin: 5 },
+/** `name` starts the label in inches; presets saved in the browser have none. */
+const PRESETS: (SheetPreset & { name?: string })[] = [
+  { label: 'Diode laser 300×200', name: 'Diode laser', w: 300, h: 200, margin: 5 },
+  { label: 'Glowforge / 12×12 in (304.8×304.8)', name: 'Glowforge', w: 304.8, h: 304.8, margin: 5 },
+  { label: 'CO2 bed 600×400', name: 'CO2 bed', w: 600, h: 400, margin: 5 },
+  { label: 'Plywood 1220×2440', name: 'Plywood', w: 1220, h: 2440, margin: 5 },
+  { label: 'Sheet metal 1250×2500', name: 'Sheet metal', w: 1250, h: 2500, margin: 5 },
+  { label: 'Sheet metal 1500×3000', name: 'Sheet metal', w: 1500, h: 3000, margin: 5 },
+  { label: 'Fabric roll 1500 × 10 m', name: 'Fabric roll', w: 1500, h: 10000, margin: 5 },
 ];
+
+/** A preset's label in the shown unit. Its stored label, in millimetres, stays its name in the list and the browser. */
+function presetText(preset: SheetPreset & { name?: string }, unit: Unit) {
+  if (unit === 'mm') return preset.label;
+  const size = `${lengthText(preset.w, unit)}×${lengthText(preset.h, unit)} in`;
+  return preset.name ? `${preset.name} ${size}` : `Saved ${size} (m${lengthText(preset.margin, unit)})`;
+}
+
+/** Each length box's limits. The inch steps are round numbers near the millimetre ones. */
+const LIMITS = {
+  sheet: { mm: { min: 1 }, in: { min: 0.04, step: 0.01 } },
+  margin: { mm: { min: 0 }, in: { min: 0, step: 0.01 } },
+  spacing: { mm: { min: 0, step: 0.1 }, in: { min: 0, step: 0.005 } },
+  kerf: { mm: { min: 0.05, step: 0.05 }, in: { min: 0.002, step: 0.001 } },
+  leadKerf: { mm: { min: 0.001, max: 1000, step: 0.05 }, in: { min: 0.0001, max: 39.37, step: 0.001 } },
+  leadLength: { mm: { min: 0.5, max: 50, step: 0.1 }, in: { min: 0.02, max: 1.968, step: 0.005 } },
+  gap: { mm: { min: 0, max: 1, step: 0.005 }, in: { min: 0, max: 0.0393, step: 0.0002 } },
+  speed: { mm: { min: 1, step: 100 }, in: { min: 0.04, step: 5 } },
+} satisfies Record<string, LengthLimits>;
 
 const blankSheet = (w = 600, h = 400, m = 5): RequestSheet => ({
   width_mm: w, height_mm: h, count: null, margins_mm: { left: m, right: m, bottom: m, top: m }, defects_mm: [] });
@@ -77,6 +100,9 @@ export function App() {
     return emptyRequest(blankSheet(bed?.width_mm, bed?.height_mm));
   });
   const [result, setResult] = useState<NestResult | null>(null);
+  // The address's units (LightBurn's {units}) win at load; otherwise the switch's last choice, then millimetres.
+  const [unit, setUnit] = useState<Unit>(() => unitFromAddress(location.search) ?? loadUnit() ?? 'mm');
+  const chooseUnit = (next: Unit) => { setUnit(next); saveUnit(next); };
   const [seconds, setSeconds] = useState(30);
   const [runSeconds, setRunSeconds] = useState(30);
   const [workers, setWorkers] = useState(Math.min(4, cores));
@@ -99,7 +125,8 @@ export function App() {
   const [lastFiles, setLastFiles] = useState<{ name: string; text: string }[]>([]);
   const [importChoices, setImportChoices] = useState<Record<string, ImportSelection>>({});
   const [importInventory, setImportInventory] = useState<NonNullable<Library['imports']>>([]);
-  const [sheetMessages, setSheetMessages] = useState<string[]>([]);
+  // A message with lengths is a function of the unit, so the switch changes it too.
+  const [sheetMessages, setSheetMessages] = useState<(string | ((unit: Unit) => string))[]>([]);
   const [progress, setProgress] = useState<{ elapsed: number; best: number | null }>({ elapsed: 0, best: null });
   const [projects, setProjects] = useState<{ name: string; savedAt: string }[]>([]);
   const [examples, setExamples] = useState<Example[]>([]);
@@ -164,7 +191,7 @@ export function App() {
     if (!library || !result) return;
     const report = await extractOffcuts(library, request, result.layout, sheetId, { mode });
     if (!report.remnants.length) {
-      throw new Error(`No usable ${mode} offcut left on ${sheetId} (minimum 50×50 mm area and 25 mm width/height).`);
+      throw new Error(`No usable ${mode} offcut left on ${sheetId} (minimum ${lengthText(50, unit)}×${withUnit(50, unit)} area and ${withUnit(25, unit)} width/height).`);
     }
     const primary = report.remnants.reduce((a, b) => (b.area_mm2 > a.area_mm2 ? b : a));
     const text = await exportOffcut(primary, format);
@@ -293,7 +320,7 @@ export function App() {
   function useSheetOutline(i: number, outline: SheetOutline) {
     updateSheet(i, { width_mm: outline.width_mm, height_mm: outline.height_mm,
       outline_mm: outline.outline_mm, outline_tolerance_mm: outline.tolerance_mm, from_import: undefined });
-    setSheetMessages([`Sheet size ${i + 1}: ${outline.source}, ${outline.width_mm} × ${outline.height_mm} mm. Moved to the sheet origin.`]);
+    setSheetMessages([(u) => `Sheet size ${i + 1}: ${outline.source}, ${lengthText(outline.width_mm, u)} × ${withUnit(outline.height_mm, u)}. Moved to the sheet origin.`]);
   }
 
   /** Prefer a drawing's SHEET boundary over the cuts placed inside it. */
@@ -487,7 +514,7 @@ export function App() {
 
   function partKey(key: string, event: KeyboardEvent) {
     if (event.ctrlKey || event.metaKey) return;
-    const step = event.altKey ? 0.1 : event.shiftKey ? 10 : 1;
+    const step = nudgeStep(unit, event);
     const moves: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
     const k = event.key.toLowerCase();
     if (moves[event.key]) nudge(key, ...moves[event.key]);
@@ -561,6 +588,9 @@ export function App() {
   const actualWorkers = library ? workersFor(library, request, workers) : workers;
   const totalCopies = request.parts.reduce((sum, p) => sum + p.quantity, 0);
   const allPresets = [...customPresets, ...PRESETS];
+  /** In inch mode, a message from the engine that gives a length in millimetres. */
+  const inMm = (text: string | null | undefined) => unit === 'in' && !!text && /\d\s*mm\b/.test(text);
+  const engineNote = () => <p class="hint engine-units">Lengths in the engine’s messages are in millimetres (1 in = 25.4 mm).</p>;
 
   return (
     <div class="app">
@@ -598,9 +628,10 @@ export function App() {
             {!library?.lightburn ? <div class="import-options">
               <label><input type="checkbox" checked={closeGaps} disabled={!!busy}
                 onChange={(e) => setCloseGaps((e.target as HTMLInputElement).checked)} /> Close larger gaps</label>
-              {closeGaps ? <label>Close gaps up to (mm)<input type="number" min={0} max={1} step={0.005}
-                value={gapLimit} disabled={!!busy} onInput={(e) => setGapLimit(num(e))} /></label> : null}
-              <p class="hint">Gaps up to 0.005 mm join automatically. Larger repairs are listed with their positions.</p>
+              {closeGaps ? <label>Close gaps up to ({unit})<LengthInput limits={LIMITS.gap} unit={unit}
+                mm={gapLimit} disabled={!!busy} onMm={setGapLimit} aria-describedby={unit === 'in' ? 'gap-limit-mm' : undefined} /></label> : null}
+              {closeGaps && unit === 'in' ? <small class="hint" id="gap-limit-mm">= {withUnit(gapLimit, 'mm')}</small> : null}
+              <p class="hint">Gaps up to {withUnit(0.005, unit)} join automatically. Larger repairs are listed with their positions.</p>
               {importInventory.map(({ file, report }) => <details open key={file} class="import-channels">
                 <summary>Layers and colours — {file}</summary>
                 {report.units && !report.units.declared ? <label>DXF units when missing — {file}
@@ -653,13 +684,14 @@ export function App() {
             {library?.lightburn ? <details open class="import-channels">
               <summary>LightBurn layers — preserved</summary>
               <p class="hint">Groups stay together. Preview shows the space each unit occupies; exported projects retain editable artwork and settings.</p>
-              <table class="lightburn-layers"><thead><tr><th>Layer</th><th>Mode</th><th>Output</th><th>Kerf (mm)</th></tr></thead>
+              <table class="lightburn-layers"><thead><tr><th>Layer</th><th>Mode</th><th>Output</th><th>Kerf ({unit})</th></tr></thead>
                 <tbody>{library.lightburn.layers.map(l => <tr key={`${l.image}-${l.index}`}>
-                  <td>{l.image ? 'Image' : 'Layer'} {l.index}{l.name ? `: ${l.name}` : ''}</td><td>{l.mode || (l.image ? 'Image' : '—')}</td><td>{l.output ? 'On' : 'Off'}</td><td>{l.kerf_mm}</td>
+                  <td>{l.image ? 'Image' : 'Layer'} {l.index}{l.name ? `: ${l.name}` : ''}</td><td>{l.mode || (l.image ? 'Image' : '—')}</td><td>{l.output ? 'On' : 'Off'}</td><td>{lengthText(l.kerf_mm, unit)}</td>
                 </tr>)}</tbody></table>
               <label><input type="checkbox" checked={lightburnOutline} onChange={e => setLightburnOutline((e.target as HTMLInputElement).checked)} />Include sheet outline on T1</label>
             </details> : null}
             {library?.warnings.length ? <ul class="warnings">{library.warnings.slice(0, 5).map((w) => <li>{w}</li>)}</ul> : null}
+            {library?.warnings.some((w) => inMm(w)) ? engineNote() : null}
             {(library?.warnings.length ?? 0) > 5 ? <details><summary>Show all import messages ({library!.warnings.length})</summary>
               <ul class="warnings">{library!.warnings.map((w) => <li>{w}</li>)}</ul></details> : null}
             <table class="parts">
@@ -670,7 +702,7 @@ export function App() {
                   return (
                     <tr key={p.id}>
                       <td>{lp ? <PartThumb polygons={partGeometry(lp)} color={colors.get(p.id) ?? '#888'} /> : null}</td>
-                      <td title={lp?.source}>{label(p.id)}<small>{lp ? `${(lp.area_mm2 / 100).toFixed(1)} cm²` : ''}</small></td>
+                      <td title={lp?.source}>{label(p.id)}<small>{lp ? areaText(lp.area_mm2, unit) : ''}</small></td>
                       <td><input type="number" min={1} max={10000} value={p.quantity} aria-label={`Quantity of ${p.id}`}
                         onInput={(e) => updatePart(i, { quantity: Math.max(1, Math.round(num(e))) })} /></td>
                       <td><select aria-label={`Rotations of ${p.id}`} value={rotationLabel(p.rotations)}
@@ -692,17 +724,25 @@ export function App() {
               : null}
           </section>
           <section aria-labelledby="sheets-title">
-            <h2 id="sheets-title">Sheets</h2>
-            {sheetMessages.length ? <ul class="sheet-messages">{sheetMessages.map((message) => <li>{message}</li>)}</ul> : null}
+            <div class="section-head">
+              <h2 id="sheets-title">Sheets</h2>
+              <div class="units" role="radiogroup" aria-label="Units" title="Lengths are shown and typed in this unit. Files, projects and exports stay in millimetres.">
+                {(['mm', 'in'] as const).map((u) => <label key={u}>
+                  <input type="radio" name="units" value={u} checked={unit === u} onChange={() => chooseUnit(u)} />{u}
+                </label>)}
+              </div>
+            </div>
+            {sheetMessages.length ? <ul class="sheet-messages">{sheetMessages.map((message) => <li>{typeof message === 'string' ? message : message(unit)}</li>)}</ul> : null}
+            {sheetMessages.some((m) => typeof m === 'string' && inMm(m)) ? engineNote() : null}
             {request.sheets.map((s, i) => (
               <fieldset key={i} class="sheet-row">
                 <legend>Sheet size {i + 1}</legend>
-                <label>Width <input type="number" min={1} value={s.width_mm} onInput={(e) => updateSheet(i, { width_mm: num(e) })} /> mm</label>
-                <label>Height <input type="number" min={1} value={s.height_mm} onInput={(e) => updateSheet(i, { height_mm: num(e) })} /> mm</label>
+                <label>Width <LengthInput limits={LIMITS.sheet} unit={unit} mm={s.width_mm} onMm={(v) => updateSheet(i, { width_mm: v })} /> {unit}</label>
+                <label>Height <LengthInput limits={LIMITS.sheet} unit={unit} mm={s.height_mm} onMm={(v) => updateSheet(i, { height_mm: v })} /> {unit}</label>
                 <label>Count <input type="number" min={1} placeholder="∞" value={s.count ?? ''}
                   onInput={(e) => updateSheet(i, { count: (e.target as HTMLInputElement).value ? Math.max(1, num(e)) : null })} /></label>
-                <label>Margin <input type="number" min={0} value={s.margins_mm.left}
-                  onInput={(e) => { const m = num(e); updateSheet(i, { margins_mm: { left: m, right: m, top: m, bottom: m } }); }} /> mm</label>
+                <label>Margin <LengthInput limits={LIMITS.margin} unit={unit} mm={s.margins_mm.left}
+                  onMm={(m) => updateSheet(i, { margins_mm: { left: m, right: m, top: m, bottom: m } })} /> {unit}</label>
                 {s.outline_mm?.length ? (
                   <span class="remnant">Remnant outline
                     <button class="icon" aria-label={`Use the full rectangle for sheet size ${i + 1}`}
@@ -718,22 +758,25 @@ export function App() {
                       if (outline) useSheetOutline(i, outline);
                     }}>
                     <option value="">Choose an outline…</option>
-                    {library.sheet_outlines.map((o) => <option value={o.id}>{o.id} — {o.width_mm} × {o.height_mm} mm</option>)}
+                    {library.sheet_outlines.map((o) => <option value={o.id}>{o.id} — {lengthText(o.width_mm, unit)} × {lengthText(o.height_mm, unit)} {unit}</option>)}
                   </select></label> : null}
                 <details>
                   <summary>Defects ({s.defects_mm.length})</summary>
                   {s.defects_mm.map((d, k) => {
                     const xs = d.outer.map((p) => p[0]); const ys = d.outer.map((p) => p[1]);
-                    return <div key={k} class="defect-row">{`${Math.min(...xs)}, ${Math.min(...ys)} → ${Math.max(...xs)}, ${Math.max(...ys)} mm`}
+                    const at = (mm: number) => lengthText(mm, unit);
+                    return <div key={k} class="defect-row">{`${at(Math.min(...xs))}, ${at(Math.min(...ys))} → ${at(Math.max(...xs))}, ${at(Math.max(...ys))} ${unit}`}
                       <button class="icon" aria-label="Remove defect" onClick={() => updateSheet(i, { defects_mm: s.defects_mm.filter((_, j) => j !== k) })}>×</button></div>;
                   })}
-                  <form class="defect-form" onSubmit={(e) => {
+                  <form key={unit} class="defect-form" onSubmit={(e) => {
                     e.preventDefault();
                     const f = new FormData(e.target as HTMLFormElement);
                     const [x, y, w, h] = ['x', 'y', 'w', 'h'].map((k) => Number(f.get(k)));
-                    if (w > 0 && h > 0) updateSheet(i, { defects_mm: [...s.defects_mm, { outer: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], holes: [] }] });
+                    // Each corner is converted from the typed unit, so 1 + 2 in is exactly 76.2 mm.
+                    const c = (v: number) => toMm(v, unit);
+                    if (w > 0 && h > 0) updateSheet(i, { defects_mm: [...s.defects_mm, { outer: [[c(x), c(y)], [c(x + w), c(y)], [c(x + w), c(y + h)], [c(x), c(y + h)]], holes: [] }] });
                   }}>
-                    {['x', 'y', 'w', 'h'].map((k) => <input key={k} name={k} type="number" placeholder={k} aria-label={`Defect ${k}`} />)}
+                    {['x', 'y', 'w', 'h'].map((k) => <input key={k} name={k} type="number" step={unit === 'in' ? 'any' : undefined} placeholder={unit === 'mm' ? k : `${k} (in)`} aria-label={`Defect ${k}`} />)}
                     <button type="submit">Add defect</button>
                   </form>
                 </details>
@@ -746,14 +789,14 @@ export function App() {
               if (preset) update({ sheets: [...request.sheets, blankSheet(preset.w, preset.h, preset.margin)] });
             }}>
               <option value="">Add sheet size…</option>
-              {allPresets.map((p) => <option key={p.label}>{p.label}</option>)}
+              {allPresets.map((p) => <option key={p.label} value={p.label}>{presetText(p, unit)}</option>)}
             </select>
           </section>
           <section aria-labelledby="settings-title">
             <h2 id="settings-title">Settings</h2>
             <div class="grid">
-              <label>Part spacing <input type="number" min={0} step={0.1} disabled={!!common} value={common ? kerf : request.spacing_mm} onInput={(e) => update({ spacing_mm: num(e) })} /> mm</label>
-              <label>Edge spacing <input type="number" min={0} step={0.1} value={request.edge_spacing_mm} onInput={(e) => update({ edge_spacing_mm: num(e) })} /> mm</label>
+              <label>Part spacing <LengthInput limits={LIMITS.spacing} unit={unit} disabled={!!common} mm={common ? kerf : request.spacing_mm} onMm={(v) => update({ spacing_mm: v })} /> {unit}</label>
+              <label>Edge spacing <LengthInput limits={LIMITS.spacing} unit={unit} mm={request.edge_spacing_mm} onMm={(v) => update({ edge_spacing_mm: v })} /> {unit}</label>
               <label>Goal <select value={request.mode} onChange={(e) => update({ mode: (e.target as HTMLSelectElement).value as Mode })}>
                 <option value="all">Place every part</option>
                 <option value="fill_area">Fill the sheets (most area)</option>
@@ -769,11 +812,12 @@ export function App() {
                   : { ...common, tool_paths: undefined, kerf_mm: lead?.kerf_mm ?? 0 } })} /> Drawn lines are tool paths</label>
               {toolPaths ? <>
                 <p class="hint">Use this when the drawing already includes the kerf. Parts may touch. Cut both CUT and COMMON without compensation. CUT omits the shared stretches.</p>
-                <p class="hint">Only straight outer edges with at least 10 mm of overlap can share a cut. Check shorter contacts, curves and hole edges for duplicate cuts.</p>
+                <p class="hint">Only straight outer edges with at least {withUnit(10, unit)} of overlap can share a cut. Check shorter contacts, curves and hole edges for duplicate cuts.</p>
                 {!commonValid && !library?.lightburn ? <p class="error">Turn tool paths off and on again to clear the kerf.</p> : null}
               </> : <>
-                <label>Kerf <input type="number" min={0.05} step={0.05} required value={kerf} onInput={(e) => update({ common_line: { ...common, kerf_mm: num(e) }, ...(lead ? { lead_in: { ...lead, kerf_mm: num(e) } } : {}) })} /> mm</label>
-                <p class="hint">Part spacing uses the entered kerf (at least 0.05 mm), including inside holes. Only straight outer edges can share a compensated cut on COMMON.</p>
+                <label>Kerf <LengthInput limits={LIMITS.kerf} unit={unit} required mm={kerf}
+                  onMm={(v) => update({ common_line: { ...common, kerf_mm: v }, ...(lead ? { lead_in: { ...lead, kerf_mm: v } } : {}) })} /> {unit}</label>
+                <p class="hint">Part spacing uses the entered kerf (at least {withUnit(0.05, unit)}), including inside holes. Only straight outer edges can share a compensated cut on COMMON.</p>
                 <p class="hint">CUT keeps the closed outlines. In CAM, replace their shared sections with COMMON and turn off kerf compensation for COMMON.</p>
               </>}
               <label class="check"><input type="checkbox" checked={!!common.search_bonus} onChange={(e) => update({ common_line: { ...common, search_bonus: e.currentTarget.checked } })} /> Search for more shared cuts</label>
@@ -785,8 +829,9 @@ export function App() {
             <label class="check"><input type="checkbox" checked={!!lead} disabled={toolPaths && !lead} onChange={(e) => update({ lead_in: e.currentTarget.checked ? { kerf_mm: kerf, length_mm: 3, style: 'line', outer_angle_degrees: 45, hole_angle_degrees: 90 } : undefined })} /> Lead-in allowances</label>
             {lead ? <>
               <div class="grid">
-                <label>Lead kerf <input type="number" min={0.001} max={1000} step={0.05} value={lead.kerf_mm} onInput={(e) => update({ lead_in: { ...lead, kerf_mm: num(e) }, ...(request.common_line ? { common_line: { ...request.common_line, kerf_mm: num(e) } } : {}) })} /> mm</label>
-                <label>Lead length <input type="number" min={0.5} max={50} step={0.1} value={lead.length_mm} onInput={(e) => update({ lead_in: { ...lead, length_mm: num(e) } })} /> mm</label>
+                <label>Lead kerf <LengthInput limits={LIMITS.leadKerf} unit={unit} mm={lead.kerf_mm}
+                  onMm={(v) => update({ lead_in: { ...lead, kerf_mm: v }, ...(request.common_line ? { common_line: { ...request.common_line, kerf_mm: v } } : {}) })} /> {unit}</label>
+                <label>Lead length <LengthInput limits={LIMITS.leadLength} unit={unit} mm={lead.length_mm} onMm={(v) => update({ lead_in: { ...lead, length_mm: v } })} /> {unit}</label>
                 <label>Lead style <select value={lead.style} onChange={(e) => update({ lead_in: { ...lead, style: (e.target as HTMLSelectElement).value as 'line' | 'arc' } })}><option value="line">Line</option><option value="arc">Arc</option></select></label>
                 <label>Outer lead angle <input type="number" min={0} max={90} step={0.01} value={lead.outer_angle_degrees} onInput={(e) => update({ lead_in: { ...lead, outer_angle_degrees: num(e) } })} /> °</label>
                 <label>Hole lead angle <input type="number" min={0} max={90} step={0.01} value={lead.hole_angle_degrees} onInput={(e) => update({ lead_in: { ...lead, hole_angle_degrees: num(e) } })} /> °</label>
@@ -827,6 +872,7 @@ export function App() {
           </div>
           {error ? <div class="error-box">
             <p class="error" role="alert">{error}</p>
+            {inMm(error) ? engineNote() : null}
             {!request.quick_start && /allow more time|within \d+/i.test(error) ? (
               <button type="button" onClick={() => {
                 const next = { ...request, quick_start: true };
@@ -886,7 +932,7 @@ export function App() {
               <div class="sheets">
                 {kept.sheets.map((s) => (
                   <figure key={s.id}>
-                    <SheetPreview library={library} request={request} layout={kept} sheet={s.id} edit={{ selected: null, locked, bad: new Set() }} />
+                    <SheetPreview library={library} request={request} layout={kept} sheet={s.id} unit={unit} edit={{ selected: null, locked, bad: new Set() }} />
                     <figcaption>{s.id}</figcaption>
                   </figure>
                 ))}
@@ -906,14 +952,15 @@ export function App() {
               {result.unsupported ? <p class="hint search-note" role="note">{searchNote(result.unsupported)}</p> : null}
               {result.common_line?.length ? <div class="common-line-report">
                 <h3>Common-line cuts</h3>
-                {result.common_line.map((r) => <p key={r.sheet_id}>{r.sheet_id}: {r.cut_length_without_common_mm.toFixed(1)} → {r.cut_length_with_common_mm.toFixed(1)} mm of cutting; {r.saved_length_mm.toFixed(1)} mm saved ({(100 * r.saved_fraction).toFixed(1)}%). {r.contours_without_common} closed contours become {r.paths_with_common} cutting paths after replacing the shared sections.</p>)}
+                {result.common_line.map((r) => <p key={r.sheet_id}>{r.sheet_id}: {lengthText(r.cut_length_without_common_mm, unit, 1)} → {lengthText(r.cut_length_with_common_mm, unit, 1)} {unit} of cutting; {withUnit(r.saved_length_mm, unit, 1)} saved ({(100 * r.saved_fraction).toFixed(1)}%). {r.contours_without_common} closed contours become {r.paths_with_common} cutting paths after replacing the shared sections.</p>)}
               </div> : null}
               {result.lead_in ? <div class="lead-report" tabIndex={0} role="region" aria-label="Lead allowance details">
                 <h3>Lead allowances</h3>
                 <p>{result.lead_in.reserved_contours}/{result.lead_in.expected_contours} contours have checked space. {result.lead_in.flagged_contours} need manual attention.</p>
+                {result.lead_in.parts.some(p => p.flags.some(f => inMm(f.reason))) ? engineNote() : null}
                 {result.lead_in.parts.flatMap(p => [
                   ...p.flags.map(f => <p class="error" key={`${p.part_id}-${p.copy_index}-f${f.contour_index}`}>{p.part_id} #{p.copy_index + 1}, contour {f.contour_index + 1}: {f.reason} Disable the native lead for this contour or change its start manually.</p>),
-                  ...p.reservations.filter(r => r.shortened).map(r => <p key={`${p.part_id}-${p.copy_index}-s${r.contour_index}`}>{p.part_id} #{p.copy_index + 1}, contour {r.contour_index + 1}: use a {r.length_mm.toFixed(1)} mm lead.</p>),
+                  ...p.reservations.filter(r => r.shortened).map(r => <p key={`${p.part_id}-${p.copy_index}-s${r.contour_index}`}>{p.part_id} #{p.copy_index + 1}, contour {r.contour_index + 1}: use a {withUnit(r.length_mm, unit, 1)} lead.</p>),
                 ])}
                 <p class="hint">LEADIN is a red review layer. Assign separate cut settings to contours with different angles or shortened lengths before enabling LightBurn’s own leads.</p>
               </div> : null}
@@ -921,15 +968,15 @@ export function App() {
                 <button disabled={blocked} onClick={guarded(async () => download('sheets.zip', await exportArchive(project(), false), 'application/zip'))}>Download all sheets (ZIP)</button>
                 {quote ? <details class="quote-report">
                   <summary>
-                    Cut summary &amp; quote — {(quote.quote.net_cut_length_mm / 1000).toFixed(2)} m cut · {quote.quote.total_pierces} pierces
+                    Cut summary &amp; quote — {cutLengthText(quote.quote.net_cut_length_mm, unit)} cut · {quote.quote.total_pierces} pierces
                     {quote.quote.estimated_cut_seconds ? ` · ${(quote.quote.estimated_cut_seconds / 60).toFixed(1)} min` : ''}
                     {quote.quote.costs ? ` · ${quote.quote.costs.currency} ${quote.quote.costs.total_cost.toFixed(2)}` : ''}
                   </summary>
                   <div class="grid quote-inputs">
                     <label>Sheet cost <input type="number" min={0} step={0.5} placeholder="0" aria-label="Sheet cost"
                       value={pricing.sheet_cost ?? ''} onInput={(e) => updatePricing({ sheet_cost: optNum(e) })} /></label>
-                    <label>Cut speed (mm/min) <input type="number" min={1} step={100} placeholder="1200" aria-label="Cut speed mm per min"
-                      value={pricing.cut_speed_mm_per_min ?? ''} onInput={(e) => { const v = optNum(e); updatePricing({ cut_speed_mm_per_min: v && v > 0 ? v : undefined }); }} /></label>
+                    <label>Cut speed ({unit}/min) <LengthInput limits={LIMITS.speed} unit={unit} placeholder={unit === 'mm' ? '1200' : '47'} aria-label={`Cut speed ${unit} per min`}
+                      mm={pricing.cut_speed_mm_per_min} onMm={(v, text) => updatePricing({ cut_speed_mm_per_min: text.trim() && Number.isFinite(v) && v > 0 ? v : undefined })} /></label>
                     <label>Pierce (s) <input type="number" min={0} step={0.1} placeholder="0" aria-label="Pierce seconds"
                       value={pricing.pierce_seconds ?? ''} onInput={(e) => updatePricing({ pierce_seconds: optNum(e) ?? 0 })} /></label>
                     <label>Machine (/hr) <input type="number" min={0} step={5} placeholder="0" aria-label="Machine rate per hour"
@@ -952,6 +999,7 @@ export function App() {
                   <div class="quote-actions">
                     <button type="button" onClick={() => download(`${name.replace(/[^\w.-]+/g, '_') || 'nestbolt'}-quote.csv`, quote.csv, 'text/csv')}>Download quote CSV</button>
                     <button type="button" onClick={() => download(`${name.replace(/[^\w.-]+/g, '_') || 'nestbolt'}-quote.md`, quote.markdown, 'text/markdown')}>Download quote Markdown</button>
+                    {unit === 'in' ? <p class="hint">The quote CSV and Markdown stay metric (mm, m and cm²), as the engine writes them.</p> : null}
                   </div>
                 </details> : null}
               </div>
@@ -966,14 +1014,14 @@ export function App() {
               <div class="sheets" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undoEdit(); } }}>
                 {result.layout.sheets.map((s) => (
                   <figure key={s.id}>
-                    <SheetPreview library={library} request={request} layout={result.layout} sheet={s.id} leads={result.lead_in ?? undefined} edit={sheetEdit} />
+                    <SheetPreview library={library} request={request} layout={result.layout} sheet={s.id} unit={unit} leads={result.lead_in ?? undefined} edit={sheetEdit} />
                     <figcaption>
                       {s.id}
                       {(() => {
                         const u = sheetUsage(library, request, result.layout, s.id, result.lead_in ?? undefined);
                         return u && u.offcut > 0.01 * u.height
                           ? <>
-                              <span class="usage" title="Clear material above the placed parts">offcut {u.width.toFixed(0)} × {u.offcut.toFixed(0)} mm</span>
+                              <span class="usage" title="Clear material above the placed parts">offcut {lengthText(u.width, unit, 0)} × {withUnit(u.offcut, unit, 0)}</span>
                               <button type="button" disabled={blocked} title="Download reusable straight-cut offcut on the SHEET layer" onClick={guarded(() => downloadOffcut(s.id, 'rectangular', 'svg'))}>Offcut SVG</button>
                               <button type="button" disabled={blocked} title="Download reusable straight-cut offcut DXF on the SHEET layer" onClick={guarded(() => downloadOffcut(s.id, 'rectangular', 'dxf'))}>Offcut DXF</button>
                             </>

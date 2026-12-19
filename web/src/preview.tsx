@@ -2,6 +2,8 @@ import { useId, useRef, useState } from 'preact/hooks';
 import { placementKey } from './edit';
 import { layoutBounds, previewParts, svgMatrix } from './preview-geometry';
 import type { Layout, LeadReport, Library, NestRequest, Placement, Point, Polygon, Transform } from './types';
+import { lengthText, withUnit } from './units';
+import type { Unit } from './units';
 
 const PALETTE = ['#4e79a7', '#f28e2b', '#59a14f', '#e15759', '#76b7b2', '#edc948', '#b07aa1', '#ff9da7', '#9c755f', '#bab0ac'];
 
@@ -63,9 +65,10 @@ export interface SheetEdit {
   onKey?: (key: string, event: KeyboardEvent) => void;
 }
 
-export function SheetPreview(props: { library: Library; request: NestRequest; layout: Layout; sheet: string; leads?: LeadReport; edit?: SheetEdit }) {
+/** Geometry stays in millimetres; `unit` (default mm) is only for the tooltips. */
+export function SheetPreview(props: { library: Library; request: NestRequest; layout: Layout; sheet: string; leads?: LeadReport; edit?: SheetEdit; unit?: Unit }) {
   const id = useId();
-  const { library, request, layout, sheet, leads, edit } = props;
+  const { library, request, layout, sheet, leads, edit, unit = 'mm' } = props;
   // A drag lives here until it ends, so only this sheet redraws while it moves.
   const [drag, setDrag] = useState<{ key: string; transform: Transform } | null>(null);
   const grip = useRef<{ key: string; pointer: number; from: Point; origin: Point; moved: boolean } | null>(null);
@@ -149,7 +152,7 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
         <rect x={m.left} y={m.top} width={width - m.left - m.right} height={height - m.top - m.bottom} class="margin" />
       ) : null}
       {usage && usage.offcut > 0.01 * height ? (
-        <rect x={0} y={0} width={width} height={usage.offcut} class="offcut"><title>{`Offcut ${width.toFixed(0)} × ${usage.offcut.toFixed(0)} mm`}</title></rect>
+        <rect x={0} y={0} width={width} height={usage.offcut} class="offcut"><title>{`Offcut ${lengthText(width, unit, 0)} × ${withUnit(usage.offcut, unit, 0)}`}</title></rect>
       ) : null}
       {stock.defects_mm.map((d, i) => <path key={`d${i}`} d={pathData(d, null, height)} class="defect" />)}
       {layout.placements
@@ -183,7 +186,7 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
           });
           return <polyline class="lead-preview" key={`${p.part_id}-${p.copy_index}-${r.contour_index}`} fill="none" stroke="#ff0000" stroke-width={0.3}
             points={points.map(point => { const [x, y] = apply(placed.transform, point); return `${x},${height - y}`; }).join(' ')}>
-            <title>{`${p.part_id} #${p.copy_index + 1}, contour ${r.contour_index + 1}: ${r.length_mm.toFixed(1)} mm lead`}</title>
+            <title>{`${p.part_id} #${p.copy_index + 1}, contour ${r.contour_index + 1}: ${withUnit(r.length_mm, unit, 1)} lead`}</title>
           </polyline>;
         });
       })}
