@@ -22,7 +22,7 @@ keep the original arcs and curves.
 | What is left of the sheet as a reusable offcut file? | `export_offcut` (rectangular remnants by default, or `exact` ones; pieces under 2,500 mm² or 25 mm are left out unless asked for) |
 | How long is the cut, how many pierces, what does the job cost? | `quote_layout` (speed in mm per minute, so 20 mm/s is 1200; without prices it gives lengths, pierces, areas and the offcut) |
 | Write the cut files again as DXF | `export_layout` |
-| Toolpaths, G-code, feeds and speeds, or machine settings | Not Nestbolt: it writes nested SVG or DXF files (or LightBurn projects, a preview feature) for the user's CAM or laser software |
+| Generating tool paths or G-code, feeds and speeds, or machine settings | Not Nestbolt: it writes nested SVG or DXF files (or LightBurn projects, a preview feature) for the user's CAM or laser software. Drawings whose lines are already the tool paths can still be nested: see `tool_paths` below |
 | A guarantee that parts fit the machine or are safe to cut | Not given: Nestbolt gives no machine-safety or fit certification |
 
 LightBurn projects (`.lbrn2`, `.lbrn`) are a preview feature in v0.4.0: it nests one project and writes
@@ -82,6 +82,17 @@ some placements, put a layout with just those placements and their sheets in the
 `"placement_anchor": "bottom-left"` or `"bottom-right"` moves each plain sheet's parts into that
 corner after nesting; it cannot be combined with `keep`. Servers before v0.3.0 refuse `keep`,
 `keep_layout_path` and `placement_anchor`.
+
+When the drawn lines already include the kerf (many hobby lasers cut each line where it is drawn),
+set `"common_line": {"tool_paths": true, "search_bonus": true}` in the request and leave out
+`kerf_mm` and `lead_in`: parts may touch, and each shared straight edge is cut once, on the drawn
+line (without `search_bonus`, parts that could share an edge may stay apart). Pass the same request
+to `validate_layout`, `export_layout` and `quote_layout`. Tell the user that shared edges are on the
+COMMON layer and the rest of each outline on CUT, often as open paths: both layers are cut as
+exported, with no kerf compensation. It needs SVG or DXF parts: a LightBurn library is refused, so
+export the cutting outlines from LightBurn as SVG or DXF first. Servers before v0.4.0 refuse
+`tool_paths`. The limits on shared edges are in
+[COMMON_LINES.md](https://github.com/skulitom/Nestbolt/blob/main/docs/COMMON_LINES.md#lines-that-already-include-the-kerf).
 
 `estimate_sheets` is net part area over usable sheet area: a necessary lower bound for planning
 and quotes, never a layout. It also flags parts that fit no sheet in any allowed rotation inside its margins; part and edge spacing aren't counted, so `nest` can still refuse one.
