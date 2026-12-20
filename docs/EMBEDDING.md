@@ -35,6 +35,56 @@ new `--out-dir`, since a run stops rather than overwrite a file, and go by the e
 started together on a busy machine may report `"repeatable": false`; `--time-limit` gives the same work more time
 ([repeatable results](#before-you-rely-on-it)).
 
+#### A program that calls `nestbolt nest` many times
+
+For a planner or a batch job that runs `nestbolt nest` for job after job, three options of `nest` set how long each
+search takes ([search contract](SEARCH_CONTRACT.md#two-timings)):
+
+- `--seconds` is the budget, 60 by default. Without `--repeatable` it is real time on the wall clock: the result
+  depends on the machine's speed and on what else runs, and is never reported as repeatable.
+- `--repeatable` gives the search a fixed amount of counted work instead: half of `--seconds` (`WORK_SHARE`, 0.5),
+  charged in seconds of the reference PC. The whole of `--seconds` stays a hard real-time limit. If that limit comes
+  first, the search stops, returns its best checked layout, and `report.json` says `"repeatable": false`.
+- `--time-limit`, only with `--repeatable`, raises that real-time limit without changing the work, so a machine slower
+  than the reference PC can still finish it. It is never below `--seconds`.
+
+On a small server:
+
+- **To make each call shorter, lower `--seconds`.** It is the only one of the three that changes the amount of work.
+  The promise of the same layout covers the same job, engine version, seed and budget, so a new budget is a new search:
+  compare layouts made with the same `--seconds`.
+- **If calls report `"repeatable": false`, raise `--time-limit`, not `--seconds`.** The work stays the same, so a run
+  that now finishes it gets the same layout as a run that finished it before, on the same build and platform, at the
+  cost of more real time.
+- **What stays identical when only `--time-limit` changes:** the layout, the scores and the exports, as long as both
+  runs report `"repeatable": true`. Changing `--seconds` or `--seed`, switching between wall-clock and repeatable runs,
+  or turning `--quick-start` on or off is a different search and can give a different layout, so keep them with each
+  stored job. Floating-point libraries may differ between operating systems, so equal layouts across platforms are
+  not promised.
+
+If you pinned v0.2.0 and move to v0.3.0 or v0.4.0:
+
+- `--seconds` (default 60), `--seed`, `--repeatable` and `--time-limit` mean the same in all three, and the repeatable
+  work clock is unchanged (`nestbolt-work-v5`). New options are optional: `--keep` and `--anchor` from v0.3.0,
+  `--tool-paths` from v0.4.0.
+- From v0.3.0, a job whose part spacing and edge spacing differ can give a different layout with the same seed and
+  budget, because of the spacing fixes; the same SVG or DXF can import differently (artwork on a part, rational
+  splines, no mirroring of parts with artwork); SVG exports write a part with artwork as one group in its colours,
+  not on the CUT layer; and a library written by v0.3.0 or later can carry `artwork`, which v0.2.0 refuses as an
+  unknown field. v0.2.0 also refuses a request with `keep` or `placement_anchor`.
+- From v0.4.0, a common-line job in kerf mode whose outer outlines are all straight and whose parts have curved holes,
+  kept out of the holes, can give a different layout than v0.3.0; other jobs nest as in v0.3.0. A DXF import report
+  can name `paper_space` where v0.3.0 named `hidden` or `not_cut_geometry`, with the same parts. v0.3.0 and earlier
+  refuse a request with `common_line.tool_paths`.
+- The [v0.3.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0) and
+  [v0.4.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0) notes list every change under "Check before you
+  upgrade".
+
+Not in a release yet: `main` after v0.4.0 has work clock version 6. A `fill_area` job with one design on a rectangular
+stock of exactly one sheet (`count: 1`) searches for as many copies as fit, so its repeatable layouts differ from
+v0.4.0's; every other job replays as in version 5 ([calibration](SEARCH_CONTRACT.md#calibration),
+[fill jobs](SCORING.md#fill-and-strip-jobs)).
+
 ## Link the Rust crates
 
 To let Cargo download v0.4.0's code without the benchmark history, replace the two
