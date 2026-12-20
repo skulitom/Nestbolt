@@ -63,6 +63,14 @@ test('number boxes keep decimals and digits typed key by key', async ({ page }) 
   await expect(page.locator('.summary')).toContainText('valid');
 });
 
+test('a part priority keeps a decimal typed key by key', async ({ page }) => {
+  await oneSmallPart(page);
+  await page.getByLabel('Goal').selectOption('fill_priority');
+  const priority = page.getByLabel('Priority of parts-3');
+  await typeKeys(priority, '2.5');
+  await expect(priority).toHaveValue('2.5');
+});
+
 test('a defect smaller than 1 mm can be added in millimetres', async ({ page }) => {
   await oneSmallPart(page);
   const sheet = page.locator('fieldset.sheet-row').first();

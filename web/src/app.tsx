@@ -713,7 +713,7 @@ export function App() {
                       </select></td>
                       <td><input type="checkbox" checked={p.allow_mirror} aria-label={`Allow mirroring ${p.id}`}
                         onChange={(e) => updatePart(i, { allow_mirror: (e.target as HTMLInputElement).checked })} /></td>
-                      {request.mode === 'fill_priority' ? <td><NumberInput min={0} value={p.priority}
+                      {request.mode === 'fill_priority' ? <td><NumberInput min={0} value={p.priority} aria-label={`Priority of ${p.id}`}
                         toValue={(t) => Number(t)} onValue={(v) => updatePart(i, { priority: v })} /></td> : null}
                       <td><button class="icon" aria-label={`Remove ${p.id}`} onClick={() => update({ parts: request.parts.filter((_, j) => j !== i) })}>×</button></td>
                     </tr>
