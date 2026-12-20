@@ -103,6 +103,8 @@ jobs:
         env:
           CI: 'true'
         run: python scripts/build_web.py --test
+      - name: Pack the WebAssembly package and run its README example from an empty folder
+        run: python scripts/npm_package.py --pack "${{ runner.temp }}/npm-pack"
       - name: Retain browser failure diagnostics
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

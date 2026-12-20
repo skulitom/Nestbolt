@@ -5,6 +5,15 @@ It accepts JavaScript objects, checks arguments before calling the engine, and i
 The package is unpublished. Its manifest sets `"private": true` until the owner chooses a name and publishes it.
 Once published under this name, install it with `npm install nestbolt-wasm`.
 
+Each GitHub release after v0.4.0 carries the packed package as `nestbolt-wasm-<version>.tgz`, with its line in
+`SHA256SUMS`, and npm installs it by the release's address with no registry, for example for a release vX.Y.Z:
+
+```sh
+npm install https://github.com/skulitom/Nestbolt/releases/download/vX.Y.Z/nestbolt-wasm-X.Y.Z.tgz
+```
+
+It is not on npm, and its name there is not decided. v0.4.0 and earlier releases have no package file.
+
 `nestbolt-wasm` is a working name taken from the Rust crate it wraps. On 1 December 2026 the npm registry had
 no package named `nestbolt`, `nestbolt-wasm`, `@nestbolt/wasm`, `@skulitom/nestbolt`, `nestbolt-core` or
 `nestbolt-validator`; a free name is not a claim on a scope. Until a release says otherwise, nothing promises that

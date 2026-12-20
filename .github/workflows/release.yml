@@ -185,6 +185,67 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # The WebAssembly package in npm/, packed as it stands (its own name and version,
+  # "private": true kept) and attached to the release, so it installs by the
+  # release's address with no registry. Nothing is published to npm.
+  npm-package:
+    name: WebAssembly package
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      DRY_RUN: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.tag == '') }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.tag == '')) && github.sha || format('refs/tags/{0}', inputs.tag || github.ref_name) }}
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/benchmarks/results/**/*.zip
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.19.0'
+          package-manager-cache: false
+      - name: Resolve release version (dry runs use the Cargo version)
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          import { cargoVersion, VERSION } from './mcpb/build.mjs';
+          const version = await cargoVersion();
+          const tag = process.env.DRY_RUN === 'true' ? `v${version}` : process.env.RELEASE_TAG;
+          if (!tag.startsWith('v') || !VERSION.test(tag.slice(1)) || tag !== `v${version}`) throw new Error('Tag must be a valid version and match Cargo.toml, including any prerelease suffix.');
+          appendFileSync(process.env.GITHUB_ENV, `RELEASE_TAG=${tag}\n`);
+          NODE
+      - name: Install the pinned Rust toolchain and the locked wasm-bindgen
+        run: |
+          set -euo pipefail
+          rustup show
+          version=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' Cargo.lock)
+          test -n "$version"
+          cargo install wasm-bindgen-cli --version "$version" --locked
+      - name: Build the engine into npm/, pack it and run the packed file's README example from an empty folder
+        run: |
+          set -euo pipefail
+          python scripts/build_web.py --skip-bundle
+          python scripts/npm_package.py --pack target/dist/release --expect-version "${RELEASE_TAG#v}"
+          ls -l target/dist/release
+      - name: Upload the packed package (including dry runs)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nestbolt-build-npm
+          path: target/dist/release/*.tgz
+          if-no-files-found: error
+          overwrite: true
+
   registry-entry:
     name: Validate registry entry
     needs: build
@@ -209,7 +270,7 @@ jobs:
 
   release:
     if: github.repository == 'skulitom/Nestbolt' && ((github.event_name == 'workflow_dispatch' && inputs.tag != '') || (github.event_name == 'push' && github.ref_type == 'tag'))
-    needs: [build, source, registry-entry]
+    needs: [build, source, npm-package, registry-entry]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -238,13 +299,14 @@ jobs:
         run: |
           set -euo pipefail
           cd target/dist/release
-          sha256sum -- *.zip *.tar.gz *.mcpb *.sha256 | LC_ALL=C sort -k2 > SHA256SUMS
-      - name: Attest archives and bundle
+          sha256sum -- *.zip *.tar.gz *.tgz *.mcpb *.sha256 | LC_ALL=C sort -k2 > SHA256SUMS
+      - name: Attest archives, bundle and WebAssembly package
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             target/dist/release/*.zip
             target/dist/release/*.tar.gz
+            target/dist/release/*.tgz
             target/dist/release/*.mcpb
       - name: Upload MCPB and registry entry for review
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -265,7 +327,7 @@ jobs:
           policy=$(node mcpb/release.mjs "$RELEASE_TAG")
           prerelease=$(jq -r '.prerelease' <<< "$policy")
           latest=$(jq -r '.latest' <<< "$policy")
-          assets=(target/dist/release/*.zip target/dist/release/*.tar.gz target/dist/release/*.mcpb target/dist/release/*.sha256 target/dist/release/SHA256SUMS)
+          assets=(target/dist/release/*.zip target/dist/release/*.tar.gz target/dist/release/*.tgz target/dist/release/*.mcpb target/dist/release/*.sha256 target/dist/release/SHA256SUMS)
           if gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json assets,isPrerelease > target-release.json; then
             if ! jq -e --argjson expected "$prerelease" '.isPrerelease == $expected' target-release.json > /dev/null; then
               echo "::error::Existing release preview status differs from its tag; refusing to change it."
@@ -292,4 +354,4 @@ jobs:
             gh release create "$RELEASE_TAG" "${assets[@]}" -R "$GITHUB_REPOSITORY" \
               --verify-tag --title "Nestbolt $RELEASE_TAG" --notes-file mcpb/RELEASE_NOTES.md --generate-notes "--prerelease=$prerelease" "--latest=$latest"
           fi
-          printf 'Release %s: archives, checksums and Windows MCPB attached. Test the downloaded bundle before dispatching Publish to MCP Registry.\n' "$RELEASE_TAG" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Release %s: archives, WebAssembly package, checksums and Windows MCPB attached. Test the downloaded bundle before dispatching Publish to MCP Registry.\n' "$RELEASE_TAG" >> "$GITHUB_STEP_SUMMARY"
