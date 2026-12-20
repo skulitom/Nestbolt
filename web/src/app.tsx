@@ -7,6 +7,7 @@ import { PALETTE, PartThumb, SheetPreview, sheetUsage } from './preview';
 import type { SheetEdit } from './preview';
 import { betterResult } from './scoring';
 import { LengthInput } from './length-input';
+import { NumberInput } from './number-input';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
 import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
 import { workersFor } from './worker-policy';
@@ -172,8 +173,9 @@ export function App() {
     });
   };
 
-  const optNum = (e: Event): number | undefined => {
-    const raw = (e.target as HTMLInputElement).value.trim();
+  /** A price box's number: empty, negative or not a number stores nothing. */
+  const optNum = (text: string): number | undefined => {
+    const raw = text.trim();
     if (!raw) return undefined;
     const v = Number(raw);
     return Number.isFinite(v) && v >= 0 ? v : undefined;
@@ -703,16 +705,16 @@ export function App() {
                     <tr key={p.id}>
                       <td>{lp ? <PartThumb polygons={partGeometry(lp)} color={colors.get(p.id) ?? '#888'} /> : null}</td>
                       <td title={lp?.source}>{label(p.id)}<small>{lp ? areaText(lp.area_mm2, unit) : ''}</small></td>
-                      <td><input type="number" min={1} max={10000} value={p.quantity} aria-label={`Quantity of ${p.id}`}
-                        onInput={(e) => updatePart(i, { quantity: Math.max(1, Math.round(num(e))) })} /></td>
+                      <td><NumberInput min={1} max={10000} value={p.quantity} aria-label={`Quantity of ${p.id}`}
+                        toValue={(t) => Math.max(1, Math.round(Number(t)))} onValue={(v) => updatePart(i, { quantity: v })} /></td>
                       <td><select aria-label={`Rotations of ${p.id}`} value={rotationLabel(p.rotations)}
                         onChange={(e) => updatePart(i, { rotations: ROTATIONS.find((o) => o.label === (e.target as HTMLSelectElement).value)!.value })}>
                         {ROTATIONS.map((o) => <option key={o.label}>{o.label}</option>)}
                       </select></td>
                       <td><input type="checkbox" checked={p.allow_mirror} aria-label={`Allow mirroring ${p.id}`}
                         onChange={(e) => updatePart(i, { allow_mirror: (e.target as HTMLInputElement).checked })} /></td>
-                      {request.mode === 'fill_priority' ? <td><input type="number" min={0} value={p.priority}
-                        onInput={(e) => updatePart(i, { priority: num(e) })} /></td> : null}
+                      {request.mode === 'fill_priority' ? <td><NumberInput min={0} value={p.priority}
+                        toValue={(t) => Number(t)} onValue={(v) => updatePart(i, { priority: v })} /></td> : null}
                       <td><button class="icon" aria-label={`Remove ${p.id}`} onClick={() => update({ parts: request.parts.filter((_, j) => j !== i) })}>×</button></td>
                     </tr>
                   );
@@ -739,8 +741,8 @@ export function App() {
                 <legend>Sheet size {i + 1}</legend>
                 <label>Width <LengthInput limits={LIMITS.sheet} unit={unit} mm={s.width_mm} onMm={(v) => updateSheet(i, { width_mm: v })} /> {unit}</label>
                 <label>Height <LengthInput limits={LIMITS.sheet} unit={unit} mm={s.height_mm} onMm={(v) => updateSheet(i, { height_mm: v })} /> {unit}</label>
-                <label>Count <input type="number" min={1} placeholder="∞" value={s.count ?? ''}
-                  onInput={(e) => updateSheet(i, { count: (e.target as HTMLInputElement).value ? Math.max(1, num(e)) : null })} /></label>
+                <label>Count <NumberInput min={1} placeholder="∞" value={s.count ?? null}
+                  toValue={(t) => t ? Math.max(1, Number(t)) : null} onValue={(v) => updateSheet(i, { count: v })} /></label>
                 <label>Margin <LengthInput limits={LIMITS.margin} unit={unit} mm={s.margins_mm.left}
                   onMm={(m) => updateSheet(i, { margins_mm: { left: m, right: m, top: m, bottom: m } })} /> {unit}</label>
                 {s.outline_mm?.length ? (
@@ -776,7 +778,7 @@ export function App() {
                     const c = (v: number) => toMm(v, unit);
                     if (w > 0 && h > 0) updateSheet(i, { defects_mm: [...s.defects_mm, { outer: [[c(x), c(y)], [c(x + w), c(y)], [c(x + w), c(y + h)], [c(x), c(y + h)]], holes: [] }] });
                   }}>
-                    {['x', 'y', 'w', 'h'].map((k) => <input key={k} name={k} type="number" step={unit === 'in' ? 'any' : undefined} placeholder={unit === 'mm' ? k : `${k} (in)`} aria-label={`Defect ${k}`} />)}
+                    {['x', 'y', 'w', 'h'].map((k) => <input key={k} name={k} type="number" step="any" placeholder={unit === 'mm' ? k : `${k} (in)`} aria-label={`Defect ${k}`} />)}
                     <button type="submit">Add defect</button>
                   </form>
                 </details>
@@ -802,7 +804,7 @@ export function App() {
                 <option value="fill_area">Fill the sheets (most area)</option>
                 <option value="fill_priority">Fill by priority</option>
               </select></label>
-              <label>Time <input type="number" min={1} max={300} value={seconds} onInput={(e) => setSeconds(Math.min(300, Math.max(1, num(e))))} /> s</label>
+              <label>Time <NumberInput min={1} max={300} value={seconds} toValue={(t) => Math.min(300, Math.max(1, Number(t)))} onValue={setSeconds} /> s</label>
             </div>
             <label class="check"><input type="checkbox" disabled={!!library?.lightburn && !request.common_line} checked={!!request.common_line} onChange={(e) => update({ common_line: (e.target as HTMLInputElement).checked ? { kerf_mm: request.lead_in?.kerf_mm ?? 0 } : undefined })} /> Common-line cutting</label>
             {common ? <>
@@ -833,8 +835,8 @@ export function App() {
                   onMm={(v) => update({ lead_in: { ...lead, kerf_mm: v }, ...(request.common_line ? { common_line: { ...request.common_line, kerf_mm: v } } : {}) })} /> {unit}</label>
                 <label>Lead length <LengthInput limits={LIMITS.leadLength} unit={unit} mm={lead.length_mm} onMm={(v) => update({ lead_in: { ...lead, length_mm: v } })} /> {unit}</label>
                 <label>Lead style <select value={lead.style} onChange={(e) => update({ lead_in: { ...lead, style: (e.target as HTMLSelectElement).value as 'line' | 'arc' } })}><option value="line">Line</option><option value="arc">Arc</option></select></label>
-                <label>Outer lead angle <input type="number" min={0} max={90} step={0.01} value={lead.outer_angle_degrees} onInput={(e) => update({ lead_in: { ...lead, outer_angle_degrees: num(e) } })} /> °</label>
-                <label>Hole lead angle <input type="number" min={0} max={90} step={0.01} value={lead.hole_angle_degrees} onInput={(e) => update({ lead_in: { ...lead, hole_angle_degrees: num(e) } })} /> °</label>
+                <label>Outer lead angle <NumberInput min={0} max={90} step={0.01} value={lead.outer_angle_degrees} toValue={(t) => Number(t)} onValue={(v) => update({ lead_in: { ...lead, outer_angle_degrees: v } })} /> °</label>
+                <label>Hole lead angle <NumberInput min={0} max={90} step={0.01} value={lead.hole_angle_degrees} toValue={(t) => Number(t)} onValue={(v) => update({ lead_in: { ...lead, hole_angle_degrees: v } })} /> °</label>
               </div>
               <p class="hint">Enter the measured kerf. Length is the distance along the lead, including an arc. Space is reserved for both cutting directions. Small holes may need a shorter lead or a manual start.</p>
               <p class="hint">In LightBurn, turn off Choose best starting point and LEADIN layer output. Use the reported length and style; outer angles are positive, hole angles negative. Keep lead-out and overcut off.</p>
@@ -845,8 +847,8 @@ export function App() {
               <label class="check"><input type="checkbox" checked={!!request.quick_start} onChange={(e) => update({ quick_start: (e.target as HTMLInputElement).checked || undefined })} /> Quick initial layout</label>
               <p class="hint">Start with a simple arrangement, then improve it. May use more material.</p>
               <div class="grid">
-                <label title="Complex drawings and large quantities use fewer workers to limit memory">Workers <input type="number" min={1} max={cores} value={workers} onInput={(e) => setWorkers(Math.min(cores, Math.max(1, num(e))))} /></label>
-                <label>Seed <input type="number" min={0} value={seed} onInput={(e) => setSeed(Math.max(0, Math.round(num(e))))} /></label>
+                <label title="Complex drawings and large quantities use fewer workers to limit memory">Workers <NumberInput min={1} max={cores} value={workers} toValue={(t) => Math.min(cores, Math.max(1, Number(t)))} onValue={setWorkers} /></label>
+                <label>Seed <NumberInput min={0} value={seed} toValue={(t) => Math.max(0, Math.round(Number(t)))} onValue={setSeed} /></label>
                 <label class="check"><input type="checkbox" checked={repeatable} onChange={(e) => setRepeatable((e.target as HTMLInputElement).checked)} /> Repeatable</label>
               </div>
               {actualWorkers < workers ? <p class="hint">This drawing will use {actualWorkers} {actualWorkers === 1 ? 'worker' : 'workers'} to limit memory.</p> : null}
@@ -973,16 +975,16 @@ export function App() {
                     {quote.quote.costs ? ` · ${quote.quote.costs.currency} ${quote.quote.costs.total_cost.toFixed(2)}` : ''}
                   </summary>
                   <div class="grid quote-inputs">
-                    <label>Sheet cost <input type="number" min={0} step={0.5} placeholder="0" aria-label="Sheet cost"
-                      value={pricing.sheet_cost ?? ''} onInput={(e) => updatePricing({ sheet_cost: optNum(e) })} /></label>
+                    <label>Sheet cost <NumberInput min={0} step={0.5} placeholder="0" aria-label="Sheet cost"
+                      value={pricing.sheet_cost} toValue={optNum} onValue={(v) => updatePricing({ sheet_cost: v })} /></label>
                     <label>Cut speed ({unit}/min) <LengthInput limits={LIMITS.speed} unit={unit} placeholder={unit === 'mm' ? '1200' : '47'} aria-label={`Cut speed ${unit} per min`}
                       mm={pricing.cut_speed_mm_per_min} onMm={(v, text) => updatePricing({ cut_speed_mm_per_min: text.trim() && Number.isFinite(v) && v > 0 ? v : undefined })} /></label>
-                    <label>Pierce (s) <input type="number" min={0} step={0.1} placeholder="0" aria-label="Pierce seconds"
-                      value={pricing.pierce_seconds ?? ''} onInput={(e) => updatePricing({ pierce_seconds: optNum(e) ?? 0 })} /></label>
-                    <label>Machine (/hr) <input type="number" min={0} step={5} placeholder="0" aria-label="Machine rate per hour"
-                      value={pricing.machine_rate_per_hour ?? ''} onInput={(e) => updatePricing({ machine_rate_per_hour: optNum(e) })} /></label>
-                    <label>Setup <input type="number" min={0} step={1} placeholder="0" aria-label="Setup cost"
-                      value={pricing.setup_cost ?? ''} onInput={(e) => updatePricing({ setup_cost: optNum(e) ?? 0 })} /></label>
+                    <label>Pierce (s) <NumberInput min={0} step={0.1} placeholder="0" aria-label="Pierce seconds"
+                      value={pricing.pierce_seconds} toValue={(t) => optNum(t) ?? 0} onValue={(v) => updatePricing({ pierce_seconds: v })} /></label>
+                    <label>Machine (/hr) <NumberInput min={0} step={5} placeholder="0" aria-label="Machine rate per hour"
+                      value={pricing.machine_rate_per_hour} toValue={optNum} onValue={(v) => updatePricing({ machine_rate_per_hour: v })} /></label>
+                    <label>Setup <NumberInput min={0} step={1} placeholder="0" aria-label="Setup cost"
+                      value={pricing.setup_cost} toValue={(t) => optNum(t) ?? 0} onValue={(v) => updatePricing({ setup_cost: v })} /></label>
                     <label>Currency <input type="text" maxLength={6} placeholder="USD" aria-label="Quote currency"
                       value={pricing.currency ?? ''} onInput={(e) => updatePricing({ currency: (e.target as HTMLInputElement).value.trim() || undefined })} /></label>
                   </div>
