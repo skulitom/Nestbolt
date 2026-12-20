@@ -42,20 +42,20 @@ search takes ([search contract](SEARCH_CONTRACT.md#two-timings)):
 
 - `--seconds` is the budget, 60 by default. Without `--repeatable` it is real time on the wall clock: the result
   depends on the machine's speed and on what else runs, and is never reported as repeatable.
-- `--repeatable` gives the search a fixed amount of counted work instead: half of `--seconds` (`WORK_SHARE`, 0.5),
-  charged in seconds of the reference PC. The whole of `--seconds` stays a hard real-time limit. If that limit comes
-  first, the search stops, returns its best checked layout, and `report.json` says `"repeatable": false`.
+- `--repeatable` gives the search a fixed work budget instead: half of `--seconds` (`WORK_SHARE`, 0.5), counted in
+  seconds of the reference PC. The whole of `--seconds` stays a hard real-time limit. If that limit comes first, the
+  search stops, returns its best checked layout, and `report.json` says `"repeatable": false`.
 - `--time-limit`, only with `--repeatable`, raises that real-time limit without changing the work, so a machine slower
   than the reference PC can still finish it. It cannot be lower than `--seconds`.
 
 On a small server:
 
-- **To make each call shorter, lower `--seconds`.** In a repeatable run it sets the work as well as the limit, and
-  `--time-limit` changes no work. The promise of the same layout covers the same job, engine version, seed and budget,
-  so a new budget is a new search: compare layouts made with the same `--seconds`.
+- **To make each call shorter, lower `--seconds`.** In a repeatable run it sets the work, and the limit too unless
+  `--time-limit` is given; `--time-limit` changes no work. The promise of the same layout covers the same job,
+  engine version, seed and budget, so a new budget is a new search: compare layouts made with the same `--seconds`.
 - **If repeatable calls report `"repeatable": false`, raise `--time-limit`, not `--seconds`.** The work stays the same,
-  so a run that now finishes it gets the same layout as a run that finished it before, on the same build and platform;
-  a call can then take up to `--time-limit` seconds.
+  so a run that now finishes it gets the same layout as a run that finished it before, on the same build and
+  platform.
 - **What stays identical when only `--time-limit` changes:** the layout, the scores and the exports, as long as both
   runs report `"repeatable": true`. Changing `--seconds` or `--seed`, switching between wall-clock and repeatable runs,
   or turning `--quick-start` on or off is a different search and can give a different layout, so store them with the
@@ -82,15 +82,17 @@ If you pinned v0.2.0 and move to v0.3.0 or v0.4.0:
   - a DXF import report can name `paper_space` where v0.3.0 named `hidden` or `not_cut_geometry`, and its per-reason
     counts move with it; the parts are the same;
   - v0.3.0 and earlier refuse a request with `common_line.tool_paths`.
-- The JSON schemas gained fields in both releases. A program that reads the reports should read the
-  [v0.3.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0) and
+- The JSON schemas gained fields in v0.3.0, and the request schema gained `common_line.tool_paths` in v0.4.0. A
+  program that reads the reports should read the [v0.3.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0) and
   [v0.4.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0) notes' "Check before you upgrade" and "Fixes"
   before it upgrades.
 
 Not in a release yet: `main` after v0.4.0 has work clock version 6. Under the conditions in
 [scoring](SCORING.md#fill-and-strip-jobs), a `fill_area` job with one design on a rectangular stock of exactly one
 sheet (`count: 1`) searches for as many copies as fit, so its repeatable layouts differ from v0.4.0's; unless it reaches
-the quantity or the area bound first, that search uses its whole work budget. Every other job replays as in version 5
+the quantity or the area bound first, that search uses its whole work budget: on six ornament designs, a repeatable
+run of 60 seconds took 15 to 50 seconds of real time on the reference PC, so a slower computer may need a larger
+`--time-limit` to stay repeatable. Every other job replays as in version 5
 ([calibration](SEARCH_CONTRACT.md#calibration)).
 
 ## Link the Rust crates
