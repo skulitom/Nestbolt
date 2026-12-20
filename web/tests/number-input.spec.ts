@@ -57,7 +57,8 @@ test('number boxes keep decimals and digits typed key by key', async ({ page }) 
   await expect(time).toHaveValue('1');
   await typeKeys(time, '2');
 
-  // What was typed is what the nest uses.
+  // What was typed is what the nest uses (lead-ins also need a lead length, which is not under test here).
+  await page.getByLabel('Lead-in allowances').uncheck();
   await nest(page);
   await expect(page.locator('.summary')).toContainText('valid');
 });
