@@ -556,7 +556,8 @@ fn least_filled(sheets: &[SPProblem]) -> Option<usize> {
 /// Warm-start from deterministic repacking, then remove sheets and shorten the
 /// last one with Sparrow's separator. Jobs outside the separator's model (mixed
 /// stock, remnants, defects, fill modes) keep the general repacking search for
-/// the whole budget and report why.
+/// the whole budget and report why; a one-design `fill_area` on a one-sheet
+/// stock takes the count search in `fill_count` instead.
 pub fn optimize(
     job: &Job,
     options: Options,
@@ -630,7 +631,7 @@ fn optimize_with_areas(
         allow_part_in_hole,
         material,
         bonus,
-        std::env::var_os("NESTBOLT_FILL_COUNT").is_some(),
+        true,
         progress,
     )
 }

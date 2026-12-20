@@ -10,7 +10,7 @@ use std::time::Duration;
 use jagua_rs::Instant;
 use serde::Serialize;
 
-pub const WORK_VERSION: &str = "nestbolt-work-v5";
+pub const WORK_VERSION: &str = "nestbolt-work-v6";
 
 /// Kinds of deterministic work, with reference seconds per unit (AMD Ryzen 9
 /// 7950X3D, one core). Changing a coefficient changes repeatable results.
@@ -49,6 +49,9 @@ pub enum Work {
 // towards one common factor. Predicted/real time is 0.46-1.96 per job (median
 // 0.95); the v4 values gave 0.87-4.61 (median 1.65) on this engine. Constructor
 // checks, validation and rectangle packing keep their v4 values.
+//
+// v6 keeps the v5 values; the jobs `sheets::fill_count::eligible` accepts take
+// the count search, so those repeatable layouts differ from v5.
 const COEFFICIENTS: [f64; 9] = [
     1.2e-6,
     7.6e-9,

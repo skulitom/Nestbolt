@@ -1,4 +1,5 @@
-//! Experimental one-design, one-sheet fill, gated by NESTBOLT_FILL_COUNT.
+//! "As many as fit": a fill_area job with one design on a one-sheet stock
+//! climbs one copy at a time from the ordinary fill's first layout.
 //! Only a stock of exactly one sheet takes it: with more sheets allowed the
 //! ordinary fill spreads copies over them, which a one-sheet count cannot.
 //! All phases share the caller's clock. Counts are only accepted after the
@@ -168,15 +169,16 @@ pub(super) fn optimize(
                 break;
             }
         };
-        // One count: the incumbent plus a copy, then one fresh try. An error in
-        // a trial keeps the checked incumbent, as a failed count does.
+        // One count: the incumbent plus a copy, then two fresh tries, the last
+        // with all the time left. An error in a trial keeps the checked
+        // incumbent, as a failed count does.
         let trial = (|| -> Result<bool> {
-            for retry in 0..2 {
+            for retry in 0..3u64 {
                 let now = clock.now();
                 if now >= finish {
                     break;
                 }
-                let until = now + (finish - now) * if retry == 0 { 0.25 } else { 0.5 };
+                let until = now + (finish - now) * [0.25, 0.5, 1.0][retry as usize];
                 let seed = options.seed.wrapping_add(retry);
                 let start = if retry == 0 {
                     let layout = next_start(&result.layout);
@@ -337,6 +339,25 @@ mod tests {
             serde_json::to_value(&on.layout).unwrap(),
             serde_json::to_value(&again.layout).unwrap()
         );
+    }
+
+    #[test]
+    fn the_public_entry_point_takes_the_count_search_by_default() {
+        let job = job();
+        let options = Options {
+            seconds: 4.0,
+            timing: Timing::Work,
+            time_limit: Some(60.0),
+            ..Default::default()
+        };
+        let result = crate::sheets::optimize(&job, options, |_, _| {}).unwrap();
+        assert_eq!(result.algorithm, "nestbolt-fill-count-v1");
+        assert!(result.validation.valid && result.repeatable);
+        // Everything else still takes the ordinary route.
+        let mut more = job.clone();
+        more.stocks[0].count = Some(2);
+        let ordinary = crate::sheets::optimize(&more, options, |_, _| {}).unwrap();
+        assert_ne!(ordinary.algorithm, "nestbolt-fill-count-v1");
     }
 
     #[test]

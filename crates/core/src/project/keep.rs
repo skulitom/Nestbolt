@@ -167,7 +167,8 @@ impl Run<'_, '_> {
             // clearance of a sheet with defects, as a request's own defective
             // sheet does, so the sheet search can compact around them; the
             // merged layout is still checked against the request's job. Fill
-            // modes never reach the sheet search and keep their clearance.
+            // modes keep their clearance (a one-design fill on a one-sheet
+            // stock takes the count search, which checks it the same way).
             let defects = self.prepared.defect_clearance;
             for job in std::iter::once(&mut job).chain(collision.as_mut()) {
                 job.clearance = job.clearance.max(defects);
