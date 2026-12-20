@@ -51,7 +51,8 @@ pub enum Work {
 // checks, validation and rectangle packing keep their v4 values.
 //
 // v6 keeps the v5 values; the jobs `sheets::fill_count::eligible` accepts take
-// the count search, so those repeatable layouts differ from v5.
+// the count search unless they carry the common-line search bonus, so those
+// repeatable layouts differ from v5.
 const COEFFICIENTS: [f64; 9] = [
     1.2e-6,
     7.6e-9,
