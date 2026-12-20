@@ -58,10 +58,12 @@ Version 6 keeps version 5's coefficients. It changes one route: a `fill_area`
 job with one design on a rectangular stock of exactly one sheet (`count: 1`),
 under the conditions listed in [scoring](SCORING.md#fill-and-strip-jobs), now
 searches for as many copies as fit, so its repeatable layouts differ from
-version 5. A `keep` run reaches the same route when a kept sheet's filling
-search (above) has one design left: that search runs on the one kept sheet,
-with the kept parts as its defects, so under the same conditions its layout can
-differ from version 5 too. Every other job replays as in version 5.
+version 5. A `keep` run reaches the same route whenever one of its
+`fill_area` searches has one design left and runs on a single kept sheet (a
+kept sheet is one sheet, `count: 1`, with the kept parts as its defects): a
+kept sheet's filling search (above), or a `fill_area` request whose only sheet
+is kept. Under the same conditions those layouts can differ from version 5 too.
+Every other job replays as in version 5.
 
 Version 5 moves the engine to jagua-rs 2.0.0 and refits the six coefficients
 that measure collision-engine work (sample evaluations, evaluated vertices,
