@@ -192,8 +192,9 @@ fn nest_reply(
     if let Some(moves) = cutting.placement_anchor {
         reply["placement_anchor"] = serde_json::json!(moves);
     }
-    // Why the fixed-sheet search did not apply, as `report.json` and the MCP
-    // reply say it, so the browser can show it too.
+    // Why a search did not run as asked (the fixed-sheet search did not
+    // apply, or the count search kept its last checked count), as
+    // `report.json` and the MCP reply say it, so the browser can show it too.
     if let Some(reason) = &result.unsupported {
         reply["unsupported"] = serde_json::json!(reason);
     }

@@ -130,9 +130,9 @@ per-job number, tool revision, seed and the hardware; `python scripts/reproduce.
   stock sizes with limits, defects, remnant outlines, rotations (free, stepped or a
   list such as 0/180 for fabric grain) and mirroring. Small parts can sit inside the holes of larger parts.
   The last sheet is compressed towards one end so the offcut stays usable.
-  *As many as fit* (on `main` after v0.4.0): one design, `"mode": "fill_area"` and one sheet with `count: 1`
-  fill that sheet with as many copies as the search can check (the browser app's **As many as fit** button); see
-  [Scoring](docs/SCORING.md).
+  *As many as fit* (on `main` after v0.4.0): one design with a quantity above what fits, `"mode": "fill_area"` and
+  one rectangular sheet with `count: 1` fill that sheet with as many copies as the search can check (the browser
+  app's **As many as fit** button sets this up); see [Scoring](docs/SCORING.md).
 - **Export** one SVG and one DXF per sheet from the original curves, transformed
   rather than re-polygonised. LightBurn projects use preserving `.lbrn2` output.
   SVG parts keep their outline and hole colours, and their score lines, engraved

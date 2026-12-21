@@ -129,7 +129,7 @@ export interface AnchorMove {
   reason?: 'already_anchored' | 'not_plain_stock' | 'reverted_report' | 'reverted_material' | 'reverted_leads';
 }
 export interface NestResult { layout: Layout; validation: Report; seed: number; seconds: number; repeatable: boolean; parts_in_holes: number; common_line?: CommonLineReport[] | null; lead_in?: LeadReport | null; placement_anchor?: AnchorMove[] | null;
-  /** The search that produced the layout, as `report.json` names it. Absent in projects saved before 0.5.0. */
+  /** The search that produced the layout, as `report.json` names it. Absent in projects saved before the field existed. */
   algorithm?: string;
   /** Why a search did not run as asked: the fixed-sheet search did not apply (the general search ran instead), or the
    * count search could not add copies (it kept its last checked count). Absent when neither happened. */

@@ -6,7 +6,7 @@ import { SheetCanvas } from './canvas';
 import { PALETTE, PartThumb, SheetPreview, sheetUsage } from './preview';
 import type { SheetEdit } from './preview';
 import { betterResult } from './scoring';
-import { fillCountLine, fillQuantity, searchNote } from './fill-count';
+import { fillCountBlocker, fillCountLine, fillQuantity, searchNote } from './fill-count';
 import { LengthInput } from './length-input';
 import { NumberInput } from './number-input';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
@@ -219,8 +219,10 @@ export function App() {
    * the sheet can hold, which is the count search's request (docs/SCORING.md). */
   const asManyAsFit = () => {
     const [p] = request.parts, [s] = request.sheets, lp = p && part(p.id);
-    if (!lp || request.parts.length !== 1 || request.sheets.length !== 1) return;
-    update({ mode: 'fill_area', parts: [{ ...p, quantity: fillQuantity(lp, s) }], sheets: [{ ...s, count: 1 }] });
+    if (!lp || fillCountBlocker(request)) return;
+    // Common-line cutting replaces the part spacing; 0 keeps the bound safe there.
+    const quantity = fillQuantity(lp, s, request.common_line ? 0 : request.spacing_mm);
+    update({ mode: 'fill_area', parts: [{ ...p, quantity }], sheets: [{ ...s, count: 1 }] });
   };
   const updatePart = (i: number, change: Partial<RequestPart>) =>
     update({ parts: request.parts.map((p, j) => (j === i ? { ...p, ...change } : p)) });
@@ -572,7 +574,12 @@ export function App() {
   const guarded = (work: () => Promise<void>) => () => { work().catch((e) => setError(String(e))); };
 
   const metrics = result?.validation.metrics;
-  const fillLine = result ? fillCountLine(result.algorithm, result.layout.placements.length, metrics?.requested_parts ?? Infinity) : null;
+  const fillLine = result ? fillCountLine({ algorithm: result.algorithm, valid: result.validation.valid,
+    placed: result.layout.placements.length, requested: metrics?.requested_parts ?? Infinity,
+    sheets: metrics?.sheets_used ?? result.layout.sheets.length }) : null;
+  const fillBlocker = fillCountBlocker(request);
+  /** The count search's request: it never reads Quick initial layout, so the app does not offer it. */
+  const countSearch = request.mode === 'fill_area' && !fillBlocker && request.sheets[0]?.count === 1;
   const bad = useMemo(() => (result && !result.validation.valid ? violating(result.layout, result.validation.violations) : new Set<string>()), [result]);
   const chosen = placed(selected);
   const issues = useMemo(() => (result && !result.validation.valid ? problems(result.validation.violations, result.layout, label) : []), [result, library]);
@@ -813,10 +820,9 @@ export function App() {
               <label>Time <NumberInput min={1} max={300} value={seconds} toValue={(t) => Math.min(300, Math.max(1, Number(t)))} onValue={setSeconds} /> s</label>
             </div>
             {request.parts.length === 1 ? <p class="fill-count-action">
-              <button type="button" disabled={!!busy || request.sheets.length !== 1} onClick={asManyAsFit}>As many as fit</button>
-              <span class="hint">{request.sheets.length === 1
-                ? 'Fills one sheet with copies of this design: sets Fill the sheets, Count 1 and a quantity the sheet cannot hold.'
-                : 'Keep one sheet size to fill it with copies of this design.'}</span>
+              <button type="button" aria-describedby="fill-count-hint" disabled={!!busy || !!fillBlocker} onClick={asManyAsFit}>As many as fit</button>
+              <span class="hint" id="fill-count-hint">{fillBlocker
+                ?? 'Fills one sheet with copies of this design: sets Fill the sheets, Count 1 and a quantity above what the sheet can hold. Hundreds of copies need more Time.'}</span>
             </p> : null}
             <label class="check"><input type="checkbox" disabled={!!library?.lightburn && !request.common_line} checked={!!request.common_line} onChange={(e) => update({ common_line: (e.target as HTMLInputElement).checked ? { kerf_mm: request.lead_in?.kerf_mm ?? 0 } : undefined })} /> Common-line cutting</label>
             {common ? <>
@@ -866,7 +872,7 @@ export function App() {
               {actualWorkers < workers ? <p class="hint">This drawing will use {actualWorkers} {actualWorkers === 1 ? 'worker' : 'workers'} to limit memory.</p> : null}
             </details>
           </section>
-          {totalCopies >= 1000 && !request.quick_start ? (
+          {totalCopies >= 1000 && !request.quick_start && !countSearch ? (
             <p class="hint large-job-hint">
               Large job ({totalCopies.toLocaleString()} parts): enable Quick initial layout for a faster first layout.{' '}
               <button type="button" onClick={() => update({ quick_start: true })}>Enable Quick initial layout</button>
@@ -887,7 +893,7 @@ export function App() {
           {error ? <div class="error-box">
             <p class="error" role="alert">{error}</p>
             {inMm(error) ? engineNote() : null}
-            {!request.quick_start && /allow more time|within \d+/i.test(error) ? (
+            {!request.quick_start && !countSearch && /allow more time|within \d+/i.test(error) ? (
               <button type="button" onClick={() => {
                 const next = { ...request, quick_start: true };
                 setRequest(next);
