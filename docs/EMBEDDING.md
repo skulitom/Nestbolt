@@ -34,9 +34,10 @@ runner; nothing on this page was measured on Linux or in a container.
 
 **glibc** (on `main` after v0.4.0): the Linux tools need glibc 2.28 or newer, so they start on Debian 10, Ubuntu 20.04,
 RHEL 8 and later. The release workflow links them in a manylinux_2_28 container (AlmaLinux 8) and fails if either needs
-a newer glibc. The Linux tools of v0.2.0 to v0.4.0 need glibc 2.43 (`readelf -V nestbolt`) and stop with
-``version `GLIBC_2.43' not found`` on Debian 12, Ubuntu 24.04 or RHEL 9; there, use a later release or build from the
-source archive. Alpine and other musl systems need a build from source.
+a newer glibc; like most Rust programs they also load `libgcc_s.so.1`, which distroless or static base images lack. The
+Linux tools of v0.2.0 to v0.4.0 need glibc 2.43 (`readelf -V nestbolt`) and stop with ``version `GLIBC_2.43' not found``
+on any older glibc, such as Debian 12, Ubuntu 24.04 or RHEL 9; there, use a later release or build from the source
+archive. Alpine and other musl systems need a build from source.
 
 Give each job its own new `--out-dir`, since a run stops rather than overwrite a file, and go by the exit code. Repeatable runs (`--repeatable`)
 started together on a busy machine may report `"repeatable": false`; `--time-limit` gives the same work more time
