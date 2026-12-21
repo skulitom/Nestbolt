@@ -85,7 +85,7 @@ test('the button names what keeps the count search from running', () => {
   const sheet = { width_mm: 100, height_mm: 100, count: null, margins_mm: { left: 5, right: 5, bottom: 5, top: 5 }, defects_mm: [] };
   const part = { id: 'a', quantity: 1, rotations: { kind: 'free' as const }, allow_mirror: false, priority: 1 };
   const request = { parts: [part], sheets: [sheet], spacing_mm: 1, edge_spacing_mm: 1, mode: 'all' as const };
-  const square = { outer: [[0, 0], [1, 0], [1, 1]] as [number, number][], holes: [] };
+  const square = { outer: [[0, 0], [1, 0], [1, 1], [0, 1]] as [number, number][], holes: [] };
   expect(fillCountBlocker(request)).toBeNull();
   expect(fillCountBlocker({ ...request, parts: [part, { ...part, id: 'b' }] })).toContain('one design');
   expect(fillCountBlocker({ ...request, sheets: [sheet, sheet] })).toContain('one sheet size');
@@ -93,6 +93,12 @@ test('the button names what keeps the count search from running', () => {
   expect(fillCountBlocker({ ...request, common_line: { kerf_mm: 0.2, search_bonus: true } })).toContain('Search for more shared cuts');
   expect(fillCountBlocker({ ...request, sheets: [{ ...sheet, defects_mm: [square] }] })).toBeNull();
   expect(fillCountBlocker({ ...request, edge_spacing_mm: 2, sheets: [{ ...sheet, defects_mm: [square] }] })).toContain('edge spacing');
+  // Locked parts become the kept sheet's defects.
+  expect(fillCountBlocker({ ...request, edge_spacing_mm: 2 })).toBeNull();
+  expect(fillCountBlocker({ ...request, edge_spacing_mm: 2 }, true)).toContain('edge spacing no larger than the part spacing');
+  expect(fillCountBlocker({ ...request, common_line: { kerf_mm: 0.2 }, edge_spacing_mm: 0.5 }, true)).toContain('than the kerf');
+  expect(fillCountBlocker({ ...request, common_line: { tool_paths: true }, edge_spacing_mm: 0 }, true)).toContain('drawn tool paths');
+  expect(fillCountBlocker({ ...request, common_line: { tool_paths: true }, edge_spacing_mm: 0 })).toBeNull();
 });
 
 test('"As many as fit" fills one sheet with one design and says how many copies fit', async ({ page }) => {

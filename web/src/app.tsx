@@ -219,7 +219,7 @@ export function App() {
    * the sheet can hold, which is the count search's request (docs/SCORING.md). */
   const asManyAsFit = () => {
     const [p] = request.parts, [s] = request.sheets, lp = p && part(p.id);
-    if (!lp || fillCountBlocker(request)) return;
+    if (!lp || fillCountBlocker(request, keeping > 0)) return;
     // Common-line cutting replaces the part spacing; 0 keeps the bound safe there.
     const quantity = fillQuantity(lp, s, request.common_line ? 0 : request.spacing_mm);
     update({ mode: 'fill_area', parts: [{ ...p, quantity }], sheets: [{ ...s, count: 1 }] });
@@ -574,12 +574,10 @@ export function App() {
   const guarded = (work: () => Promise<void>) => () => { work().catch((e) => setError(String(e))); };
 
   const metrics = result?.validation.metrics;
-  const fillLine = result ? fillCountLine({ algorithm: result.algorithm, valid: result.validation.valid,
+  // Not while an edited layout is being checked: the line speaks for a checked layout only.
+  const fillLine = result && !checking ? fillCountLine({ algorithm: result.algorithm, valid: result.validation.valid,
     placed: result.layout.placements.length, requested: metrics?.requested_parts ?? Infinity,
     sheets: metrics?.sheets_used ?? result.layout.sheets.length }) : null;
-  const fillBlocker = fillCountBlocker(request);
-  /** The count search's request: it never reads Quick initial layout, so the app does not offer it. */
-  const countSearch = request.mode === 'fill_area' && !fillBlocker && request.sheets[0]?.count === 1;
   const bad = useMemo(() => (result && !result.validation.valid ? violating(result.layout, result.validation.violations) : new Set<string>()), [result]);
   const chosen = placed(selected);
   const issues = useMemo(() => (result && !result.validation.valid ? problems(result.validation.violations, result.layout, label) : []), [result, library]);
@@ -588,6 +586,9 @@ export function App() {
   /** Exports wait for a layout that the validator has passed. */
   const blocked = checking || !result?.validation.valid;
   const keeping = result ? locked.size : kept?.placements.length ?? 0;
+  const fillBlocker = fillCountBlocker(request, keeping > 0);
+  /** The count search's request: it never reads Quick initial layout, so the app does not offer it. */
+  const countSearch = request.mode === 'fill_area' && !fillBlocker && request.sheets[0]?.count === 1;
   const common = request.common_line;
   const toolPaths = !!common?.tool_paths;
   const kerf = common?.kerf_mm ?? 0;

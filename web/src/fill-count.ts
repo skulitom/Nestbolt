@@ -2,18 +2,24 @@ import { FILL_COUNT } from './types.js';
 import type { LibraryPart, NestRequest, RequestSheet } from './types.js';
 
 /** Why the count search would not run for this request, in the words the "As many as fit" button shows; null when it
- * will. It mirrors the core's test, `fill_count::eligible` (crates/core/src/sheets/fill_count.rs), as far as the app
- * can see it: one design, one rectangular sheet size, no search bonus, and with defects an edge spacing no larger
- * than the part spacing. */
-export function fillCountBlocker(request: NestRequest): string | null {
+ * should. It follows the core's test, `fill_count::eligible` (crates/core/src/sheets/fill_count.rs), as far as the
+ * app can see it: one design, one rectangular sheet size, no search bonus, and with defects or locked parts (which
+ * the kept sheet's search takes as defects) an edge spacing no larger than the part spacing. The core adds curve
+ * allowances the app cannot see, so this errs towards blocking: drawn tool paths (no part spacing) with defects or
+ * locks are blocked outright. */
+export function fillCountBlocker(request: NestRequest, locked = false): string | null {
   if (request.parts.length !== 1) return 'Keep one design to fill a sheet with copies of it.';
   if (request.sheets.length !== 1) return 'Keep one sheet size to fill it with copies of this design.';
   const [sheet] = request.sheets;
   if (sheet.outline_mm?.length) return 'The count search needs a rectangular sheet: remove the remnant outline.';
   if (request.common_line?.search_bonus) return 'Turn off Search for more shared cuts: the count search does not use it.';
+  const obstacles = sheet.defects_mm.length > 0 || locked;
+  if (obstacles && request.common_line?.tool_paths) {
+    return 'With drawn tool paths, the count search needs a sheet with no defects or locked parts.';
+  }
   const partSpacing = request.common_line ? (request.common_line.kerf_mm ?? 0) : request.spacing_mm;
-  if (sheet.defects_mm.length && request.edge_spacing_mm > partSpacing) {
-    return 'With defects on the sheet, the count search needs an edge spacing no larger than the part spacing.';
+  if (obstacles && request.edge_spacing_mm > partSpacing) {
+    return `With defects or locked parts, the count search needs an edge spacing no larger than the ${request.common_line ? 'kerf' : 'part spacing'}.`;
   }
   return null;
 }
