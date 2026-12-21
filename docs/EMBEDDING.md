@@ -30,7 +30,15 @@ Your own web service, or a job in your own container, can run the same command l
 `nestbolt-v0.4.0-source.tar.gz`, the 584,394-byte
 [source archive](../CONTRIBUTING.md#use-the-rust-crates-from-a-releases-source-archive), from which
 `cargo build --release -p nestbolt-cli -p nestbolt-mcp` builds them. The release workflow builds both on GitHub's Ubuntu
-runner and checks that the tools start; nothing on this page was measured on Linux or in a container. Give each job its own
+runner and checks that the tools start; nothing on this page was measured on Linux or in a container.
+
+**glibc** (on `main` after v0.4.0): the Linux tools need glibc 2.34 or newer, so they start on Debian 12, Ubuntu 22.04,
+RHEL 9 and later. The release workflow builds them on Ubuntu 22.04 and fails if either needs a newer glibc. The Linux
+tools of v0.2.0 to v0.4.0 need glibc 2.43 (`readelf -V nestbolt`) and stop with `GLIBC_2.43 not found` on Debian 12,
+Ubuntu 24.04 or RHEL 9; there, use a newer release or build from the source archive. Alpine and other musl systems need
+a build from source.
+
+Give each job its own
 new `--out-dir`, since a run stops rather than overwrite a file, and go by the exit code. Repeatable runs (`--repeatable`)
 started together on a busy machine may report `"repeatable": false`; `--time-limit` gives the same work more time
 ([repeatable results](#before-you-rely-on-it)).

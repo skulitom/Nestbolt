@@ -34,7 +34,10 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, target: x86_64-pc-windows-msvc, suffix: .exe }
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, suffix: '' }
+          # Built on the oldest Ubuntu image GitHub offers, so the Linux tools start on older
+          # distributions: a binary needs the glibc of the image it is linked on (ubuntu-latest
+          # gave v0.4.0 a need for glibc 2.43). The glibc check below holds the floor.
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, suffix: '' }
           - { os: macos-latest, target: aarch64-apple-darwin, suffix: '' }
     env:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
@@ -91,6 +94,24 @@ jobs:
               fi
             done
           fi
+      - name: Check that the Linux tools need no newer glibc than the documented floor
+        if: runner.os == 'Linux'
+        env:
+          # The floor docs/EMBEDDING.md names. Raise it only with that page and the release notes.
+          GLIBC_FLOOR: '2.34'
+        run: |
+          set -euo pipefail
+          for exe in nestbolt nestbolt-mcp; do
+            versions=$(objdump -T "target/release/$exe" | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' || true)
+            need=$(printf '%s\n' "$versions" | sed 's/^GLIBC_//' | sort -uV | tail -n 1)
+            if [[ -z "$need" ]]; then echo "::error::$exe references no versioned glibc symbol"; exit 1; fi
+            echo "$exe needs glibc $need (floor $GLIBC_FLOOR)"
+            if [[ "$(printf '%s\n%s\n' "$need" "$GLIBC_FLOOR" | sort -V | tail -n 1)" != "$GLIBC_FLOOR" ]]; then
+              echo "::error::$exe needs glibc $need, newer than the floor $GLIBC_FLOOR that docs/EMBEDDING.md names"
+              objdump -T "target/release/$exe" | grep -E "GLIBC_$need[^.0-9]" || true
+              exit 1
+            fi
+          done
       - name: Check both executables and package the native archive
         run: node mcpb/archive.mjs --target "$BUILD_TARGET" --cli target/release/nestbolt${{ matrix.suffix }} --server target/release/nestbolt-mcp${{ matrix.suffix }}
       - name: Build and verify Windows bundle
