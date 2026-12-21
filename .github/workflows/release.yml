@@ -34,10 +34,7 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, target: x86_64-pc-windows-msvc, suffix: .exe }
-          # Built on the oldest Ubuntu image GitHub offers, so the Linux tools start on older
-          # distributions: a binary needs the glibc of the image it is linked on (ubuntu-latest
-          # gave v0.4.0 a need for glibc 2.43). The glibc check below holds the floor.
-          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, suffix: '' }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, suffix: '' }
           - { os: macos-latest, target: aarch64-apple-darwin, suffix: '' }
     env:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
@@ -84,9 +81,22 @@ jobs:
         env:
           # Link the C runtime statically on Windows, so the download runs without the Visual C++ Redistributable.
           RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
+          # Linux: a binary needs the glibc symbol versions of the system it is linked on, and the runner's
+          # (Ubuntu 26.04) gave v0.2.0 to v0.4.0 a need for glibc 2.43. So the Linux tools are linked in
+          # manylinux_2_28 (AlmaLinux 8, glibc 2.28), pinned by digest; the next step holds the floor.
+          LINUX_BUILD_IMAGE: quay.io/pypa/manylinux_2_28_x86_64:2026.12.19-1@sha256:70ef1f19865cfe172f19bc340a8937d119f29a00822803ae3f1880a6e5ae4de7
         run: |
           set -euo pipefail
-          cargo +1.98.1 build --release --locked -p nestbolt-cli -p nestbolt-mcp
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            docker run --rm -v "$PWD:/src" -w /src -e CARGO_HOME=/opt/cargo -e RUSTUP_HOME=/opt/rustup "$LINUX_BUILD_IMAGE" \
+              bash -euo pipefail -c 'curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain 1.98.1
+                ldd --version | head -n 1
+                /opt/cargo/bin/cargo +1.98.1 build --release --locked -p nestbolt-cli -p nestbolt-mcp'
+            # The container wrote target/ as root; the steps after it write there too.
+            sudo chown -R "$(id -u):$(id -g)" target
+          else
+            cargo +1.98.1 build --release --locked -p nestbolt-cli -p nestbolt-mcp
+          fi
           if [[ "$RUNNER_OS" == Windows ]]; then
             for exe in nestbolt.exe nestbolt-mcp.exe; do
               if grep -qai 'vcruntime140' "target/release/$exe"; then
@@ -97,21 +107,28 @@ jobs:
       - name: Check that the Linux tools need no newer glibc than the documented floor
         if: runner.os == 'Linux'
         env:
-          # The floor docs/EMBEDDING.md names. Raise it only with that page and the release notes.
-          GLIBC_FLOOR: '2.34'
+          # The floor docs/EMBEDDING.md names: the build image's glibc. Raise it only with that page and the
+          # release notes.
+          GLIBC_FLOOR: '2.28'
         run: |
           set -euo pipefail
+          failed=0
           for exe in nestbolt nestbolt-mcp; do
-            versions=$(objdump -T "target/release/$exe" | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' || true)
-            need=$(printf '%s\n' "$versions" | sed 's/^GLIBC_//' | sort -uV | tail -n 1)
-            if [[ -z "$need" ]]; then echo "::error::$exe references no versioned glibc symbol"; exit 1; fi
+            # The version references the dynamic loader checks, GLIBC_ABI_* tags included.
+            refs=$(objdump -p "target/release/$exe" | grep -oE 'GLIBC_[0-9A-Z_.]+' | sort -u || true)
+            need=$(printf '%s\n' "$refs" | grep -E '^GLIBC_[0-9]+(\.[0-9]+)+$' | sed 's/^GLIBC_//' | sort -V | tail -n 1 || true)
+            if [[ -z "$need" ]]; then echo "::error::$exe references no versioned glibc symbol"; failed=1; continue; fi
             echo "$exe needs glibc $need (floor $GLIBC_FLOOR)"
             if [[ "$(printf '%s\n%s\n' "$need" "$GLIBC_FLOOR" | sort -V | tail -n 1)" != "$GLIBC_FLOOR" ]]; then
               echo "::error::$exe needs glibc $need, newer than the floor $GLIBC_FLOOR that docs/EMBEDDING.md names"
-              objdump -T "target/release/$exe" | grep -E "GLIBC_$need[^.0-9]" || true
-              exit 1
+              objdump -T "target/release/$exe" | grep -F "(GLIBC_$need)" || true
+              failed=1
+            fi
+            if abi=$(printf '%s\n' "$refs" | grep '^GLIBC_ABI_'); then
+              echo "::error::$exe needs $abi, which older glibc does not have"; failed=1
             fi
           done
+          exit "$failed"
       - name: Check both executables and package the native archive
         run: node mcpb/archive.mjs --target "$BUILD_TARGET" --cli target/release/nestbolt${{ matrix.suffix }} --server target/release/nestbolt-mcp${{ matrix.suffix }}
       - name: Build and verify Windows bundle

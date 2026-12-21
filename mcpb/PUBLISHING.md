@@ -18,8 +18,8 @@ bundle's checksum, provenance and `mcpb/verify.mjs` run passed. Registry publica
 
 Pushing a version tag runs **Release**: locked Rust 1.98.1 builds of `nestbolt`
 and `nestbolt-mcp` for Windows x64 (C runtime linked statically, so no Visual C++
-Redistributable is needed), Linux x64 (built on Ubuntu 22.04 and checked to need
-glibc 2.34 at most) and macOS arm64; version checks of both
+Redistributable is needed), Linux x64 (linked in a manylinux_2_28 container and
+checked to need glibc 2.28 at most) and macOS arm64; version checks of both
 executables; native archives; the Windows MCPB build, a real import-nest-validate
 smoke test of the bundled server, the Node tests and MCPB 2.1.2 validation; the
 WebAssembly package in `npm/` packed with `npm pack` as it stands (its own name
