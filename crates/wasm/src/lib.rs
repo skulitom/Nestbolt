@@ -178,6 +178,9 @@ fn nest_reply(
     let mut reply = serde_json::json!({
         "layout": result.layout,
         "validation": result.validation,
+        // Which search produced the layout, as `report.json` names it, so the
+        // browser can say when the count search ("as many as fit") ran.
+        "algorithm": result.algorithm,
         "seed": seed,
         "seconds": seconds,
         "repeatable": result.repeatable,
@@ -426,6 +429,7 @@ mod tests {
                 let mut keys = BTreeSet::from([
                     "layout",
                     "validation",
+                    "algorithm",
                     "seed",
                     "seconds",
                     "repeatable",

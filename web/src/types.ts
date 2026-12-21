@@ -129,8 +129,14 @@ export interface AnchorMove {
   reason?: 'already_anchored' | 'not_plain_stock' | 'reverted_report' | 'reverted_material' | 'reverted_leads';
 }
 export interface NestResult { layout: Layout; validation: Report; seed: number; seconds: number; repeatable: boolean; parts_in_holes: number; common_line?: CommonLineReport[] | null; lead_in?: LeadReport | null; placement_anchor?: AnchorMove[] | null;
-  /** Why the fixed-sheet search did not apply; the general search ran instead. Absent when it applied. */
+  /** The search that produced the layout, as `report.json` names it. Absent in projects saved before 0.5.0. */
+  algorithm?: string;
+  /** Why a search did not run as asked: the fixed-sheet search did not apply (the general search ran instead), or the
+   * count search could not add copies (it kept its last checked count). Absent when neither happened. */
   unsupported?: string | null }
+
+/** The count search for "as many as fit": one design, fill_area, one rectangular sheet with Count 1. */
+export const FILL_COUNT = 'nestbolt-fill-count-v1';
 
 export interface Project { lightburnOutline?: boolean;
   version: 1;

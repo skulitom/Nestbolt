@@ -76,6 +76,8 @@ button.icon { padding: 0 6px; border: none; background: none; font-size: 18px; l
 .defect-form input { width: 4.5em; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px 12px; }
 .check { display: flex; gap: 6px; align-items: center; }
+.fill-count-action { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; margin: 8px 0 0; font-size: 13px; }
+.fill-count-result { margin: 0 0 8px; font-weight: 500; }
 .run { display: flex; gap: 10px; align-items: center; }
 .run progress { flex: 1; }
 .error { color: var(--danger); margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }

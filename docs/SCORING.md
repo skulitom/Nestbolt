@@ -58,7 +58,11 @@ only after the original job's independent check, and reports
 `nestbolt-fill-count-v1` as its algorithm; the layout's placements are the count.
 `nestbolt nest`, the MCP `nest` tool and the browser app's **Fill the sheets
 (most area)** all reach it through the same core search, common-line cutting
-included. The ordinary fill runs instead with more sheets allowed, several
+included. In the browser app, **As many as fit** under the settings (shown with
+one design) sets this request for the one sheet size: Fill the sheets, Count 1
+and a quantity one more than the sheet's area can hold. The result then reads
+"N copies fit on one sheet", and a note in the count search's own words says
+why it kept its last checked count, if it stopped early. The ordinary fill runs instead with more sheets allowed, several
 designs, a shaped stock, a sheet with defects whose edge clearance is larger
 than its part clearance (each spacing plus its curve allowance), or the
 common-line search bonus (`search_bonus`), except on kept sheets, which never
