@@ -58,9 +58,6 @@ impl Entry {
         loss: 0.0,
         weight: 1.0,
     };
-    fn weighted(&self) -> f32 {
-        self.loss * self.weight
-    }
 }
 
 /// Bounding-box quantification of an item overlapping a static region.
@@ -183,24 +180,8 @@ impl Tracker {
             + self.statics[idx].loss
     }
 
-    pub fn weighted_loss(&self, key: PItemKey) -> f32 {
-        let idx = self.index[key];
-        (0..self.size)
-            .map(|i| self.pairs[self.pair(idx, i)].weighted())
-            .sum::<f32>()
-            + self.statics[idx].weighted()
-    }
-
     pub fn total_loss(&self) -> f32 {
         self.pairs.iter().chain(&self.statics).map(|e| e.loss).sum()
-    }
-
-    pub fn total_weighted_loss(&self) -> f32 {
-        self.pairs
-            .iter()
-            .chain(&self.statics)
-            .map(Entry::weighted)
-            .sum()
     }
 
     fn pair_weight(&self, a: PItemKey, b: PItemKey) -> f32 {
@@ -626,13 +607,6 @@ impl Separator {
         self.rebuild();
     }
 
-    /// Insert a new item and rebuild the tracker.
-    pub fn place(&mut self, item: &std::sync::Arc<Item>, dt: DTransformation) -> PItemKey {
-        let key = self.layout.place_item(item, dt);
-        self.rebuild();
-        key
-    }
-
     /// Recompute every collision entry, charging the work.
     pub fn rebuild(&mut self) {
         self.tracker = Tracker::pinned(&self.layout, self.pinned);
@@ -940,7 +914,8 @@ mod tests {
         assert_eq!(max(&sep.tracker), MAX_WEIGHT);
         for tracker in [&best, &sep.tracker] {
             assert!(max(tracker) <= MAX_WEIGHT);
-            assert!(tracker.total_weighted_loss().is_finite());
+            let entries = tracker.pairs.iter().chain(&tracker.statics);
+            assert!(entries.map(|e| e.loss * e.weight).sum::<f32>().is_finite());
         }
     }
 }
