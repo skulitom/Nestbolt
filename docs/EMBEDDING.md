@@ -23,11 +23,6 @@ The second command writes `job.json`, `request.json`, `layout.json`, `report.jso
 other than 0; `nest` also prints JSON progress lines to stderr when it succeeds, so go by the exit code. Existing files are never overwritten: if one of its files is
 already in `out`, the run stops with an error (before v0.5.0 it could leave files it had already written), so give it a new folder. The request format is in [schemas/](../schemas/README.md).
 
-**Parts inside holes.** When every part is to be placed (`"mode": "all"`, the default), small parts may go inside the
-holes of larger ones, and `parts_in_holes` in `report.json` says how many did. Holes stay empty in the fill modes, in
-the parts of a layout given to `--keep`, and in a common-line job unless `--common-line-part-in-hole`
-(`"allow_part_in_hole": true` in the request) is given.
-
 From v0.5.0, one command does both steps:
 
 ```sh
@@ -39,6 +34,13 @@ nestbolt nest parts.svg --sheet 600x400 --margin 5 --spacing 1 --quantity 4 --ou
   drawing's import warnings come in a line with `"stage": "import"`.
 - `nestbolt quote out`, `nestbolt offcut out` and `nestbolt export out --out-dir again` need only the folder.
 - In a terminal, `nest` prints words instead of JSON. Piped output is JSON as before.
+
+**Parts inside holes.** When every part is to be placed (`"mode": "all"`, the default), small parts may go inside the
+holes of larger ones. A small part goes in only if it may turn with the larger one, so under a larger part with free
+rotation only small parts with free rotation do. The search puts no part in a hole in the fill modes, none in the holes
+of parts given to `--keep`, and none in a common-line job unless `--common-line-part-in-hole`
+(`"allow_part_in_hole": true` in the request) is given. `parts_in_holes` in `report.json` counts the parts this run put
+in holes; in a common-line job it also counts those that a kept layout already had there.
 
 ### On a server or in a container
 

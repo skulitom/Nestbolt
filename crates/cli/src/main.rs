@@ -37,9 +37,10 @@ enum Command {
     /// `offcut` need only its name, and `export` that and a new --out-dir.
     ///
     /// When every part is to be placed (the default), small parts may go inside the
-    /// holes of larger ones; `parts_in_holes` in report.json says how many did. Holes
-    /// stay empty in the fill modes, in kept parts, and with --common-line unless
-    /// --common-line-part-in-hole is given.
+    /// holes of larger ones that they may turn with: under a larger part with free
+    /// rotation, only small parts with free rotation. The search puts none in holes with
+    /// --fill or another fill mode, none in kept parts, and none with --common-line
+    /// unless --common-line-part-in-hole is given. See `parts_in_holes` in report.json.
     #[command(after_help = "Examples:
   nestbolt nest parts.svg --sheet 600x400
   nestbolt nest lid.dxf base.dxf --sheet 24x12in --spacing 2 --quantity 4 --seconds 30
@@ -83,8 +84,8 @@ enum Command {
         /// Reward shared cutting length during placement; off by default.
         #[arg(long, requires = "common_line")]
         common_line_bonus: bool,
-        /// Let parts go inside holes with --common-line too, with kerf clearance (without
-        /// --common-line they may already). Only outer edges can share cuts.
+        /// With --common-line, let parts go inside holes as they may without it, with kerf
+        /// clearance. Only outer edges can share cuts.
         #[arg(long, requires = "common_line")]
         common_line_part_in_hole: bool,
         /// The drawn lines are already the tool paths (kerf built in): parts may
