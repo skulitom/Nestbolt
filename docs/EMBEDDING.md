@@ -59,6 +59,10 @@ Linux tools of v0.2.0 to v0.4.0 need glibc 2.43 (`readelf -V nestbolt`) and stop
 on any older glibc, such as Debian 12, Ubuntu 24.04 or RHEL 9; there, use v0.5.0 or later, or build from the source
 archive. Alpine and other musl systems need a build from source.
 
+**Checking the download:** `SHA256SUMS` in each release lists the SHA-256 of every archive. From the release after
+v0.5.0 (on `main` now), each archive also has its own `<archive>.sha256`, so a setup script can fetch the two and run
+`sha256sum --check nestbolt-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz.sha256` in that folder.
+
 Give each job its own new `--out-dir`, since a run stops rather than overwrite a file, and go by the exit code. Repeatable runs (`--repeatable`)
 started together on a busy machine may report `"repeatable": false`; `--time-limit` gives the same work more time
 ([repeatable results](#before-you-rely-on-it)).

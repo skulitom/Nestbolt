@@ -338,12 +338,16 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - name: Write checksums for every release asset (except SHA256SUMS itself)
+      # Some download scripts check a file only when the release has `<file>.sha256`, so each archive gets one.
+      # They are written after SHA256SUMS and are not in it: a search of it for an archive's name finds one line.
+      - name: Write SHA256SUMS and a .sha256 beside each archive
         shell: bash
         run: |
           set -euo pipefail
           cd target/dist/release
           sha256sum -- *.zip *.tar.gz *.tgz *.mcpb *.sha256 | LC_ALL=C sort -k2 > SHA256SUMS
+          for file in *.zip *.tar.gz *.tgz; do sha256sum -- "$file" > "$file.sha256"; done
+          for file in *.zip *.tar.gz *.tgz *.mcpb; do sha256sum --check --strict -- "$file.sha256"; done
       - name: Attest archives, bundle and WebAssembly package
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
