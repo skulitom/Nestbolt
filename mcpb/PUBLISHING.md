@@ -28,7 +28,8 @@ and version, `"private": true` kept, never `npm publish`ed), installed from the
 packed file in an empty folder on Node 24 to run its README's Node example; and
 `mcp-publisher validate` of the generated registry entry. After every check
 passes, it attests the archives, bundle and package and creates the GitHub
-release with checksums. Reruns skip identical release assets and fail on different bytes; they
+release with checksums: `SHA256SUMS`, and from the release after v0.5.0 a
+`<asset>.sha256` beside each archive, as the bundle already had. Reruns skip identical release assets and fail on different bytes; they
 never replace assets. Tags with a prerelease suffix produce a GitHub prerelease
 and never become Latest. Only the highest stable tag becomes Latest. A rerun
 refuses to change an existing release's preview status.
