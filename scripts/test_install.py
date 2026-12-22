@@ -71,8 +71,6 @@ class Install(unittest.TestCase):
         # Piped in, as the documented one-liners do.
         script = ROOT/'scripts'/('install.ps1' if WINDOWS else 'install.sh')
         command = ['powershell', '-NoProfile', '-Command', f"Get-Content -Raw '{script}' | Invoke-Expression"] if WINDOWS else ['sh']
-        if WINDOWS:
-            env.pop('PSModulePath', None)  # PowerShell 7's modules do not load in 5.1.
         return subprocess.run(command, env=env, input=None if WINDOWS else script.read_text(encoding='utf-8'),
                               capture_output=True, text=True, timeout=120)
 

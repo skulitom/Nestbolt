@@ -28,11 +28,16 @@ function Install-Nestbolt {
         Write-Host "Downloading Nestbolt $version for $target"
         $archive = Join-Path $tmp 'archive.zip'
         Invoke-WebRequest -UseBasicParsing "$releases/download/v$version/$file" -OutFile $archive
-        if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $want) {
+        # .NET instead of Get-FileHash and Expand-Archive: Windows PowerShell started from
+        # PowerShell 7 looks for those in the wrong module folder and does not find them.
+        $sha = [Security.Cryptography.SHA256]::Create()
+        $got = [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($archive))) -replace '-'
+        if ($got -ne $want) {
             throw 'The download does not match its checksum; nothing was installed.'
         }
         $files = Join-Path $tmp 'files'
-        Expand-Archive $archive $files
+        [void][Reflection.Assembly]::LoadWithPartialName('System.IO.Compression.FileSystem')
+        [IO.Compression.ZipFile]::ExtractToDirectory($archive, $files)
         $names = 'nestbolt.exe', 'nestbolt-mcp.exe'
         foreach ($name in $names) {
             if (-not (Test-Path (Join-Path $files $name))) { throw 'The archive is incomplete; nothing was installed.' }
