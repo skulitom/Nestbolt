@@ -39,8 +39,8 @@ nestbolt nest parts.svg --sheet 600x400 --margin 5 --spacing 1 --quantity 4 --ou
 holes of larger ones. A small part goes in only if it may turn with the larger one, so under a larger part with free
 rotation only small parts with free rotation do. The search puts no part in a hole in the fill modes, none in the holes
 of parts given to `--keep`, and none in a common-line job unless `--common-line-part-in-hole`
-(`"allow_part_in_hole": true` in the request) is given. `parts_in_holes` in `report.json` counts the parts this run put
-in holes; in a common-line job it also counts those that a kept layout already had there.
+(`"allow_part_in_hole": true` in the request) is given. `parts_in_holes` in `report.json` counts them. With `--keep` that
+number can be too low, except in a common-line job, where it counts every part in a hole, kept ones included.
 
 ### On a server or in a container
 
