@@ -398,6 +398,11 @@ finds all five tools; DeepSeek Harness 0.2.1-rc.5 accepts the patch, but the har
 start, so the server wasn't started from it. Driven directly over stdio from another folder, the server read and wrote
 only inside `NESTBOLT_WORKSPACE`.
 
+## Built on Nestbolt
+
+- [NestB](https://cads.cz/en/tips.asp?id=15224) on cads.cz: in its own page's words, a "free AutoCAD add-on app for
+  2D nesting (based on Nestbolt)". We have not reviewed or run it.
+
 ## Development
 
 Rust applications can [pin the engine and validator in Cargo](CONTRIBUTING.md#pin-the-rust-crates-in-cargo)
