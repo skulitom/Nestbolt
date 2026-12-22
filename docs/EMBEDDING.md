@@ -1,7 +1,8 @@
 # Embedding Nestbolt
 
 Three ways to call Nestbolt from your own program: run the command line, link the Rust crates, or load the WebAssembly
-build. The [Rust example](#link-the-rust-crates) also works with the small v0.4.0 source archive.
+build ([from Node](#webassembly-from-node), or [in a page or an add-on](#in-a-web-page-or-an-add-on-that-ships-it)).
+The [Rust example](#link-the-rust-crates) also works with the small v0.4.0 source archive.
 
 The original measurements used v0.2.0 (the tag `1c2a354c`, 28 November 2026) on Windows 11 with an AMD Ryzen 9 7950X3D, on
 1 December 2026. [What was not measured](#not-measured) is at the end.
@@ -224,6 +225,57 @@ it installs by the release's address with no registry:
 `npm install https://github.com/skulitom/Nestbolt/releases/download/vX.Y.Z/nestbolt-wasm-X.Y.Z.tgz`.
 It is not on npm, and its name there is not decided.
 
+### In a web page or an add-on that ships it
+
+A web page can carry this package and nest on the user's own computer, and so can an add-on whose palette is a web
+page. Serve the page over HTTP or HTTPS, with the `.wasm` file as `application/wasm`: when the page is opened from disk
+(`file://`), Chromium refuses both the module Worker and the engine file. No add-on's embedded browser was tried here.
+v0.4.0 and earlier releases have no package file; until the next release,
+[build it from `main`](../npm/README.md#build-and-licence).
+
+**What the file holds:** `index.js` (the [functions](../npm/README.md#api)) and `index.d.ts` (their TypeScript types);
+the engine, `engine/nestbolt_wasm.js` and `engine/nestbolt_wasm_bg.wasm`, two files of one build to keep together;
+`LICENSE`, `THIRD_PARTY_NOTICES` and `Sparrow_LICENSE`, to keep with the copy you ship; and the package's README and
+`package.json`. It has no user interface, nothing that draws on screen (`exportSheet` returns a sheet as SVG text) and
+no Worker file. Those are the browser app's, in [`web/`](../web); the package's README has a small
+[Worker example](../npm/README.md#browser-worker).
+
+**Workers.** One `nest` call is one search on one thread, and it blocks that thread until it ends, so call it in a
+module Worker. The package has no worker setting: your page decides how many Workers it starts. The browser app starts
+several with the same library, request and seconds and the seeds `seed`, `seed + 1` and so on, waits for all of them,
+and keeps the best valid layout, as [`scoring.ts`](../web/src/scoring.ts) compares them: the fewest sheets, then the
+least `material_area` (`fill_area`: the most area first; `fill_priority`: the most priority first). So more Workers do
+not shorten the wait or speed up one search. They try more seeds in the same time, for a better chance of a good
+layout. Each loads its own copy of the engine, with its own memory, and gets less done when many run at once. The
+app's own numbers, in [`app.tsx`](../web/src/app.tsx) and [`worker-policy.ts`](../web/src/worker-policy.ts): at most
+one fewer than the logical processors the browser reports, never more than 8, and 4 to start with where that allows;
+to limit memory, at most 2 above 1,000 copies, and 1 when the copies' outlines add up to 500,000 points or more.
+
+**Time.** `seconds` is the budget of each `nest` call: required, above 0 and at most 300. More seconds let the search
+go on improving its layout, which can save material but is not promised; an easy job can end early.
+
+- By default it is real time. The app starts at 30. Loading the engine and importing drawings are not part of it.
+- With `repeatable: true` it sets a fixed amount of work, half of `seconds` on the reference PC
+  ([search contract](SEARCH_CONTRACT.md#two-timings)), and the whole of `seconds` stays the real-time limit. If the
+  limit comes first, the result says `repeatable: false`; the package has no counterpart to the command line's
+  `--time-limit`. WebAssembly is slower than the native tools, so allow several seconds, more on a slower or busy
+  computer, and check `repeatable`. On one job (42 small copies on two sheets, `main` on 22 December 2026, Chromium 156,
+  that PC), 1 second was never enough, 2 not always and 6 were: the work took about 4.4 seconds, against 2.9 with the
+  native command line.
+- If no complete layout is found in time, `nest` throws an `engine` error. Its text may ask for more time even when the
+  real cause is too few sheets (`count`). In the fill modes, copies that do not fit are left out without an error.
+- To stop a search early, terminate its Worker. Its result is lost. Only layouts that your Worker has already posted to
+  the page from `onProgress` remain (`liveIntervalSeconds` above 0), and a search in a fill mode may report none.
+
+**Following releases.** Install one version by its release address, as above, rather than copy files from the hosted
+app, which is deployed from `main` between releases too; to host the app itself, [build it](../README.md#browser-app)
+from a release's tag. A release's package file has the release's version; a build from `main` still has the last
+release's. Until a release says otherwise, nothing promises that the functions and results stay the same between
+versions, and a new version can give a different layout for the same seed and seconds. So before you move, read the
+[release's notes](https://github.com/skulitom/Nestbolt/releases) (v0.3.0's and v0.4.0's have a "Check before you
+upgrade" part) and nest a few of your own jobs again. GitHub also lists the releases as a feed:
+`https://github.com/skulitom/Nestbolt/releases.atom`.
+
 ## Before you rely on it
 
 - **The first checked layout.** In three runs of the bundled example on this PC, the first progress line on standard error came
@@ -248,7 +300,8 @@ It is not on npm, and its name there is not decided.
 
 ## Not measured
 
-None of these were measured for this page: memory use, jobs larger than the bundled example (32 parts on one sheet),
-speed on other computers or operating systems, WebAssembly inside a browser or a worker, and any comparison with another
-nesting library. [BENCHMARKS.md](../BENCHMARKS.md) has the frozen benchmark runs, which belong to an older build
-(`75cbb32`).
+None of these were measured for this page: memory use, jobs much larger than the bundled example (32 parts on one
+sheet), speed on other computers or operating systems, an add-on's embedded browser, how WebAssembly compares with the
+native tools beyond the one job above (for an October 2026 build, material use in equal 60-second budgets was
+[compared on 65 jobs](../benchmarks/results/h4-depth-complete-20261016.md)), and any comparison with another nesting
+library. [BENCHMARKS.md](../BENCHMARKS.md) has the frozen benchmark runs, which belong to an older build (`75cbb32`).
