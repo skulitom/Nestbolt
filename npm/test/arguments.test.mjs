@@ -142,9 +142,7 @@ test('throwing progress handlers stop receiving events and retain the original c
   const cause = new Error('handler failed');
   for (const run of [options => api.nest(library, request, options), options => api.nestJob(job, options)]) {
     let calls = 0;
-    // A budget of 0.5 s only just finds this job's first layout, and a slow CI
-    // runner can miss it (an engine error, not the callback's); 2 s leaves room.
-    assert.throws(() => run({ ...search, seconds: 2, onProgress() { calls++; throw cause; } }), error => {
+    assert.throws(() => run({ ...search, onProgress() { calls++; throw cause; } }), error => {
       boundaryError(error, 'callback', 'onProgress');
       return error.cause === cause;
     });

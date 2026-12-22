@@ -31,7 +31,7 @@ const request = {
   parts: [{ id: library.parts[0].id, quantity: 2 }],
   sheets: [{ width_mm: 200, height_mm: 150, count: 1 }],
 };
-const { layout, validation } = nest(library, request, { seconds: 1, seed: 1, repeatable: true });
+const { layout, validation } = nest(library, request, { seconds: 10, seed: 1, repeatable: true });
 console.log(`valid=${validation.valid}, placed=${layout.placements.length}`);
 ```
 <!-- /example:node -->
@@ -57,7 +57,7 @@ self.onmessage = async ({ data }) => {
   await init();
   const library = importFiles(data.files);
   const result = nest(library, data.request, {
-    seconds: 1,
+    seconds: 10,
     seed: 1, repeatable: true,
   });
   self.postMessage(result);

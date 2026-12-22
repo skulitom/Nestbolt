@@ -6,7 +6,9 @@ import { importFiles } from 'nestbolt-wasm';
 export const root = fileURLToPath(new URL('../../', import.meta.url));
 export const svg = body => `<svg xmlns="http://www.w3.org/2000/svg" width="300mm" height="200mm" viewBox="0 0 300 200">${body}</svg>`;
 export const files = [{ name: 'two-parts.svg', text: svg('<rect width="60" height="30"/><circle cx="150" cy="100" r="25"/>') }];
-export const search = { seconds: 1, seed: 1, repeatable: true };
+// These jobs take about 0.6 s to a first layout and 3 s to the end on the reference PC. The rest is room for a slow
+// or busy computer: a search that reaches its real-time limit before a first layout is an error.
+export const search = { seconds: 10, seed: 1, repeatable: true };
 
 export function smallJob() {
   const library = importFiles(files);

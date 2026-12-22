@@ -68,7 +68,7 @@ test('repeatable nest places each copy, reports previews and replays the same la
     request.parts.map(p => [p.id, 0]).sort());
   assert.equal(typeof result.repeatable, 'boolean');
   assert.equal(result.seed, 1);
-  assert.equal(result.seconds, 1);
+  assert.equal(result.seconds, search.seconds);
   assert.equal(typeof result.elapsed_seconds, 'number');
   assert.equal(result.parts_in_holes, 0);
   assert.equal(result.common_line, null);
@@ -112,7 +112,7 @@ test('keep leaves chosen placements where they are and nests the other copies ar
 test('nestJob accepts the validator polygon job and reports progress without a preview', async () => {
   const progress = [];
   const job = await example('validation-job.json');
-  const result = nestJob(job, { ...search, seconds: 0.5, onProgress: event => progress.push(event) });
+  const result = nestJob(job, { ...search, onProgress: event => progress.push(event) });
   assert.equal(result.validation.valid, true);
   assert.equal(result.layout.placements.length, 4);
   assert.ok(progress.length > 0);
@@ -151,7 +151,7 @@ test('lbrn2 export keeps the engine default: the stock outline is on unless shee
     '  <Shape Type="Rect" CutIndex="0" W="20" H="10"><XForm>1 0 0 1 10 5</XForm></Shape>\n</LightBurnProject>\n';
   const project = importFiles([{ name: 'tag.lbrn2', text }]);
   const job = { parts: [{ id: project.parts[0].id, quantity: 2 }], sheets: [{ width_mm: 200, height_mm: 150, count: 1 }] };
-  const nested = nest(project, job, { ...search, seconds: 0.5 });
+  const nested = nest(project, job, search);
   const sheet = nested.layout.sheets[0].id;
   const outline = 'CutIndex="30" W="200" H="150"'; // the T1 sheet rectangle the LightBurn writer adds
   assert.ok(exportSheet(project, job, nested.layout, sheet, { format: 'lbrn2' }).includes(outline));
