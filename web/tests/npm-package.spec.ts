@@ -41,5 +41,6 @@ test('the npm README module Worker nests every copy using the adjacent Wasm asse
   });
 
   await page.goto('/__npm__/');
-  await expect(page.locator('output')).toHaveText('valid=true, placed=2/2');
+  // The example may search for ten seconds, and a busy computer needs longer than the usual five to load and finish it.
+  await expect(page.locator('output')).toHaveText('valid=true, placed=2/2', { timeout: 60_000 });
 });
