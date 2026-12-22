@@ -62,7 +62,7 @@ fn construct(
         material,
         Fit::Scan,
         Some(clock),
-        |_| {},
+        |_, _, _| {},
     );
     clock.charge(
         Work::ConstructorCheck,
@@ -115,7 +115,7 @@ pub(super) fn optimize(
     // the ordinary fill's full portfolio would; the climb is meant to win that
     // back, and the benchmark in the pull request checks it.
     let now = clock.now();
-    let warm = warm_start(
+    let warm = warm_start_reporting(
         job,
         options.seed,
         clock,
@@ -124,6 +124,7 @@ pub(super) fn optimize(
         options.seconds,
         material,
         Fit::Scan,
+        &mut |layout, metrics| report_first(clock, layout, metrics, &mut progress),
     )?;
     ensure!(
         warm.best.complete && warm.validation.valid,

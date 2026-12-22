@@ -118,7 +118,9 @@ fn import_with_options(
 /// with that layout's JSON as a third argument at most once per
 /// `live_interval_s` seconds when it is positive (for a live preview; the
 /// search already pauses to check every improvement, so this costs one
-/// serialisation per shown layout). `first_look` shows a quick layout before
+/// serialisation per shown layout). The quick layouts before the first search
+/// result do not start that interval, so the better one after them is shown.
+/// `first_look` shows a quick layout before
 /// parts are fitted into holes, at a small cost in search time.
 #[wasm_bindgen]
 #[allow(clippy::too_many_arguments)]
@@ -162,7 +164,9 @@ pub fn nest(
                 );
                 let _ = match live {
                     Some(json) => {
-                        shown = p.elapsed_seconds;
+                        if !nestbolt_core::sheets::QUICK_STAGES.contains(&p.stage) {
+                            shown = p.elapsed_seconds;
+                        }
                         progress.call3(&JsValue::NULL, &t, &m, &JsValue::from_str(&json))
                     }
                     None => progress.call2(&JsValue::NULL, &t, &m),

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { betterResult } from '../src/scoring.js';
-import type { NestResult } from '../src/types.js';
+import { betterResult, replacesShown } from '../src/scoring.js';
+import type { Layout, Library, Mode, NestRequest, NestResult } from '../src/types.js';
 
 const result = (area: number, priority: number, material: number, sheets = 1): NestResult => ({
   layout: { version: 1, units: 'mm', sheets: [], placements: [] }, seed: 0, seconds: 1, repeatable: true, parts_in_holes: 0,
@@ -17,4 +17,25 @@ test('portfolio uses the native area and priority objectives with material as th
   expect(betterResult(result(50, 10, 60), small, 'fill_area')).toBe(true);
   expect(betterResult(result(50, 10, 60), small, 'fill_priority')).toBe(true);
   expect(betterResult(result(50, 10, 60, 2), small, 'all')).toBe(false);
+});
+
+test('a running fill shows the layout with more placed, although it uses more material', () => {
+  const library = { parts: [{ id: 'big', area_mm2: 100 }, { id: 'small', area_mm2: 30.1 }] } as unknown as Library;
+  const request = (mode: Mode) => ({ mode, parts: [{ id: 'big', priority: 1 }, { id: 'small', priority: 5 }] }) as unknown as NestRequest;
+  const shown = (ids: string[], material: number) => ({ material, layout: { version: 1, units: 'mm', sheets: [],
+    placements: ids.map((part_id, copy_index) => ({ part_id, copy_index, sheet_id: 's', transform: { translation: [0, 0], rotation_radians: 0, mirrored: false } })) } as Layout });
+  const two = shown(['big', 'big'], 0.948), three = shown(['big', 'big', 'big'], 0.965);
+  expect(replacesShown(three, two, library, request('fill_area'))).toBe(true);
+  expect(replacesShown(two, three, library, request('fill_area'))).toBe(false);
+  // Priority first: three small parts outrank three big ones.
+  const small = shown(['small', 'small', 'small'], 0.5);
+  expect(replacesShown(small, three, library, request('fill_priority'))).toBe(true);
+  expect(replacesShown(small, three, library, request('fill_area'))).toBe(false);
+  // The same copies in another order: less material wins, more does not.
+  const mixed = shown(['big', 'small', 'small', 'small'], 0.9), reordered = shown(['small', 'small', 'big', 'small'], 0.8);
+  expect(replacesShown(reordered, mixed, library, request('fill_area'))).toBe(true);
+  expect(replacesShown(mixed, reordered, library, request('fill_area'))).toBe(false);
+  // With every part placed, material alone decides, as before.
+  expect(replacesShown(two, three, library, request('all'))).toBe(true);
+  expect(replacesShown(three, two, library, request('all'))).toBe(false);
 });

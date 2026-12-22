@@ -143,7 +143,10 @@ pub fn optimize_controlled(
     control: &mut Control<'_>,
     progress: impl FnMut(&Progress),
 ) -> Result<SearchResult> {
-    optimize_controlled_scored(job, options, control, None, Fit::Scan, None, progress)
+    let mut progress = progress;
+    optimize_controlled_scored(job, options, control, None, Fit::Scan, None, |p, _, _| {
+        progress(p)
+    })
 }
 
 /// What a search does with free parts that fit no stock region at a grid angle,
@@ -160,6 +163,7 @@ pub(crate) enum Fit {
     Grid,
 }
 
+/// `progress` also gets the incumbent as it stands after the entry, with its check.
 pub(crate) fn optimize_controlled_scored(
     job: &Job,
     options: Options,
@@ -167,7 +171,7 @@ pub(crate) fn optimize_controlled_scored(
     material: Option<&crate::scoring::MaterialAreas>,
     fit: Fit,
     clock: Option<&crate::clock::Clock>,
-    mut progress: impl FnMut(&Progress),
+    mut progress: impl FnMut(&Progress, &Construction, &Report),
 ) -> Result<SearchResult> {
     ensure!(
         (1..=1024).contains(&options.passes),
@@ -218,7 +222,7 @@ pub(crate) fn optimize_controlled_scored(
                       validation: &mut Report,
                       pass_end: u32,
                       control: &mut Control<'_>,
-                      progress: &mut dyn FnMut(&Progress)|
+                      progress: &mut dyn FnMut(&Progress, &Construction, &Report)|
      -> Result<()> {
         if validation.valid && !best.layout.sheets.is_empty() {
             let first_trial = polishing.len();
@@ -279,7 +283,7 @@ pub(crate) fn optimize_controlled_scored(
                     *best = candidate.unwrap();
                     *validation = checked.unwrap();
                 }
-                progress(&entry);
+                progress(&entry, best, validation);
                 polishing.push(entry);
                 if step >= 3 && !accepted {
                     repeated_fraction += 1;
@@ -436,7 +440,7 @@ pub(crate) fn optimize_controlled_scored(
             best = candidate.take().expect("later pass has candidate");
             validation = checked.expect("candidate checked");
         }
-        progress(&entry);
+        progress(&entry, &best, &validation);
         history.push(entry);
         if options.passes >= 6 && ((pass + 1) % 64 == 0 || pass + 1 == options.passes) {
             finish(&mut best, &mut validation, pass + 1, control, &mut progress)?;

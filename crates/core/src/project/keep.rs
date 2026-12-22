@@ -200,7 +200,9 @@ impl Run<'_, '_> {
                         (sheets as f64).max(p.material)
                     },
                 };
-                history.push(shown);
+                if shown.stage != crate::sheets::FIRST {
+                    history.push(shown);
+                }
                 progress(&shown, &|| {
                     let mut preview = merged.clone();
                     let found = layout()?;
