@@ -17,13 +17,13 @@ nestbolt import parts.svg --output lib.json
 nestbolt nest --library lib.json --request nest-request.json --out-dir out --seconds 10 --repeatable --seed 1
 ```
 
-The second command writes `job.json`, `request.json`, `layout.json`, `report.json` (on `main` after v0.4.0 also
+The second command writes `job.json`, `request.json`, `layout.json`, `report.json` (from v0.5.0 also
 `library.json`) and one SVG and DXF for each sheet into `out`, and fails if the result does not pass the independent check. In `report.json`, `validation.valid` is `true`, with
 32 parts placed on 1 sheet in this run. A run that fails exits with a code
 other than 0; `nest` also prints JSON progress lines to stderr when it succeeds, so go by the exit code. Existing files are never overwritten: if one of its files is
-already in `out`, the run stops with an error and may leave the files it had already written, so give it a new folder. The request format is in [schemas/](../schemas/README.md).
+already in `out`, the run stops with an error (before v0.5.0 it could leave files it had already written), so give it a new folder. The request format is in [schemas/](../schemas/README.md).
 
-On `main` after v0.4.0, one command does both steps:
+From v0.5.0, one command does both steps:
 
 ```sh
 nestbolt nest parts.svg --sheet 600x400 --margin 5 --spacing 1 --quantity 4 --out-dir out --seconds 10 --repeatable
@@ -37,19 +37,19 @@ nestbolt nest parts.svg --sheet 600x400 --margin 5 --spacing 1 --quantity 4 --ou
 
 ### On a server or in a container
 
-Your own web service, or a job in your own container, can run the same command line. For Linux, v0.4.0's
-[release assets](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0) include
-`nestbolt-v0.4.0-x86_64-unknown-linux-gnu.tar.gz`, the Linux x64 tools (a glibc build), and
-`nestbolt-v0.4.0-source.tar.gz`, the 584,394-byte
+Your own web service, or a job in your own container, can run the same command line. For Linux, v0.5.0's
+[release assets](https://github.com/skulitom/Nestbolt/releases/tag/v0.5.0) include
+`nestbolt-v0.5.0-x86_64-unknown-linux-gnu.tar.gz`, the Linux x64 tools (a glibc build), and
+`nestbolt-v0.5.0-source.tar.gz`, the
 [source archive](../CONTRIBUTING.md#use-the-rust-crates-from-a-releases-source-archive), from which
 `cargo build --release -p nestbolt-cli -p nestbolt-mcp` builds them. The release workflow checks that both tools start on GitHub's Ubuntu
 runner; nothing on this page was measured on Linux or in a container.
 
-**glibc** (on `main` after v0.4.0): the Linux tools need glibc 2.28 or newer, so they start on Debian 10, Ubuntu 20.04,
+**glibc** (from v0.5.0): the Linux tools need glibc 2.28 or newer, so they start on Debian 10, Ubuntu 20.04,
 RHEL 8 and later. The release workflow links them in a manylinux_2_28 container (AlmaLinux 8) and fails if either needs
 a newer glibc; like most Rust programs they also load `libgcc_s.so.1`, which distroless or static base images lack. The
 Linux tools of v0.2.0 to v0.4.0 need glibc 2.43 (`readelf -V nestbolt`) and stop with ``version `GLIBC_2.43' not found``
-on any older glibc, such as Debian 12, Ubuntu 24.04 or RHEL 9; there, use a later release or build from the source
+on any older glibc, such as Debian 12, Ubuntu 24.04 or RHEL 9; there, use v0.5.0 or later, or build from the source
 archive. Alpine and other musl systems need a build from source.
 
 Give each job its own new `--out-dir`, since a run stops rather than overwrite a file, and go by the exit code. Repeatable runs (`--repeatable`)
@@ -83,10 +83,11 @@ On a small server:
   job. Floating-point libraries may differ between operating systems, so equal layouts across platforms are not
   promised.
 
-If you pinned v0.2.0 and move to v0.3.0 or v0.4.0:
+If you pinned v0.2.0 and move to v0.3.0, v0.4.0 or v0.5.0:
 
-- `--seconds` (default 60), `--seed`, `--repeatable` and `--time-limit` mean the same in all three, and the repeatable
-  work clock is unchanged (`nestbolt-work-v5`). New in v0.3.0: `--keep` and `--anchor`; in v0.4.0: `--tool-paths`.
+- `--seconds` (default 60), `--seed`, `--repeatable` and `--time-limit` mean the same in all four. The repeatable work
+  clock is `nestbolt-work-v5` up to v0.4.0 and `nestbolt-work-v6` in v0.5.0. New in v0.3.0: `--keep` and `--anchor`;
+  in v0.4.0: `--tool-paths`; in v0.5.0: drawings, `--sheet` and the other options of the one-step `nest`.
 - From v0.3.0:
   - a job whose part spacing and edge spacing differ can give a different layout with the same seed and budget,
     because of the spacing fixes;
@@ -103,12 +104,18 @@ If you pinned v0.2.0 and move to v0.3.0 or v0.4.0:
   - a DXF import report can name `paper_space` where v0.3.0 named `hidden` or `not_cut_geometry`, and its per-reason
     counts move with it; the parts are the same;
   - v0.3.0 and earlier refuse a request with `common_line.tool_paths`.
+- From v0.5.0:
+  - the run folder also gets `library.json`, stderr ends with a `"stage": "done"` line, and a folder that already holds
+    a run, another `library.json` or a file named `sheet-…` is refused before the search;
+  - a run on the clock whose parts have holes starts searching sooner, so its layout can differ;
+  - `fill_area` results can change, as the paragraph after this list says.
 - The JSON schemas gained fields in v0.3.0, and the request schema gained `common_line.tool_paths` in v0.4.0. A
-  program that reads the reports should read the [v0.3.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0) and
-  [v0.4.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0) notes' "Check before you upgrade" and "Fixes"
+  program that reads the reports should read the [v0.3.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0),
+  [v0.4.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0) and
+  [v0.5.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.5.0) notes' "Check before you upgrade" and "Fixes"
   before it upgrades.
 
-Not in a release yet: `main` after v0.4.0 has work clock version 6. Under the conditions in
+v0.5.0 has work clock version 6. Under the conditions in
 [scoring](SCORING.md#fill-and-strip-jobs), a `fill_area` job with one design on a rectangular stock of exactly one
 sheet (`count: 1`) searches for as many copies as fit, so its repeatable layouts differ from v0.4.0's; unless it reaches
 the quantity or the area bound first, that search uses its whole work budget: on six ornament designs, a repeatable
@@ -232,7 +239,7 @@ checked on 1 December 2026; its file name is a content hash, so it changes whene
 The repository includes an unpublished ESM package in `npm/`. It wraps the browser engine with a typed object API
 and checks arguments before calling WebAssembly. See the [package examples and API](../npm/README.md).
 
-Each GitHub release after v0.4.0 attaches it, packed, as `nestbolt-wasm-<version>.tgz` (checked by `SHA256SUMS`), so
+Each GitHub release from v0.5.0 on attaches it, packed, as `nestbolt-wasm-<version>.tgz` (checked by `SHA256SUMS`), so
 it installs by the release's address with no registry:
 `npm install https://github.com/skulitom/Nestbolt/releases/download/vX.Y.Z/nestbolt-wasm-X.Y.Z.tgz`.
 It is not on npm, and its name there is not decided.
@@ -242,8 +249,7 @@ It is not on npm, and its name there is not decided.
 A web page can carry this package and nest on the user's own computer, and so can an add-on whose palette is a web
 page. Serve the page over HTTP or HTTPS, with the `.wasm` file as `application/wasm`: when the page is opened from disk
 (`file://`), Chromium refuses both the module Worker and the engine file. No add-on's embedded browser was tried here.
-v0.4.0 and earlier releases have no package file; until the next release,
-[build it from `main`](../npm/README.md#build-and-licence).
+v0.4.0 and earlier releases have no package file.
 
 **What the file holds:** `index.js` (the [functions](../npm/README.md#api)) and `index.d.ts` (their TypeScript types);
 the engine, `engine/nestbolt_wasm.js` and `engine/nestbolt_wasm_bg.wasm`, two files of one build to keep together;
@@ -284,7 +290,7 @@ app, which is deployed from `main` between releases too; to host the app itself,
 from a release's tag. A release's package file has the release's version; a build from `main` still has the last
 release's. Until a release says otherwise, nothing promises that the functions and results stay the same between
 versions, and a new version can give a different layout for the same seed and seconds. So before you move, read the
-[release's notes](https://github.com/skulitom/Nestbolt/releases) (v0.3.0's and v0.4.0's have a "Check before you
+[release's notes](https://github.com/skulitom/Nestbolt/releases) (from v0.3.0 on they have a "Check before you
 upgrade" part) and nest a few of your own jobs again. GitHub also lists the releases as a feed:
 `https://github.com/skulitom/Nestbolt/releases.atom`.
 

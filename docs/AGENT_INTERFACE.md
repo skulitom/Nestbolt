@@ -15,7 +15,7 @@ same core as the CLI. It needs no network, account or credentials.
 
 ## An ordinary job
 
-Four short calls, on `main` since v0.4.0:
+Four short calls, from v0.5.0:
 
 ```text
 import_parts    {"paths": ["parts.svg"]}
@@ -28,7 +28,8 @@ export_offcut   {"layout_path": "nestbolt/runs/<run>/layout.json", "out_dir": "o
 ```
 
 - **`layout_path` is enough after `nest`.** Each run folder keeps its library path and request in
-  `run.json`, so `validate_layout`, `export_layout`, `export_offcut` and `quote_layout` need neither.
+  `run.json`, so `validate_layout`, `export_layout`, `export_offcut` and `quote_layout` need neither (the two
+  exports still need a new `out_dir`).
   Give `library_path` and `request` for a layout from elsewhere.
 - **Shorthand.** `margins_mm` takes one number for all four sides, or only the sides that are not
   zero. `rotations` takes a list of degrees, `"free"` or `"none"`. The long forms still work. Other
@@ -36,8 +37,9 @@ export_offcut   {"layout_path": "nestbolt/runs/<run>/layout.json", "out_dir": "o
 - **A picture.** `"show_layout": true` also returns the layout as a PNG, up to six sheets side by
   side. The same picture is always saved as `preview.png`.
 - **Refusals** are tool results with `isError`, not protocol errors, so that clients show them to the
-  model. They name the part ids, files or sizes that would work.
-- **Size.** The whole tool list is about 15 KB; in v0.4.0 it was 64 KB, sent with every request.
+  model. Those for an unknown part, a missing drawing or a part too large for the sheet name the
+  ids, files or sizes.
+- **Size.** The whole tool list is about 14 KB; in v0.4.0 it was 64 KB, sent with every request.
 
 v0.4.0 and earlier need `library_path` and `request` in every call and the long forms.
 
@@ -166,7 +168,7 @@ wait a little longer than the default (raise it for a longer `time_limit_s`).
 
 **Or install the Claude Code plugin.** It registers the server and a `nestbolt` skill that tells
 the agent when and how to nest. It starts `nestbolt-mcp` from your PATH and doesn't install it:
-extract `nestbolt-mcp` from the [v0.4.0 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0)
+extract `nestbolt-mcp` from the [v0.5.0 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.5.0)
 archive for your platform into a folder on your PATH first. Then, inside Claude Code, add the marketplace by its file's URL, so Claude Code
 fetches only the `plugin/` folder rather than cloning the repository and its benchmark data:
 
@@ -192,7 +194,7 @@ estimates, and checks that a path outside the workspace is refused.
 
 G7 passed in the [recorded real Claude Code run](../benchmarks/results/g7-claude-20261012T145002Z-3180a8d5.md): the client listed tools, imported a sample SVG, nested with a 10-second budget and exported a layout accepted by the independent validator. The two earlier attempts remain in the evidence.
 
-[v0.4.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0) was released on 2026-12-17, and its [registry publication](https://github.com/skulitom/Nestbolt/actions/runs/49945030390) succeeded the same day after the download test. [v0.3.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0) was released on 2026-12-11, with native archives, a source archive, notices, checksums and the Windows MCPB, and its [registry publication](https://github.com/skulitom/Nestbolt/actions/runs/48682709703) succeeded the same day. [v0.2.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0) was released on 2026-11-28, and its [registry publication](https://github.com/skulitom/Nestbolt/actions/runs/46159112353) succeeded the same day. [v0.1.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.1.0) (2026-10-14) and the [v0.2.0-alpha.1 preview](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0-alpha.1) (2026-10-16, with its [release checks](RELEASE_READINESS.md)) remain available. [Status](STATUS.md) distinguishes completed gates from outstanding requirements. Registry publication remains a separate action after each stable release.
+[v0.5.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.5.0) was released on 2026-12-22; its registry publication is a separate step after the download test. [v0.4.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0) was released on 2026-12-17, and its [registry publication](https://github.com/skulitom/Nestbolt/actions/runs/49945030390) succeeded the same day after the download test. [v0.3.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0) was released on 2026-12-11, with native archives, a source archive, notices, checksums and the Windows MCPB, and its [registry publication](https://github.com/skulitom/Nestbolt/actions/runs/48682709703) succeeded the same day. [v0.2.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0) was released on 2026-11-28, and its [registry publication](https://github.com/skulitom/Nestbolt/actions/runs/46159112353) succeeded the same day. [v0.1.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.1.0) (2026-10-14) and the [v0.2.0-alpha.1 preview](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0-alpha.1) (2026-10-16, with its [release checks](RELEASE_READINESS.md)) remain available. [Status](STATUS.md) distinguishes completed gates from outstanding requirements. Registry publication remains a separate action after each stable release.
 
 
 ## Imported sheet boundaries

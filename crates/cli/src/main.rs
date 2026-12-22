@@ -33,8 +33,8 @@ enum Command {
     },
     /// Nest drawings on sheets, and write the layout and one SVG and DXF per sheet.
     ///
-    /// The run folder also holds the library, request and report, so `quote`,
-    /// `offcut` and `export` need only its name.
+    /// The run folder also holds the library, request and report, so `quote` and
+    /// `offcut` need only its name, and `export` that and a new --out-dir.
     #[command(after_help = "Examples:
   nestbolt nest parts.svg --sheet 600x400
   nestbolt nest lid.dxf base.dxf --sheet 24x12in --spacing 2 --quantity 4 --seconds 30

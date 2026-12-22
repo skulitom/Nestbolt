@@ -32,13 +32,14 @@ validator. Rebuild it with `python scripts/make_showcase.py --nest 120`.
 
 - **[Browser app](https://skulitom.github.io/Nestbolt/):** deployed manually from
   `main`. Nothing is uploaded.
-- **[v0.4.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0)** (2026-12-17),
-  the current stable release: everything in v0.3.0, plus common-line cutting for
-  drawings whose lines already include the kerf (drawn tool paths: a shared edge
-  is cut once), shell completion scripts, and DXF import reports that name paper
-  space first. Windows x64, Linux x64 and macOS Apple silicon tools, plus the
-  Windows MCP bundle. LightBurn project nesting is still a preview feature.
-- **Earlier:** [v0.3.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0)
+- **[v0.5.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.5.0)** (2026-12-22),
+  the current stable release: everything in v0.4.0, plus nesting a drawing with one
+  command, a shorter MCP conversation for agents, *as many as fit* on one sheet, a
+  first layout sooner when parts have holes, and Linux tools that start on Ubuntu
+  20.04, Debian 10 and later. Windows x64, Linux x64 and macOS Apple silicon tools,
+  the Windows MCP bundle and the WebAssembly package. LightBurn project nesting is
+  still a preview feature.
+- **Earlier:** [v0.4.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0) (2026-12-17), [v0.3.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0)
   (2026-12-11), [v0.2.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0)
   (2026-11-28), the [v0.2.0-alpha.1 preview](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0-alpha.1)
   (2026-10-16; its [published-download checks](benchmarks/results/preview-depth-published-20261016.md)
@@ -130,7 +131,7 @@ per-job number, tool revision, seed and the hardware; `python scripts/reproduce.
   stock sizes with limits, defects, remnant outlines, rotations (free, stepped or a
   list such as 0/180 for fabric grain) and mirroring. Small parts can sit inside the holes of larger parts.
   The last sheet is compressed towards one end so the offcut stays usable.
-  *As many as fit* (on `main` after v0.4.0): one design with a quantity above what fits, `"mode": "fill_area"` and
+  *As many as fit* (from v0.5.0): one design with a quantity above what fits, `"mode": "fill_area"` and
   one rectangular sheet with `count: 1` fill that sheet with as many copies as the search can check (the browser
   app's **As many as fit** button sets this up); see [Scoring](docs/SCORING.md).
 - **Export** one SVG and one DXF per sheet from the original curves, transformed
@@ -176,7 +177,7 @@ per-job number, tool revision, seed and the hardware; `python scripts/reproduce.
   [browser gate evidence](benchmarks/results/h4-depth-complete-20261016.md).
 - **MCP server** with `import_parts`, `nest`, `validate_layout`, `export_layout`,
   `estimate_sheets`, `export_offcut` and `quote_layout`, tested with Claude Code.
-  Its budgets are repeatable (`nestbolt-work-v5` in v0.4.0, `nestbolt-work-v6` on `main`): same build, inputs, work budget
+  Its budgets are repeatable (`nestbolt-work-v6`; v0.4.0 had `nestbolt-work-v5`): same build, inputs, work budget
   and seed give the same layout unless the real-time limit (`time_limit_s`) is
   reached, which is reported explicitly. See
   [the agent interface](docs/AGENT_INTERFACE.md).
@@ -196,7 +197,7 @@ Nestbolt runs unmodified Sparrow for the rest of the budget.
 Use the [browser app](https://skulitom.github.io/Nestbolt/) without installing
 anything, or download native tools for **Windows x64, Linux x64 or macOS Apple
 silicon** from the [latest release](https://github.com/skulitom/Nestbolt/releases/latest)
-(v0.4.0), or let a script pick the archive, check it against the release's
+(v0.5.0), or let a script pick the archive, check it against the release's
 checksums and put `nestbolt` and `nestbolt-mcp` in `~/.local/bin`:
 
 ```sh
@@ -208,8 +209,8 @@ irm https://raw.githubusercontent.com/skulitom/Nestbolt/main/scripts/install.ps1
 ```
 
 It changes nothing else; if the folder isn't on your PATH it says how to add it.
-**On Linux, v0.4.0's programs start only with glibc 2.43 or newer**, so not on Ubuntu 24.04 or
-Debian 12: build from source there until the next release, which needs only 2.28. Each
+On Linux the programs need glibc 2.28 or newer (Ubuntu 20.04, Debian 10, RHEL 8 and later);
+v0.2.0 to v0.4.0 needed 2.43. Each
 archive also contains the licences. The separate Windows MCPB bundle installs the server in
 Claude Desktop; see
 [agent setup](docs/AGENT_INTERFACE.md).
@@ -222,7 +223,7 @@ cargo build --release -p nestbolt-cli -p nestbolt-mcp
 ```
 
 Nest a drawing on 600 × 400 mm sheets for 30 seconds, then price the result
-(on `main` after v0.4.0; `examples/box-99x63x45.svg` is the browser app's example box):
+(from v0.5.0; `examples/box-99x63x45.svg` is the browser app's example box):
 
 ```sh
 target/release/nestbolt nest examples/parts.svg --sheet 600x400 --quantity 4 --seconds 30
@@ -263,7 +264,7 @@ A request names library parts with quantities and the sheets in millimetres:
 ```
 
 `run/` then holds `layout.json`, `report.json`, `sheet-0.svg`/`sheet-0.dxf` and so on, and
-(on `main` after v0.4.0) `library.json`. Existing files are never overwritten. `nestbolt export` re-exports a
+(from v0.5.0) `library.json`. Existing files are never overwritten. `nestbolt export` re-exports a
 layout; `nestbolt validate` checks a polygon job and layout; `nestbolt offcut`
 extracts reusable rectangular or exact remnant SVG/DXF files on the `SHEET`
 layer; `nestbolt quote` computes exact curve cut length, pierce count, run time
@@ -311,7 +312,7 @@ File formats are described by the [JSON Schemas](schemas/README.md).
 (finger-jointed boxes, letters inside letters, a 138-part mechanical kit, a
 FreeSewing T-shirt pattern on a fabric roll, interlocking gears), or drop your
 own SVG/DXF files. LightBurn import (a preview feature), lead allowances and the
-newer large-drawing features are in v0.4.0, the hosted app and a local build.
+newer large-drawing features are in v0.5.0, the hosted app and a local build.
 The best layout so far is drawn while the search runs, and each sheet shows the
 box around its parts and the clear offcut left above them.
 The **mm**/**in** switch beside Sheets shows and takes lengths in millimetres or inches, and
@@ -346,7 +347,7 @@ Claude Code, Codex and Claude Desktop, the request format and the rules.
 
 In Claude Code you can install the plugin instead. It registers the server and adds the `nestbolt` skill, and starts
 `nestbolt-mcp` from your PATH, so put it there first from the
-[v0.4.0 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0):
+[v0.5.0 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.5.0):
 
 ```text
 /plugin marketplace add https://raw.githubusercontent.com/skulitom/Nestbolt/main/.claude-plugin/marketplace.json
@@ -364,7 +365,7 @@ setup notes assume Claude Code; in other agents, register the server as shown he
 or newer, and it reports installs to the skills.sh leaderboard unless `DISABLE_TELEMETRY=1` or `DO_NOT_TRACK=1` is set.
 
 **Kimi Code, OpenCode and DeepSeek Harness.** Extract `nestbolt-mcp` from the
-[v0.4.0 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0) archive for your platform (check it against
+[v0.5.0 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.5.0) archive for your platform (check it against
 `SHA256SUMS`) and give its absolute path (`nestbolt-mcp.exe` on Windows, where forward slashes work, for example
 `C:/Tools/nestbolt-mcp.exe`). Set `NESTBOLT_WORKSPACE` to the folder with your cutting files, because clients start
 servers in different folders. A `nest` call can run for up to 300 seconds, or up to 600 when its `time_limit_s` is set. Kimi Code and

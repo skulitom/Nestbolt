@@ -50,7 +50,7 @@ placed-copy priorities. Both still report material and utilisation; an empty fil
 layout has zero area/priority/material. A validity pass alone says nothing about
 the quality of that empty solution.
 
-**As many as fit** (on `main` after v0.4.0). A `fill_area` job with one design on
+**As many as fit** (from v0.5.0). A `fill_area` job with one design on
 a rectangular stock of exactly one sheet (`count: 1`) asks how many copies fit:
 set the design's `quantity` higher than can fit; it stays a cap. From the
 ordinary fill's first layout the search adds one copy at a time, keeps a count

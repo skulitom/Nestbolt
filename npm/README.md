@@ -5,7 +5,7 @@ It accepts JavaScript objects, checks arguments before calling the engine, and i
 The package is unpublished. Its manifest sets `"private": true` until the owner chooses a name and publishes it.
 Once published under this name, install it with `npm install nestbolt-wasm`.
 
-Each GitHub release after v0.4.0 carries the packed package as `nestbolt-wasm-<version>.tgz`, with its line in
+Each GitHub release from v0.5.0 on carries the packed package as `nestbolt-wasm-<version>.tgz`, with its line in
 `SHA256SUMS`, and npm installs it by the release's address with no registry, for example for a release vX.Y.Z:
 
 ```sh
@@ -137,7 +137,7 @@ new one for the next search.
 `nest` returns the layout, validation, seed, requested seconds, actual `elapsed_seconds`,
 `repeatable`, `parts_in_holes`, `common_line` and `lead_in`, the `algorithm` that produced the layout, and
 `unsupported` when a search did not run as asked: the fixed-sheet search did not apply and the general search ran
-instead, or the count search (`nestbolt-fill-count-v1`) kept its last checked count (on `main` after v0.4.0). Replay with the same input, seed and
+instead, or the count search (`nestbolt-fill-count-v1`) kept its last checked count. Replay with the same input, seed and
 budget applies only on the same build and platform when the result says `repeatable: true`.
 The work must finish before the real-time deadline. Inspect `validation.valid` and the placement count.
 `validate` returns `valid: false` and violations for an out-of-bounds layout.

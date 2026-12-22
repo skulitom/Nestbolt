@@ -12,9 +12,10 @@ downloaded bundle's checksum, provenance and `mcpb/verify.mjs` run passed.
 v0.3.0, released on 2026-12-11 on Artem's authorization of 2026-12-10, was
 listed in the MCP Registry the same day on his word, after the downloaded
 bundle's checksum, provenance and `mcpb/verify.mjs` run passed. v0.4.0,
-released on 2026-12-17 under Artem's weekly agent releases of 2026-12-15, is
-the stable Latest. It was listed in the MCP Registry the same day ([registry publication](https://github.com/skulitom/Nestbolt/actions/runs/49945030390)), after the downloaded
-bundle's checksum, provenance and `mcpb/verify.mjs` run passed. Registry publication is always a separate step.
+released on 2026-12-17 under Artem's weekly agent releases of 2026-12-15, was listed in the MCP Registry the same day ([registry publication](https://github.com/skulitom/Nestbolt/actions/runs/49945030390)), after the downloaded
+bundle's checksum, provenance and `mcpb/verify.mjs` run passed. v0.5.0,
+released on 2026-12-22, is the stable Latest; the registry lists v0.4.0 until
+v0.5.0 is published there. Registry publication is always a separate step.
 
 Pushing a version tag runs **Release**: locked Rust 1.98.1 builds of `nestbolt`
 and `nestbolt-mcp` for Windows x64 (C runtime linked statically, so no Visual C++

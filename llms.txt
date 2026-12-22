@@ -1,6 +1,6 @@
 # Nestbolt
 
-> Free, open-source (MIT) nesting of parts on fixed sheets for laser, CNC, plasma, waterjet, fabric and leather cutting. Native CLI, stdio MCP server and an in-browser WebAssembly app share one Rust engine. v0.4.0, the current stable release, was published on 2026-12-17 (v0.3.0 on 2026-12-11, v0.2.0 on 2026-11-28, v0.1.0 on 2026-10-14). The v1.1 real-shop-file plan is in progress; see Status for completed gates and remaining work.
+> Free, open-source (MIT) nesting of parts on fixed sheets for laser, CNC, plasma, waterjet, fabric and leather cutting. Native CLI, stdio MCP server and an in-browser WebAssembly app share one Rust engine. v0.5.0, the current stable release, was published on 2026-12-22 (v0.4.0 on 2026-12-17, v0.3.0 on 2026-12-11, v0.2.0 on 2026-11-28, v0.1.0 on 2026-10-14). The v1.1 real-shop-file plan is in progress; see Status for completed gates and remaining work.
 
 - [README](README.md): what works, quick start, browser build and development commands.
 - [Guides and examples](https://skulitom.github.io/Nestbolt/llms.txt): the site's own llms.txt, linking the browser app, the comparison with Deepnest and SVGnest, and the five example jobs.
@@ -11,7 +11,7 @@
 - [Agent interface](docs/AGENT_INTERFACE.md): MCP tools, request format, workspace rules and how to connect Claude Code, Codex or Claude Desktop.
 - [Embedding Nestbolt](docs/EMBEDDING.md): the Rust crates, the WebAssembly build and the CLI from another program, a server or a container (not run there), with what was measured on v0.2.0 and v0.3.0 and what was not.
 - [Check a DXF before cutting](docs/CHECK-A-DXF.md): what the import report says about units, layers, open contours and duplicates in a drawing someone sent you, and what it does not check.
-- [Claude Code plugin](https://github.com/skulitom/Nestbolt/blob/main/plugin/.claude-plugin/plugin.json): `/plugin marketplace add https://raw.githubusercontent.com/skulitom/Nestbolt/main/.claude-plugin/marketplace.json`, then `/plugin install nestbolt@nestbolt` (only the plugin folder is fetched). It starts nestbolt-mcp from PATH, from the v0.4.0 release archive, and adds the nestbolt skill.
+- [Claude Code plugin](https://github.com/skulitom/Nestbolt/blob/main/plugin/.claude-plugin/plugin.json): `/plugin marketplace add https://raw.githubusercontent.com/skulitom/Nestbolt/main/.claude-plugin/marketplace.json`, then `/plugin install nestbolt@nestbolt` (only the plugin folder is fetched). It starts nestbolt-mcp from PATH, from the v0.5.0 release archive, and adds the nestbolt skill.
 - [Other agents](README.md#use-from-agents): `npx skills add skulitom/nestbolt-plugin` installs the same nestbolt skill for the agents the skills CLI supports (Codex, Cursor, Kimi Code, OpenCode and more); that small repository holds the skill, so this one (about 5 GB of benchmark results) isn't cloned. The skill doesn't start the server. Config blocks for Kimi Code CLI, OpenCode and DeepSeek Harness give nestbolt-mcp's absolute path, set NESTBOLT_WORKSPACE and allow 330 s per tool call, since nest can run up to 300 s (checked 2026-11-05 with v0.1.0 on Windows; DeepSeek Harness only as far as accepting the configuration). In v0.2.0, `time_limit_s` allows up to 600 s: raise the timeout with it.
 - [Search contract](docs/SEARCH_CONTRACT.md): time and work budgets, seeds, repeatability and what a result guarantees.
 - [Importing](docs/IMPORTING.md): units, cutting layers and colours, optional repairs and import messages.
@@ -25,7 +25,7 @@
 - [Benchmarks](BENCHMARKS.md): append-only log of every run, including failures.
 - [Licences](THIRD_PARTY_NOTICES): dependency inventory; jagua-rs (MPL-2.0) is unmodified and the separator is adapted from Sparrow (MIT).
 
-On `main` after v0.4.0 the command line nests a drawing in one step: `nestbolt nest parts.svg --sheet 600x400 --spacing 2 --quantity 4`, then `nestbolt quote parts-nested`. In v0.4.0 and earlier: `nestbolt import`, then `nestbolt nest --library --request --out-dir`.
+From v0.5.0 the command line nests a drawing in one step: `nestbolt nest parts.svg --sheet 600x400 --spacing 2 --quantity 4`, then `nestbolt quote parts-nested`. In v0.4.0 and earlier: `nestbolt import`, then `nestbolt nest --library --request --out-dir`.
 The MCP server `nestbolt-mcp` has seven tools: import_parts, nest, validate_layout, export_layout, estimate_sheets, export_offcut and quote_layout.
 All paths must be inside its workspace (working directory or NESTBOLT_WORKSPACE); it never overwrites files.
 `nest` budgets (time_budget_s, at most 300) are deterministic work: the same inputs, budget and seed repeat the layout unless the reply says "repeatable": false.

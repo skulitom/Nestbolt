@@ -64,7 +64,7 @@ main() {
   done
   # Tried from the final folder: some systems run nothing from the temporary one.
   "$dir/.nestbolt.new" --version >/dev/null ||
-    fail "Nestbolt $version does not run on this system; nothing was installed. On Linux, v0.4.0 and earlier need glibc 2.43: build from source, or use https://skulitom.github.io/Nestbolt/"
+    fail "Nestbolt $version does not run on this system; nothing was installed. On Linux, v0.5.0 and later need glibc 2.28, earlier releases 2.43: build from source, or use https://skulitom.github.io/Nestbolt/"
   for name in nestbolt nestbolt-mcp; do
     # Renaming within the folder also replaces a server that is running.
     mv -f "$dir/.$name.new" "$dir/$name"

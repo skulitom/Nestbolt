@@ -96,7 +96,7 @@ built in. For these drawings, add `--tool-paths` to `--common-line` and leave ou
   edge clearance is at most the part clearance: keep the edge spacing at zero
   there, though a curved hole can still prevent it. The layout then still
   shares edges but is not compacted, and the report's `unsupported` says why
-  (in the browser, a note under the result's figures, on `main` after v0.4.0).
+  (in the browser, a note under the result's figures, from v0.5.0).
 - A shared edge is cut once, on the drawn line itself. COMMON holds that line.
 - CUT holds the rest of each outline. The shared stretches are left out, so an
   outline with a shared edge becomes one or more open paths. Holes stay closed.

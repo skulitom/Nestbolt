@@ -29,7 +29,7 @@ Nestbolt 是免费、开源（MIT）的排样（套料）工具，面向在**固
 
 ## 版本
 
-- **[v0.4.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0)**（2026-12-17）是当前的稳定版：包含 v0.3.0 的全部功能，并新增面向已包含割缝的图纸的共边切割（把所画的线当作刀具路径，共享边只切一次）、命令行补全脚本，以及优先报告图纸空间的 DXF 导入报告。提供 Windows x64、Linux x64 和 macOS Apple 芯片版工具，以及 Windows MCP 包。LightBurn 项目排样仍是预览功能。[v0.3.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0)（2026-12-11）、[v0.2.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0)（2026-11-28）和 v0.1.0 仍可下载。托管的浏览器版从 `main` 分支手动部署。
+- **[v0.5.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.5.0)**（2026-12-22）是当前的稳定版：包含 v0.4.0 的全部功能，并新增一条命令完成图纸排样（`nestbolt nest parts.svg --sheet 600x400`）、更简短的智能体 MCP 调用、在一张板材上尽量多放同一零件（*As many as fit*）、带孔零件更快得到首个排样，以及可在 glibc 2.28 及以上（Ubuntu 20.04、Debian 10 及更新版本）运行的 Linux 工具。提供 Windows x64、Linux x64 和 macOS Apple 芯片版工具，以及 Windows MCP 包和 WebAssembly 包。LightBurn 项目排样仍是预览功能。[v0.4.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0)（2026-12-17）、[v0.3.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0)（2026-12-11）、[v0.2.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0)（2026-11-28）和 v0.1.0 仍可下载。托管的浏览器版从 `main` 分支手动部署。
 - `main` 分支修复了 AutoCAD 2007 格式的 DXF 导出问题。导入平面上的三维多段线时，Nestbolt 按世界坐标读取顶点，也会正确应用块参照的变换。图纸空间中的块参照会被跳过，标题栏里的图形不会进入零件列表。
 - `main` 的共边切割默认保留孔内空间。启用孔内排样和共边搜索后，13 个开发用例的切割距离降幅中位数在 0.2 mm 割缝下为 13.031%，在 1.5 mm 割缝下为 13.101%。在两种割缝宽度下，每个任务的用料增幅均未超过同间距普通排样的 1%。[各任务结果](benchmarks/results/h5-rigid-host-rows-20261120.md)。请在 CAM 中处理共享部分，避免重复切割。从 v0.4.0 起，已包含割缝的图纸可以使用 **Drawn lines are tool paths** 或 `--common-line --tool-paths`。此时导出会从 CUT 中移除检测到的共享边。[刀具路径的限制](docs/COMMON_LINES.md#lines-that-already-include-the-kerf)。
 - `nestbolt completions <shell>` 可输出 bash、zsh、fish、elvish 或 PowerShell 的补全脚本，例如 `nestbolt completions fish > ~/.config/fish/completions/nestbolt.fish`。v0.4.0 之前的版本没有这个命令。
@@ -39,7 +39,7 @@ Nestbolt 是免费、开源（MIT）的排样（套料）工具，面向在**固
 
 MCP 服务器 `nestbolt-mcp` 有七个工具：`import_parts`、`nest`、`validate_layout`、`export_layout`、`estimate_sheets`、`export_offcut` 和 `quote_layout`。它不需要网络、账号或凭据，所有路径必须位于其工作区内，并且从不覆盖文件。`estimate_sheets` 只给出下限，不是排样结果。Nestbolt 不提供任何机器安全或适配认证。
 
-在 Claude Code 中也可以安装插件（需先把 v0.4.0 发布包里的 `nestbolt-mcp` 放到 PATH 中）：
+在 Claude Code 中也可以安装插件（需先把 v0.5.0 发布包里的 `nestbolt-mcp` 放到 PATH 中）：
 
 ```text
 /plugin marketplace add https://raw.githubusercontent.com/skulitom/Nestbolt/main/.claude-plugin/marketplace.json
@@ -48,7 +48,7 @@ MCP 服务器 `nestbolt-mcp` 有七个工具：`import_parts`、`nest`、`valida
 
 Claude Code 插件附带 `nestbolt` 技能。对于 Codex、Cursor、Kimi Code、OpenCode 以及开源 [skills CLI](https://skills.sh) 支持的其他智能体，可以用 `npx skills add skulitom/nestbolt-plugin` 安装同一个技能。这个小仓库里有同样的技能，所以 CLI 不必克隆本仓库（其中的基准测试结果约占 5 GB）。技能本身不会启动服务器，仍需另外注册 `nestbolt-mcp`（Kimi Code、OpenCode 和 DeepSeek Harness 见下文，Codex 等客户端见[智能体接口文档](https://github.com/skulitom/Nestbolt/blob/main/docs/AGENT_INTERFACE.md#connecting)）。技能自带的安装说明是按 Claude Code 写的；在其他智能体中，请按这里的方式注册服务器。skills CLI 需要 Node.js 22.20 或更高版本；除非设置了 `DISABLE_TELEMETRY=1` 或 `DO_NOT_TRACK=1`，它会把安装次数报告给 skills.sh 排行榜。
 
-**Kimi Code、OpenCode 和 DeepSeek Harness。** 从 [v0.4.0 发布页](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0)下载对应平台的压缩包（可用 `SHA256SUMS` 校验），解压出 `nestbolt-mcp`，并填写它的绝对路径（Windows 上是 `nestbolt-mcp.exe`，可以使用正斜杠，例如 `C:/Tools/nestbolt-mcp.exe`）。请把 `NESTBOLT_WORKSPACE` 设为存放切割文件的文件夹，因为各客户端启动服务器时所在的文件夹并不相同。一次 `nest` 调用最长可运行 300 秒（设置 `time_limit_s` 时最长 600 秒）；Kimi Code 和 DeepSeek Harness 默认只等待工具 60 秒，所以下面的配置都允许 330 秒（如果设置了更长的 `time_limit_s`，请相应调大）；OpenCode 的 `timeout` 同样适用于工具调用。
+**Kimi Code、OpenCode 和 DeepSeek Harness。** 从 [v0.5.0 发布页](https://github.com/skulitom/Nestbolt/releases/tag/v0.5.0)下载对应平台的压缩包（可用 `SHA256SUMS` 校验），解压出 `nestbolt-mcp`，并填写它的绝对路径（Windows 上是 `nestbolt-mcp.exe`，可以使用正斜杠，例如 `C:/Tools/nestbolt-mcp.exe`）。请把 `NESTBOLT_WORKSPACE` 设为存放切割文件的文件夹，因为各客户端启动服务器时所在的文件夹并不相同。一次 `nest` 调用最长可运行 300 秒（设置 `time_limit_s` 时最长 600 秒）；Kimi Code 和 DeepSeek Harness 默认只等待工具 60 秒，所以下面的配置都允许 330 秒（如果设置了更长的 `time_limit_s`，请相应调大）；OpenCode 的 `timeout` 同样适用于工具调用。
 
 - **Kimi Code CLI：** 写入 `~/.kimi-code/mcp.json`（或受信任项目中的 `.kimi-code/mcp.json`），`/mcp` 会显示它：
 

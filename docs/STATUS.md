@@ -1,4 +1,4 @@
-# Status — 2026-12-17
+# Status — 2026-12-22
 
 This page is the current state in one screen. Every dated checkpoint, failed
 trial and superseded result up to 2026-11-27 is kept unchanged in the
@@ -11,9 +11,9 @@ trial and superseded result up to 2026-11-27 is kept unchanged in the
 | --- | --- |
 | v1 (fixed-sheet nesting) | **Accepted** on 2026-10-13. Final run: 8.5% less material at the median at 60 s; the 60-second win-rate bar was missed |
 | v1.1 (real shop files) | **75% of milestone weight.** Five of six gates complete; import acceptance (H2) stays open |
-| Stable release | [v0.4.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0), 2026-12-17, and listed in the MCP Registry the same day ([registry publication](https://github.com/skulitom/Nestbolt/actions/runs/49945030390)) |
+| Stable release | [v0.5.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.5.0), 2026-12-22. The MCP Registry lists [v0.4.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0) (2026-12-17, [registry publication](https://github.com/skulitom/Nestbolt/actions/runs/49945030390)) until v0.5.0 is published there |
 | Preview release | [v0.2.0-alpha.1](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0-alpha.1), 2026-10-16, superseded by v0.2.0 |
-| `main` | The source of v0.4.0; see [what it added to v0.3.0](#in-v040-since-v030). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
+| `main` | The source of v0.5.0; see [what it added to v0.4.0](#in-v050-since-v040). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
 
 Progress counts completed milestone weights only. The published benchmark
 figures belong to the frozen build `75cbb32`; nothing on `main` makes a new
@@ -55,14 +55,16 @@ of cutting distance at 0.2 mm kerf and 13.101% at 1.5 mm. All 234 layouts
 validated, and every job stayed within +1% material of ordinary nesting.
 Common-line mode still reserves holes by default.
 
-## On `main` since v0.4.0: first use
+## In v0.5.0 since v0.4.0
 
-- **MCP server:** the tool list is 15 KB instead of 64 KB; a finished layout's path is enough for the
-  tools that follow `nest`; margins and rotations have short forms; `nest` replies with a summary,
+All of this is in v0.5.0.
+
+- **MCP server:** the tool list is 14 KB instead of 64 KB; a finished layout's path replaces the library
+  and request in the tools that follow `nest`; margins and rotations have short forms; `nest` replies with a summary,
   per-sheet part counts and an optional picture; refusals name what would work. See
   [an ordinary job](AGENT_INTERFACE.md#an-ordinary-job).
 - **Command line:** `nestbolt nest parts.svg --sheet 600x400` imports, nests and exports in one step, and
-  `quote`, `offcut` and `export` need only the run folder. See the [quick start](../README.md#quick-start).
+  `quote` and `offcut` need only the run folder (`export` also a new `--out-dir`). See the [quick start](../README.md#quick-start).
 - **First layout:** jobs with many different parts and holes prepare each part's shape once instead of once
   per host, on all cores. On the command line, the 45 letters of the browser app's example get a first
   layout in 1.3 s instead of 7.8 s, and a 3 s budget works where it used to return nothing.
@@ -73,7 +75,17 @@ Common-line mode still reserves holes by default.
 - **Browser app:** imported parts and their sizes come first, with layer choices closed unless a file
   needs them; a part larger than every sheet is marked before nesting; errors stay in view beside
   **Nest**; **Stop and use this layout** keeps the best layout so far instead of discarding it; drawings
-  can be dropped anywhere on the page.
+  can be dropped anywhere on the page. Lengths can be shown and typed in inches
+  ([#98](https://github.com/skulitom/Nestbolt/pull/98)), and the app can be opened from LightBurn or MillMage
+  as a web tool ([#95](https://github.com/skulitom/Nestbolt/pull/95); not tried inside LightBurn).
+- **As many as fit:** a `fill_area` job with one design on one rectangular sheet searches for the highest
+  count, so its repeatable layouts differ from v0.4.0's (work clock version 6;
+  [#100](https://github.com/skulitom/Nestbolt/pull/100), [#107](https://github.com/skulitom/Nestbolt/pull/107)).
+- **Linux:** the released tools need glibc 2.28 instead of 2.43
+  ([#106](https://github.com/skulitom/Nestbolt/pull/106)).
+- **WebAssembly package:** each release attaches `nestbolt-wasm-<version>.tgz`
+  ([#99](https://github.com/skulitom/Nestbolt/pull/99)); its replies name the `algorithm` and say why a search
+  did not run as asked ([#89](https://github.com/skulitom/Nestbolt/pull/89)).
 
 ## In v0.4.0 since v0.3.0
 
@@ -194,8 +206,8 @@ All of this is in v0.2.0.
   ([#13](https://github.com/skulitom/Nestbolt/issues/13)): the crates are not on
   crates.io. `nestbolt-core` depends on Sparrow from Git, which crates.io does
   not accept; `nestbolt-validator` has no such dependency.
-- **Releases:** v0.4.0 is the newest tagged build, and the MCP Registry lists
-  it as the latest version since 2026-12-17. Releases and registry publication
+- **Releases:** v0.5.0 is the newest tagged build; the MCP Registry lists
+  v0.4.0 until v0.5.0 is published there. Releases and registry publication
   happen on Artem's instruction; since 2026-12-15 that includes a weekly
   release when `main` is green and has user-facing changes.
 
