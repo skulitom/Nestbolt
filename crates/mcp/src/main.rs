@@ -10,7 +10,10 @@
 mod ask;
 mod picture;
 
-use std::path::{Path, PathBuf};
+use std::{
+    io::IsTerminal,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result, ensure};
 use ask::{Ask, SameAsk};
@@ -921,8 +924,38 @@ fn canonical(path: &Path) -> std::io::Result<PathBuf> {
     })
 }
 
+const HELP: &str = "\
+Nestbolt's MCP server: sheet nesting tools for AI agents, over standard input and output.
+
+An MCP client starts this program; it does nothing useful by itself in a terminal.
+For Claude Code:  claude mcp add --scope user nestbolt -- /path/to/nestbolt-mcp
+Other clients:    https://github.com/skulitom/Nestbolt/blob/main/docs/AGENT_INTERFACE.md
+To nest drawings from a terminal, use the nestbolt command: nestbolt nest --help
+
+It reads and writes only inside its workspace: the folder in NESTBOLT_WORKSPACE, or
+else the folder it is started in.
+
+Options:
+  -h, --help     Print this help
+  -V, --version  Print the version";
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
+    // Any other argument is ignored, as it always was: a client's setup may pass one.
+    match std::env::args().nth(1).as_deref() {
+        Some("-V" | "--version") => {
+            println!("nestbolt-mcp {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        Some("-h" | "--help") => {
+            println!("{HELP}");
+            return Ok(());
+        }
+        _ => {}
+    }
+    if std::io::stdin().is_terminal() {
+        eprintln!("nestbolt-mcp is waiting for an MCP client. Ctrl+C stops it; --help says more.");
+    }
     // stdout belongs exclusively to the MCP transport. Errors go to stderr.
     let root = match std::env::var_os("NESTBOLT_WORKSPACE") {
         Some(r) => PathBuf::from(r),

@@ -52,6 +52,8 @@ That snapshot of [`f0a32baf`](https://github.com/skulitom/Nestbolt/commit/f0a32b
 has the same 218 files as the v0.4.0 source archive, with the same crates and
 examples. Only the version number in `Cargo.toml` and `Cargo.lock` (0.3.0 in the
 snapshot) and the wording of `README.md` and `llms.txt` differ (compared on 17 December 2026).
+v0.5.0 has no snapshot yet: use its [source archive](#use-the-rust-crates-from-a-releases-source-archive) or a
+[sparse checkout](#use-the-rust-crates-from-a-small-checkout).
 Using the release tag or a commit from `main` directly in Cargo still pulls in
 the multi-gigabyte benchmark history. For other revisions, use a
 [sparse checkout](#use-the-rust-crates-from-a-small-checkout).
@@ -63,23 +65,23 @@ only parent. Merging `main` into that branch would bring back the full history.
 
 ## Use the Rust crates from a release's source archive
 
-Download [nestbolt-v0.4.0-source.tar.gz](https://github.com/skulitom/Nestbolt/releases/download/v0.4.0/nestbolt-v0.4.0-source.tar.gz)
-(584,394 bytes) to the directory containing your application folder. This
+Download [nestbolt-v0.5.0-source.tar.gz](https://github.com/skulitom/Nestbolt/releases/download/v0.5.0/nestbolt-v0.5.0-source.tar.gz)
+(613,150 bytes) to the directory containing your application folder. This
 archive includes the Cargo workspace, lockfile, crates, examples and test
 datasets. It leaves out the benchmark evidence and Git history. Like the
 other assets, it has a build provenance attestation. GitHub's own tag archives
 also omit `benchmarks/` except for `benchmarks/datasets/B` from v0.3.0 onwards.
 
-Check the SHA-256 against [SHA256SUMS](https://github.com/skulitom/Nestbolt/releases/download/v0.4.0/SHA256SUMS)
-before extracting. The v0.4.0 source archive's digest is
-`3182f9a6aaf0e547d3943162525db76303602022c5f2d299c230def4b92793b6`.
-Use `Get-FileHash nestbolt-v0.4.0-source.tar.gz` in PowerShell or
-`sha256sum nestbolt-v0.4.0-source.tar.gz` on Linux. Extract into a new folder
+Check the SHA-256 against [SHA256SUMS](https://github.com/skulitom/Nestbolt/releases/download/v0.5.0/SHA256SUMS)
+before extracting. The v0.5.0 source archive's digest is
+`e7545b7f251382636009fe6628681622f310310ab8cbb5a0808b0c54ab8c6217`.
+Use `Get-FileHash nestbolt-v0.5.0-source.tar.gz` in PowerShell or
+`sha256sum nestbolt-v0.5.0-source.tar.gz` on Linux. Extract into a new folder
 beside your application.
 
 ```sh
 mkdir nestbolt-src
-tar -xzf nestbolt-v0.4.0-source.tar.gz --strip-components=1 -C nestbolt-src
+tar -xzf nestbolt-v0.5.0-source.tar.gz --strip-components=1 -C nestbolt-src
 ```
 
 Keep the workspace manifest in place. Add the crates you use to your
@@ -106,17 +108,17 @@ beside your application and check out the crates directory. Git's blob filter
 and sparse checkout let the benchmark archives stay on the server.
 
 ```sh
-git clone --filter=blob:none --sparse --depth 1 --branch v0.4.0 https://github.com/skulitom/Nestbolt.git nestbolt-src
+git clone --filter=blob:none --sparse --depth 1 --branch v0.5.0 https://github.com/skulitom/Nestbolt.git nestbolt-src
 git -C nestbolt-src sparse-checkout set crates
 git -C nestbolt-src rev-parse HEAD
 ```
 
 For this release, verify that the last command prints
-`f1400a6e24f6b519118b081aef54341a86cf35ca`. Record the revision in your
+`26f77e8b21b8f88aadddc8660cc88321f730c202`. Record the revision in your
 build setup so teammates and CI use the same source. Use the same path
 dependencies as for the [release archive](#use-the-rust-crates-from-a-releases-source-archive).
-On Windows this checkout used 1,608 KiB of Git packs and 4.72 MiB of
-working files before compiling (2026-12-17). Rust dependencies
+On Windows this checkout used 1,639 KiB of Git packs and 4.82 MiB of
+working files before compiling (2026-12-22). Rust dependencies
 and build outputs take additional space. A new development revision can be
 pinned by fetching its full commit and then checking it out in the same clone.
 

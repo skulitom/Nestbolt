@@ -985,3 +985,24 @@ async fn an_agent_needs_few_words_for_an_ordinary_job() {
     .expect("MCP session timed out");
     let _ = std::fs::remove_dir_all(&workspace);
 }
+
+#[test]
+fn version_and_help_answer_without_a_client() {
+    let run = |arg: &str| {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_nestbolt-mcp"))
+            .arg(arg)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{arg}: {out:?}");
+        assert!(out.stderr.is_empty(), "{arg}: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let version = concat!("nestbolt-mcp ", env!("CARGO_PKG_VERSION"));
+    for arg in ["--version", "-V"] {
+        assert_eq!(run(arg).trim_end(), version);
+    }
+    for arg in ["--help", "-h"] {
+        assert!(run(arg).contains("NESTBOLT_WORKSPACE"));
+    }
+}

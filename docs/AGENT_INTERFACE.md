@@ -139,6 +139,9 @@ claude mcp add --transport stdio --scope local nestbolt -- C:/DEV/Nestbolt/targe
 codex mcp add nestbolt -- C:/DEV/Nestbolt/target/release/nestbolt-mcp.exe
 ```
 
+On `main`, `nestbolt-mcp --version` and `--help` answer without a client, which is a quick check of an installed copy; v0.5.0 and
+earlier ignore both and stop with `connection closed: initialize request`.
+
 On Linux/macOS the binary has no `.exe` suffix. For Claude Desktop or a project
 configuration, merge this object into the MCP settings:
 

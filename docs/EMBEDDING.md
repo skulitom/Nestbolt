@@ -2,7 +2,7 @@
 
 Three ways to call Nestbolt from your own program: run the command line, link the Rust crates, or load the WebAssembly
 build ([from Node](#webassembly-from-node), or [in a page or an add-on](#in-a-web-page-or-an-add-on-that-ships-it)).
-The [Rust example](#link-the-rust-crates) also works with the small v0.4.0 source archive.
+The [Rust example](#link-the-rust-crates) also works with the small v0.5.0 source archive.
 
 The original measurements used v0.2.0 (the tag `1c2a354c`, 28 November 2026) on Windows 11 with an AMD Ryzen 9 7950X3D, on
 1 December 2026. [What was not measured](#not-measured) is at the end.
@@ -125,9 +125,9 @@ run of 60 seconds took 15 to 50 seconds of real time on the reference PC, so a s
 
 ## Link the Rust crates
 
-To let Cargo download v0.4.0's code without the benchmark history, replace the two
+To let Cargo download v0.3.0's or v0.4.0's code without the benchmark history, replace the two
 `nestbolt-*` lines below with the [pinned Git dependencies](../CONTRIBUTING.md#pin-the-rust-crates-in-cargo).
-For local path dependencies as shown, extract the 584,394-byte
+For local path dependencies as shown, extract the 613,150-byte v0.5.0
 [source archive](../CONTRIBUTING.md#use-the-rust-crates-from-a-releases-source-archive)
 into `nestbolt-src` beside your application, or use a
 [sparse checkout](../CONTRIBUTING.md#use-the-rust-crates-from-a-small-checkout).
@@ -180,7 +180,7 @@ fn main() -> anyhow::Result<()> {
 Run `cargo run --release` from the application directory. A debug build can
 hit the five-second search deadline. On a slower machine, set
 `time_limit: Some(60.0)` in `Options` to give the same work more time.
-The v0.3.0 archive (12 December 2026) and the v0.4.0 archive (17 December 2026, Rust 1.98.1) produced the same output on Windows.
+The archives of v0.3.0 (12 December 2026), v0.4.0 (17 December 2026) and v0.5.0 (22 December 2026, Rust 1.98.1) all produced this output on Windows.
 
 ```text
 valid: true, placed: 12 of 12, repeatable: true
