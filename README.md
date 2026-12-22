@@ -401,7 +401,7 @@ only inside `NESTBOLT_WORKSPACE`.
 ## Built on Nestbolt
 
 - [NestB](https://cads.cz/en/tips.asp?id=15224) on cads.cz: in its own page's words, a "free AutoCAD add-on app for
-  2D nesting (based on Nestbolt)". We have not reviewed or run it.
+  2D nesting (based on Nestbolt)". It is a separate project, which we have not reviewed or run.
 
 ## Development
 
