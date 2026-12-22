@@ -35,6 +35,11 @@ enum Command {
     ///
     /// The run folder also holds the library, request and report, so `quote` and
     /// `offcut` need only its name, and `export` that and a new --out-dir.
+    ///
+    /// When every part is to be placed (the default), small parts may go inside the
+    /// holes of larger ones; `parts_in_holes` in report.json says how many did. Holes
+    /// stay empty in the fill modes, in kept parts, and with --common-line unless
+    /// --common-line-part-in-hole is given.
     #[command(after_help = "Examples:
   nestbolt nest parts.svg --sheet 600x400
   nestbolt nest lid.dxf base.dxf --sheet 24x12in --spacing 2 --quantity 4 --seconds 30
@@ -78,7 +83,8 @@ enum Command {
         /// Reward shared cutting length during placement; off by default.
         #[arg(long, requires = "common_line")]
         common_line_bonus: bool,
-        /// Permit nesting inside holes with kerf clearance. Only outer edges can share cuts.
+        /// Let parts go inside holes with --common-line too, with kerf clearance (without
+        /// --common-line they may already). Only outer edges can share cuts.
         #[arg(long, requires = "common_line")]
         common_line_part_in_hole: bool,
         /// The drawn lines are already the tool paths (kerf built in): parts may

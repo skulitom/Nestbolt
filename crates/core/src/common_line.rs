@@ -37,7 +37,8 @@ pub struct Options {
     /// Spend the last tenth of the search aligning shared cuts. Off by default.
     #[serde(default)]
     pub search_bonus: bool,
-    /// Permit placement inside holes at the requested clearance. Only outer edges can share cuts.
+    /// Permit placement inside holes at the requested clearance in this common-line job; without
+    /// common lines, mode `all` places parts in holes anyway. Only outer edges can share cuts.
     #[serde(default, skip_serializing_if = "crate::project::is_false")]
     pub allow_part_in_hole: bool,
     /// The drawn lines are already the tool paths, with the kerf built in.

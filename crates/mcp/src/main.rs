@@ -487,8 +487,8 @@ impl Nestbolt {
         ),
         description = "Nest library parts on fixed sheets. Writes one SVG and DXF cut file per sheet \
         (LBRN2 for LightBurn), layout.json, preview.png and reports into a new folder, and returns a \
-        summary, each sheet's part counts and the independently checked figures. The same inputs repeat \
-        the same layout. The other layout tools need only the returned layout_path."
+        summary, each sheet's part counts and the independently checked figures. Small parts may go inside \
+        the holes of larger ones, except in the fill modes. The same inputs repeat the same layout. The other layout tools need only the returned layout_path."
     )]
     async fn nest(
         &self,

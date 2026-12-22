@@ -102,7 +102,7 @@ impl JsonSchema for Ask {
                 "spacing_mm": {"type": "number", "default": 0, "description": "Minimum gap between parts, kerf included."},
                 "edge_spacing_mm": {"type": "number", "default": 0, "description": "Extra gap between parts and the margins, on top of margins_mm."},
                 "mode": {"type": "string", "enum": ["all", "fill_area", "fill_priority"], "default": "all",
-                    "description": "all: place every copy or fail. fill_area: place as many as fit on the sheets given (set count). fill_priority: highest total priority first."},
+                    "description": "all: place every copy or fail; small parts may go inside larger parts' holes, which the fill modes leave empty. fill_area: place as many as fit on the sheets given (set count). fill_priority: highest total priority first."},
                 "quick_start": {"type": "boolean", "default": false, "description": "Quicker first layout for large jobs; may use more material."},
                 "placement_anchor": {"type": "string", "enum": ["none", "bottom-left", "bottom-right"], "default": "none",
                     "description": "Move each finished sheet's parts into that corner."},
@@ -114,7 +114,7 @@ impl JsonSchema for Ask {
                         "kerf_mm": {"type": "number"},
                         "tool_paths": {"type": "boolean"},
                         "search_bonus": {"type": "boolean", "description": "Look for more shared edges."},
-                        "allow_part_in_hole": {"type": "boolean"}
+                        "allow_part_in_hole": {"type": "boolean", "description": "Let parts go inside holes in a common-line job too; its holes stay empty otherwise."}
                     }
                 },
                 "lead_in": {

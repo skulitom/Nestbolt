@@ -23,6 +23,11 @@ The second command writes `job.json`, `request.json`, `layout.json`, `report.jso
 other than 0; `nest` also prints JSON progress lines to stderr when it succeeds, so go by the exit code. Existing files are never overwritten: if one of its files is
 already in `out`, the run stops with an error (before v0.5.0 it could leave files it had already written), so give it a new folder. The request format is in [schemas/](../schemas/README.md).
 
+**Parts inside holes.** When every part is to be placed (`"mode": "all"`, the default), small parts may go inside the
+holes of larger ones, and `parts_in_holes` in `report.json` says how many did. Holes stay empty in the fill modes, in
+the parts of a layout given to `--keep`, and in a common-line job unless `--common-line-part-in-hole`
+(`"allow_part_in_hole": true` in the request) is given.
+
 From v0.5.0, one command does both steps:
 
 ```sh
