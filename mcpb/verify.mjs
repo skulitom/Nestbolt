@@ -109,7 +109,7 @@ export async function verifyMcpb(bundle, { allowSkip = false } = {}) {
     await client.stop(); client = null;
     assert.deepEqual(inventory(root, temp), before, 'The server changed repository files outside its temporary folders');
     assert.deepEqual((await readdir(workspace)).sort(), ['library.json', 'run', 'smoke.svg']);
-    assert.deepEqual((await readdir(path.join(workspace, 'run'))).sort(), ['job.json', 'layout.json', 'report.json', 'sheet-0.dxf', 'sheet-0.svg']);
+    assert.deepEqual((await readdir(path.join(workspace, 'run'))).sort(), ['job.json', 'layout.json', 'preview.png', 'report.json', 'run.json', 'sheet-0.dxf', 'sheet-0.svg']);
     for (const directory of [cwd, home, scratch]) assert.deepEqual(await readdir(directory), [], `Unexpected writes in ${directory}`);
     assert.deepEqual((await readdir(temp)).sort(), ['cwd', 'extension', 'home', 'tmp', 'workspace']);
     for (const [name, entry] of entries) assert.equal(sha256(await readFile(path.join(extension, name))), sha256(entry.read()), `The server changed ${name}`);

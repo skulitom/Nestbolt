@@ -31,7 +31,7 @@ self.onmessage = async (event: MessageEvent) => {
       }
       case 'nest':
         value = nest(args.library, args.request, args.seconds, args.seed, args.repeatable, args.live ?? 0,
-          (t: number, material: number, layout?: string) => self.postMessage({ id, type: 'progress', t, material, layout }));
+          (t: number, material: number, layout?: string) => self.postMessage({ id, type: 'progress', t, material, layout }), args.firstLook);
         break;
       case 'nest_job':
         value = nest_job(args.job, args.seconds, args.seed, args.repeatable,

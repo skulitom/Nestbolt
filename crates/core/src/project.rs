@@ -18,6 +18,12 @@ use crate::import::{Import, Options as ImportOptions, import_dxf, import_svg};
 
 mod anchor;
 mod cutting;
+mod explain;
+mod outcome;
+mod shorthand;
+
+pub use outcome::outcome;
+pub use shorthand::read_request;
 mod keep;
 mod lightburn;
 pub use anchor::{AnchorMove, AnchorReason, PlacementAnchor};
@@ -495,9 +501,25 @@ impl Request {
         let mut outlines = HashMap::new();
         for w in &wanted {
             let p = by_id.get(w.id.as_str()).with_context(|| {
+                let known: Vec<String> = library
+                    .parts
+                    .iter()
+                    .take(20)
+                    .map(|p| match p.source.split_once('#') {
+                        Some((_, name)) => format!("{} ({name})", p.id),
+                        None => p.id.clone(),
+                    })
+                    .collect();
+                let more = library.parts.len().saturating_sub(known.len());
                 format!(
-                    "unknown part id {:?}; use one returned by import_parts",
-                    w.id
+                    "unknown part id {:?}; use one returned by import_parts: {}{}",
+                    w.id,
+                    known.join(", "),
+                    if more > 0 {
+                        format!(" and {more} more")
+                    } else {
+                        String::new()
+                    }
                 )
             })?;
             ensure!(

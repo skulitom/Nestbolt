@@ -25,6 +25,7 @@
 - [Benchmarks](BENCHMARKS.md): append-only log of every run, including failures.
 - [Licences](THIRD_PARTY_NOTICES): dependency inventory; jagua-rs (MPL-2.0) is unmodified and the separator is adapted from Sparrow (MIT).
 
+On `main` after v0.4.0 the command line nests a drawing in one step: `nestbolt nest parts.svg --sheet 600x400 --spacing 2 --quantity 4`, then `nestbolt quote parts-nested`. In v0.4.0 and earlier: `nestbolt import`, then `nestbolt nest --library --request --out-dir`.
 The MCP server `nestbolt-mcp` has seven tools: import_parts, nest, validate_layout, export_layout, estimate_sheets, export_offcut and quote_layout.
 All paths must be inside its workspace (working directory or NESTBOLT_WORKSPACE); it never overwrites files.
 `nest` budgets (time_budget_s, at most 300) are deterministic work: the same inputs, budget and seed repeat the layout unless the reply says "repeatable": false.

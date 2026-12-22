@@ -71,6 +71,14 @@ Nestbolt never overwrites a file: outputs go to new files and new or empty folde
    under `nestbolt/runs/` and names it in the reply; give `out_dir` when you nest more than once in a row, since
    the folder name is the second and the seed.
 
+Servers after v0.4.0 keep each run's library and request beside its `layout.json`: there, give
+`validate_layout`, `export_layout`, `export_offcut` and `quote_layout` just `layout_path`. They also take
+`"margins_mm": 5` and `"rotations": [0, 180]`, and `"show_layout": true` in `nest` returns a picture. With
+v0.4.0, repeat `library_path` and the exact `request` in those calls and use the long forms above.
+
+Without the MCP tools but with a shell, a `nestbolt` command after v0.4.0 does the same in one step:
+`nestbolt nest parts.svg --sheet 600x400 --spacing 2 --quantity 4`, then `nestbolt quote parts-nested`.
+
 The request accepts `"quick_start": true` (off by default): it tries a conservative first layout
 before improving it, and may change material use. The request schema refuses unknown fields. v0.1.0
 has no `quick_start`, `time_limit_s`, `export_offcut` or `quote_layout`: leave them out with that server.
@@ -101,7 +109,16 @@ and quotes, never a layout. It also flags parts that fit no sheet in any allowed
 
 The Claude Code plugin registers the `nestbolt` server and this skill, but it doesn't install the
 program. Without `nestbolt-mcp` on PATH, the server fails to start (`/mcp` shows
-`plugin:nestbolt:nestbolt` failed) and no Nestbolt tools appear. With the user's agreement:
+`plugin:nestbolt:nestbolt` failed) and no Nestbolt tools appear. With the user's agreement, run the
+[install script](https://github.com/skulitom/Nestbolt/tree/main/scripts), which checks the download and
+puts both programs in `~/.local/bin`:
+
+- Linux and macOS: `curl -fsSL https://raw.githubusercontent.com/skulitom/Nestbolt/main/scripts/install.sh | sh`
+- Windows PowerShell: `irm https://raw.githubusercontent.com/skulitom/Nestbolt/main/scripts/install.ps1 | iex`
+
+If it says the folder isn't on PATH, show the user what it prints. Then restart Claude Code from a
+new terminal. On Linux, v0.4.0 needs glibc 2.43, newer than Ubuntu 24.04 or Debian 12 have; there the
+script installs nothing and says so. By hand instead:
 
 1. Download the archive for their computer from the
    [v0.4.0 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0):

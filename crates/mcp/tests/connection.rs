@@ -7,6 +7,14 @@ fn args(value: Value) -> serde_json::Map<String, Value> {
     value.as_object().unwrap().clone()
 }
 
+/// The message of a refused call: a tool result marked as an error, never a
+/// protocol error, so that clients show it to the model.
+fn refusal<E: std::fmt::Debug>(reply: Result<rmcp::model::CallToolResult, E>) -> String {
+    let reply = reply.unwrap();
+    assert_eq!(reply.is_error, Some(true), "{reply:?}");
+    reply.content[0].as_text().unwrap().text.clone()
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn standalone_lightburn_open_lines_nest_and_export_over_stdio() {
     let stamp = std::time::SystemTime::now()
@@ -90,15 +98,16 @@ async fn lightburn_repair_prerequisites_are_explicit_over_stdio() {
             ),
         ] {
             std::fs::write(workspace.join(name), source).unwrap();
-            let error = client
-                .call_tool(
-                    CallToolRequestParams::new("import_parts").with_arguments(args(
-                        json!({"paths":[name], "library_path":"rejected.json"}),
-                    )),
-                )
-                .await
-                .unwrap_err();
-            assert!(error.to_string().contains(message), "{error}");
+            let error = refusal(
+                client
+                    .call_tool(
+                        CallToolRequestParams::new("import_parts").with_arguments(args(
+                            json!({"paths":[name], "library_path":"rejected.json"}),
+                        )),
+                    )
+                    .await,
+            );
+            assert!(error.contains(message), "{error}");
             assert!(!workspace.join("rejected.json").exists());
             assert_eq!(
                 std::fs::read_to_string(workspace.join(name)).unwrap(),
@@ -251,7 +260,7 @@ async fn lead_allowances_report_flags_and_revalidate_identically() {
             assert_eq!(text,std::fs::read_to_string(workspace.join("nested").join(std::path::Path::new(name).file_name().unwrap())).unwrap());
         }
         let mut bad=request;bad["lead_in"]["length_mm"]=json!(0.4);
-        assert!(call("nest",json!({"library_path":library,"request":bad,"out_dir":"bad","time_budget_s":1})).await.unwrap_err().to_string().contains("between 0.5 and 50"));
+        assert!(refusal(call("nest",json!({"library_path":library,"request":bad,"out_dir":"bad","time_budget_s":1})).await).contains("between 0.5 and 50"));
         client.cancel().await.unwrap();
     }).await.unwrap();
 }
@@ -302,7 +311,7 @@ async fn common_line_parameter_controls_spacing_and_export_report() {
         assert_eq!(nested["common_line"],exported["common_line"]);
         let svg=std::fs::read_to_string(workspace.join(exported["files"][0].as_str().unwrap())).unwrap();assert!(svg.contains("id=\"COMMON\""));
         let mut bad=request;bad["common_line"]["kerf_mm"]=json!(0.01);
-        let error=call("nest",json!({"library_path":library,"request":bad,"out_dir":"bad","time_budget_s":1})).await.unwrap_err();
+        let error=refusal(call("nest",json!({"library_path":library,"request":bad,"out_dir":"bad","time_budget_s":1})).await);
         assert!(error.to_string().contains("at least 0.05"));
         }
         // Drawn tool paths omit kerf_mm. The two panels must touch to fit
@@ -392,8 +401,8 @@ async fn lightburn_units_nest_and_export_without_losing_project_settings() {
             let doc = nestbolt_core::lightburn::Document::read(&xml,0.005).unwrap();
             assert!(!doc.scene.shapes.iter().any(|s|s.fixed&&s.bounds_mm==Some([0.0,0.0,34.0,24.0])));
         }
-        let lossy = call("export_layout",json!({"library_path":library,"request":request,
-            "layout_path":"nested/layout.json","out_dir":"lossy","format":"svg"})).await.unwrap_err();
+        let lossy = refusal(call("export_layout",json!({"library_path":library,"request":request,
+            "layout_path":"nested/layout.json","out_dir":"lossy","format":"svg"})).await);
         assert!(lossy.to_string().contains("retain its text"));
         std::fs::write(workspace.join("legacy.lbrn"), include_str!("../../core/tests/fixtures/legacy.lbrn")).unwrap();
         let legacy = call("import_parts",json!({"paths":["legacy.lbrn"]})).await.unwrap().structured_content.unwrap();
@@ -463,12 +472,12 @@ async fn tools_import_nest_validate_export_and_estimate_inside_the_workspace() {
         assert_eq!(frame["parts"][0]["holes"], 1);
         assert!((frame["parts"][0]["area_mm2"].as_f64().unwrap() - 1000.0).abs() < 1e-9);
         std::fs::write(workspace.join("broken.svg"), include_str!("../../core/tests/fixtures/malformed-points.svg")).unwrap();
-        let broken = call("import_parts",json!({"paths":["broken.svg"]})).await.unwrap_err();
+        let broken = refusal(call("import_parts",json!({"paths":["broken.svg"]})).await);
         assert!(broken.to_string().contains("Correct the coordinate pairs"));
         std::fs::write(workspace.join("gap.svg"),r#"<svg width="50mm" viewBox="0 0 50 50"><path id="outline" d="M0 0 H20 V20 H0 V0.2"/><rect x="30" width="10" height="10"/></svg>"#).unwrap();
-        let open=call("import_parts",json!({"paths":["gap.svg"]})).await.unwrap_err();
-        assert!(format!("{open}").contains("Close gaps up to 0.200000 mm"));
-        assert!(format!("{open}").contains("no partial library was created"));
+        let open=refusal(call("import_parts",json!({"paths":["gap.svg"]})).await);
+        assert!(open.contains("Close gaps up to 0.200000 mm"));
+        assert!(open.contains("no partial library was created"));
         let repaired=call("import_parts",json!({"paths":["gap.svg"],"close_gaps_mm":0.2})).await.unwrap().structured_content.unwrap();
         assert_eq!(repaired["part_count"],2);
         assert_eq!(repaired["imports"][0]["report"]["closed_gaps"][0]["size_mm"],0.2);
@@ -569,8 +578,8 @@ async fn tools_import_nest_validate_export_and_estimate_inside_the_workspace() {
             .await.unwrap().structured_content.unwrap();
         assert!(estimate["sheets_lower_bound"].as_f64().unwrap() >= 1.0);
         // Paths outside the workspace are refused with an actionable message.
-        let outside = call("import_parts", json!({"paths": ["../outside.svg"]})).await.unwrap_err();
-        assert!(format!("{outside}").contains("workspace") || format!("{outside}").contains(".."));
+        let outside = refusal(call("import_parts", json!({"paths": ["../outside.svg"]})).await);
+        assert!(outside.contains("workspace") || outside.contains(".."));
         client.cancel().await.unwrap();
     })
     .await
@@ -878,16 +887,101 @@ async fn kept_placements_stay_while_more_parts_are_nested_over_stdio() {
         stays(&one["placements"][0], &read("locked/layout.json"));
 
         // Both sources at once, or kept parts that overlap, are refused with the reason.
-        let both = call("nest", json!({"library_path":library,"request":locked,"out_dir":"both","time_budget_s":1,
-            "keep_layout_path":"first/layout.json"})).await.unwrap_err();
+        let both = refusal(call("nest", json!({"library_path":library,"request":locked,"out_dir":"both","time_budget_s":1,
+            "keep_layout_path":"first/layout.json"})).await);
         assert!(both.to_string().contains("use one"), "{both}");
         let mut stacked = kept.clone();
         stacked["placements"][1]["transform"] = stacked["placements"][0]["transform"].clone();
         let mut invalid = request(4);
         invalid["keep"] = stacked;
-        let refused = call("nest", json!({"library_path":library,"request":invalid,"out_dir":"stacked","time_budget_s":1})).await.unwrap_err();
+        let refused = refusal(call("nest", json!({"library_path":library,"request":invalid,"out_dir":"stacked","time_budget_s":1})).await);
         assert!(refused.to_string().contains("keep is not a valid layout for this request"), "{refused}");
         assert!(!workspace.join("stacked/layout.json").exists());
         client.cancel().await.unwrap();
     }).await.expect("keep MCP session timed out");
+}
+
+/// What a model meets first: a small tool list, forgiving input, refusals that
+/// say what to change, and follow-up calls that need only the layout's path.
+#[tokio::test(flavor = "current_thread")]
+async fn an_agent_needs_few_words_for_an_ordinary_job() {
+    let workspace =
+        std::env::temp_dir().join(format!("nestbolt-mcp-first-use-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&workspace);
+    std::fs::create_dir_all(&workspace).unwrap();
+    std::fs::copy(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/parts.svg"),
+        workspace.join("parts.svg"),
+    )
+    .unwrap();
+    timeout(Duration::from_secs(120), async {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nestbolt-mcp"));
+        command.env("NESTBOLT_WORKSPACE", &workspace);
+        let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
+        // Every tool's schema goes into the model's context: it was 64 KB in v0.4.0.
+        let tools = client.list_all_tools().await.unwrap();
+        let size = serde_json::to_string(&tools).unwrap().len();
+        assert!(size < 18_000, "the tool list is {size} bytes");
+        for tool in &tools {
+            let hints = tool.annotations.as_ref().unwrap();
+            assert_eq!(hints.open_world_hint, Some(false), "{}", tool.name);
+            assert_ne!(hints.destructive_hint, Some(true), "{}", tool.name);
+        }
+        let call = |name: &'static str, value: Value| {
+            let client = &client;
+            async move {
+                client
+                    .call_tool(CallToolRequestParams::new(name).with_arguments(args(value)))
+                    .await
+            }
+        };
+        let missing = refusal(call("import_parts", json!({"paths": ["part.svg"]})).await);
+        assert!(missing.contains("the workspace folder has parts.svg"), "{missing}");
+        let imported = call("import_parts", json!({"paths": ["parts.svg"]})).await.unwrap().structured_content.unwrap();
+        assert_eq!((&imported["parts"][0]["width_mm"], &imported["parts"][0]["height_mm"]), (&json!(80.0), &json!(60.0)));
+        let library = &imported["library_path"];
+        let nest = |request: Value| call("nest", json!({"library_path": library, "request": request, "time_budget_s": 1, "time_limit_s": 30, "show_layout": true}));
+
+        let unknown = refusal(nest(json!({"parts": [{"id": "frame"}], "sheets": [{"width_mm": 600, "height_mm": 400}]})).await);
+        assert!(unknown.contains("parts-1 (frame)"), "{unknown}");
+        let full = refusal(nest(json!({"parts": [{"id": "parts-1", "quantity": 200}], "sheets": [{"width_mm": 600, "height_mm": 400, "count": 1}]})).await);
+        assert!(full.contains("At least 2 sheets") && full.contains("more time will not help"), "{full}");
+        let large = refusal(nest(json!({"parts": [{"id": "parts-1"}], "sheets": [{"width_mm": 60, "height_mm": 40}]})).await);
+        assert!(large.contains("parts-1 is 80.0 × 60.0 mm; the largest sheet has 60.0 × 40.0 mm"), "{large}");
+        // A refused or failed nest leaves no empty run folder behind.
+        assert_eq!(std::fs::read_dir(workspace.join("nestbolt/runs")).unwrap().count(), 0);
+
+        let reply = nest(json!({"parts": [{"id": "parts-1", "quantity": 4, "rotations": [0, 180]}, {"id": "parts-2", "quantity": 6}],
+            "sheets": [{"width_mm": 600, "height_mm": 400, "margins_mm": 5}], "spacing_mm": 2})).await.unwrap();
+        let picture = reply.content.last().unwrap().as_image().unwrap();
+        assert_eq!(picture.mime_type, "image/png");
+        let nested = reply.structured_content.unwrap();
+        let summary = nested["summary"].as_str().unwrap();
+        assert!(summary.starts_with("All 10 parts are on 1 sheet of 600 × 400 mm. The parts cover 4.9% of the whole sheet area"), "{summary}");
+        assert_eq!(nested["sheets"][0]["parts"], json!({"parts-1": 4, "parts-2": 6}));
+        let png = std::fs::read(workspace.join(nested["preview_path"].as_str().unwrap())).unwrap();
+        assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+
+        // The layout, or its folder, is enough for every later step.
+        let layout = &nested["layout_path"];
+        let checked = call("validate_layout", json!({"layout_path": layout})).await.unwrap().structured_content.unwrap();
+        assert_eq!(checked["metrics"], nested["validation"]["metrics"]);
+        let quoted = call("quote_layout", json!({"layout_path": nested["out_dir"], "pricing": {"cut_speed_mm_per_min": 1200}})).await.unwrap().structured_content.unwrap();
+        assert_eq!(quoted["quote"]["placed_parts"], 10);
+        let offcut = call("export_offcut", json!({"layout_path": layout, "out_dir": "offcut"})).await.unwrap().structured_content.unwrap();
+        assert_eq!(offcut["remnant_count"], 1);
+        let exported = call("export_layout", json!({"layout_path": layout, "out_dir": "again", "format": "svg"})).await.unwrap().structured_content.unwrap();
+        assert_eq!(
+            std::fs::read(workspace.join(exported["files"][0].as_str().unwrap())).unwrap(),
+            std::fs::read(workspace.join(nested["files"][0].as_str().unwrap())).unwrap()
+        );
+        // A layout from elsewhere has to say what it was made from.
+        std::fs::copy(workspace.join(layout.as_str().unwrap()), workspace.join("moved.json")).unwrap();
+        let alone = refusal(call("validate_layout", json!({"layout_path": "moved.json"})).await);
+        assert!(alone.contains("give library_path and request"), "{alone}");
+        client.cancel().await.unwrap();
+    })
+    .await
+    .expect("MCP session timed out");
+    let _ = std::fs::remove_dir_all(&workspace);
 }

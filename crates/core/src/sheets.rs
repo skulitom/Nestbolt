@@ -60,6 +60,9 @@ pub struct Options {
     /// `seconds`). A slower machine than the reference PC can allow more real
     /// time so the same work still finishes; wall-clock runs ignore it.
     pub time_limit: Option<f64>,
+    /// Report one quick layout before the holes are filled, for someone who is
+    /// watching. It costs a little of a wall-clock budget; repeatable runs ignore it.
+    pub first_look: bool,
 }
 
 impl Default for Options {
@@ -73,9 +76,30 @@ impl Default for Options {
             window: 12,
             timing: Timing::Wall,
             time_limit: None,
+            first_look: false,
         }
     }
 }
+
+/// The budget ended before every part had a place.
+#[derive(Debug)]
+pub struct Incomplete {
+    pub seconds: f64,
+    /// The part id of each copy in the best layout found.
+    pub placed: Vec<String>,
+}
+
+impl std::fmt::Display for Incomplete {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "could not place every part in {} s: allow more time, more sheets or fewer parts",
+            self.seconds
+        )
+    }
+}
+
+impl std::error::Error for Incomplete {}
 
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct Progress {
@@ -636,6 +660,42 @@ fn optimize_with_areas(
     )
 }
 
+/// One pass of the constructor on the ungrouped job, reported when it is valid.
+/// The search does not use it, so a pass that fails or runs out of time is no error.
+fn first_look(
+    job: &Job,
+    options: Options,
+    clock: &Clock,
+    until: f64,
+    progress: &mut impl FnMut(&Progress, &dyn Fn() -> Option<Layout>),
+) {
+    let Ok(look) = warm_start(
+        job,
+        options.seed,
+        clock,
+        0.0,
+        until,
+        options.seconds,
+        None,
+        Fit::Require,
+    ) else {
+        return;
+    };
+    if let (true, true, Some(metrics)) = (
+        look.best.complete,
+        look.validation.valid,
+        &look.validation.metrics,
+    ) {
+        let shown = Progress {
+            elapsed_seconds: clock.now(),
+            stage: "look",
+            sheets: metrics.sheets_used,
+            material: metrics.normalized_material,
+        };
+        progress(&shown, &|| Some(look.best.layout.clone()));
+    }
+}
+
 fn optimize_with_areas_switched(
     job: &Job,
     options: Options,
@@ -665,10 +725,20 @@ fn optimize_with_areas_switched(
         Timing::Wall => options.seconds,
         Timing::Work => options.seconds * WORK_SHARE,
     };
+    let mut looked = 0.0;
+    if options.first_look
+        && options.timing == Timing::Wall
+        && allow_part_in_hole
+        && bonus.is_none()
+        && crate::holes::has_hosts(job)
+    {
+        first_look(job, options, &clock, budget * LOOK_SHARE, &mut progress);
+        looked = clock.now();
+    }
     // Part-in-part first: filled hosts become rigid groups for the search. The
     // pre-pass stops early once every host is filled; this caps slow ones.
     let grouped = if allow_part_in_hole {
-        crate::holes::group(job, &clock, budget * HOLE_SHARE, options.seed)?
+        crate::holes::group(job, &clock, looked + budget * HOLE_SHARE, options.seed)?
     } else {
         crate::holes::Grouped::identity(job)
     };
@@ -724,6 +794,9 @@ fn optimize_with_areas_switched(
         )
     }
     .map_err(|mut error| {
+        if let Some(incomplete) = error.downcast_mut::<Incomplete>() {
+            incomplete.placed = grouped.original_ids(job, &incomplete.placed);
+        }
         // A filled host that fits no sheet is named by its own id.
         if let Some(unfit) = error.downcast_mut::<crate::construct::Unfit>()
             && let Some(id) = grouped.host_id(job, &unfit.part)
@@ -781,6 +854,8 @@ fn optimize_with_areas_switched(
 
 /// Largest share of the budget for the part-in-part pre-pass.
 pub const HOLE_SHARE: f64 = 0.2;
+/// The most of a budget the first look may take.
+const LOOK_SHARE: f64 = 0.1;
 /// Share of a repeatable budget's seconds converted to work, leaving headroom
 /// below the real limit on the reference machine.
 pub const WORK_SHARE: f64 = 0.5;
@@ -870,11 +945,14 @@ fn optimize_job(
             fit,
         )?,
     };
-    ensure!(
-        warm.best.complete && warm.validation.valid,
-        "could not place every part in {} s: allow more time, more sheets or fewer parts",
-        options.seconds
-    );
+    if !(warm.best.complete && warm.validation.valid) {
+        let placed = warm.best.layout.placements;
+        return Err(Incomplete {
+            seconds: options.seconds,
+            placed: placed.into_iter().map(|p| p.part_id).collect(),
+        }
+        .into());
+    }
     let mut warm = warm;
     // Packed bounding rectangles suit near-rectangular parts; keep them if better.
     let operations = (budget * RECT_SHARE * RECT_OPERATIONS_PER_SECOND) as u64;
@@ -1896,6 +1974,36 @@ mod tests {
             .unwrap();
             assert!(validate(&job, &result.layout).unwrap().valid);
             assert_eq!(result.layout.placements.len(), 1);
+        }
+    }
+
+    #[test]
+    fn the_first_look_is_a_valid_layout_before_the_holes_are_filled() {
+        let mut job = job(Rotations::Free, false);
+        let mut frame = free_rectangle("frame", 40.0, 30.0);
+        frame.geometry[0]
+            .holes
+            .push(nestbolt_validator::job::rectangle(5.0, 5.0, 30.0, 20.0).outer);
+        job.parts.push(frame);
+        for (timing, first) in [(Timing::Wall, "look"), (Timing::Work, "warm")] {
+            let mut stages = vec![];
+            optimize(
+                &job,
+                Options {
+                    seconds: 2.0,
+                    timing,
+                    first_look: true,
+                    ..Options::default()
+                },
+                |p, layout| {
+                    let layout = layout().unwrap();
+                    assert!(validate(&job, &layout).unwrap().valid);
+                    stages.push(p.stage);
+                },
+            )
+            .unwrap();
+            assert_eq!(stages[0], first);
+            assert_eq!(stages[1..].iter().filter(|s| **s == "look").count(), 0);
         }
     }
 

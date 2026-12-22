@@ -17,11 +17,23 @@ nestbolt import parts.svg --output lib.json
 nestbolt nest --library lib.json --request nest-request.json --out-dir out --seconds 10 --repeatable --seed 1
 ```
 
-The second command writes `job.json`, `request.json`, `layout.json`, `report.json` and one SVG and DXF for each sheet into
-`out`, and fails if the result does not pass the independent check. In `report.json`, `validation.valid` is `true`, with
+The second command writes `job.json`, `request.json`, `layout.json`, `report.json` (on `main` after v0.4.0 also
+`library.json`) and one SVG and DXF for each sheet into `out`, and fails if the result does not pass the independent check. In `report.json`, `validation.valid` is `true`, with
 32 parts placed on 1 sheet in this run. A run that fails exits with a code
 other than 0; `nest` also prints JSON progress lines to stderr when it succeeds, so go by the exit code. Existing files are never overwritten: if one of its files is
 already in `out`, the run stops with an error and may leave the files it had already written, so give it a new folder. The request format is in [schemas/](../schemas/README.md).
+
+On `main` after v0.4.0, one command does both steps:
+
+```sh
+nestbolt nest parts.svg --sheet 600x400 --margin 5 --spacing 1 --quantity 4 --out-dir out --seconds 10 --repeatable
+```
+
+- A folder that already holds a run is refused before the search starts.
+- The last stderr line is `{"stage": "done", "out_dir": …, "summary": …}`: the folder, and the result in a sentence. A
+  drawing's import warnings come in a line with `"stage": "import"`.
+- `nestbolt quote out`, `nestbolt offcut out` and `nestbolt export out --out-dir again` need only the folder.
+- In a terminal, `nest` prints words instead of JSON. Piped output is JSON as before.
 
 ### On a server or in a container
 

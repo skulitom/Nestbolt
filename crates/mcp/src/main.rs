@@ -1,26 +1,33 @@
-//! Nestbolt's stdio MCP server: five tools over the shared native core.
+//! Nestbolt's stdio MCP server: seven tools over the shared native core.
 //!
 //! Every path is confined to the workspace (the server's working directory, or
 //! `NESTBOLT_WORKSPACE`). Heavy geometry lives in files; replies stay small.
 //! Outputs are written to new files only, never over existing ones. `nest` uses
 //! the repeatable work budget: the same library, request, budget and seed give
-//! the same layout, and every result passes the independent checker.
+//! the same layout, and every result passes the independent checker. Each run
+//! folder also holds `run.json`, its library path and request, so the tools
+//! that work on a finished layout need only its path.
+mod ask;
+mod picture;
+
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
-use nestbolt_core::project::{Library, Request};
+use ask::{Ask, SameAsk};
+use nestbolt_core::project::{Library, Request, outcome};
+use nestbolt_validator::job::Layout;
 use rmcp::{
     ErrorData, Peer, RoleServer, ServerHandler, ServiceExt,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
     model::{
-        CallToolResult, Implementation, ProgressNotificationParam, RequestMetaObject,
+        CallToolResult, ContentBlock, Implementation, ProgressNotificationParam, RequestMetaObject,
         ServerCapabilities, ServerConfig,
     },
     schemars::{self, JsonSchema},
     tool, tool_handler, tool_router,
     transport::stdio,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 /// Largest list returned inline; longer lists are summarised.
@@ -58,30 +65,31 @@ struct ImportParams {
 struct NestParams {
     /// A library written by `import_parts`.
     library_path: String,
-    /// Parts (ids from `import_parts`, quantities, rotations), sheets and spacing, in mm.
-    request: Request,
+    request: Ask,
     /// Search budget in seconds, 1 to 300 (default 10).
     time_budget_s: Option<f64>,
-    /// Optional real-time limit in seconds (`>= time_budget_s`, up to 600) so slower
-    /// machines can still finish the same repeatable work budget.
+    /// Real-time limit in seconds, from time_budget_s to 600, so a slower computer can
+    /// finish the same repeatable work.
     time_limit_s: Option<f64>,
     /// Random seed (default 0). The same inputs, budget and seed repeat exactly.
     seed: Option<u64>,
     /// New output directory; `nestbolt/runs/<name>` by default.
     out_dir: Option<String>,
-    /// A layout JSON file, for example `layout.json` written by an earlier `nest`,
-    /// whose placements stay where they are; the remaining copies of the
-    /// request are nested around them, on its sheets first. To keep only some
-    /// placements, put them in `request.keep` instead.
+    /// An earlier run's layout.json: its placements stay where they are and the
+    /// request's other copies are nested around them. Quantities include the kept copies.
     keep_layout_path: Option<String>,
+    /// Also return a picture of the layout (default false). `preview.png` is written either way.
+    show_layout: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 struct OffcutParams {
-    library_path: String,
-    request: Request,
-    /// A valid layout JSON file, for example `layout.json` written by `nest`.
+    /// The run's `layout.json`, or its folder.
     layout_path: String,
+    /// Only for a layout that `nest` did not write: the library it was made from.
+    library_path: Option<String>,
+    /// Only with library_path. Leave both out to use the run's own.
+    request: Option<SameAsk>,
     /// New output directory for SHEET-layer remnant SVG/DXF files and `offcut-report.json`.
     out_dir: String,
     /// Optional single sheet id; omit to inspect every sheet in the layout.
@@ -96,10 +104,12 @@ struct OffcutParams {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 struct QuoteParams {
-    library_path: String,
-    request: Request,
-    /// A valid layout JSON file, for example `layout.json` written by `nest`.
+    /// The run's `layout.json`, or its folder.
     layout_path: String,
+    /// Only for a layout that `nest` did not write: the library it was made from.
+    library_path: Option<String>,
+    /// Only with library_path. Leave both out to use the run's own.
+    request: Option<SameAsk>,
     /// Optional shop pricing and machine-rate parameters.
     #[serde(default)]
     pricing: nestbolt_core::quote::Pricing,
@@ -107,17 +117,22 @@ struct QuoteParams {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 struct LayoutParams {
-    library_path: String,
-    request: Request,
-    /// A layout JSON file, for example `layout.json` written by `nest`.
+    /// The run's `layout.json`, or its folder.
     layout_path: String,
+    /// Only for a layout that `nest` did not write: the library it was made from.
+    library_path: Option<String>,
+    /// Only with library_path. Leave both out to use the run's own.
+    request: Option<SameAsk>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 struct ExportParams {
-    library_path: String,
-    request: Request,
+    /// The run's `layout.json`, or its folder.
     layout_path: String,
+    /// Only for a layout that `nest` did not write: the library it was made from.
+    library_path: Option<String>,
+    /// Only with library_path. Leave both out to use the run's own.
+    request: Option<SameAsk>,
     /// New output directory; preserving .lbrn2 for LightBurn, SVG/DXF otherwise.
     out_dir: String,
     /// Optional svg, dxf or lbrn2; omit to use the source format default.
@@ -129,11 +144,35 @@ struct ExportParams {
 #[derive(Debug, Deserialize, JsonSchema)]
 struct EstimateParams {
     library_path: String,
+    request: SameAsk,
+}
+
+/// What a run was made from, beside its layout as `run.json`.
+#[derive(Serialize, Deserialize)]
+struct Run {
+    version: u32,
+    library_path: String,
     request: Request,
 }
 
-fn tool_error(error: anyhow::Error) -> ErrorData {
-    ErrorData::invalid_params(format!("{error:#}"), None)
+/// A finished layout with the library and request it answers.
+struct Finished {
+    library: Library,
+    request: Request,
+    layout: Layout,
+}
+
+/// A refusal is a tool result, not a protocol error, so that every client shows
+/// the message to the model, which can then correct the call.
+fn refused(error: anyhow::Error) -> Result<CallToolResult, ErrorData> {
+    Ok(CallToolResult::error(vec![ContentBlock::text(format!(
+        "{error:#}"
+    ))]))
+}
+
+/// Thousandths of a millimetre: summaries do not need a float's last digits.
+fn short(value: f64) -> f64 {
+    (value * 1000.0).round() / 1000.0
 }
 
 impl Nestbolt {
@@ -189,6 +228,78 @@ impl Nestbolt {
         })
     }
 
+    /// The layout at `path` (or in that folder) with its library and request:
+    /// those given, or the ones `nest` saved beside it.
+    fn finished(
+        &self,
+        path: &str,
+        library: Option<&str>,
+        request: Option<SameAsk>,
+    ) -> Result<Finished> {
+        let mut file = self.inside(path)?;
+        if file.is_dir() {
+            file = file.join("layout.json");
+        }
+        let layout = serde_json::from_slice(
+            &std::fs::read(&file).with_context(|| format!("cannot read {}", file.display()))?,
+        )
+        .context("invalid layout JSON")?;
+        let (library, request) = match (library, request) {
+            (Some(library), Some(request)) => (library.to_owned(), request.0),
+            (library, request) => {
+                let saved = std::fs::read(file.with_file_name("run.json")).with_context(|| {
+                    format!("{path} has no run.json beside it; give library_path and request")
+                })?;
+                let run: Run = serde_json::from_slice(&saved).context("invalid run.json")?;
+                (
+                    library.map_or(run.library_path, str::to_owned),
+                    request.map_or(run.request, |r| r.0),
+                )
+            }
+        };
+        Ok(Finished {
+            library: self.library(&library)?,
+            request,
+            layout,
+        })
+    }
+
+    /// The drawings beside a file that does not exist, to correct a guess.
+    fn drawings_near(&self, full: &Path) -> String {
+        let folder = full
+            .parent()
+            .filter(|p| p.is_dir())
+            .unwrap_or(self.root.as_path());
+        let mut names: Vec<String> = std::fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|p| {
+                p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                    ["svg", "dxf", "lbrn", "lbrn2"].contains(&e.to_ascii_lowercase().as_str())
+                })
+            })
+            .map(|p| self.rel(&p))
+            .collect();
+        names.sort();
+        let folder = match self.rel(folder) {
+            name if name.is_empty() => "the workspace folder".to_owned(),
+            name => name,
+        };
+        if names.is_empty() {
+            return format!("{folder} has no SVG, DXF or LightBurn files");
+        }
+        let more = names.len().saturating_sub(20);
+        names.truncate(20);
+        let more = if more > 0 {
+            format!(" and {more} more")
+        } else {
+            String::new()
+        };
+        format!("{folder} has {}{more}", names.join(", "))
+    }
+
     fn new_dir(&self, requested: Option<&str>, name: &str) -> Result<PathBuf> {
         let dir = match requested {
             Some(d) => self
@@ -196,7 +307,14 @@ impl Nestbolt {
                 .parent()
                 .expect("joined")
                 .to_path_buf(),
-            None => self.root.join("nestbolt").join("runs").join(name),
+            None => {
+                let runs = self.root.join("nestbolt").join("runs");
+                std::iter::once(name.to_owned())
+                    .chain((2..).map(|i| format!("{name}-{i}")))
+                    .map(|n| runs.join(n))
+                    .find(|d| !d.exists())
+                    .expect("a free name")
+            }
         };
         ensure!(
             !dir.exists() || std::fs::read_dir(&dir)?.next().is_none(),
@@ -257,6 +375,11 @@ impl Nestbolt {
 #[tool_router]
 impl Nestbolt {
     #[tool(
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false
+        ),
         description = "Import SVG/DXF outlines or one LightBurn lbrn2/lbrn project into a part library (mm). \
         LightBurn groups stay rigid and original artwork/settings are retained for lbrn2 export. \
         Writes the library to a file and returns part ids, areas, bounds, layer kerf and import warnings. \
@@ -293,6 +416,11 @@ impl Nestbolt {
                     .and_then(|n| n.to_str())
                     .context("file name")?
                     .to_owned();
+                ensure!(
+                    full.is_file(),
+                    "there is no file {path}; {}",
+                    self.drawings_near(&full)
+                );
                 let bytes = std::fs::read(&full).with_context(|| format!("cannot read {path}"))?;
                 let text = nestbolt_core::import::decode_drawing(&name, &bytes)
                     .with_context(|| format!("cannot decode {path}"))?;
@@ -324,8 +452,10 @@ impl Nestbolt {
                 .iter()
                 .take(part_limit)
                 .map(|q| {
-                    json!({"id": q.id, "source": q.source, "area_mm2": q.area_mm2,
-                    "bounds_mm": q.bounds_mm, "holes": q.hole_count()})
+                    let b = q.bounds_mm;
+                    json!({"id": q.id, "source": q.source,
+                    "width_mm": short(b[2] - b[0]), "height_mm": short(b[3] - b[1]),
+                    "area_mm2": q.area_mm2, "bounds_mm": b, "holes": q.hole_count()})
                 })
                 .collect();
             Ok(CallToolResult::structured(json!({
@@ -343,163 +473,58 @@ impl Nestbolt {
                 "sheet_outlines_truncated": library.sheet_outlines.len() > sheet_limit,
             })))
         })()
-        .map_err(tool_error)
+        .or_else(refused)
     }
 
     #[tool(
-        description = "Nest library parts on fixed sheets with a repeatable budget \
-        (time_budget_s, at most 300). Writes job.json, layout.json, report.json and one SVG and \
-        DXF per sheet (preserving LBRN2 for LightBurn); returns the independently checked metrics. Sends progress notifications. \
-        To add parts to an earlier layout or nest again around parts that must not move, pass \
-        keep_layout_path (or request.keep): those placements stay where they are."
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false
+        ),
+        description = "Nest library parts on fixed sheets. Writes one SVG and DXF cut file per sheet \
+        (LBRN2 for LightBurn), layout.json, preview.png and reports into a new folder, and returns a \
+        summary, each sheet's part counts and the independently checked figures. The same inputs repeat \
+        the same layout. The other layout tools need only the returned layout_path."
     )]
     async fn nest(
         &self,
         meta: RequestMetaObject,
         client: Peer<RoleServer>,
-        Parameters(mut p): Parameters<NestParams>,
+        Parameters(p): Parameters<NestParams>,
     ) -> Result<CallToolResult, ErrorData> {
-        if let Some(path) = &p.keep_layout_path {
-            p.request.keep = Some(
-                (|| -> Result<nestbolt_validator::job::Layout> {
-                    ensure!(
-                        p.request.keep.is_none(),
-                        "keep_layout_path and request.keep both name placements to keep; use one"
-                    );
-                    let path = self.inside(path)?;
-                    serde_json::from_slice(
-                        &std::fs::read(&path)
-                            .with_context(|| format!("cannot read {}", path.display()))?,
-                    )
-                    .context("invalid keep layout JSON")
-                })()
-                .map_err(tool_error)?,
-            );
-        }
-        let budget = p.time_budget_s.unwrap_or(10.0);
-        if !(1.0..=300.0).contains(&budget) {
-            return Err(tool_error(anyhow::anyhow!(
-                "time_budget_s must be between 1 and 300"
-            )));
-        }
-        let time_limit = p.time_limit_s;
-        if let Some(limit) = time_limit
-            && (!(budget..=600.0).contains(&limit) || !limit.is_finite())
-        {
-            return Err(tool_error(anyhow::anyhow!(
-                "time_limit_s must be between time_budget_s and 600"
-            )));
-        }
-        let seed = p.seed.unwrap_or(0);
-        let library = self.library(&p.library_path).map_err(tool_error)?;
-        let prepared = p.request.prepare(&library).map_err(tool_error)?;
-        let job = prepared.job.clone();
-        let stamp = format!(
-            "{}-seed{seed}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs())
-        );
-        let dir = self
-            .new_dir(p.out_dir.as_deref(), &stamp)
-            .map_err(tool_error)?;
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(f64, f64)>();
-        let handle = tokio::task::spawn_blocking(move || {
-            prepared.optimize(
-                nestbolt_core::sheets::Options {
-                    seconds: budget,
-                    seed,
-                    timing: nestbolt_core::clock::Timing::Work,
-                    time_limit,
-                    ..Default::default()
-                },
-                |progress, _| {
-                    let _ = tx.send((progress.elapsed_seconds, progress.material));
-                },
-            )
-        });
-        let token = meta.get_progress_token();
-        while let Some((at, material)) = rx.recv().await {
-            if let Some(token) = &token {
-                let _ = client
-                    .notify_progress(
-                        ProgressNotificationParam::new(token.clone(), at.min(budget))
-                            .with_total(budget)
-                            .with_message(format!("material {material:.4} sheets")),
-                    )
-                    .await;
-            }
-        }
-        let (result, cutting) = handle
-            .await
-            .map_err(|e| tool_error(anyhow::anyhow!("search task failed: {e}")))?
-            .map_err(tool_error)?;
-        (|| -> Result<CallToolResult> {
-            ensure!(
-                result.validation.valid,
-                "the result failed independent validation"
-            );
-            Self::write_new(
-                &dir.join("job.json"),
-                serde_json::to_string_pretty(&job)?.as_bytes(),
-            )?;
-            Self::write_new(
-                &dir.join("layout.json"),
-                serde_json::to_string_pretty(&result.layout)?.as_bytes(),
-            )?;
-            let files = self.exports(&library, &p.request, &result.layout, &dir, (None, None))?;
-            let names = files
-                .iter()
-                .map(|f| f.rsplit('/').next().unwrap_or(f).to_owned())
-                .collect();
-            let repeatable = result.repeatable;
-            let mut report = nestbolt_core::project::NestReport::new(result, budget, names);
-            report.common_line = cutting.common_line;
-            report.lead_in = cutting.lead_in;
-            report.placement_anchor = cutting.placement_anchor;
-            Self::write_new(
-                &dir.join("report.json"),
-                serde_json::to_string_pretty(&report)?.as_bytes(),
-            )?;
-            let mut reply = serde_json::to_value(&report)?;
-            reply["validation"] = Self::summary(&report.validation);
-            reply["out_dir"] = json!(self.rel(&dir));
-            reply["layout_path"] = json!(self.rel(&dir.join("layout.json")));
-            reply["files"] = json!(files);
-            if !repeatable {
-                reply["note"] = json!(
-                    "the real-time limit was reached before the work budget; a larger \
-                    time_budget_s makes the result repeatable"
-                );
-            }
-            Ok(CallToolResult::structured(reply))
-        })()
-        .map_err(tool_error)
+        self.nested(meta, client, p).await.or_else(refused)
     }
 
     #[tool(
-        description = "Check a layout file against the library parts, sheets and spacing of a \
-        request with the independent validator; returns validity, violations and material metrics."
+        annotations(read_only_hint = true, open_world_hint = false),
+        description = "Check a layout file, for example after editing it, against its parts, sheets and spacing with the independent validator; returns validity, violations and material metrics."
     )]
     async fn validate_layout(
         &self,
         Parameters(p): Parameters<LayoutParams>,
     ) -> Result<CallToolResult, ErrorData> {
         (|| -> Result<CallToolResult> {
-            let library = self.library(&p.library_path)?;
-            let path = self.inside(&p.layout_path)?;
-            let layout: nestbolt_validator::job::Layout =
-                serde_json::from_slice(&std::fs::read(&path)?).context("invalid layout JSON")?;
-            let report = p.request.cutting_report(&library, &layout)?;
+            let Finished {
+                library,
+                request,
+                layout,
+            } = self.finished(&p.layout_path, p.library_path.as_deref(), p.request)?;
+            let report = request.cutting_report(&library, &layout)?;
             let mut reply = Self::summary(&report.validation);
             reply["common_line"] = serde_json::to_value(report.common_line)?;
             reply["lead_in"] = serde_json::to_value(report.lead_in)?;
             Ok(CallToolResult::structured(reply))
         })()
-        .map_err(tool_error)
+        .or_else(refused)
     }
 
     #[tool(
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false
+        ),
         description = "Write per-sheet SVG/DXF or preserving LBRN2 for a valid layout, transforming \
         the original curves (arcs and splines stay curves). Refuses invalid layouts."
     )]
@@ -508,11 +533,12 @@ impl Nestbolt {
         Parameters(p): Parameters<ExportParams>,
     ) -> Result<CallToolResult, ErrorData> {
         (|| -> Result<CallToolResult> {
-            let library = self.library(&p.library_path)?;
-            let (job, _) = p.request.job(&library)?;
-            let layout: nestbolt_validator::job::Layout =
-                serde_json::from_slice(&std::fs::read(self.inside(&p.layout_path)?)?)
-                    .context("invalid layout JSON")?;
+            let Finished {
+                library,
+                request,
+                layout,
+            } = self.finished(&p.layout_path, p.library_path.as_deref(), p.request)?;
+            let (job, _) = request.job(&library)?;
             let report = nestbolt_validator::job::validate(&job, &layout)?;
             ensure!(
                 report.valid,
@@ -521,19 +547,20 @@ impl Nestbolt {
             let dir = self.new_dir(Some(&p.out_dir), "export")?;
             let files = self.exports(
                 &library,
-                &p.request,
+                &request,
                 &layout,
                 &dir,
                 (p.format.as_deref(), p.sheet_outline),
             )?;
             Ok(CallToolResult::structured(json!({"files": files,
-                "common_line":p.request.common_line_reports(&library,&layout)?,
-                "lead_in":p.request.cutting_report(&library,&layout)?.lead_in})))
+                "common_line":request.common_line_reports(&library,&layout)?,
+                "lead_in":request.cutting_report(&library,&layout)?.lead_in})))
         })()
-        .map_err(tool_error)
+        .or_else(refused)
     }
 
     #[tool(
+        annotations(read_only_hint = true, open_world_hint = false),
         description = "A fast lower bound on sheets for planning and quotes: net part area \
         divided by usable sheet area. Necessary, not sufficient: real layouts can need more \
         sheets. Also flags parts that fit no sheet in any allowed rotation."
@@ -544,7 +571,7 @@ impl Nestbolt {
     ) -> Result<CallToolResult, ErrorData> {
         (|| -> Result<CallToolResult> {
             let library = self.library(&p.library_path)?;
-            let (job, _) = p.request.job(&library)?;
+            let (job, _) = p.request.0.job(&library)?;
             let area: f64 = job
                 .parts
                 .iter()
@@ -581,10 +608,15 @@ impl Nestbolt {
                 "parts_fitting_no_sheet": oversized,
             })))
         })()
-        .map_err(tool_error)
+        .or_else(refused)
     }
 
     #[tool(
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false
+        ),
         description = "Extract reusable rectangular (guillotine) or exact (true-shape) leftover \
         remnants from a valid layout and write SHEET-layer SVG/DXF files ready to re-import as \
         stock outlines in future jobs."
@@ -594,10 +626,11 @@ impl Nestbolt {
         Parameters(p): Parameters<OffcutParams>,
     ) -> Result<CallToolResult, ErrorData> {
         (|| -> Result<CallToolResult> {
-            let library = self.library(&p.library_path)?;
-            let layout: nestbolt_validator::job::Layout =
-                serde_json::from_slice(&std::fs::read(self.inside(&p.layout_path)?)?)
-                    .context("invalid layout JSON")?;
+            let Finished {
+                library,
+                request,
+                layout,
+            } = self.finished(&p.layout_path, p.library_path.as_deref(), p.request)?;
             let defaults = nestbolt_core::offcut::Options::default();
             let options = nestbolt_core::offcut::Options {
                 mode: p.mode.unwrap_or(defaults.mode),
@@ -605,7 +638,7 @@ impl Nestbolt {
                 min_dimension_mm: p.min_dimension_mm.unwrap_or(defaults.min_dimension_mm),
             };
             let report = nestbolt_core::offcut::for_request(
-                &p.request,
+                &request,
                 &library,
                 &layout,
                 p.sheet_id.as_deref(),
@@ -652,10 +685,11 @@ impl Nestbolt {
                 "files": files,
             })))
         })()
-        .map_err(tool_error)
+        .or_else(refused)
     }
 
     #[tool(
+        annotations(read_only_hint = true, open_world_hint = false),
         description = "Compute exact curve cut length (deducting verified common-line savings), \
         pierce count, material utilization, trailing offcut area, estimated cut time and optional \
         shop cost breakdown for a valid layout."
@@ -665,20 +699,199 @@ impl Nestbolt {
         Parameters(p): Parameters<QuoteParams>,
     ) -> Result<CallToolResult, ErrorData> {
         (|| -> Result<CallToolResult> {
-            let library = self.library(&p.library_path)?;
-            let layout: nestbolt_validator::job::Layout =
-                serde_json::from_slice(&std::fs::read(self.inside(&p.layout_path)?)?)
-                    .context("invalid layout JSON")?;
-            let quote =
-                nestbolt_core::quote::for_request(&p.request, &library, &layout, &p.pricing)?;
+            let Finished {
+                library,
+                request,
+                layout,
+            } = self.finished(&p.layout_path, p.library_path.as_deref(), p.request)?;
+            let quote = nestbolt_core::quote::for_request(&request, &library, &layout, &p.pricing)?;
             let markdown = quote.to_markdown();
             Ok(CallToolResult::structured(json!({
                 "quote": quote,
                 "markdown": markdown,
             })))
         })()
-        .map_err(tool_error)
+        .or_else(refused)
     }
+}
+
+impl Nestbolt {
+    async fn nested(
+        &self,
+        meta: RequestMetaObject,
+        client: Peer<RoleServer>,
+        p: NestParams,
+    ) -> Result<CallToolResult> {
+        let mut request = p.request.0;
+        if let Some(path) = &p.keep_layout_path {
+            ensure!(
+                request.keep.is_none(),
+                "keep_layout_path and request.keep both name placements to keep; use one"
+            );
+            let path = self.inside(path)?;
+            request.keep = Some(
+                serde_json::from_slice(
+                    &std::fs::read(&path)
+                        .with_context(|| format!("cannot read {}", path.display()))?,
+                )
+                .context("invalid keep layout JSON")?,
+            );
+        }
+        let budget = p.time_budget_s.unwrap_or(10.0);
+        ensure!(
+            (1.0..=300.0).contains(&budget),
+            "time_budget_s must be between 1 and 300"
+        );
+        ensure!(
+            p.time_limit_s
+                .is_none_or(|limit| (budget..=600.0).contains(&limit)),
+            "time_limit_s must be between time_budget_s and 600"
+        );
+        let (time_limit, seed) = (p.time_limit_s, p.seed.unwrap_or(0));
+        let library = self.library(&p.library_path)?;
+        let prepared = request.prepare(&library)?;
+        let job = prepared.job.clone();
+        let stamp = format!(
+            "{}-seed{seed}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs())
+        );
+        let dir = self.new_dir(p.out_dir.as_deref(), &stamp)?;
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(f64, f64)>();
+        let handle = tokio::task::spawn_blocking(move || {
+            prepared.optimize(
+                nestbolt_core::sheets::Options {
+                    seconds: budget,
+                    seed,
+                    timing: nestbolt_core::clock::Timing::Work,
+                    time_limit,
+                    ..Default::default()
+                },
+                |progress, _| {
+                    let _ = tx.send((progress.elapsed_seconds, progress.material));
+                },
+            )
+        });
+        let token = meta.get_progress_token();
+        while let Some((at, material)) = rx.recv().await {
+            if let Some(token) = &token {
+                let _ = client
+                    .notify_progress(
+                        ProgressNotificationParam::new(token.clone(), at.min(budget))
+                            .with_total(budget)
+                            .with_message(format!("material {material:.4} sheets")),
+                    )
+                    .await;
+            }
+        }
+        let searched = handle.await.context("search task failed")?;
+        let (result, cutting) = match searched {
+            Ok(found) => found,
+            Err(error) => {
+                // Leaves a folder that holds anything.
+                let _ = std::fs::remove_dir(&dir);
+                let mut message = format!("{error:#}");
+                if message.contains("allow more time") {
+                    // Only what this call has not tried.
+                    let mut next = vec![];
+                    if budget < 300.0 {
+                        next.push(format!(
+                            "\"time_budget_s\": {:.0}",
+                            (budget * 4.0).min(300.0)
+                        ));
+                    }
+                    if !request.quick_start {
+                        next.push("\"quick_start\": true in the request".into());
+                    }
+                    if job.mode == nestbolt_validator::job::Mode::All {
+                        next.push("\"mode\": \"fill_area\" to place as many copies as fit".into());
+                    }
+                    if !next.is_empty() {
+                        message += &format!(". For example: {}", next.join(", or "));
+                    }
+                }
+                anyhow::bail!(message);
+            }
+        };
+        ensure!(
+            result.validation.valid,
+            "the result failed independent validation"
+        );
+        let layout = result.layout.clone();
+        Self::write_new(
+            &dir.join("job.json"),
+            serde_json::to_string_pretty(&job)?.as_bytes(),
+        )?;
+        Self::write_new(
+            &dir.join("layout.json"),
+            serde_json::to_string_pretty(&layout)?.as_bytes(),
+        )?;
+        let files = self.exports(&library, &request, &layout, &dir, (None, None))?;
+        let names = files
+            .iter()
+            .map(|f| f.rsplit('/').next().unwrap_or(f).to_owned())
+            .collect();
+        let repeatable = result.repeatable;
+        let mut report = nestbolt_core::project::NestReport::new(result, budget, names);
+        report.common_line = cutting.common_line;
+        report.lead_in = cutting.lead_in;
+        report.placement_anchor = cutting.placement_anchor;
+        Self::write_new(
+            &dir.join("report.json"),
+            serde_json::to_string_pretty(&report)?.as_bytes(),
+        )?;
+        let run = Run {
+            version: 1,
+            library_path: self.rel(&self.inside(&p.library_path)?),
+            request,
+        };
+        Self::write_new(
+            &dir.join("run.json"),
+            serde_json::to_string_pretty(&run)?.as_bytes(),
+        )?;
+        let picture = picture::png(&job, &layout);
+        let picture_path = dir.join("preview.png");
+        Self::write_new(&picture_path, &picture)?;
+
+        let mut reply = serde_json::to_value(&report)?;
+        reply["summary"] = json!(outcome(&job, &layout, &report.validation));
+        reply["sheets"] = json!(contents(&layout));
+        reply["validation"] = Self::summary(&report.validation);
+        reply["out_dir"] = json!(self.rel(&dir));
+        reply["layout_path"] = json!(self.rel(&dir.join("layout.json")));
+        reply["preview_path"] = json!(self.rel(&picture_path));
+        reply["files"] = json!(files);
+        if !repeatable {
+            reply["note"] = json!(
+                "the real-time limit was reached before the work budget; a larger \
+                time_budget_s makes the result repeatable"
+            );
+        }
+        let mut result = CallToolResult::structured(reply);
+        if p.show_layout.unwrap_or(false) {
+            result
+                .content
+                .push(ContentBlock::image(picture::base64(&picture), "image/png"));
+        }
+        Ok(result)
+    }
+}
+
+/// How many copies of each part every sheet holds.
+fn contents(layout: &Layout) -> Vec<Value> {
+    layout
+        .sheets
+        .iter()
+        .take(LIST_LIMIT)
+        .map(|sheet| {
+            let mut parts = std::collections::BTreeMap::<&str, u32>::new();
+            for p in layout.placements.iter().filter(|p| p.sheet_id == sheet.id) {
+                *parts.entry(p.part_id.as_str()).or_default() += 1;
+            }
+            json!({"id": sheet.id, "stock_id": sheet.stock_id, "parts": parts})
+        })
+        .collect()
 }
 
 #[tool_handler(router = self.tool_router)]
@@ -687,15 +900,11 @@ impl ServerHandler for Nestbolt {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("nestbolt", env!("CARGO_PKG_VERSION")))
             .with_instructions(format!(
-                "Nestbolt nests parts on fixed sheets for laser, CNC and fabric cutting. Local, no account, no API key. \
-                 1) import_parts with SVG/DXF or LightBurn paths inside the workspace ({}). \
-                 2) nest with the library_path, a request (parts by id with quantities, sheets in mm, \
-                 spacing_mm) and time_budget_s. 3) Use the returned SVG/DXF or preserving LBRN2 files, \
-                 quote_layout for cut lengths/pierces/costing, or export_offcut to save leftover remnants \
-                 on the SHEET layer for future jobs. To add parts to an earlier layout, call nest again with \
-                 keep_layout_path set to its layout.json and quantities that include the kept copies. \
-                 validate_layout and export_layout work on layout files; \
-                 estimate_sheets gives a lower bound only. Lengths are millimetres. Results always pass an independent geometry check.",
+                "Nestbolt nests parts on fixed sheets for laser, CNC and fabric cutting, on this computer. Lengths are millimetres. \
+                 Paths are inside the workspace, {}. 1) import_parts: check each part's width_mm and height_mm against \
+                 the drawing. 2) nest, with the library_path and a request. 3) Give the user the summary and the cut files. \
+                 With the returned layout_path alone: quote_layout (cut length, time, cost), export_offcut (save the \
+                 leftover for a later job), export_layout, validate_layout. estimate_sheets is only a lower bound.",
                 self.root.display()
             ))
     }

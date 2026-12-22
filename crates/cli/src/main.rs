@@ -1,8 +1,15 @@
-use std::{fs, io::Write, path::PathBuf};
+mod quick;
+
+use std::{
+    fs,
+    io::{IsTerminal, Write},
+    path::PathBuf,
+};
 
 use anyhow::{Context, Result, ensure};
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum, ValueHint};
 use nestbolt_core::{Units, inspect_json};
+use quick::{ImportArgs, OutDir, Run, Source, load_library, load_request, note};
 
 #[derive(Parser)]
 #[command(name = "nestbolt", version, about = "Nestbolt fixed-sheet nesting")]
@@ -11,6 +18,8 @@ struct Cli {
     command: Command,
 }
 
+// Parsed once per run, so its size does not matter.
+#[allow(clippy::large_enum_variant)]
 #[derive(Subcommand)]
 enum Command {
     /// Import SVG/DXF outlines or one editable LightBurn project into a library (mm).
@@ -19,37 +28,25 @@ enum Command {
         inputs: Vec<PathBuf>,
         #[arg(long)]
         output: PathBuf,
-        /// Maximum distance between exact curves and nesting polygons, in mm.
-        #[arg(long, default_value_t = 0.005)]
-        tolerance: f64,
-        /// Millimetres per SVG user unit when a document has no absolute size.
-        #[arg(long)]
-        svg_user_unit_mm: Option<f64>,
-        /// Millimetres per DXF unit when $INSUNITS is missing.
-        #[arg(long)]
-        dxf_unit_mm: Option<f64>,
-        /// Close larger gaps up to this many mm (off by default, maximum 1).
-        #[arg(long = "close-gaps")]
-        close_gaps_mm: Option<f64>,
-        /// Comma-separated cut layer names (otherwise prefer cut/outline/profile).
-        #[arg(long, value_delimiter = ',')]
-        layers: Option<Vec<String>>,
-        /// Comma-separated DXF ACI numbers or RGB colours such as #000000.
-        #[arg(long, value_delimiter = ',')]
-        colors: Option<Vec<String>>,
-        /// Stock-outline layers offered separately from parts (defaults to SHEET).
-        /// Supply the flag without values to disable stock-outline discovery.
-        #[arg(long, value_delimiter = ',', num_args = 0..)]
-        sheet_layers: Option<Vec<String>>,
+        #[command(flatten)]
+        options: ImportArgs,
     },
-    /// Nest a library JSON or .lbrn/.lbrn2 project and write the layout and exports.
+    /// Nest drawings on sheets, and write the layout and one SVG and DXF per sheet.
+    ///
+    /// The run folder also holds the library, request and report, so `quote`,
+    /// `offcut` and `export` need only its name.
+    #[command(after_help = "Examples:
+  nestbolt nest parts.svg --sheet 600x400
+  nestbolt nest lid.dxf base.dxf --sheet 24x12in --spacing 2 --quantity 4 --seconds 30
+  nestbolt nest tag.svg --sheet 300x300 --fill
+  nestbolt nest --library library.json --request request.json --out-dir run")]
     Nest {
-        #[arg(long)]
-        library: PathBuf,
-        #[arg(long)]
-        request: PathBuf,
+        #[command(flatten)]
+        source: Source,
+        /// A new folder for the results [default: the drawing's name and -nested].
         #[arg(long, value_hint = ValueHint::DirPath)]
-        out_dir: PathBuf,
+        out_dir: Option<PathBuf>,
+        /// How long to search.
         #[arg(long, default_value_t = 60.0)]
         seconds: f64,
         #[arg(long, default_value_t = 0)]
@@ -105,12 +102,8 @@ enum Command {
     },
     /// Write per-sheet SVG/DXF or preserving .lbrn2 files for an existing layout.
     Export {
-        #[arg(long)]
-        library: PathBuf,
-        #[arg(long)]
-        request: PathBuf,
-        #[arg(long)]
-        layout: PathBuf,
+        #[command(flatten)]
+        run: Run,
         #[arg(long, value_hint = ValueHint::DirPath)]
         out_dir: PathBuf,
         #[arg(long, num_args = 0..=1, default_missing_value = "true")]
@@ -118,14 +111,11 @@ enum Command {
     },
     /// Extract reusable rectangular or true-shape offcut remnants on the SHEET layer.
     Offcut {
-        #[arg(long)]
-        library: PathBuf,
-        #[arg(long)]
-        request: PathBuf,
-        #[arg(long)]
-        layout: PathBuf,
+        #[command(flatten)]
+        run: Run,
+        /// Where to write them [default: offcuts, inside the run folder].
         #[arg(long, value_hint = ValueHint::DirPath)]
-        out_dir: PathBuf,
+        out_dir: Option<PathBuf>,
         /// Extract only this sheet id; omit to check every sheet in the layout.
         #[arg(long)]
         sheet: Option<String>,
@@ -144,12 +134,8 @@ enum Command {
     },
     /// Compute exact curve cut lengths, pierces, offcut area and optional shop job quote.
     Quote {
-        #[arg(long)]
-        library: PathBuf,
-        #[arg(long)]
-        request: PathBuf,
-        #[arg(long)]
-        layout: PathBuf,
+        #[command(flatten)]
+        run: Run,
         /// Default cost per full sheet.
         #[arg(long)]
         sheet_cost: Option<f64>,
@@ -365,22 +351,6 @@ fn write_new(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn load_library(path: &std::path::Path) -> Result<nestbolt_core::project::Library> {
-    let name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .context("input file name")?;
-    let bytes = fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
-    let lower = name.to_ascii_lowercase();
-    if lower.ends_with(".lbrn2") || lower.ends_with(".lbrn") {
-        let text = nestbolt_core::import::decode_drawing(name, &bytes)?;
-        nestbolt_core::project::Library::import(&[(name.into(), text)], &Default::default())
-    } else {
-        serde_json::from_slice(&bytes)
-            .context("invalid part library JSON; provide a library or LightBurn project")
-    }
-}
-
 fn exports(
     library: &nestbolt_core::project::Library,
     request: &nestbolt_core::project::Request,
@@ -417,44 +387,9 @@ fn main() -> Result<()> {
         Command::Import {
             inputs,
             output,
-            tolerance,
-            svg_user_unit_mm,
-            dxf_unit_mm,
-            close_gaps_mm,
-            layers,
-            colors,
-            sheet_layers,
+            options,
         } => {
-            let mut options = nestbolt_core::import::Options {
-                tolerance,
-                close_gaps_mm,
-                layers,
-                colors,
-                sheet_layers,
-                ..Default::default()
-            };
-            if let Some(u) = svg_user_unit_mm {
-                options.svg_user_unit = u;
-            }
-            if let Some(u) = dxf_unit_mm {
-                options.dxf_unit = u;
-            }
-            let files = inputs
-                .iter()
-                .map(|p| {
-                    let name = p
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .context("input file name")?
-                        .to_owned();
-                    let bytes =
-                        fs::read(p).with_context(|| format!("cannot read {}", p.display()))?;
-                    let text = nestbolt_core::import::decode_drawing(&name, &bytes)
-                        .with_context(|| format!("cannot decode {}", p.display()))?;
-                    Ok((name, text))
-                })
-                .collect::<Result<Vec<_>>>()?;
-            let library = nestbolt_core::project::Library::import(&files, &options)?;
+            let library = options.import(&inputs)?;
             write_new(&output, serde_json::to_string_pretty(&library)?.as_bytes())?;
             let summary: Vec<_> = library
                 .parts
@@ -477,8 +412,7 @@ fn main() -> Result<()> {
             );
         }
         Command::Nest {
-            library,
-            request,
+            source,
             out_dir,
             seconds,
             seed,
@@ -499,10 +433,9 @@ fn main() -> Result<()> {
             lead_outer_angle,
             lead_hole_angle,
         } => {
-            let library = load_library(&library)?;
-            let mut request: nestbolt_core::project::Request =
-                serde_json::from_slice(&fs::read(&request)?)
-                    .context("invalid nest request JSON")?;
+            let library_path = source.library().map(PathBuf::from);
+            let fills = source.fills();
+            let (library, library_text, mut request, name) = source.open()?;
             request.quick_start |= quick_start;
             if let Some(keep) = keep {
                 ensure!(
@@ -552,25 +485,53 @@ fn main() -> Result<()> {
             );
             let prepared = request.prepare(&library)?;
             let job = &prepared.job;
-            fs::create_dir_all(&out_dir)?;
-            let (result, cutting) = prepared.optimize(
-                nestbolt_core::sheets::Options {
-                    seconds,
-                    seed,
-                    timing: if repeatable {
-                        nestbolt_core::clock::Timing::Work
-                    } else {
-                        nestbolt_core::clock::Timing::Wall
+            let folder = OutDir::new(out_dir, &name, library_path.as_deref())?;
+            let out_dir = &folder.path;
+            let (result, cutting) = prepared
+                .optimize(
+                    nestbolt_core::sheets::Options {
+                        seconds,
+                        seed,
+                        timing: if repeatable {
+                            nestbolt_core::clock::Timing::Work
+                        } else {
+                            nestbolt_core::clock::Timing::Wall
+                        },
+                        time_limit,
+                        ..Default::default()
                     },
-                    time_limit,
-                    ..Default::default()
-                },
-                |p, _| eprintln!("{}", serde_json::to_string(p).expect("finite progress")),
-            )?;
+                    |p, _| {
+                        note(&serde_json::json!(p), || {
+                            format!(
+                                "{:6.1} s  {} sheet{}, {:.3} sheets of material",
+                                p.elapsed_seconds,
+                                p.sheets,
+                                if p.sheets == 1 { "" } else { "s" },
+                                p.material
+                            )
+                        })
+                    },
+                )
+                .inspect_err(|_| folder.abandon())?;
+            if fills && result.layout.placements.is_empty() {
+                folder.abandon();
+                let id = &job.parts[0].id;
+                let part = library.parts.iter().find(|p| p.id == *id);
+                let [x0, y0, x1, y1] = part.context("the part to fill with")?.bounds_mm;
+                anyhow::bail!(
+                    "not one copy of {id} fits on the sheet inside its margins; it is {:.1} × {:.1} mm",
+                    x1 - x0,
+                    y1 - y0
+                );
+            }
             ensure!(
                 result.validation.valid,
                 "result failed independent validation"
             );
+            let summary = nestbolt_core::project::outcome(job, &result.layout, &result.validation);
+            if !folder.has_library {
+                write_new(&out_dir.join("library.json"), library_text.as_bytes())?;
+            }
             write_new(
                 &out_dir.join("job.json"),
                 serde_json::to_string_pretty(&job)?.as_bytes(),
@@ -583,7 +544,7 @@ fn main() -> Result<()> {
                 &out_dir.join("layout.json"),
                 serde_json::to_string_pretty(&result.layout)?.as_bytes(),
             )?;
-            let files = exports(&library, &request, &result.layout, &out_dir, sheet_outline)?;
+            let files = exports(&library, &request, &result.layout, out_dir, sheet_outline)?;
             let names = files
                 .iter()
                 .filter_map(|f| std::path::Path::new(f).file_name())
@@ -597,20 +558,27 @@ fn main() -> Result<()> {
                 &out_dir.join("report.json"),
                 serde_json::to_string_pretty(&report)?.as_bytes(),
             )?;
-            println!("{}", serde_json::to_string_pretty(&report)?);
+            // The report is for programs; a person reads the summary.
+            if !std::io::stdout().is_terminal() {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            }
+            note(
+                &serde_json::json!({"stage": "done", "out_dir": out_dir, "summary": summary}),
+                || {
+                    format!(
+                        "{summary}\nIn {}: {} and report.json",
+                        out_dir.display(),
+                        report.files.join(", ")
+                    )
+                },
+            );
         }
         Command::Export {
-            library,
-            request,
-            layout,
+            run,
             out_dir,
             sheet_outline,
         } => {
-            let library = load_library(&library)?;
-            let request: nestbolt_core::project::Request =
-                serde_json::from_slice(&fs::read(&request)?)?;
-            let layout: nestbolt_validator::job::Layout =
-                serde_json::from_slice(&fs::read(&layout)?)?;
+            let (library, request, layout) = run.open()?;
             let (job, _) = request.job(&library)?;
             let report = nestbolt_validator::job::validate(&job, &layout)?;
             ensure!(
@@ -626,9 +594,7 @@ fn main() -> Result<()> {
             );
         }
         Command::Offcut {
-            library,
-            request,
-            layout,
+            run,
             out_dir,
             sheet,
             mode,
@@ -636,11 +602,7 @@ fn main() -> Result<()> {
             min_dimension,
             format,
         } => {
-            let library = load_library(&library)?;
-            let request: nestbolt_core::project::Request =
-                serde_json::from_slice(&fs::read(&request)?)?;
-            let layout: nestbolt_validator::job::Layout =
-                serde_json::from_slice(&fs::read(&layout)?)?;
+            let (library, request, layout) = run.open()?;
             let report = nestbolt_core::offcut::for_request(
                 &request,
                 &library,
@@ -657,6 +619,11 @@ fn main() -> Result<()> {
                     min_dimension_mm: min_dimension,
                 },
             )?;
+            let out_dir = match (out_dir, run.folder()) {
+                (Some(given), _) => given,
+                (None, Some(run)) => run.join("offcuts"),
+                (None, None) => anyhow::bail!("--out-dir is needed without a run folder"),
+            };
             fs::create_dir_all(&out_dir)?;
             let mut files = Vec::new();
             for remnant in &report.remnants {
@@ -684,9 +651,7 @@ fn main() -> Result<()> {
             );
         }
         Command::Quote {
-            library,
-            request,
-            layout,
+            run,
             sheet_cost,
             material_cost_per_m2,
             credit_offcut,
@@ -697,11 +662,7 @@ fn main() -> Result<()> {
             currency,
             format,
         } => {
-            let library = load_library(&library)?;
-            let request: nestbolt_core::project::Request =
-                serde_json::from_slice(&fs::read(&request)?)?;
-            let layout: nestbolt_validator::job::Layout =
-                serde_json::from_slice(&fs::read(&layout)?)?;
+            let (library, request, layout) = run.open()?;
             let pricing = nestbolt_core::quote::Pricing {
                 sheet_cost,
                 material_cost_per_m2,
@@ -811,6 +772,7 @@ fn main() -> Result<()> {
                         nestbolt_core::clock::Timing::Wall
                     },
                     time_limit,
+                    first_look: false,
                 },
                 |p, _| {
                     eprintln!(
@@ -987,9 +949,7 @@ fn main() -> Result<()> {
         } => {
             if let Some(library) = library {
                 let library = load_library(&library)?;
-                let request: nestbolt_core::project::Request = serde_json::from_slice(&fs::read(
-                    request.context("--library requires --request")?,
-                )?)?;
+                let request = load_request(&request.context("--library requires --request")?)?;
                 let layout = serde_json::from_slice(&fs::read(layout)?)?;
                 let report = request.cutting_report(&library, &layout)?;
                 println!("{}", serde_json::to_string_pretty(&report)?);

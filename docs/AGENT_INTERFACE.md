@@ -6,12 +6,42 @@ same core as the CLI. It needs no network, account or credentials.
 | Tool | What it does |
 | --- | --- |
 | `import_parts` | Reads SVG/DXF files or one LightBurn project, writes a part library (exact curves plus nesting polygons, mm) and returns part ids, areas, bounds, import warnings and separate stock-outline summaries |
-| `nest` | Nests library parts on fixed sheets with a repeatable budget (`time_budget_s` ≤ 300, optional `time_limit_s` ≤ 600, `seed`); writes `job.json`, `layout.json`, `report.json` and per-sheet SVG/DXF or preserving LBRN2 files; sends progress notifications |
+| `nest` | Nests library parts on fixed sheets with a repeatable budget (`time_budget_s` ≤ 300, optional `time_limit_s` ≤ 600, `seed`); writes `job.json`, `layout.json`, `report.json`, `run.json`, `preview.png` and per-sheet SVG/DXF or preserving LBRN2 files; replies with a `summary` sentence and each sheet's part counts; sends progress notifications |
 | `validate_layout` | Checks a layout file against a request with the independent validator; each violation has a `code`, a `message` and, for one about particular parts, `placements` (indexes into the layout's placements) |
 | `export_layout` | Writes per-sheet SVG/DXF or preserving LBRN2 files from a valid layout; arcs and splines stay curves |
 | `export_offcut` | Extracts reusable rectangular (guillotine) or exact (true-shape) leftover remnants from a valid layout and writes `SHEET`-layer SVG/DXF files ready to re-import as stock outlines in future jobs |
 | `quote_layout` | Computes exact curve cut lengths (deducting verified common-line savings), pierce counts, material utilization, trailing offcut area, estimated cut time and optional shop cost breakdown |
 | `estimate_sheets` | Net part area over usable sheet area: a necessary lower bound, never a layout; flags parts that fit no sheet |
+
+## An ordinary job
+
+Four short calls, on `main` since v0.4.0:
+
+```text
+import_parts    {"paths": ["parts.svg"]}
+nest            {"library_path": "nestbolt/parts-library-1.json",
+                 "request": {"parts": [{"id": "parts-1", "quantity": 4, "rotations": [0, 180]}],
+                             "sheets": [{"width_mm": 600, "height_mm": 400, "margins_mm": 5}],
+                             "spacing_mm": 2}}
+quote_layout    {"layout_path": "nestbolt/runs/<run>/layout.json", "pricing": {"cut_speed_mm_per_min": 1200}}
+export_offcut   {"layout_path": "nestbolt/runs/<run>/layout.json", "out_dir": "offcuts/job-1"}
+```
+
+- **`layout_path` is enough after `nest`.** Each run folder keeps its library path and request in
+  `run.json`, so `validate_layout`, `export_layout`, `export_offcut` and `quote_layout` need neither.
+  Give `library_path` and `request` for a layout from elsewhere.
+- **Shorthand.** `margins_mm` takes one number for all four sides, or only the sides that are not
+  zero. `rotations` takes a list of degrees, `"free"` or `"none"`. The long forms still work. Other
+  unknown or misspelt fields are refused.
+- **A picture.** `"show_layout": true` also returns the layout as a PNG, up to six sheets side by
+  side. The same picture is always saved as `preview.png`.
+- **Refusals** are tool results with `isError`, not protocol errors, so that clients show them to the
+  model. They name the part ids, files or sizes that would work.
+- **Size.** The whole tool list is about 15 KB; in v0.4.0 it was 64 KB, sent with every request.
+
+v0.4.0 and earlier need `library_path` and `request` in every call and the long forms.
+
+## The request
 
 A `nest` request names library parts and the sheets, in millimetres:
 
@@ -95,7 +125,8 @@ its own directory; the `nest` reply lists them relative to the workspace.
 
 ## Connecting
 
-Build the server, then register the absolute path of the executable:
+The [install script](../README.md#quick-start) puts a release's `nestbolt-mcp` in `~/.local/bin` and prints the
+`claude mcp add` line for it. Or build the server, then register the absolute path of the executable:
 
 ```sh
 cargo build --release -p nestbolt-mcp --locked

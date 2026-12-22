@@ -1,0 +1,110 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { fitsNoSheet, suggestedGap } from '../src/fit.js';
+import type { LibraryPart, RequestPart, RequestSheet, Rotations } from '../src/types.js';
+
+// What someone meets with their own drawing: the first minutes, and what goes wrong in them.
+const drawing = (body: string, w = 200, h = 100) => Buffer.from(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}">${body}</svg>`);
+const give = (page: Page, name: string, buffer: Buffer) =>
+  page.locator('.drop input[type=file]').setInputFiles({ name, mimeType: 'image/svg+xml', buffer });
+
+test('imported parts are in view with their sizes, and layer choices stay out of the way', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await give(page, 'plate.svg', drawing('<rect x="10" y="10" width="120" height="50"/>'));
+  const row = page.locator('table.parts tbody tr');
+  await expect(row).toContainText('120 × 50 mm');
+  await expect(row).toBeInViewport();
+  await expect(page.locator('.ready')).toContainText('1 part ready');
+  await expect(page.locator('.import-channels')).not.toHaveAttribute('open');
+});
+
+test('a part larger than every sheet is marked, and the refusal is in view beside Nest', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await give(page, 'big.svg', drawing('<rect width="900" height="500"/>', 1000, 600));
+  await expect(page.locator('table.parts tbody tr')).toContainText('Larger than every sheet');
+  await page.getByRole('button', { name: 'Nest', exact: true }).click();
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText('big-1 is 900.0 × 500.0 mm; the largest sheet has 590.0 × 390.0 mm inside its margins', { timeout: 60_000 });
+  await expect(alert).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Nest', exact: true })).toBeInViewport();
+});
+
+test('an open outline is repaired from the error itself', async ({ page }) => {
+  await page.goto('/');
+  await give(page, 'open.svg', drawing('<path fill="none" stroke="#000" d="M10 10 L80 10 L80 60 L10 60 L10 10.6"/>'));
+  await expect(page.getByRole('alert')).toBeInViewport();
+  await page.getByRole('button', { name: 'Close gaps up to 0.6 mm and import again' }).click();
+  await expect(page.locator('table.parts tbody tr')).toContainText('70 × 50 mm');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByLabel('Close larger gaps')).toBeChecked();
+});
+
+test('stopping a search keeps the layout on screen, checked and ready to download', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Try an example: two finger-jointed boxes' }).click();
+  await page.getByRole('button', { name: 'Stop and use this layout' }).click({ timeout: 60_000 });
+  await expect(page.locator('.summary')).toContainText('12/12', { timeout: 10_000 });
+  await expect(page.locator('.summary')).toContainText('valid');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Download all sheets (ZIP)' })).toBeEnabled();
+});
+
+test('a search that fails after showing a layout keeps that layout', async ({ page }) => {
+  // The real engine, with its finished search turned into the failure a short budget can end in.
+  await page.addInitScript(() => {
+    const Engine = window.Worker;
+    window.Worker = class extends Engine {
+      set onmessage(handler: ((event: MessageEvent) => void) | null) {
+        super.onmessage = (event: MessageEvent) => {
+          const { id, type, value } = event.data;
+          const nested = type === 'done' && typeof value === 'string' && value.includes('"seconds"');
+          handler?.(nested ? new MessageEvent('message', { data: { id, type: 'error', message: 'no complete layout within 10 s' } }) : event);
+        };
+      }
+    };
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Try an example: two finger-jointed boxes' }).click();
+  await expect(page.locator('.summary')).toContainText('12/12', { timeout: 60_000 });
+  await expect(page.locator('.summary')).toContainText('valid');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('a drawing dropped anywhere on the page is imported', async ({ page }) => {
+  await page.goto('/');
+  const data = await page.evaluateHandle((text) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([text], 'dropped.svg', { type: 'image/svg+xml' }));
+    return transfer;
+  }, drawing('<rect width="40" height="30"/>').toString());
+  const results = page.locator('.results');
+  await results.dispatchEvent('dragover', { dataTransfer: data });
+  await expect(page.locator('.drop')).toHaveClass(/dropping/);
+  await results.dispatchEvent('drop', { dataTransfer: data });
+  await expect(page.locator('table.parts tbody tr')).toContainText('40 × 30 mm');
+  await expect(page.locator('.drop')).not.toHaveClass(/dropping/);
+  // During a search it changes nothing and says why.
+  await page.getByRole('spinbutton', { name: 'Quantity of dropped-1' }).fill('30');
+  await page.getByRole('button', { name: 'Nest', exact: true }).click();
+  await results.dispatchEvent('drop', { dataTransfer: data });
+  await expect(page.getByRole('alert')).toContainText('Wait for this to finish, or stop it');
+  await page.getByRole('button', { name: 'Stop and use this layout' }).click({ timeout: 60_000 });
+  await expect(page.locator('.summary')).toContainText('30/30');
+});
+
+test('only certain misfits are called larger than every sheet', () => {
+  const part = { bounds_mm: [0, 0, 500, 100] } as unknown as LibraryPart;
+  const sheet = (w: number, h: number, m = 0) => ({ width_mm: w, height_mm: h, margins_mm: { left: m, right: m, bottom: m, top: m } }) as RequestSheet;
+  const wants = (rotations: Rotations) => ({ rotations }) as RequestPart;
+  const quarter = wants({ kind: 'list', degrees: [0, 90] });
+  expect(fitsNoSheet(part, quarter, [sheet(120, 500)])).toBe(false);
+  expect(fitsNoSheet(part, quarter, [sheet(120, 500, 5)])).toBe(true);
+  expect(fitsNoSheet(part, quarter, [sheet(120, 400), sheet(600, 200)])).toBe(false);
+  expect(fitsNoSheet(part, wants({ kind: 'list', degrees: [0, 180] }), [sheet(120, 500)])).toBe(true);
+  expect(fitsNoSheet(part, wants({ kind: 'free' }), [sheet(420, 420)])).toBe(false);
+  expect(suggestedGap('a; enable Close gaps up to 0.200000 mm; b; enable Close gaps up to 0.600400 mm')).toBe(0.601);
+  expect(suggestedGap('join these endpoints in the source drawing')).toBeNull();
+});

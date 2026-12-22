@@ -118,8 +118,10 @@ fn import_with_options(
 /// with that layout's JSON as a third argument at most once per
 /// `live_interval_s` seconds when it is positive (for a live preview; the
 /// search already pauses to check every improvement, so this costs one
-/// serialisation per shown layout).
+/// serialisation per shown layout). `first_look` shows a quick layout before
+/// parts are fitted into holes, at a small cost in search time.
 #[wasm_bindgen]
+#[allow(clippy::too_many_arguments)]
 pub fn nest(
     library_json: &str,
     request_json: &str,
@@ -128,6 +130,7 @@ pub fn nest(
     repeatable: bool,
     live_interval_s: f64,
     progress: &js_sys::Function,
+    first_look: Option<bool>,
 ) -> Result<String, JsValue> {
     let library: Library = parse(library_json, "library")?;
     let request: Request = parse(request_json, "request")?;
@@ -145,6 +148,7 @@ pub fn nest(
                 } else {
                     nestbolt_core::clock::Timing::Wall
                 },
+                first_look: first_look.unwrap_or(false),
                 ..Default::default()
             },
             |p, layout| {

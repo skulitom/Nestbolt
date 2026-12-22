@@ -4,7 +4,7 @@ Curve precision controls how closely nesting polygons follow the exact source
 curves. It does not permit larger gaps to close: the silent endpoint join limit
 is always **0.005 mm**.
 
-To repair larger gaps, opt in to **Close larger gaps** and enter a maximum from
+To repair larger gaps, press the button that the import error offers, or opt in to **Close larger gaps** and enter a maximum from
 0 to 1 mm. Import the drawing, or use **Apply import options** to re-read the most
 recent files with the new setting. Re-reading replaces those files' parts and
 messages; it does not leave parts from an earlier import behind. The option is

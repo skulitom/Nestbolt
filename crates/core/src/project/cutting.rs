@@ -128,11 +128,22 @@ impl PreparedRequest {
 
     pub fn optimize(
         &self,
+        options: crate::sheets::Options,
+        progress: impl FnMut(&crate::sheets::Progress, &dyn Fn() -> Option<Layout>),
+    ) -> Result<(crate::sheets::SheetResult, CuttingReport)> {
+        self.run(options, progress)
+            .map_err(|error| explain::failure(&self.job, error))
+    }
+
+    fn run(
+        &self,
         mut options: crate::sheets::Options,
         mut progress: impl FnMut(&crate::sheets::Progress, &dyn Fn() -> Option<Layout>),
     ) -> Result<(crate::sheets::SheetResult, CuttingReport)> {
         options.quick_start |= self.quick_start;
         if let Some(keep) = &self.keep {
+            // Its several short searches start from the layout already on screen.
+            options.first_look = false;
             return keep::optimize(self, keep, options, &mut progress);
         }
         let mut preview;

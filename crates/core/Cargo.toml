@@ -13,7 +13,7 @@ publish.workspace = true
 
 [features]
 default = ["search"]
-search = ["dep:jagua-rs", "dep:rand", "dep:rand_distr", "dep:slotmap", "dep:sparrow"]
+search = ["dep:jagua-rs", "dep:rand", "dep:rand_distr", "dep:rayon", "dep:slotmap", "dep:sparrow"]
 
 [dependencies]
 anyhow.workspace = true
@@ -28,6 +28,7 @@ serde.workspace = true
 serde_json.workspace = true
 rand = { workspace = true, optional = true }
 rand_distr = { workspace = true, optional = true }
+rayon = { workspace = true, optional = true }
 slotmap = { workspace = true, optional = true }
 sparrow = { workspace = true, optional = true }
 

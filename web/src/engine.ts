@@ -120,7 +120,9 @@ export class Portfolio {
     const req = JSON.stringify(request);
     const runs = this.workers.map((w, i) =>
       w.call('nest', { library: lib, request: req, seconds: options.seconds, seed: options.seed + i, repeatable: options.repeatable,
-        live: options.live ?? 0 }, (t, m, layout) => onProgress(i, t, m, layout)).then((v) => JSON.parse(v) as NestResult));
+        live: options.live ?? 0,
+        // One worker spends a moment on a layout to look at; the others search from the start.
+        firstLook: i === 0 && !!options.live }, (t, m, layout) => onProgress(i, t, m, layout)).then((v) => JSON.parse(v) as NestResult));
     const settled = await Promise.allSettled(runs);
     this.stop();
     const ok = settled.flatMap((s) => (s.status === 'fulfilled' && s.value.validation.valid ? [s.value] : []));

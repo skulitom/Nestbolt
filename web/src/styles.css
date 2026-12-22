@@ -47,6 +47,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; padding: 8px 22px; }
 button.icon { padding: 0 6px; border: none; background: none; font-size: 18px; line-height: 1; }
 .drop { display: block; border: 2px dashed var(--line); border-radius: 6px; padding: 14px; text-align: center; cursor: pointer; color: var(--muted); }
+.drop.dropping { border-color: var(--accent); color: var(--text); }
 .drop input { display: block; margin: 0 auto 6px; }
 .examples { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; margin-top: 8px; }
 .examples p { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 13px; }
@@ -59,6 +60,12 @@ button.icon { padding: 0 6px; border: none; background: none; font-size: 18px; l
 .parts { width: 100%; border-collapse: collapse; margin-top: 8px; display: block; overflow-x: auto; }
 .parts th, .parts td { padding: 3px 4px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; font-size: 13px; }
 .parts small { display: block; color: var(--muted); }
+.parts small.too-large, .ready small.too-large { color: var(--danger); }
+.ready p { margin: 0 0 12px; }
+.ready ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 16px 12px; }
+.ready small { color: var(--muted); }
+.ready li { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.ready .thumb { width: 100%; height: 96px; }
 .thumb { width: 36px; height: 36px; display: block; }
 .section-head { display: flex; gap: 8px 12px; align-items: center; justify-content: space-between; margin: 0 0 8px; }
 .section-head h2 { margin: 0; }
@@ -78,6 +85,7 @@ button.icon { padding: 0 6px; border: none; background: none; font-size: 18px; l
 .check { display: flex; gap: 6px; align-items: center; }
 .fill-count-action { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; margin: 8px 0 0; font-size: 13px; }
 .fill-count-result { margin: 0 0 8px; font-weight: 500; }
+.run-bar { display: flex; flex-direction: column; gap: 8px; }
 .run { display: flex; gap: 10px; align-items: center; }
 .run progress { flex: 1; }
 .error { color: var(--danger); margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -146,7 +154,8 @@ figcaption button { padding: 1px 8px; }
   .app { height: 100dvh; display: flex; flex-direction: column; padding-bottom: 8px; }
   main { flex: 1 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
   aside { min-height: 0; overflow-y: auto; padding-right: 4px; }
-  aside .run { position: sticky; bottom: 0; margin-top: auto; padding: 8px 0; background: var(--bg); }
+  aside .run-bar { position: sticky; bottom: 0; margin-top: auto; padding: 8px 0; background: var(--bg); }
+  .error-box { max-height: 40dvh; overflow-y: auto; }
   /* The sheet area takes the rest of the result panel; previews fit inside it. */
   .results { min-height: 0; overflow: hidden auto; }
   .results > .lead-report, .results > .common-line-report {

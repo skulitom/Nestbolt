@@ -196,9 +196,21 @@ Nestbolt runs unmodified Sparrow for the rest of the budget.
 Use the [browser app](https://skulitom.github.io/Nestbolt/) without installing
 anything, or download native tools for **Windows x64, Linux x64 or macOS Apple
 silicon** from the [latest release](https://github.com/skulitom/Nestbolt/releases/latest)
-(v0.4.0). Each
-archive contains `nestbolt`, `nestbolt-mcp` and licences; download checksums are
-provided alongside it. The separate Windows MCPB bundle installs the server in
+(v0.4.0), or let a script pick the archive, check it against the release's
+checksums and put `nestbolt` and `nestbolt-mcp` in `~/.local/bin`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/skulitom/Nestbolt/main/scripts/install.sh | sh
+```
+
+```powershell
+irm https://raw.githubusercontent.com/skulitom/Nestbolt/main/scripts/install.ps1 | iex
+```
+
+It changes nothing else; if the folder isn't on your PATH it says how to add it.
+**On Linux, v0.4.0's programs start only with glibc 2.43 or newer**, so not on Ubuntu 24.04 or
+Debian 12: build from source there until the next release, which needs only 2.28. Each
+archive also contains the licences. The separate Windows MCPB bundle installs the server in
 Claude Desktop; see
 [agent setup](docs/AGENT_INTERFACE.md).
 
@@ -209,8 +221,23 @@ selects Rust 1.98.1):
 cargo build --release -p nestbolt-cli -p nestbolt-mcp
 ```
 
-Import parts, nest them for 30 seconds, and get per-sheet SVG/DXF files
-(`examples/box-99x63x45.svg` is the browser app's example box):
+Nest a drawing on 600 × 400 mm sheets for 30 seconds, then price the result
+(on `main` after v0.4.0; `examples/box-99x63x45.svg` is the browser app's example box):
+
+```sh
+target/release/nestbolt nest examples/parts.svg --sheet 600x400 --quantity 4 --seconds 30
+target/release/nestbolt quote parts-nested --cut-speed 1200 --format markdown
+```
+
+`parts-nested/` holds one SVG and one DXF per sheet, and everything `quote`, `offcut`
+and `export` need. The defaults are a 5 mm margin and 1 mm between
+parts. Set them with `--margin` and `--spacing`; `--sheet 24x12in` takes inches,
+`--quantity frame=4 --quantity parts-2=12` nests just those parts, by id or by name in the drawing,
+`--rotations 0,180` keeps a grain direction and `--fill` fits as many copies of one part as it can
+(`--fill=frame` when the drawing has several).
+`nestbolt nest --help` lists the rest.
+
+For everything else, write a request file. In v0.4.0 and earlier this is the only way:
 
 ```sh
 target/release/nestbolt import examples/parts.svg --output library.json
@@ -235,8 +262,8 @@ A request names library parts with quantities and the sheets in millimetres:
 }
 ```
 
-`run/` then holds `layout.json`, `report.json` and `sheet-0.svg`/`sheet-0.dxf` and
-so on. Existing files are never overwritten. `nestbolt export` re-exports a
+`run/` then holds `layout.json`, `report.json`, `sheet-0.svg`/`sheet-0.dxf` and so on, and
+(on `main` after v0.4.0) `library.json`. Existing files are never overwritten. `nestbolt export` re-exports a
 layout; `nestbolt validate` checks a polygon job and layout; `nestbolt offcut`
 extracts reusable rectangular or exact remnant SVG/DXF files on the `SHEET`
 layer; `nestbolt quote` computes exact curve cut length, pierce count, run time

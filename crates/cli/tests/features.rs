@@ -1994,3 +1994,287 @@ fn keep_adds_parts_to_a_layout_and_nests_again_around_chosen_parts() {
         String::from_utf8_lossy(&refused.stderr)
     );
 }
+
+/// A drawing, a sheet size and nothing else; then the run folder alone.
+#[test]
+fn drawings_nest_in_one_step_and_the_run_folder_is_enough() {
+    let dir = temp("one-step");
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_nestbolt"))
+            .args(args)
+            .current_dir(&dir)
+            .env("RAYON_NUM_THREADS", "1")
+            .output()
+            .unwrap();
+        (
+            out.status.success(),
+            String::from_utf8(out.stdout).unwrap(),
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    };
+    let done = |args: &[&str]| {
+        let (ok, stdout, stderr) = run(args);
+        assert!(ok, "{args:?}: {stderr}");
+        (stdout, stderr)
+    };
+    let refused = |args: &[&str], reason: &str| {
+        let (ok, _, stderr) = run(args);
+        assert!(!ok && stderr.contains(reason), "{args:?}: {stderr}");
+        assert!(
+            !stderr.contains("warm"),
+            "refused only after a search: {stderr}"
+        );
+    };
+    let read = |path: &str| -> Value {
+        serde_json::from_slice(&fs::read(dir.join(path)).unwrap()).unwrap()
+    };
+    fs::copy(example("parts.svg"), dir.join("parts.svg")).unwrap();
+    let nest = ["nest", "parts.svg", "--sheet", "600x400"];
+
+    let (stdout, stderr) = done(
+        &[
+            &nest[..],
+            &[
+                "--seconds",
+                "2",
+                "--quantity",
+                "2",
+                "--quantity",
+                "parts-2=5",
+            ],
+        ]
+        .concat(),
+    );
+    let report: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(report["validation"]["metrics"]["placed_parts"], 11);
+    let last: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
+    assert_eq!(last["out_dir"], "parts-nested");
+    let summary = last["summary"].as_str().unwrap();
+    assert!(
+        summary.starts_with("All 11 parts are on 1 sheet of 600"),
+        "{summary}"
+    );
+    // The margin is the whole distance to the edge: nothing is added to it.
+    let request = read("parts-nested/request.json");
+    assert_eq!(request["sheets"][0]["margins_mm"]["left"], 5.0);
+    assert_eq!(request["spacing_mm"], 1.0);
+    assert_eq!(request["edge_spacing_mm"], 0.0);
+
+    // Naming parts leaves the others out, as in a request file.
+    let only = [
+        "--seconds",
+        "1",
+        "--quantity",
+        "parts-2=3",
+        "--out-dir",
+        "washers",
+    ];
+    done(&[&nest[..], &only].concat());
+    let request = read("washers/request.json");
+    assert_eq!(request["parts"].as_array().unwrap().len(), 1);
+    assert_eq!(request["parts"][0]["quantity"], 3);
+
+    let (quote, _) = done(&["quote", "parts-nested"]);
+    assert!(serde_json::from_str::<Value>(&quote).unwrap().is_object());
+    done(&["offcut", "parts-nested"]);
+    assert!(
+        dir.join("parts-nested/offcuts/offcut-report.json")
+            .is_file()
+    );
+    done(&["export", "parts-nested", "--out-dir", "again"]);
+    assert_eq!(
+        fs::read(dir.join("again/sheet-0.svg")).unwrap(),
+        fs::read(dir.join("parts-nested/sheet-0.svg")).unwrap()
+    );
+    refused(&["quote", "again"], "again has no library.json");
+
+    // Another run gets its own folder; a folder in use stops it before the search.
+    done(&[&nest[..], &["--seconds", "2"]].concat());
+    assert!(dir.join("parts-nested-2/layout.json").is_file());
+    let with = |more: &[&'static str]| [&nest[..], more].concat();
+    refused(
+        &with(&["--out-dir", "parts-nested"]),
+        "already holds a job.json",
+    );
+    refused(
+        &with(&["--quantity", "lid=2"]),
+        "the parts are parts-1 (frame), parts-2",
+    );
+    refused(&with(&["--fill"]), "--fill takes one part");
+    refused(
+        &["nest", "parts.svg", "--sheet", "600"],
+        "600x400, 24x12in or 600x400x3",
+    );
+    refused(
+        &["nest", "parts.svg", "--sheet", "50x30"],
+        "parts-3 is 50.0",
+    );
+    refused(
+        &["nest", "--library", "parts.svg", "--sheet", "600x400"],
+        "nestbolt nest parts.svg",
+    );
+    assert!(
+        !dir.join("parts-nested-3").exists(),
+        "a refused nest leaves no folder"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn fill_places_as_many_copies_as_fit() {
+    let dir = temp("fill");
+    let drawing = dir.join("square.svg");
+    fs::write(
+        &drawing,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="20mm" viewBox="0 0 20 20"><rect width="20" height="20"/></svg>"#,
+    )
+    .unwrap();
+    let out = nestbolt(&[
+        "nest".as_ref(),
+        drawing.as_os_str(),
+        "--sheet".as_ref(),
+        "115x73".as_ref(),
+        "--fill".as_ref(),
+        "--seconds".as_ref(),
+        "3".as_ref(),
+        "--out-dir".as_ref(),
+        dir.join("run").as_os_str(),
+    ]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    // 105 x 63 mm is left inside the margins: five by three squares, 1 mm apart.
+    assert_eq!(report["validation"]["metrics"]["placed_parts"], 15);
+    assert_eq!(report["validation"]["metrics"]["sheets_used"], 1);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn parts_go_by_their_names_in_the_drawing_and_a_failure_says_how_many_fit() {
+    let dir = temp("names");
+    let drawing = dir.join("kit.svg");
+    fs::write(
+        &drawing,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="20mm" viewBox="0 0 80 20"><rect id="square" width="20" height="20"/><rect id="bar" x="30" width="40" height="10"/></svg>"#,
+    )
+    .unwrap();
+    let run = |flags: &[&str]| {
+        let mut args = vec!["nest".as_ref(), drawing.as_os_str()];
+        args.extend(flags.iter().map(std::ffi::OsStr::new));
+        let folder = dir.join(flags[0].trim_matches('-').replace('=', "-"));
+        args.extend([
+            "--seconds".as_ref(),
+            "2".as_ref(),
+            "--out-dir".as_ref(),
+            folder.as_os_str(),
+        ]);
+        let out = nestbolt(&args);
+        let errors = String::from_utf8_lossy(&out.stderr).into_owned();
+        (out.status.success(), folder, errors)
+    };
+    let request = |folder: &std::path::Path| -> Value {
+        serde_json::from_slice(&fs::read(folder.join("request.json")).unwrap()).unwrap()
+    };
+
+    let (ok, folder, errors) = run(&["--quantity=bar=2", "--sheet", "115x73"]);
+    assert!(ok, "{errors}");
+    assert_eq!(request(&folder)["parts"][0]["id"], "kit-2");
+    // The bar's own area sets the count to try, not the first part's.
+    let (ok, folder, errors) = run(&["--fill=bar", "--sheet", "115x73"]);
+    assert!(ok, "{errors}");
+    assert_eq!(request(&folder)["parts"][0]["id"], "kit-2");
+    let (ok, _, errors) = run(&["--fill", "--sheet", "115x73"]);
+    assert!(
+        !ok && errors.contains("--fill=kit-1") && errors.contains("kit-2 (bar)"),
+        "{errors}"
+    );
+    let (ok, _, errors) = run(&["--quantity=lid=2", "--sheet", "115x73"]);
+    assert!(
+        !ok && errors.contains("no part is called \"lid\""),
+        "{errors}"
+    );
+
+    // 15 squares fit each sheet and the area alone allows 16.
+    let (ok, _, errors) = run(&["--quantity=square=32", "--sheet", "115x73x2"]);
+    assert!(
+        !ok && errors
+            .contains("holds 30 of 32 parts; at that rate all of them take about 3 sheets"),
+        "{errors}"
+    );
+
+    // One square fits each of these. Kept copies count as placed, and the time
+    // is the whole budget.
+    let (ok, folder, errors) = run(&["--quantity=square=2", "--sheet", "40x40x3"]);
+    assert!(ok, "{errors}");
+    let layout = folder.join("layout.json");
+    let keep = layout.to_str().unwrap();
+    let (ok, _, errors) = run(&["--quantity=square=5", "--sheet", "40x40x3", "--keep", keep]);
+    let expected = "in 2 s: allow more time, more sheets or fewer parts. The best layout found \
+                    holds 3 of 5 parts; at that rate all of them take about 5 sheets";
+    assert!(!ok && errors.contains(expected), "{errors}");
+
+    // Nothing to show for a fill is a failure that leaves no folder.
+    let (ok, folder, errors) = run(&["--fill=square", "--sheet", "25x25"]);
+    assert!(
+        !ok && errors.contains("not one copy of kit-1 fits") && errors.contains("20.0 × 20.0 mm"),
+        "{errors}"
+    );
+    assert!(!folder.exists());
+    // A sheet file already in the folder is found before the search.
+    let folder = dir.join("rotations--90,90");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("sheet-0.svg"), "").unwrap();
+    let (ok, _, errors) = run(&["--rotations=-90,90", "--sheet", "115x73"]);
+    assert!(
+        !ok && errors.contains("already holds sheet-0.svg") && !errors.contains("warm"),
+        "{errors}"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_run_folder_repeats_the_layout_nested_from_the_drawing() {
+    let dir = temp("rerun");
+    let drawing = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../web/public/examples/mechanical.svg");
+    let (first, second) = (dir.join("first"), dir.join("second"));
+    let run = |args: &[&std::ffi::OsStr], out: &std::path::Path| {
+        let mut all = vec!["nest".as_ref()];
+        all.extend(args);
+        let budget = [
+            "--repeatable",
+            "--seconds",
+            "2",
+            "--time-limit",
+            "60",
+            "--out-dir",
+        ];
+        all.extend(budget.map(std::ffi::OsStr::new));
+        all.push(out.as_os_str());
+        let result = nestbolt(&all);
+        let errors = String::from_utf8_lossy(&result.stderr);
+        assert!(result.status.success(), "{errors}");
+    };
+    run(
+        &[drawing.as_os_str(), "--sheet".as_ref(), "600x400".as_ref()],
+        &first,
+    );
+    let (library, request) = (first.join("library.json"), first.join("request.json"));
+    run(
+        &[
+            "--library".as_ref(),
+            library.as_os_str(),
+            "--request".as_ref(),
+            request.as_os_str(),
+        ],
+        &second,
+    );
+    for file in ["job.json", "layout.json"] {
+        let read = |run: &std::path::Path| fs::read(run.join(file)).unwrap();
+        assert!(read(&first) == read(&second), "{file} differs");
+    }
+    fs::remove_dir_all(dir).unwrap();
+}

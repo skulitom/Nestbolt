@@ -9,6 +9,7 @@ test('a custom stock layer is offered separately from the cut selection', async 
   await page.locator('.drop input[type=file]').setInputFiles({ name: 'custom.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(source) });
   await expect(page.locator('table.parts tbody tr')).toHaveCount(2);
   await expect(page.getByLabel('Imported sheet outline for sheet size 1')).toHaveCount(0);
+  await page.getByText('Layers and colours — custom.svg').click();
   await page.getByLabel('Sheet layer MATERIAL in custom.svg', { exact: true }).check();
   await page.getByRole('button', { name: 'Apply import options' }).click();
   await page.getByLabel('Imported sheet outline for sheet size 1').selectOption('custom-sheet-1');
@@ -64,6 +65,8 @@ test('layer and colour choices retain counts and replace the selected parts', as
   await expect(page.getByLabel('Layer CUT in layers.svg', { exact: true })).toBeChecked();
   await expect(page.getByLabel('Layer SCORE in layers.svg', { exact: true })).not.toBeChecked();
   await expect(page.locator('.import-channels')).toContainText('2 entities');
+  // Closed while the import needs no choice, and it stays as the user leaves it.
+  await page.getByText('Layers and colours — layers.svg (2 layers, 2 colours)').click();
   await page.getByLabel('Layer CUT in layers.svg', { exact: true }).uncheck();
   await page.getByLabel('Layer SCORE in layers.svg', { exact: true }).check();
   await page.getByRole('button', { name: 'Apply import options' }).click();

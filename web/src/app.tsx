@@ -7,6 +7,7 @@ import { PALETTE, PartThumb, SheetPreview, sheetUsage } from './preview';
 import type { SheetEdit } from './preview';
 import { betterResult } from './scoring';
 import { fillCountBlocker, fillCountLine, fillQuantity, searchNote } from './fill-count';
+import { fitsNoSheet, partSize, suggestedGap } from './fit';
 import { LengthInput } from './length-input';
 import { NumberInput } from './number-input';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
@@ -73,6 +74,7 @@ function download(name: string, data: string | Uint8Array | Blob, type: string) 
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const num = (e: Event) => Number((e.target as HTMLInputElement).value);
 const cores = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2) - 1));
 const host = webToolHost(navigator.userAgent);
@@ -118,6 +120,7 @@ export function App() {
     showBusy(activity);
   }
   const [error, setError] = useState<string | null>(null);
+  const [dropping, setDropping] = useState(false);
   const [lightburnOutline, setLightburnOutline] = useState(true);
   const [closeGaps, setCloseGaps] = useState(false);
   const [gapLimit, setGapLimit] = useState(0.05);
@@ -134,6 +137,10 @@ export function App() {
   const [quote, setQuote] = useState<QuoteResult | null>(null);
   const [live, setLive] = useState<{ layout: Layout; material: number } | null>(null);
   const portfolio = useRef<Portfolio | null>(null);
+  /** Stop was pressed with a layout on screen: keep that layout. */
+  const keepShown = useRef(false);
+  const errorBox = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (error) errorBox.current?.scrollIntoView({ block: 'nearest' }); }, [error]);
   const zipInput = useRef<HTMLInputElement>(null);
   // Editing a nested layout. Locked parts stay where they are through the next
   // Nest; `kept` holds them while a changed request has no result yet.
@@ -199,6 +206,7 @@ export function App() {
   }
 
   const colors = useMemo(() => new Map((library?.parts ?? []).map((p, i) => [p.id, PALETTE[i % PALETTE.length]])), [library]);
+  const sizeText = (p: LibraryPart) => partSize(p).map((v) => Number(lengthText(v, unit, 1))).join(' × ') + ` ${unit}`;
   const part = (id: string) => library?.parts.find((p) => p.id === id);
   /** The drawing's own element name ("front", "bracket") when it has one. */
   const label = (id: string) => {
@@ -257,7 +265,7 @@ export function App() {
       await importDrawings(files, {});
     } catch (e) {
       discardFailedImport([...list]);
-      setError(`${String(e)}. No parts from this import were kept.`); setBusy(null);
+      setError(`${messageOf(e)}. No parts from this import were kept.`); setBusy(null);
     }
   }
 
@@ -282,7 +290,35 @@ export function App() {
     return () => document.removeEventListener('paste', paste);
   }, []);
 
-  async function importDrawings(files: { name: string; text: string }[], choices = importChoices) {
+  // Anywhere on the page: a drawing dropped beside the box would otherwise replace the app in the tab.
+  useEffect(() => {
+    const holdsFiles = (event: DragEvent) => !!event.dataTransfer?.types.includes('Files')
+      && !(event.target instanceof Element && event.target.closest('input[type=file]'));
+    const over = (event: DragEvent) => { if (holdsFiles(event)) { event.preventDefault(); setDropping(true); } };
+    const leave = (event: DragEvent) => { if (!event.relatedTarget) setDropping(false); };
+    const drop = (event: DragEvent) => {
+      setDropping(false);
+      if (!holdsFiles(event)) return;
+      event.preventDefault();
+      if (busyNow.current || nestingNow.current > 0) { setError('Wait for this to finish, or stop it, before dropping another drawing.'); return; }
+      const files = event.dataTransfer!.files;
+      if (lightburnOpen.current && ![...files].some((f) => /\.lbrn2?$/i.test(f.name))) {
+        setError('Choose New before importing SVG/DXF parts into a separate project.');
+        return;
+      }
+      void pasteImport.current(files);
+    };
+    document.addEventListener('dragover', over);
+    document.addEventListener('dragleave', leave);
+    document.addEventListener('drop', drop);
+    return () => {
+      document.removeEventListener('dragover', over);
+      document.removeEventListener('dragleave', leave);
+      document.removeEventListener('drop', drop);
+    };
+  }, []);
+
+  async function importDrawings(files: { name: string; text: string }[], choices = importChoices, gaps = closeGaps ? gapLimit : undefined) {
     setError(null);
     setAside();
     setBusy('Importing…');
@@ -299,7 +335,7 @@ export function App() {
       if (library?.lightburn) throw new Error('Choose New before importing SVG/DXF parts into a separate project.');
       // Part ids are `<file stem>-<n>`: importing a file again replaces its parts.
       const imported: Library[] = [];
-      for (const file of files) imported.push(await importFiles([file], 0, closeGaps ? gapLimit : undefined, choices[file.name]));
+      for (const file of files) imported.push(await importFiles([file], 0, gaps, choices[file.name]));
       const merged: Library = { version: 1, tolerance: imported[0].tolerance,
         sheet_outlines: imported.flatMap((r) => r.sheet_outlines ?? []),
         parts: imported.flatMap((r) => r.parts), warnings: imported.flatMap((r) => r.warnings), imports: imported.flatMap((r) => r.imports ?? []) };
@@ -320,7 +356,7 @@ export function App() {
       });
     } catch (e) {
       discardFailedImport(files);
-      setError(`${String(e)}. No parts from this import were kept. Correct the drawing or options and apply again.`);
+      setError(`${messageOf(e)}. No parts from this import were kept. Correct the drawing or options and apply again.`);
     } finally {
       setBusy(null);
     }
@@ -343,7 +379,7 @@ export function App() {
       useSheetOutline(i, result.outlines[0]);
       setSheetMessages([`Sheet size ${i + 1}: ${result.outlines[0].source}, moved to the sheet origin.`, ...result.warnings]);
     } catch (e) {
-      setError(`${String(e)}. Sheet size ${i + 1} was not changed.`);
+      setError(`${messageOf(e)}. Sheet size ${i + 1} was not changed.`);
     } finally { setBusy(null); }
   }
 
@@ -370,11 +406,20 @@ export function App() {
     setRunSeconds(budget);
     setLive(null);
     portfolio.current = new Portfolio();
+    keepShown.current = false;
     try {
-      const r = await portfolio.current.run(lib, asked, { seconds: budget, seed, workers: workersFor(lib, req, workers), repeatable, live: 0.5 },
+      const r: NestResult = await portfolio.current.run(lib, asked, { seconds: budget, seed, workers: workersFor(lib, req, workers), repeatable, live: 0.5 },
         (_w, _t, material, layout) => {
           if (best === null || material < best) best = material;
           if (layout && (!shown || material <= shown.material)) shown = { layout, material };
+        }).catch(async (e) => {
+          // Stopped for the layout on screen, or the search failed after showing one: keep it.
+          if (!shown || (String(e).includes('cancelled') && !keepShown.current)) throw e;
+          // Drawn before the search's own final check, so the validator reads it first, as for an edited layout.
+          const report = await validate(lib, asked, shown.layout);
+          if (!report.valid) throw e;
+          return { layout: shown.layout, validation: report, seed, seconds: (performance.now() - started) / 1000, repeatable: false,
+            parts_in_holes: 0, common_line: report.common_line ?? null, lead_in: report.lead_in ?? null };
         });
       // Locked placements stay the objects the app holds: reading numbers back
       // from the engine can change a coordinate in its last binary digit.
@@ -390,7 +435,7 @@ export function App() {
       setLocked(new Set((asked.keep?.placements ?? []).map(placementKey)));
     } catch (e) {
       if (String(e).includes('cancelled')) setError('Cancelled.');
-      else setError(String(e));
+      else setError(messageOf(e));
       // A layout with locks is not lost to a failed search.
       if (asked.keep && before) { setResult(before); setKept(null); }
     } finally {
@@ -403,7 +448,7 @@ export function App() {
     }
   }
 
-  function cancel() { portfolio.current?.stop(); }
+  function stop() { keepShown.current = !!live; portfolio.current?.stop(); }
 
   /** A bundled example drawing (web/public/examples, see its LICENSES.txt), nested at once. */
   async function tryExample(example: Example) {
@@ -432,7 +477,7 @@ export function App() {
       setSeconds(example.seconds);
       await run(lib, req, example.seconds, true);
     } catch (e) {
-      setError(String(e));
+      setError(messageOf(e));
       setBusy(null);
     }
   }
@@ -471,7 +516,7 @@ export function App() {
       if (awaited.current !== layout) return;
       awaited.current = null;
       setChecking(false);
-      setError(String(e));
+      setError(messageOf(e));
     });
   }
 
@@ -567,11 +612,11 @@ export function App() {
       if (!json) throw new Error('this ZIP has no project.json');
       open(JSON.parse(new TextDecoder().decode(json)));
     } catch (e) {
-      setError(String(e));
+      setError(messageOf(e));
     }
   }
 
-  const guarded = (work: () => Promise<void>) => () => { work().catch((e) => setError(String(e))); };
+  const guarded = (work: () => Promise<void>) => () => { work().catch((e) => setError(messageOf(e))); };
 
   const metrics = result?.validation.metrics;
   // Not while an edited layout is being checked: the line speaks for a checked layout only.
@@ -600,6 +645,9 @@ export function App() {
     && lead.length_mm >= 0.5 && lead.length_mm <= 50
     && [lead.outer_angle_degrees, lead.hole_angle_degrees].every(a => Number.isFinite(a) && a >= 0 && a <= 90 && Math.abs(a * 100 - Math.round(a * 100)) <= 1e-9)
     && (!common || (!toolPaths && kerf === lead.kerf_mm)));
+  /** Open the layer choices only when a file needs one: no units in it, or nothing taken from it. */
+  const needsChoices = (file: string, report: NonNullable<Library['imports']>[number]['report']) =>
+    (!!report.units && !report.units.declared) || !library?.parts.some((p) => p.source.startsWith(`${file}#`));
   const canRun = !!library && request.parts.length > 0 && request.sheets.length > 0 && !busy && commonValid && leadValid;
   const actualWorkers = library ? workersFor(library, request, workers) : workers;
   const totalCopies = request.parts.reduce((sum, p) => sum + p.quantity, 0);
@@ -635,12 +683,63 @@ export function App() {
             <h2 id="parts-title">Parts</h2>
             {host && !library?.lightburn ? <p class="hint">In {host.product}, use <strong>Send Design to Web Tool</strong> to put your selection in Parts.
               After nesting, use the sheet’s <strong>SVG</strong> button to return it to your open project (enable <strong>Keep the file's coordinates</strong> to keep the sheet positions).</p> : null}
-            <label class="drop"
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => { e.preventDefault(); onFiles(e.dataTransfer?.files ?? null); }}>
+            <label class={`drop${dropping ? ' dropping' : ''}`}>
               <input type="file" accept=".svg,.dxf,.lbrn,.lbrn2" multiple onChange={(e) => onFiles((e.target as HTMLInputElement).files)} />
-              <span>Import SVG, DXF or LightBurn (or drop files here)</span>
+              <span>Import SVG, DXF or LightBurn, or drop files anywhere</span>
             </label>
+            {!library && examples.length ? (
+              <div class="examples">
+                <p>Or try an example:</p>
+                {examples.map((e) => (
+                  <button key={e.id} class="example" onClick={() => tryExample(e)} disabled={!!busy} title={e.summary}
+                    aria-label={`Try an example: ${e.title}`}>
+                    <strong>{e.title[0].toUpperCase() + e.title.slice(1)}</strong><small>{e.summary}</small>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            {library?.lightburn ? <details open class="import-channels">
+              <summary>LightBurn layers — preserved</summary>
+              <p class="hint">Groups stay together. Preview shows the space each unit occupies; exported projects retain editable artwork and settings.</p>
+              <table class="lightburn-layers"><thead><tr><th>Layer</th><th>Mode</th><th>Output</th><th>Kerf ({unit})</th></tr></thead>
+                <tbody>{library.lightburn.layers.map(l => <tr key={`${l.image}-${l.index}`}>
+                  <td>{l.image ? 'Image' : 'Layer'} {l.index}{l.name ? `: ${l.name}` : ''}</td><td>{l.mode || (l.image ? 'Image' : '—')}</td><td>{l.output ? 'On' : 'Off'}</td><td>{lengthText(l.kerf_mm, unit)}</td>
+                </tr>)}</tbody></table>
+              <label><input type="checkbox" checked={lightburnOutline} onChange={e => setLightburnOutline((e.target as HTMLInputElement).checked)} />Include sheet outline on T1</label>
+            </details> : null}
+            {library?.warnings.length ? <ul class="warnings">{library.warnings.slice(0, 5).map((w) => <li>{w}</li>)}</ul> : null}
+            {library?.warnings.some((w) => inMm(w)) ? engineNote() : null}
+            {(library?.warnings.length ?? 0) > 5 ? <details><summary>Show all import messages ({library!.warnings.length})</summary>
+              <ul class="warnings">{library!.warnings.map((w) => <li>{w}</li>)}</ul></details> : null}
+            {request.parts.length ? <table class="parts">
+              <thead><tr><th></th><th>Part</th><th>Qty</th><th>Rotation</th><th title="Allow mirroring">Mirror</th>{request.mode === 'fill_priority' ? <th>Priority</th> : null}<th></th></tr></thead>
+              <tbody>
+                {request.parts.map((p, i) => {
+                  const lp = part(p.id);
+                  return (
+                    <tr key={p.id}>
+                      <td>{lp ? <PartThumb polygons={partGeometry(lp)} color={colors.get(p.id) ?? '#888'} /> : null}</td>
+                      <td title={lp?.source}>{label(p.id)}<small>{lp ? `${sizeText(lp)} · ${areaText(lp.area_mm2, unit)}` : ''}</small>
+                        {lp && fitsNoSheet(lp, p, request.sheets) ? <small class="too-large">Larger than every sheet</small> : null}</td>
+                      <td><NumberInput min={1} max={10000} value={p.quantity} aria-label={`Quantity of ${p.id}`}
+                        toValue={(t) => Math.max(1, Math.round(Number(t)))} onValue={(v) => updatePart(i, { quantity: v })} /></td>
+                      <td><select aria-label={`Rotations of ${p.id}`} value={rotationLabel(p.rotations)}
+                        onChange={(e) => updatePart(i, { rotations: ROTATIONS.find((o) => o.label === (e.target as HTMLSelectElement).value)!.value })}>
+                        {ROTATIONS.map((o) => <option key={o.label}>{o.label}</option>)}
+                      </select></td>
+                      <td><input type="checkbox" checked={p.allow_mirror} aria-label={`Allow mirroring ${p.id}`}
+                        onChange={(e) => updatePart(i, { allow_mirror: (e.target as HTMLInputElement).checked })} /></td>
+                      {request.mode === 'fill_priority' ? <td><NumberInput min={0} value={p.priority} aria-label={`Priority of ${p.id}`}
+                        toValue={(t) => Number(t)} onValue={(v) => updatePart(i, { priority: v })} /></td> : null}
+                      <td><button class="icon" aria-label={`Remove ${p.id}`} onClick={() => update({ parts: request.parts.filter((_, j) => j !== i) })}>×</button></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table> : null}
+            {busy === 'Importing…' && !request.parts.length
+              ? <div class="parts-loading" aria-hidden="true">{[0, 1, 2].map((k) => <div key={k} class="skeleton line" />)}</div>
+              : null}
             {!library?.lightburn ? <div class="import-options">
               <label><input type="checkbox" checked={closeGaps} disabled={!!busy}
                 onChange={(e) => setCloseGaps((e.target as HTMLInputElement).checked)} /> Close larger gaps</label>
@@ -648,8 +747,9 @@ export function App() {
                 mm={gapLimit} disabled={!!busy} onMm={setGapLimit} aria-describedby={unit === 'in' ? 'gap-limit-mm' : undefined} /></label> : null}
               {closeGaps && unit === 'in' ? <small class="hint" id="gap-limit-mm">= {withUnit(gapLimit, 'mm')}</small> : null}
               <p class="hint">Gaps up to {withUnit(0.005, unit)} join automatically. Larger repairs are listed with their positions.</p>
-              {importInventory.map(({ file, report }) => <details open key={file} class="import-channels">
-                <summary>Layers and colours — {file}</summary>
+              {importInventory.map(({ file, report }) => <details open={needsChoices(file, report)} key={file} class="import-channels">
+                <summary>Layers and colours — {file}{(report.layers?.length ?? 0) > 1 || (report.colors?.length ?? 0) > 1
+                  ? ` (${report.layers?.length ?? 0} layer${report.layers?.length === 1 ? '' : 's'}, ${report.colors?.length ?? 0} colour${report.colors?.length === 1 ? '' : 's'})` : ''}</summary>
                 {report.units && !report.units.declared ? <label>DXF units when missing — {file}
                   <select value={importChoices[file]?.dxfUnitMm ?? 1} disabled={!!busy}
                     onChange={(e) => setImportChoices((current) => ({ ...current, [file]: { ...current[file], dxfUnitMm: num(e) } }))}>
@@ -686,58 +786,6 @@ export function App() {
               </details>)}
               {lastFiles.length ? <button disabled={!!busy} onClick={() => importDrawings(lastFiles)}>Apply import options</button> : null}
             </div> : null}
-            {!library && examples.length ? (
-              <div class="examples">
-                <p>Or try an example:</p>
-                {examples.map((e) => (
-                  <button key={e.id} class="example" onClick={() => tryExample(e)} disabled={!!busy} title={e.summary}
-                    aria-label={`Try an example: ${e.title}`}>
-                    <strong>{e.title[0].toUpperCase() + e.title.slice(1)}</strong><small>{e.summary}</small>
-                  </button>
-                ))}
-              </div>
-            ) : null}
-            {library?.lightburn ? <details open class="import-channels">
-              <summary>LightBurn layers — preserved</summary>
-              <p class="hint">Groups stay together. Preview shows the space each unit occupies; exported projects retain editable artwork and settings.</p>
-              <table class="lightburn-layers"><thead><tr><th>Layer</th><th>Mode</th><th>Output</th><th>Kerf ({unit})</th></tr></thead>
-                <tbody>{library.lightburn.layers.map(l => <tr key={`${l.image}-${l.index}`}>
-                  <td>{l.image ? 'Image' : 'Layer'} {l.index}{l.name ? `: ${l.name}` : ''}</td><td>{l.mode || (l.image ? 'Image' : '—')}</td><td>{l.output ? 'On' : 'Off'}</td><td>{lengthText(l.kerf_mm, unit)}</td>
-                </tr>)}</tbody></table>
-              <label><input type="checkbox" checked={lightburnOutline} onChange={e => setLightburnOutline((e.target as HTMLInputElement).checked)} />Include sheet outline on T1</label>
-            </details> : null}
-            {library?.warnings.length ? <ul class="warnings">{library.warnings.slice(0, 5).map((w) => <li>{w}</li>)}</ul> : null}
-            {library?.warnings.some((w) => inMm(w)) ? engineNote() : null}
-            {(library?.warnings.length ?? 0) > 5 ? <details><summary>Show all import messages ({library!.warnings.length})</summary>
-              <ul class="warnings">{library!.warnings.map((w) => <li>{w}</li>)}</ul></details> : null}
-            <table class="parts">
-              <thead><tr><th></th><th>Part</th><th>Qty</th><th>Rotation</th><th title="Allow mirroring">Mirror</th>{request.mode === 'fill_priority' ? <th>Priority</th> : null}<th></th></tr></thead>
-              <tbody>
-                {request.parts.map((p, i) => {
-                  const lp = part(p.id);
-                  return (
-                    <tr key={p.id}>
-                      <td>{lp ? <PartThumb polygons={partGeometry(lp)} color={colors.get(p.id) ?? '#888'} /> : null}</td>
-                      <td title={lp?.source}>{label(p.id)}<small>{lp ? areaText(lp.area_mm2, unit) : ''}</small></td>
-                      <td><NumberInput min={1} max={10000} value={p.quantity} aria-label={`Quantity of ${p.id}`}
-                        toValue={(t) => Math.max(1, Math.round(Number(t)))} onValue={(v) => updatePart(i, { quantity: v })} /></td>
-                      <td><select aria-label={`Rotations of ${p.id}`} value={rotationLabel(p.rotations)}
-                        onChange={(e) => updatePart(i, { rotations: ROTATIONS.find((o) => o.label === (e.target as HTMLSelectElement).value)!.value })}>
-                        {ROTATIONS.map((o) => <option key={o.label}>{o.label}</option>)}
-                      </select></td>
-                      <td><input type="checkbox" checked={p.allow_mirror} aria-label={`Allow mirroring ${p.id}`}
-                        onChange={(e) => updatePart(i, { allow_mirror: (e.target as HTMLInputElement).checked })} /></td>
-                      {request.mode === 'fill_priority' ? <td><NumberInput min={0} value={p.priority} aria-label={`Priority of ${p.id}`}
-                        toValue={(t) => Number(t)} onValue={(v) => updatePart(i, { priority: v })} /></td> : null}
-                      <td><button class="icon" aria-label={`Remove ${p.id}`} onClick={() => update({ parts: request.parts.filter((_, j) => j !== i) })}>×</button></td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            {busy === 'Importing…' && !request.parts.length
-              ? <div class="parts-loading" aria-hidden="true">{[0, 1, 2].map((k) => <div key={k} class="skeleton line" />)}</div>
-              : null}
           </section>
           <section aria-labelledby="sheets-title">
             <div class="section-head">
@@ -879,29 +927,38 @@ export function App() {
               <button type="button" onClick={() => update({ quick_start: true })}>Enable Quick initial layout</button>
             </p>
           ) : null}
-          <div class="run">
-            {busy === 'Nesting…' ? (
-              <>
-                <progress max={runSeconds} value={progress.elapsed} aria-label="Search progress" />
-                <span>{progress.best !== null ? `best ${progress.best.toFixed(3)} sheets` : 'searching…'}</span>
-                <button onClick={cancel}>Cancel</button>
-              </>
-            ) : <>
-              <button class="primary" disabled={!canRun} onClick={() => run()}>Nest</button>
-              {keeping ? <span class="hint keep-note">{keeping} locked part{keeping === 1 ? ' stays' : 's stay'} in place.</span> : null}
-            </>}
+          <div class="run-bar">
+            {error ? <div class="error-box" ref={errorBox}>
+              <p class="error" role="alert">{error}</p>
+              {inMm(error) ? engineNote() : null}
+              {suggestedGap(error) && lastFiles.length && !busy ? (
+                <button type="button" onClick={() => {
+                  const limit = suggestedGap(error)!;
+                  setCloseGaps(true); setGapLimit(limit);
+                  void importDrawings(lastFiles, importChoices, limit);
+                }}>Close gaps up to {withUnit(suggestedGap(error)!, unit)} and import again</button>
+              ) : null}
+              {!request.quick_start && !countSearch && /allow more time|within \d+/i.test(error) ? (
+                <button type="button" onClick={() => {
+                  const next = { ...request, quick_start: true };
+                  setRequest(next);
+                  run(library, next, seconds);
+                }}>Retry with Quick initial layout</button>
+              ) : null}
+            </div> : null}
+            <div class="run">
+              {busy === 'Nesting…' ? (
+                <>
+                  <progress max={runSeconds} value={progress.elapsed} aria-label="Search progress" />
+                  <span>{progress.best !== null ? `best ${progress.best.toFixed(3)} sheets` : 'searching…'}</span>
+                  <button onClick={stop}>{live ? 'Stop and use this layout' : 'Cancel'}</button>
+                </>
+              ) : <>
+                <button class="primary" disabled={!canRun} onClick={() => run()}>Nest</button>
+                {keeping ? <span class="hint keep-note">{keeping} locked part{keeping === 1 ? ' stays' : 's stay'} in place.</span> : null}
+              </>}
+            </div>
           </div>
-          {error ? <div class="error-box">
-            <p class="error" role="alert">{error}</p>
-            {inMm(error) ? engineNote() : null}
-            {!request.quick_start && !countSearch && /allow more time|within \d+/i.test(error) ? (
-              <button type="button" onClick={() => {
-                const next = { ...request, quick_start: true };
-                setRequest(next);
-                run(library, next, seconds);
-              }}>Retry with Quick initial layout</button>
-            ) : null}
-          </div> : null}
         </aside>
         <section class="results" aria-labelledby="results-title">
           <div class="results-head">
@@ -945,7 +1002,22 @@ export function App() {
               </div>
             </div>
           ) : null}
-          {!result && !busy && !kept ? <p class="hint">Import parts, choose sheets and press Nest, or try the example boxes.</p> : null}
+          {!result && !busy && !kept ? (library && request.parts.length ? (
+            <div class="ready">
+              <p>{totalCopies.toLocaleString()} part{totalCopies === 1 ? '' : 's'} ready. Check {request.parts.length === 1 ? 'its size' : 'their sizes'}, then press <strong>Nest</strong>.</p>
+              <ul>
+                {request.parts.slice(0, 24).map((p) => {
+                  const lp = part(p.id);
+                  return lp ? <li key={p.id}>
+                    <PartThumb polygons={partGeometry(lp)} color={colors.get(p.id) ?? '#888'} />
+                    <small>{sizeText(lp)}{p.quantity > 1 ? ` · ${p.quantity}×` : ''}</small>
+                    {fitsNoSheet(lp, p, request.sheets) ? <small class="too-large">Larger than every sheet</small> : null}
+                  </li> : null;
+                })}
+              </ul>
+              {request.parts.length > 24 ? <p class="hint">and {request.parts.length - 24} more designs</p> : null}
+            </div>
+          ) : <p class="hint">Drop SVG, DXF or LightBurn files anywhere on this page, choose your sheet size and press Nest.</p>) : null}
           {!result && !busy && kept && library ? (
             <div class="kept">
               <p class="hint">{kept.placements.length} locked part{kept.placements.length === 1 ? ' is' : 's are'} kept in place. Press Nest to place the remaining parts around {kept.placements.length === 1 ? 'it' : 'them'}.</p>

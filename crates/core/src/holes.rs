@@ -22,6 +22,7 @@ use nestbolt_validator::{
     job::{Job, Layout, Mode, Part, Placement, Rotations, Stock, validate},
 };
 use rand::{SeedableRng, rngs::Xoshiro256PlusPlus};
+use rayon::prelude::*;
 use sparrow::{
     config::DEFAULT_SPARROW_CONFIG,
     consts::LBF_SAMPLE_CONFIG,
@@ -33,8 +34,8 @@ use crate::clock::Clock;
 use crate::construct::{engine_separation, proxy_points};
 use crate::curves::Affine;
 
-/// A rider's collision proxy and its relative rotations (`None` is free).
-type RiderItem = (Arc<Item>, Option<Vec<f64>>);
+/// A rider and its relative rotations in degrees, as bits (`None` is free).
+type RiderKey = (usize, Option<Vec<u64>>);
 
 /// A rider: an original part placed in a host's local frame.
 #[derive(Clone, Debug)]
@@ -76,6 +77,20 @@ impl Grouped {
     pub(crate) fn host_id<'j>(&self, original: &'j Job, part: &str) -> Option<&'j str> {
         let index = self.job.parts.iter().position(|p| p.id == part)?;
         Some(original.parts.get(self.members[index].host)?.id.as_str())
+    }
+
+    /// The original parts that copies of the grouped job's parts stand for: a
+    /// filled group is its host and every rider.
+    pub(crate) fn original_ids(&self, original: &Job, parts: &[String]) -> Vec<String> {
+        parts
+            .iter()
+            .filter_map(|id| self.job.parts.iter().position(|p| p.id == *id))
+            .flat_map(|index| {
+                let member = &self.members[index];
+                std::iter::once(member.host).chain(member.riders.iter().map(|r| r.part))
+            })
+            .map(|part| original.parts[part].id.clone())
+            .collect()
     }
 }
 
@@ -129,6 +144,35 @@ fn shape(points: &[[f64; 2]]) -> ExtShape {
     ExtShape::SimplePolygon(ExtSPolygon(p))
 }
 
+/// A rider's collision proxy, or `None` when the engine cannot use its outline.
+fn import_rider(
+    importer: &Importer,
+    part: &Part,
+    id: usize,
+    rotations: &Option<Vec<f64>>,
+) -> Option<Arc<Item>> {
+    let rotation = match rotations {
+        None => ExtRotation::Continuous {},
+        Some(v) => ExtRotation::Discrete {
+            angles: v.iter().map(|&d| d as f32).collect(),
+        },
+    };
+    importer
+        .import_item(
+            &ExtItem {
+                id: id as u64,
+                shape: shape(&proxy_points(part)),
+                orientation: ExtOrientation {
+                    rotation,
+                    reflection_axes: vec![],
+                },
+                min_quality: None,
+            },
+            0,
+        )
+        .ok()
+}
+
 /// Contract transform of a jagua placement of an item imported without a
 /// frame change (holes live in the host's own coordinates).
 fn contract(item: &Item, dt: &DTransformation, allowed: Option<&[f64]>) -> RigidTransform {
@@ -172,6 +216,15 @@ fn decompose(g: &Affine, allowed: Option<&[f64]>) -> RigidTransform {
     }
 }
 
+/// Whether [`group`] has any holes to fill.
+pub(crate) fn has_hosts(job: &Job) -> bool {
+    job.mode == Mode::All
+        && job
+            .parts
+            .iter()
+            .any(|p| p.geometry.len() == 1 && !p.geometry[0].holes.is_empty())
+}
+
 /// Fill the holes of host parts with smaller parts, largest first. Returns the
 /// original job unchanged (as one-member groups) when nothing fits or the job
 /// asks for fill mode. `until` bounds the whole pre-pass.
@@ -186,12 +239,7 @@ pub fn group(job: &Job, clock: &Clock, until: f64, seed: u64) -> Result<Grouped>
             .collect(),
         riders_placed: 0,
     };
-    if job.mode != Mode::All
-        || !job
-            .parts
-            .iter()
-            .any(|p| p.geometry.len() == 1 && !p.geometry[0].holes.is_empty())
-    {
+    if !has_hosts(job) {
         return Ok(plain());
     }
     let separation = engine_separation(job, job.clearance) as f32;
@@ -199,8 +247,9 @@ pub fn group(job: &Job, clock: &Clock, until: f64, seed: u64) -> Result<Grouped>
         .with_min_item_separation(separation)?;
     let mut rng = Xoshiro256PlusPlus::seed_from_u64(seed);
     let mut remaining: Vec<u32> = job.parts.iter().map(|p| p.quantity).collect();
-    // Item proxies per (host, rider) pair, keyed by the allowed relative set.
-    let mut items: HashMap<(usize, usize), Option<RiderItem>> = HashMap::new();
+    // Importing a detailed outline takes up to half a second, and hosts with the
+    // same rotations share the result.
+    let mut items: HashMap<RiderKey, Option<Arc<Item>>> = HashMap::new();
     let area = |p: &Part| {
         let g = &p.geometry[0];
         crate::curves::signed_area(&g.outer).abs()
@@ -248,36 +297,29 @@ pub fn group(job: &Job, clock: &Clock, until: f64, seed: u64) -> Result<Grouped>
                 };
                 let hole_area = crate::curves::signed_area(hole).abs();
                 let mut layout = JLayout::new(container);
-                for &rider in &order {
-                    if rider == host || area(&job.parts[rider]) >= hole_area {
-                        continue;
-                    }
-                    let entry = items.entry((host, rider)).or_insert_with(|| {
-                        let r = &job.parts[rider];
-                        let rel = relative_rotations(part, r)?;
-                        let rotation = match &rel {
-                            None => ExtRotation::Continuous {},
-                            Some(v) => ExtRotation::Discrete {
-                                angles: v.iter().map(|&d| d as f32).collect(),
-                            },
-                        };
-                        let item = importer
-                            .import_item(
-                                &ExtItem {
-                                    id: rider as u64,
-                                    shape: shape(&proxy_points(r)),
-                                    orientation: ExtOrientation {
-                                        rotation,
-                                        reflection_axes: vec![],
-                                    },
-                                    min_quality: None,
-                                },
-                                0,
-                            )
-                            .ok()?;
-                        Some((item, rel))
-                    });
-                    let Some((item, rel)) = entry.clone() else {
+                let candidates: Vec<_> = order
+                    .iter()
+                    .filter(|&&rider| {
+                        rider != host && remaining[rider] > 0 && area(&job.parts[rider]) < hole_area
+                    })
+                    .filter_map(|&rider| {
+                        let rel = relative_rotations(part, &job.parts[rider])?;
+                        let bits = |v: &Vec<f64>| v.iter().map(|d| d.to_bits()).collect();
+                        let key: RiderKey = (rider, rel.as_ref().map(bits));
+                        Some((rider, rel, key))
+                    })
+                    .collect();
+                let new: Vec<_> = candidates
+                    .par_iter()
+                    .filter(|(_, _, key)| !items.contains_key(key))
+                    .map(|(rider, rel, key)| {
+                        let item = import_rider(&importer, &job.parts[*rider], *rider, rel);
+                        (key.clone(), item)
+                    })
+                    .collect();
+                items.extend(new);
+                for (rider, rel, key) in candidates {
+                    let Some(item) = items[&key].clone() else {
                         continue;
                     };
                     let available = |riders: &Vec<Rider>| {

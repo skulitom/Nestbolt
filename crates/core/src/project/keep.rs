@@ -227,7 +227,13 @@ impl Run<'_, '_> {
             }
             // A part too large for the sheet is known before any search time is used.
             Err(error) if error.downcast_ref::<crate::construct::Unfit>().is_some() => {}
-            Err(_) => {
+            Err(error) => {
+                if let Some(incomplete) = error.downcast_mut::<crate::sheets::Incomplete>() {
+                    // Said about the whole request: the kept copies have places too.
+                    incomplete.seconds = self.options.seconds;
+                    let kept = merged.layout.placements.iter().map(|p| p.part_id.clone());
+                    incomplete.placed.extend(kept);
+                }
                 self.spent += options.seconds;
                 // A work budget that ended without a layout repeats unless the
                 // real-time limit ended it.

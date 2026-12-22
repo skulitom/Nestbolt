@@ -55,6 +55,26 @@ of cutting distance at 0.2 mm kerf and 13.101% at 1.5 mm. All 234 layouts
 validated, and every job stayed within +1% material of ordinary nesting.
 Common-line mode still reserves holes by default.
 
+## On `main` since v0.4.0: first use
+
+- **MCP server:** the tool list is 15 KB instead of 64 KB; a finished layout's path is enough for the
+  tools that follow `nest`; margins and rotations have short forms; `nest` replies with a summary,
+  per-sheet part counts and an optional picture; refusals name what would work. See
+  [an ordinary job](AGENT_INTERFACE.md#an-ordinary-job).
+- **Command line:** `nestbolt nest parts.svg --sheet 600x400` imports, nests and exports in one step, and
+  `quote`, `offcut` and `export` need only the run folder. See the [quick start](../README.md#quick-start).
+- **First layout:** jobs with many different parts and holes prepare each part's shape once instead of once
+  per host, on all cores. On the command line, the 45 letters of the browser app's example get a first
+  layout in 1.3 s instead of 7.8 s, and a 3 s budget works where it used to return nothing.
+- **Browser:** when parts have holes, a quick valid layout appears before the holes are
+  filled: 1.3 s instead of 26 s for the letters example in Chromium on the reference PC.
+- **Installing:** `scripts/install.sh` and `scripts/install.ps1` fetch, check and place a
+  release's programs.
+- **Browser app:** imported parts and their sizes come first, with layer choices closed unless a file
+  needs them; a part larger than every sheet is marked before nesting; errors stay in view beside
+  **Nest**; **Stop and use this layout** keeps the best layout so far instead of discarding it; drawings
+  can be dropped anywhere on the page.
+
 ## In v0.4.0 since v0.3.0
 
 All of this is in v0.4.0.

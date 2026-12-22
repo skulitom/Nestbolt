@@ -28,6 +28,7 @@ def main():
         ["cargo", "package", "-p", "nestbolt-validator", "--locked", "--allow-dirty"],
         [sys.executable, "scripts/notices.py", "--check"],
         ["node", "--test", "mcpb/mcpb.test.mjs"],
+        [sys.executable, "scripts/test_install.py"],
         [sys.executable, "scripts/smoke.py", "--verify-only"],
         [sys.executable, "scripts/test_m0.py"],
         [sys.executable, "scripts/schemas.py", "--check"],
