@@ -176,6 +176,7 @@ impl Run<'_, '_> {
         }
         let before = self.spent;
         let sheets = merged.layout.sheets.len();
+        let every_part = self.prepared.job.mode == Mode::All;
         let (progress, history) = (&mut *self.progress, &mut self.history);
         let started = Instant::now();
         let mut found = self.prepared.search(
@@ -200,10 +201,7 @@ impl Run<'_, '_> {
                         (sheets as f64).max(p.material)
                     },
                 };
-                if shown.stage != crate::sheets::FIRST {
-                    history.push(shown);
-                }
-                progress(&shown, &|| {
+                let preview = || {
                     let mut preview = merged.clone();
                     let found = layout()?;
                     if target.fullest {
@@ -211,8 +209,15 @@ impl Run<'_, '_> {
                     } else {
                         preview.absorb(&found).ok()?;
                     }
-                    Some(preview.layout)
-                });
+                    Some(preview)
+                };
+                if shown.stage != crate::sheets::FIRST {
+                    history.push(shown);
+                } else if every_part && preview().is_none_or(|p| p.left() > 0) {
+                    // Copies are still to go on further sheets, so this is not a first layout yet.
+                    return;
+                }
+                progress(&shown, &|| preview().map(|p| p.layout));
             },
         );
         match &mut found {
@@ -688,6 +693,34 @@ mod tests {
             ids.iter().collect::<std::collections::HashSet<_>>().len(),
             3
         );
+    }
+
+    #[test]
+    fn a_first_layout_around_kept_parts_holds_every_part() {
+        // A part spacing below the edge spacing keeps the separator off a kept sheet, so its search reported
+        // nothing before; its first layout lacks the copies that overflow, and less material made it look better.
+        let (library, mut request) = squares(4, json!({"width_mm": 50, "height_mm": 50}));
+        (request.spacing_mm, request.edge_spacing_mm) = (1.0, 2.0);
+        let (first, _) = nest(&library, &request).unwrap();
+        assert_eq!(first.layout.sheets.len(), 1);
+        let keep = subset(&first.layout, |p| p.copy_index < 2);
+        for (quantity, overflows) in [(4, false), (9, true)] {
+            let mut more = with_keep(&request, &keep);
+            more.parts[0].quantity = quantity;
+            let prepared = more.prepare(&library).unwrap();
+            let mut firsts = vec![];
+            let mut progress = |p: &Progress, layout: &dyn Fn() -> Option<Layout>| {
+                if p.stage == crate::sheets::FIRST {
+                    let layout = layout().unwrap();
+                    assert!(validate(&prepared.job, &layout).unwrap().valid);
+                    firsts.push(layout.placements.len());
+                }
+            };
+            let (found, _) = prepared.optimize(options(0), &mut progress).unwrap();
+            assert_eq!(found.layout.sheets.len() > 1, overflows);
+            assert!(!firsts.is_empty());
+            assert!(firsts.iter().all(|&n| n == quantity as usize), "{firsts:?}");
+        }
     }
 
     #[test]

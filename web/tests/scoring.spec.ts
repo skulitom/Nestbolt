@@ -19,7 +19,7 @@ test('portfolio uses the native area and priority objectives with material as th
   expect(betterResult(result(50, 10, 60, 2), small, 'all')).toBe(false);
 });
 
-test('a running fill shows the layout with more placed, although it uses more material', () => {
+test('a running search shows the layout with more placed, although it uses more material', () => {
   const library = { parts: [{ id: 'big', area_mm2: 100 }, { id: 'small', area_mm2: 30.1 }] } as unknown as Library;
   const request = (mode: Mode) => ({ mode, parts: [{ id: 'big', priority: 1 }, { id: 'small', priority: 5 }] }) as unknown as NestRequest;
   const shown = (ids: string[], material: number) => ({ material, layout: { version: 1, units: 'mm', sheets: [],
@@ -35,7 +35,10 @@ test('a running fill shows the layout with more placed, although it uses more ma
   const mixed = shown(['big', 'small', 'small', 'small'], 0.9), reordered = shown(['small', 'small', 'big', 'small'], 0.8);
   expect(replacesShown(reordered, mixed, library, request('fill_area'))).toBe(true);
   expect(replacesShown(mixed, reordered, library, request('fill_area'))).toBe(false);
-  // With every part placed, material alone decides, as before.
-  expect(replacesShown(two, three, library, request('all'))).toBe(true);
-  expect(replacesShown(three, two, library, request('all'))).toBe(false);
+  // With every part to be placed: around locked parts an early layout can lack copies, and it uses less material.
+  expect(replacesShown(three, two, library, request('all'))).toBe(true);
+  expect(replacesShown(two, three, library, request('all'))).toBe(false);
+  // The same copies: material decides, as before.
+  expect(replacesShown(reordered, mixed, library, request('all'))).toBe(true);
+  expect(replacesShown(mixed, reordered, library, request('all'))).toBe(false);
 });

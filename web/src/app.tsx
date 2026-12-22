@@ -410,8 +410,12 @@ export function App() {
     try {
       const r: NestResult = await portfolio.current.run(lib, asked, { seconds: budget, seed, workers: workersFor(lib, req, workers), repeatable, live: 0.5 },
         (_w, _t, material, layout) => {
-          if (best === null || material < best) best = material;
-          if (layout && (!shown || replacesShown({ layout, material }, shown, lib, asked))) shown = { layout, material };
+          if (asked.mode === 'all' && (best === null || material < best)) best = material;
+          if (layout && (!shown || replacesShown({ layout, material }, shown, lib, asked))) {
+            shown = { layout, material };
+            // A fuller sheet uses more material, so in a fill the figure is the shown layout's.
+            if (asked.mode !== 'all') best = material;
+          }
         }).catch(async (e) => {
           // Stopped for the layout on screen, or the search failed after showing one: keep it.
           if (!shown || (String(e).includes('cancelled') && !keepShown.current)) throw e;

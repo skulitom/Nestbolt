@@ -17,19 +17,19 @@ export function betterResult(candidate: NestResult, incumbent: NestResult, mode:
 }
 
 /** Whether a layout from a running search replaces the one on screen; those come with their material and no report.
- * A fill uses more material as it places more, so there what is placed goes first, as in `betterResult`. */
+ * What is placed goes first: a fill uses more material as it places more, and around locked parts the search can show
+ * a layout before every copy has a place. */
 export function replacesShown(candidate: { layout: Layout; material: number }, shown: { layout: Layout; material: number },
   library: Library, request: NestRequest): boolean {
-  if (request.mode === 'fill_area' || request.mode === 'fill_priority') {
-    const area = new Map(library.parts.map((p) => [p.id, p.area_mm2]));
-    const priority = new Map(request.parts.map((p) => [p.id, p.priority]));
-    const total = (layout: Layout, of: Map<string, number | undefined>) =>
-      layout.placements.reduce((sum, p) => sum + (of.get(p.part_id) ?? 1), 0);
-    for (const of of request.mode === 'fill_priority' ? [priority, area] : [area]) {
-      const gain = total(candidate.layout, of) - total(shown.layout, of);
-      // The same copies in another order can add up to a last digit's difference.
-      if (Math.abs(gain) > 1e-9 * total(shown.layout, of)) return gain > 0;
-    }
+  const area = new Map(library.parts.map((p) => [p.id, p.area_mm2]));
+  const priority = new Map(request.parts.map((p) => [p.id, p.priority]));
+  const copies = new Map<string, number>(); // every copy counts one
+  const total = (layout: Layout, of: Map<string, number | undefined>) =>
+    layout.placements.reduce((sum, p) => sum + (of.get(p.part_id) ?? 1), 0);
+  for (const of of request.mode === 'fill_priority' ? [priority, area] : request.mode === 'fill_area' ? [area] : [copies]) {
+    const gain = total(candidate.layout, of) - total(shown.layout, of);
+    // The same copies in another order can add up to a last digit's difference.
+    if (Math.abs(gain) > 1e-9 * total(shown.layout, of)) return gain > 0;
   }
   return candidate.material <= shown.material;
 }
