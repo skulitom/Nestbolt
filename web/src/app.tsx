@@ -6,6 +6,7 @@ import { SheetCanvas } from './canvas';
 import { PALETTE, PartThumb, SheetPreview, sheetUsage } from './preview';
 import type { SheetEdit } from './preview';
 import { betterResult } from './scoring';
+import { fillCountBlocker, fillCountLine, fillQuantity, searchNote } from './fill-count';
 import { LengthInput } from './length-input';
 import { NumberInput } from './number-input';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
@@ -71,9 +72,6 @@ function download(name: string, data: string | Uint8Array | Blob, type: string) 
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-
-/** The engine's reason, in the words `report.json` and the MCP reply use for it. */
-const searchNote = (reason: string) => `The fixed-sheet search did not apply (${reason}), so the general search ran instead.`;
 
 const num = (e: Event) => Number((e.target as HTMLInputElement).value);
 const cores = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2) - 1));
@@ -217,6 +215,15 @@ export function App() {
     setResult(null); setKept(null); setLocked(new Set()); setSelected(null); setUndo([]); setEditNote(null); setDraft(null);
   };
   const update = (change: Partial<NestRequest>) => { setRequest((r) => ({ ...r, ...change })); setAside(); };
+  /** "As many as fit" for the one design on the one sheet size: Fill the sheets, Count 1, and a quantity above what
+   * the sheet can hold, which is the count search's request (docs/SCORING.md). */
+  const asManyAsFit = () => {
+    const [p] = request.parts, [s] = request.sheets, lp = p && part(p.id);
+    if (!lp || fillCountBlocker(request, keeping > 0)) return;
+    // Common-line cutting replaces the part spacing; 0 keeps the bound safe there.
+    const quantity = fillQuantity(lp, s, request.common_line ? 0 : request.spacing_mm);
+    update({ mode: 'fill_area', parts: [{ ...p, quantity }], sheets: [{ ...s, count: 1 }] });
+  };
   const updatePart = (i: number, change: Partial<RequestPart>) =>
     update({ parts: request.parts.map((p, j) => (j === i ? { ...p, ...change } : p)) });
   const updateSheet = (i: number, change: Partial<RequestSheet>) =>
@@ -377,7 +384,7 @@ export function App() {
       if (asked.keep && before?.validation.valid && betterResult(before, r, req.mode)) {
         setResult(before);
         setEditNote('The search found no better layout around the locked parts, so the layout is unchanged.'
-          + (r.unsupported ? ` ${searchNote(r.unsupported)}` : ''));
+          + (r.unsupported ? ` ${searchNote(r.unsupported, r.algorithm)}` : ''));
       } else setResult(r);
       setKept(null);
       setLocked(new Set((asked.keep?.placements ?? []).map(placementKey)));
@@ -567,6 +574,10 @@ export function App() {
   const guarded = (work: () => Promise<void>) => () => { work().catch((e) => setError(String(e))); };
 
   const metrics = result?.validation.metrics;
+  // Not while an edited layout is being checked: the line speaks for a checked layout only.
+  const fillLine = result && !checking ? fillCountLine({ algorithm: result.algorithm, valid: result.validation.valid,
+    placed: result.layout.placements.length, requested: metrics?.requested_parts ?? Infinity,
+    sheets: metrics?.sheets_used ?? result.layout.sheets.length }) : null;
   const bad = useMemo(() => (result && !result.validation.valid ? violating(result.layout, result.validation.violations) : new Set<string>()), [result]);
   const chosen = placed(selected);
   const issues = useMemo(() => (result && !result.validation.valid ? problems(result.validation.violations, result.layout, label) : []), [result, library]);
@@ -575,6 +586,9 @@ export function App() {
   /** Exports wait for a layout that the validator has passed. */
   const blocked = checking || !result?.validation.valid;
   const keeping = result ? locked.size : kept?.placements.length ?? 0;
+  const fillBlocker = fillCountBlocker(request, keeping > 0);
+  /** The count search's request: it never reads Quick initial layout, so the app does not offer it. */
+  const countSearch = request.mode === 'fill_area' && !fillBlocker && request.sheets[0]?.count === 1;
   const common = request.common_line;
   const toolPaths = !!common?.tool_paths;
   const kerf = common?.kerf_mm ?? 0;
@@ -806,6 +820,11 @@ export function App() {
               </select></label>
               <label>Time <NumberInput min={1} max={300} value={seconds} toValue={(t) => Math.min(300, Math.max(1, Number(t)))} onValue={setSeconds} /> s</label>
             </div>
+            {request.parts.length === 1 ? <p class="fill-count-action">
+              <button type="button" aria-describedby="fill-count-hint" disabled={!!busy || !!fillBlocker} onClick={asManyAsFit}>As many as fit</button>
+              <span class="hint" id="fill-count-hint">{fillBlocker
+                ?? 'Fills one sheet with copies of this design: sets Fill the sheets, Count 1 and a quantity above what the sheet can hold. Hundreds of copies need more Time.'}</span>
+            </p> : null}
             <label class="check"><input type="checkbox" disabled={!!library?.lightburn && !request.common_line} checked={!!request.common_line} onChange={(e) => update({ common_line: (e.target as HTMLInputElement).checked ? { kerf_mm: request.lead_in?.kerf_mm ?? 0 } : undefined })} /> Common-line cutting</label>
             {common ? <>
               <label class="check"><input type="checkbox" checked={toolPaths} disabled={!!lead && !toolPaths}
@@ -854,7 +873,7 @@ export function App() {
               {actualWorkers < workers ? <p class="hint">This drawing will use {actualWorkers} {actualWorkers === 1 ? 'worker' : 'workers'} to limit memory.</p> : null}
             </details>
           </section>
-          {totalCopies >= 1000 && !request.quick_start ? (
+          {totalCopies >= 1000 && !request.quick_start && !countSearch ? (
             <p class="hint large-job-hint">
               Large job ({totalCopies.toLocaleString()} parts): enable Quick initial layout for a faster first layout.{' '}
               <button type="button" onClick={() => update({ quick_start: true })}>Enable Quick initial layout</button>
@@ -875,7 +894,7 @@ export function App() {
           {error ? <div class="error-box">
             <p class="error" role="alert">{error}</p>
             {inMm(error) ? engineNote() : null}
-            {!request.quick_start && /allow more time|within \d+/i.test(error) ? (
+            {!request.quick_start && !countSearch && /allow more time|within \d+/i.test(error) ? (
               <button type="button" onClick={() => {
                 const next = { ...request, quick_start: true };
                 setRequest(next);
@@ -951,7 +970,8 @@ export function App() {
                 <div><dt>Check</dt><dd>{checking ? 'checking…' : result.validation.valid ? 'valid' : 'invalid'}</dd></div>
                 {result.parts_in_holes ? <div><dt>In holes</dt><dd>{result.parts_in_holes}</dd></div> : null}
               </dl>
-              {result.unsupported ? <p class="hint search-note" role="note">{searchNote(result.unsupported)}</p> : null}
+              {fillLine ? <p class="fill-count-result" role="status">{fillLine}</p> : null}
+              {result.unsupported ? <p class="hint search-note" role="note">{searchNote(result.unsupported, result.algorithm)}</p> : null}
               {result.common_line?.length ? <div class="common-line-report">
                 <h3>Common-line cuts</h3>
                 {result.common_line.map((r) => <p key={r.sheet_id}>{r.sheet_id}: {lengthText(r.cut_length_without_common_mm, unit, 1)} → {lengthText(r.cut_length_with_common_mm, unit, 1)} {unit} of cutting; {withUnit(r.saved_length_mm, unit, 1)} saved ({(100 * r.saved_fraction).toFixed(1)}%). {r.contours_without_common} closed contours become {r.paths_with_common} cutting paths after replacing the shared sections.</p>)}

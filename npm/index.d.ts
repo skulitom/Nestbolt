@@ -271,7 +271,10 @@ export interface NestResult {
   lead_in: LeadReport | null;
   /** Present when the request asked for a placement anchor, in layout sheet order. */
   placement_anchor?: AnchorMove[];
-  /** Present when the fixed-sheet search did not apply: why, as `report.json` says it. The general search ran instead. */
+  /** The search that produced the layout, as `report.json` names it: `nestbolt-fill-count-v1` for "as many as fit". */
+  algorithm: string;
+  /** Present when a search did not run as asked, why, as `report.json` says it: the fixed-sheet search did not apply
+   * (the general search ran instead), or the count search kept its last checked count. */
   unsupported?: string;
 }
 /** Nest synchronously. A positive preview interval permits layouts in progress events. */

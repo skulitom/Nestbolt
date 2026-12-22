@@ -135,8 +135,9 @@ A new Worker gets its own instance. To cancel a running search, terminate its Wo
 new one for the next search.
 
 `nest` returns the layout, validation, seed, requested seconds, actual `elapsed_seconds`,
-`repeatable`, `parts_in_holes`, `common_line` and `lead_in`, and `unsupported` when the fixed-sheet search did not
-apply and the general search ran instead (on `main` after v0.4.0). Replay with the same input, seed and
+`repeatable`, `parts_in_holes`, `common_line` and `lead_in`, the `algorithm` that produced the layout, and
+`unsupported` when a search did not run as asked: the fixed-sheet search did not apply and the general search ran
+instead, or the count search (`nestbolt-fill-count-v1`) kept its last checked count (on `main` after v0.4.0). Replay with the same input, seed and
 budget applies only on the same build and platform when the result says `repeatable: true`.
 The work must finish before the real-time deadline. Inspect `validation.valid` and the placement count.
 `validate` returns `valid: false` and violations for an out-of-bounds layout.
