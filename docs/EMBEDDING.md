@@ -260,12 +260,12 @@ go on improving its layout, which can save material but is not promised; an easy
   limit comes first, the result says `repeatable: false`; the package has no counterpart to the command line's
   `--time-limit`. WebAssembly is slower than the native tools, so allow several seconds, more on a slower or busy
   computer, and check `repeatable`. On one job (42 small copies on two sheets, `main` on 22 December 2026, Chromium 156,
-  that PC), 6 seconds were enough: the work took about 4.4 seconds, against 2.9 with the native command line. 1 second
-  never was, and 2 seconds not always.
+  that PC), 1 second was never enough, 2 not always and 6 were: the work took about 4.4 seconds, against 2.9 with the
+  native command line.
 - If no complete layout is found in time, `nest` throws an `engine` error. Its text may ask for more time even when the
-  real cause is too few sheets (`count`).
+  real cause is too few sheets (`count`). In the fill modes, copies that do not fit are left out without an error.
 - To stop a search early, terminate its Worker. Its result is lost. Only layouts that your Worker has already posted to
-  the page from `onProgress` remain (`liveIntervalSeconds` above 0), and a `fill_area` search may report none.
+  the page from `onProgress` remain (`liveIntervalSeconds` above 0), and a search in a fill mode may report none.
 
 **Following releases.** Install one version by its release address, as above, rather than copy files from the hosted
 app, which is deployed from `main` between releases too; to host the app itself, [build it](../README.md#browser-app)
@@ -302,6 +302,6 @@ upgrade" part) and nest a few of your own jobs again. GitHub also lists the rele
 
 None of these were measured for this page: memory use, jobs much larger than the bundled example (32 parts on one
 sheet), speed on other computers or operating systems, an add-on's embedded browser, how WebAssembly compares with the
-native tools beyond the one job above (an October 2026 build was [compared on 65
-jobs](../benchmarks/results/h4-depth-complete-20261016.md)), and any comparison with another nesting library.
-[BENCHMARKS.md](../BENCHMARKS.md) has the frozen benchmark runs, which belong to an older build (`75cbb32`).
+native tools beyond the one job above (for an October 2026 build, material use in equal 60-second budgets was
+[compared on 65 jobs](../benchmarks/results/h4-depth-complete-20261016.md)), and any comparison with another nesting
+library. [BENCHMARKS.md](../BENCHMARKS.md) has the frozen benchmark runs, which belong to an older build (`75cbb32`).
