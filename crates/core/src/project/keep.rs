@@ -155,6 +155,7 @@ impl Run<'_, '_> {
         let options = Options {
             seconds: self.options.seconds * share,
             time_limit: self.options.time_limit.map(|limit| limit * share),
+            first_layout_seconds: self.options.first_layout_seconds * share,
             ..self.options
         };
         let mut job = derived(&self.prepared.job, &merged.free, target);
@@ -614,6 +615,28 @@ mod tests {
             "sheets": [sheet], "spacing_mm": 2, "edge_spacing_mm": 1
         }));
         (library, request)
+    }
+
+    #[test]
+    fn a_short_budget_still_fills_a_kept_sheet() {
+        // Each kept sheet gets a share of the budget. Before, a share of a
+        // quarter of a second or less placed nothing, and the run failed.
+        let sheet = json!({"id": "sheet", "width_mm": 100, "height_mm": 50});
+        let (library, first) = squares(1, sheet.clone());
+        let (kept, _) = nest(&library, &first).unwrap();
+        let (_, request) = squares(12, sheet);
+        let short = Options {
+            seconds: 0.5,
+            ..Default::default()
+        };
+        let request = with_keep(&request, &kept.layout);
+        let prepared = request.prepare(&library).unwrap();
+        let (found, _) = prepared.optimize(short, |_, _| {}).unwrap();
+        assert_kept(&kept.layout, &found.layout);
+        assert_eq!(found.layout.placements.len(), 12);
+        let id = &kept.layout.sheets[0].id;
+        let on_kept = |p: &&Placement| &p.sheet_id == id;
+        assert!(found.layout.placements.iter().filter(on_kept).count() > 1);
     }
 
     fn subset(layout: &Layout, keep: impl Fn(&Placement) -> bool) -> Layout {

@@ -10,7 +10,11 @@ does not satisfy that promise: scheduling changes how many search steps finish.
 
 - **Wall** (benchmarks, the CLI default): real seconds. Every tool gets the same
   60/300-second opportunity. Results depend on machine speed and scheduling and
-  are never reported as repeatable.
+  are never reported as repeatable. A search that has built no layout yet may run
+  past a budget shorter than about five seconds, until five seconds after its start
+  (`first_layout_seconds`), so that a busy computer ends a short run a little
+  late instead of without a layout. With kept parts, each search gets its share
+  of those five seconds, as it does of the budget.
 - **Work** (MCP `nest`, CLI `--repeatable`): the search clock is charged with
   deterministic work counts converted to reference seconds by fixed coefficients
   (`crates/core/src/clock.rs`, version `nestbolt-work-v6`): sample evaluations,

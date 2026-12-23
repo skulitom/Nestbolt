@@ -109,7 +109,7 @@ pub(super) fn optimize(
     };
     // The ordinary fill's own warm start: pass 0 is stopped as it would be
     // without the switch (in work time only by the real limit; in wall time
-    // not before a first complete layout except at the deadline), and errors
+    // not before `first_layout_seconds` or the deadline), and errors
     // read the same. Later passes stop after a tenth of what is left, which
     // the count search then uses, so the first fill can hold fewer copies than
     // the ordinary fill's full portfolio would; the climb is meant to win that
@@ -121,6 +121,7 @@ pub(super) fn optimize(
         clock,
         now + (finish - now).max(0.0) * 0.1,
         finish,
+        finish.max(options.first_layout_seconds),
         options.seconds,
         material,
         Fit::Scan,

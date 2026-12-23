@@ -42,7 +42,9 @@ mod vstrip;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Options {
-    /// Total wall-clock budget, including the warm start and final checks.
+    /// Total wall-clock budget, including the warm start and final checks. A
+    /// search on the clock runs past it only for a first layout, as
+    /// `first_layout_seconds` allows.
     pub seconds: f64,
     pub seed: u64,
     /// Try a conservative rectangle incumbent before ordinary construction.
@@ -63,6 +65,11 @@ pub struct Options {
     /// Report one quick layout before the holes are filled, for someone who is
     /// watching. It costs a little of a wall-clock budget; repeatable runs ignore it.
     pub first_look: bool,
+    /// How long, in real seconds from its start, a wall-clock search with a shorter
+    /// budget may take to build its first layout: a short budget on a busy computer
+    /// then ends a little late, not without a layout. 0 holds the search to its
+    /// budget; repeatable runs ignore it.
+    pub first_layout_seconds: f64,
 }
 
 impl Default for Options {
@@ -77,6 +84,7 @@ impl Default for Options {
             timing: Timing::Wall,
             time_limit: None,
             first_look: false,
+            first_layout_seconds: 5.0,
         }
     }
 }
@@ -945,6 +953,7 @@ fn optimize_job(
     } else {
         Fit::Scan
     };
+    let first_by = finish.max(options.first_layout_seconds);
     let mut warm = if options.quick_start {
         rectangle_warm_start(job, options.seed, clock, budget)?
     } else {
@@ -952,17 +961,21 @@ fn optimize_job(
     };
     let rectangle_started = warm.is_some();
     if warm.is_none() && quick {
-        let first = warm_start(
+        let first = warm_start_reporting(
             job,
             options.seed,
             clock,
             0.0,
             finish,
+            first_by,
             options.seconds,
             material,
             fit,
+            &mut |_, _| {},
         )?;
-        if first.best.complete && first.validation.valid {
+        // With no time left, a second start would stop before its first layout
+        // and hide how many parts this one placed.
+        if first.best.complete && first.validation.valid || clock.now() >= finish {
             warm = Some(first);
         }
     }
@@ -975,6 +988,7 @@ fn optimize_job(
             clock,
             warm_until,
             finish,
+            first_by,
             options.seconds,
             material,
             fit,
@@ -1137,7 +1151,10 @@ fn optimize_job(
     // art: it gets the rest of the budget in one run from its own construction
     // (wall clock only: its steps are not charged to repeatable work budgets).
     let mut sheets = Some(sheets);
-    if delegated {
+    if clock.timing() == Timing::Wall && clock.now() >= finish {
+        // The first layout took all the time there was: it is the result.
+        sheets = None;
+    } else if delegated {
         // Sparrow keeps going only once its strip fits the sheet; otherwise our
         // search takes over from the best layout at the checkpoint.
         let now = clock.now();
@@ -1398,6 +1415,7 @@ fn warm_start(
         clock,
         warm_until,
         finish,
+        finish,
         seconds,
         material,
         fit,
@@ -1405,7 +1423,8 @@ fn warm_start(
     )
 }
 
-/// [`warm_start`], calling `first` once with its first complete valid layout.
+/// [`warm_start`], calling `first` once with its first complete valid layout. On
+/// the clock, the first construction may run until `first_by`, not only `finish`.
 #[allow(clippy::too_many_arguments)]
 fn warm_start_reporting(
     job: &Job,
@@ -1413,6 +1432,7 @@ fn warm_start_reporting(
     clock: &Clock,
     warm_until: f64,
     finish: f64,
+    first_by: f64,
     seconds: f64,
     material: Option<&crate::scoring::MaterialAreas>,
     fit: Fit,
@@ -1446,11 +1466,15 @@ fn warm_start_reporting(
     Ok(match clock.timing() {
         Timing::Wall => {
             // Never interrupt the warm start before its first complete layout,
-            // except at the overall deadline.
+            // except at the overall deadline, nor the first construction before
+            // `first_by`: a few plain parts take milliseconds, but on a busy
+            // computer those can outlast what a short budget leaves.
+            let constructed = std::cell::Cell::new(false);
             let complete = std::cell::Cell::new(false);
             let mut probe = || {
                 let now = clock.now();
-                (now >= finish || (complete.get() && now >= warm_until))
+                let deadline = if constructed.get() { finish } else { first_by };
+                (now >= deadline || (complete.get() && now >= warm_until))
                     .then_some(StopReason::Deadline)
             };
             let mut control = Control::new(None, Some(&mut probe));
@@ -1462,6 +1486,7 @@ fn warm_start_reporting(
                 fit,
                 None,
                 |p, best, check| {
+                    constructed.set(true);
                     if p.complete && (p.accepted || p.pass > 0) {
                         complete.set(true);
                     }
@@ -1748,6 +1773,7 @@ mod tests {
             let options = Options {
                 seconds: 1e-9,
                 timing,
+                first_layout_seconds: 0.0,
                 ..Options::default()
             };
             let error = optimize(&job, options, |_, _| {}).unwrap_err();
@@ -1759,6 +1785,42 @@ mod tests {
                 "{error:#}"
             );
             assert!(error.to_string().contains("allow more time"));
+        }
+    }
+
+    #[test]
+    fn a_short_budget_still_gets_a_first_layout() {
+        // The search stops a quarter of a second before its budget ends. Before,
+        // that also cut off the first construction, so these budgets failed on
+        // every job, and one or two seconds failed now and then on a busy PC.
+        let options = Options {
+            seconds: 0.2,
+            ..Options::default()
+        };
+        let mut job = job(Rotations::Free, false);
+        for (mode, count, quantity) in [
+            (Mode::All, None, 6),
+            // Its area fits one sheet: the start that hands over to Sparrow.
+            (Mode::All, None, 2),
+            (Mode::FillArea, Some(1), 30),
+            (Mode::FillArea, Some(2), 30),
+        ] {
+            job.mode = mode;
+            job.stocks[0].count = count;
+            job.parts[0].quantity = quantity;
+            let result = optimize(&job, options, |_, _| {}).unwrap();
+            assert!(validate(&job, &result.layout).unwrap().valid);
+            assert!(!result.layout.placements.is_empty(), "{mode:?} {count:?}");
+        }
+        // A first layout without room for every part says how many it placed,
+        // also when their area alone would fit the sheet.
+        job.mode = Mode::All;
+        job.stocks[0].count = Some(1);
+        for quantity in [20, 8] {
+            job.parts[0].quantity = quantity;
+            let error = optimize(&job, options, |_, _| {}).unwrap_err();
+            let incomplete = error.downcast_ref::<Incomplete>().expect("incomplete");
+            assert!((1..quantity as usize).contains(&incomplete.placed.len()));
         }
     }
 
