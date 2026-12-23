@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def in_builds(command):
-    """The part CI's second Windows job runs: long builds that share little with the debug tests."""
+    """The part CI's second Windows job runs: the release and WebAssembly builds and the schema check."""
     return "--release" in command or "wasm32-unknown-unknown" in command or "scripts/schemas.py" in command
 
 

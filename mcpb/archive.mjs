@@ -15,6 +15,8 @@ export const TARGETS = {
   'aarch64-apple-darwin': { platform: 'darwin', arch: 'arm64', suffix: '', extension: 'tar.gz' }
 };
 export const DOCUMENTS = ['LICENSE', 'README.md', 'THIRD_PARTY_NOTICES', 'llms.txt'];
+// For someone who unpacks the Windows ZIP and expects a program with a window.
+export const START_HERE = 'START-HERE.txt';
 
 // Short root-level names fit the ustar name field; preserve the executable bits.
 export function writeTarGz(files, executables) {
@@ -62,6 +64,7 @@ export async function archive({ target, cli, server, base = root, out = path.joi
   const names = [`nestbolt${spec.suffix}`, `nestbolt-mcp${spec.suffix}`];
   const files = new Map([[names[0], await readFile(cli)], [names[1], await readFile(server)]]);
   for (const name of DOCUMENTS) files.set(name, await textFile(path.join(base, name)));
+  if (spec.platform === 'win32') files.set(START_HERE, await textFile(path.join(base, 'mcpb', START_HERE)));
   const bytes = spec.extension === 'zip' ? writeZip(files) : writeTarGz(files, new Set(names));
   const file = path.resolve(out, `nestbolt-v${version}-${target}.${spec.extension}`);
   await writeUnchangedOrNew(file, bytes);
