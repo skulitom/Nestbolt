@@ -1,0 +1,712 @@
+[
+ {
+  "request": "all-partly-used-12-request.json",
+  "seconds": 120,
+  "placed": 12,
+  "asked": 12,
+  "two_runs": "byte-identical",
+  "check": {
+   "sheets": [
+    {
+     "file": "engraved-ornaments-sheet-1.lbrn2",
+     "copies": 12,
+     "rotations": {
+      "90": 3,
+      "270": 4,
+      "0": 2,
+      "180": 3
+     },
+     "layer_shapes": {
+      "CUT": 12,
+      "ENGRAVE": 12,
+      "SCORE": 12
+     },
+     "layer_settings_identical": true,
+     "settings_added": [
+      "<CutSetting type=\"Tool\"><index Value=\"30\" /><name Value=\"SHEET\" /></CutSetting>"
+     ],
+     "other_shapes": [
+      {
+       "Type": "Rect",
+       "CutIndex": "30",
+       "W": "304.8",
+       "H": "304.8"
+      }
+     ],
+     "min_gap_mm": 2.033,
+     "min_distance_to_stock_edge_or_hole_mm": 2.033,
+     "part_area_mm2": 28213.1,
+     "stock_area_mm2": 66559.5
+    }
+   ],
+   "copies_per_design": [
+    2,
+    2,
+    2,
+    2,
+    2,
+    2
+   ],
+   "requested_per_design": [
+    2,
+    2,
+    2,
+    2,
+    2,
+    2
+   ],
+   "input_layer_shapes": {
+    "CUT": 6,
+    "ENGRAVE": 6,
+    "SCORE": 6
+   },
+   "problems": [],
+   "ok": true
+  }
+ },
+ {
+  "request": "full-sheet-request.json",
+  "seconds": 30,
+  "placed": 18,
+  "asked": 18,
+  "two_runs": "byte-identical",
+  "check": {
+   "sheets": [
+    {
+     "file": "engraved-ornaments-sheet-1.lbrn2",
+     "copies": 18,
+     "rotations": {
+      "180": 7,
+      "0": 6,
+      "90": 3,
+      "270": 2
+     },
+     "layer_shapes": {
+      "CUT": 18,
+      "ENGRAVE": 18,
+      "SCORE": 18
+     },
+     "layer_settings_identical": true,
+     "settings_added": [
+      "<CutSetting type=\"Tool\"><index Value=\"30\" /><name Value=\"SHEET\" /></CutSetting>"
+     ],
+     "other_shapes": [
+      {
+       "Type": "Rect",
+       "CutIndex": "30",
+       "W": "304.8",
+       "H": "304.8"
+      }
+     ],
+     "min_gap_mm": 2.019,
+     "min_distance_to_stock_edge_or_hole_mm": 6.015,
+     "part_area_mm2": 42319.6,
+     "stock_area_mm2": 92903.0
+    }
+   ],
+   "copies_per_design": [
+    3,
+    3,
+    3,
+    3,
+    3,
+    3
+   ],
+   "requested_per_design": [
+    3,
+    3,
+    3,
+    3,
+    3,
+    3
+   ],
+   "input_layer_shapes": {
+    "CUT": 6,
+    "ENGRAVE": 6,
+    "SCORE": 6
+   },
+   "problems": [],
+   "ok": true
+  }
+ },
+ {
+  "request": "traced-offcut-request.json",
+  "seconds": 30,
+  "placed": 12,
+  "asked": 24,
+  "two_runs": "byte-identical",
+  "check": {
+   "sheets": [
+    {
+     "file": "engraved-ornaments-sheet-1.lbrn2",
+     "copies": 12,
+     "rotations": {
+      "270": 7,
+      "90": 5
+     },
+     "layer_shapes": {
+      "CUT": 12,
+      "ENGRAVE": 12,
+      "SCORE": 12
+     },
+     "layer_settings_identical": true,
+     "settings_added": [
+      "<CutSetting type=\"Tool\"><index Value=\"30\" /><name Value=\"SHEET\" /></CutSetting>"
+     ],
+     "other_shapes": [
+      {
+       "Type": "Rect",
+       "CutIndex": "30",
+       "W": "389.89",
+       "H": "278.35"
+      }
+     ],
+     "min_gap_mm": 5.033,
+     "min_distance_to_stock_edge_or_hole_mm": 5.035,
+     "part_area_mm2": 33800.0,
+     "stock_area_mm2": 71384.2
+    }
+   ],
+   "copies_per_design": [
+    4,
+    0,
+    0,
+    4,
+    0,
+    4
+   ],
+   "requested_per_design": [
+    4,
+    4,
+    4,
+    4,
+    4,
+    4
+   ],
+   "input_layer_shapes": {
+    "CUT": 6,
+    "ENGRAVE": 6,
+    "SCORE": 6
+   },
+   "problems": [],
+   "ok": true
+  }
+ },
+ {
+  "request": "partly-used-request.json",
+  "seconds": 30,
+  "placed": 12,
+  "asked": 18,
+  "two_runs": "byte-identical",
+  "check": {
+   "sheets": [
+    {
+     "file": "engraved-ornaments-sheet-1.lbrn2",
+     "copies": 12,
+     "rotations": {
+      "270": 6,
+      "0": 1,
+      "90": 4,
+      "180": 1
+     },
+     "layer_shapes": {
+      "CUT": 12,
+      "ENGRAVE": 12,
+      "SCORE": 12
+     },
+     "layer_settings_identical": true,
+     "settings_added": [
+      "<CutSetting type=\"Tool\"><index Value=\"30\" /><name Value=\"SHEET\" /></CutSetting>"
+     ],
+     "other_shapes": [
+      {
+       "Type": "Rect",
+       "CutIndex": "30",
+       "W": "304.8",
+       "H": "304.8"
+      }
+     ],
+     "min_gap_mm": 2.031,
+     "min_distance_to_stock_edge_or_hole_mm": 2.033,
+     "part_area_mm2": 30298.0,
+     "stock_area_mm2": 66559.5
+    }
+   ],
+   "copies_per_design": [
+    3,
+    1,
+    3,
+    3,
+    1,
+    1
+   ],
+   "requested_per_design": [
+    3,
+    3,
+    3,
+    3,
+    3,
+    3
+   ],
+   "input_layer_shapes": {
+    "CUT": 6,
+    "ENGRAVE": 6,
+    "SCORE": 6
+   },
+   "problems": [],
+   "ok": true
+  }
+ },
+ {
+  "request": "all-traced-offcut-13-request.json",
+  "seconds": 30,
+  "placed": 13,
+  "asked": 13,
+  "two_runs": "byte-identical",
+  "check": {
+   "sheets": [
+    {
+     "file": "engraved-ornaments-sheet-1.lbrn2",
+     "copies": 13,
+     "rotations": {
+      "270": 5,
+      "180": 2,
+      "90": 3,
+      "0": 3
+     },
+     "layer_shapes": {
+      "CUT": 13,
+      "ENGRAVE": 13,
+      "SCORE": 13
+     },
+     "layer_settings_identical": true,
+     "settings_added": [
+      "<CutSetting type=\"Tool\"><index Value=\"30\" /><name Value=\"SHEET\" /></CutSetting>"
+     ],
+     "other_shapes": [
+      {
+       "Type": "Rect",
+       "CutIndex": "30",
+       "W": "389.89",
+       "H": "278.35"
+      }
+     ],
+     "min_gap_mm": 5.032,
+     "min_distance_to_stock_edge_or_hole_mm": 5.032,
+     "part_area_mm2": 31598.6,
+     "stock_area_mm2": 71384.2
+    }
+   ],
+   "copies_per_design": [
+    3,
+    2,
+    2,
+    2,
+    2,
+    2
+   ],
+   "requested_per_design": [
+    3,
+    2,
+    2,
+    2,
+    2,
+    2
+   ],
+   "input_layer_shapes": {
+    "CUT": 6,
+    "ENGRAVE": 6,
+    "SCORE": 6
+   },
+   "problems": [],
+   "ok": true
+  }
+ },
+ {
+  "request": "all-partly-used-11-request.json",
+  "seconds": 30,
+  "placed": 11,
+  "asked": 11,
+  "two_runs": "byte-identical",
+  "check": {
+   "sheets": [
+    {
+     "file": "engraved-ornaments-sheet-1.lbrn2",
+     "copies": 11,
+     "rotations": {
+      "270": 2,
+      "90": 4,
+      "0": 4,
+      "180": 1
+     },
+     "layer_shapes": {
+      "CUT": 11,
+      "ENGRAVE": 11,
+      "SCORE": 11
+     },
+     "layer_settings_identical": true,
+     "settings_added": [
+      "<CutSetting type=\"Tool\"><index Value=\"30\" /><name Value=\"SHEET\" /></CutSetting>"
+     ],
+     "other_shapes": [
+      {
+       "Type": "Rect",
+       "CutIndex": "30",
+       "W": "304.8",
+       "H": "304.8"
+      }
+     ],
+     "min_gap_mm": 2.036,
+     "min_distance_to_stock_edge_or_hole_mm": 2.032,
+     "part_area_mm2": 25782.8,
+     "stock_area_mm2": 66559.5
+    }
+   ],
+   "copies_per_design": [
+    2,
+    2,
+    2,
+    2,
+    2,
+    1
+   ],
+   "requested_per_design": [
+    2,
+    2,
+    2,
+    2,
+    2,
+    1
+   ],
+   "input_layer_shapes": {
+    "CUT": 6,
+    "ENGRAVE": 6,
+    "SCORE": 6
+   },
+   "problems": [],
+   "ok": true
+  }
+ },
+ {
+  "request": "all-partly-used-12-request.json",
+  "seconds": 30,
+  "placed": 12,
+  "asked": 12,
+  "two_runs": "one run",
+  "check": {
+   "sheets": [
+    {
+     "file": "engraved-ornaments-sheet-1.lbrn2",
+     "copies": 12,
+     "rotations": {
+      "90": 3,
+      "270": 3,
+      "180": 5,
+      "0": 1
+     },
+     "layer_shapes": {
+      "CUT": 12,
+      "ENGRAVE": 12,
+      "SCORE": 12
+     },
+     "layer_settings_identical": true,
+     "settings_added": [
+      "<CutSetting type=\"Tool\"><index Value=\"30\" /><name Value=\"SHEET\" /></CutSetting>"
+     ],
+     "other_shapes": [
+      {
+       "Type": "Rect",
+       "CutIndex": "30",
+       "W": "304.8",
+       "H": "304.8"
+      }
+     ],
+     "min_gap_mm": 2.033,
+     "min_distance_to_stock_edge_or_hole_mm": 2.033,
+     "part_area_mm2": 28213.1,
+     "stock_area_mm2": 66559.5
+    }
+   ],
+   "copies_per_design": [
+    2,
+    2,
+    2,
+    2,
+    2,
+    2
+   ],
+   "requested_per_design": [
+    2,
+    2,
+    2,
+    2,
+    2,
+    2
+   ],
+   "input_layer_shapes": {
+    "CUT": 6,
+    "ENGRAVE": 6,
+    "SCORE": 6
+   },
+   "problems": [],
+   "ok": true
+  }
+ },
+ {
+  "request": "spacing-probe-edge-1mm-request.json",
+  "seconds": 30,
+  "placed": 15,
+  "asked": 24,
+  "two_runs": "one run",
+  "check": {
+   "sheets": [
+    {
+     "file": "engraved-ornaments-sheet-1.lbrn2",
+     "copies": 15,
+     "rotations": {
+      "270": 7,
+      "90": 6,
+      "180": 2
+     },
+     "layer_shapes": {
+      "CUT": 15,
+      "ENGRAVE": 15,
+      "SCORE": 15
+     },
+     "layer_settings_identical": true,
+     "settings_added": [
+      "<CutSetting type=\"Tool\"><index Value=\"30\" /><name Value=\"SHEET\" /></CutSetting>"
+     ],
+     "other_shapes": [
+      {
+       "Type": "Rect",
+       "CutIndex": "30",
+       "W": "389.89",
+       "H": "278.35"
+      }
+     ],
+     "min_gap_mm": 2.033,
+     "min_distance_to_stock_edge_or_hole_mm": 2.037,
+     "part_area_mm2": 40028.0,
+     "stock_area_mm2": 71384.2
+    }
+   ],
+   "copies_per_design": [
+    4,
+    0,
+    3,
+    4,
+    0,
+    4
+   ],
+   "requested_per_design": [
+    4,
+    4,
+    4,
+    4,
+    4,
+    4
+   ],
+   "input_layer_shapes": {
+    "CUT": 6,
+    "ENGRAVE": 6,
+    "SCORE": 6
+   },
+   "problems": [],
+   "ok": true
+  }
+ },
+ {
+  "request": "spacing-probe-edge-2mm-request.json",
+  "seconds": 30,
+  "placed": 15,
+  "asked": 24,
+  "two_runs": "one run",
+  "check": {
+   "sheets": [
+    {
+     "file": "engraved-ornaments-sheet-1.lbrn2",
+     "copies": 15,
+     "rotations": {
+      "270": 7,
+      "90": 6,
+      "180": 2
+     },
+     "layer_shapes": {
+      "CUT": 15,
+      "ENGRAVE": 15,
+      "SCORE": 15
+     },
+     "layer_settings_identical": true,
+     "settings_added": [
+      "<CutSetting type=\"Tool\"><index Value=\"30\" /><name Value=\"SHEET\" /></CutSetting>"
+     ],
+     "other_shapes": [
+      {
+       "Type": "Rect",
+       "CutIndex": "30",
+       "W": "389.89",
+       "H": "278.35"
+      }
+     ],
+     "min_gap_mm": 2.035,
+     "min_distance_to_stock_edge_or_hole_mm": 2.037,
+     "part_area_mm2": 40028.0,
+     "stock_area_mm2": 71384.2
+    }
+   ],
+   "copies_per_design": [
+    4,
+    0,
+    3,
+    4,
+    0,
+    4
+   ],
+   "requested_per_design": [
+    4,
+    4,
+    4,
+    4,
+    4,
+    4
+   ],
+   "input_layer_shapes": {
+    "CUT": 6,
+    "ENGRAVE": 6,
+    "SCORE": 6
+   },
+   "problems": [],
+   "ok": true
+  }
+ },
+ {
+  "request": "spacing-probe-edge-3mm-request.json",
+  "seconds": 30,
+  "placed": 14,
+  "asked": 24,
+  "two_runs": "one run",
+  "check": {
+   "sheets": [
+    {
+     "file": "engraved-ornaments-sheet-1.lbrn2",
+     "copies": 14,
+     "rotations": {
+      "270": 6,
+      "90": 6,
+      "180": 2
+     },
+     "layer_shapes": {
+      "CUT": 14,
+      "ENGRAVE": 14,
+      "SCORE": 14
+     },
+     "layer_settings_identical": true,
+     "settings_added": [
+      "<CutSetting type=\"Tool\"><index Value=\"30\" /><name Value=\"SHEET\" /></CutSetting>"
+     ],
+     "other_shapes": [
+      {
+       "Type": "Rect",
+       "CutIndex": "30",
+       "W": "389.89",
+       "H": "278.35"
+      }
+     ],
+     "min_gap_mm": 3.037,
+     "min_distance_to_stock_edge_or_hole_mm": 3.03,
+     "part_area_mm2": 37952.0,
+     "stock_area_mm2": 71384.2
+    }
+   ],
+   "copies_per_design": [
+    4,
+    0,
+    2,
+    4,
+    0,
+    4
+   ],
+   "requested_per_design": [
+    4,
+    4,
+    4,
+    4,
+    4,
+    4
+   ],
+   "input_layer_shapes": {
+    "CUT": 6,
+    "ENGRAVE": 6,
+    "SCORE": 6
+   },
+   "problems": [],
+   "ok": true
+  }
+ },
+ {
+  "request": "spacing-probe-full-sheet-edge-4mm-request.json",
+  "seconds": 30,
+  "placed": 18,
+  "asked": 18,
+  "two_runs": "one run",
+  "check": {
+   "sheets": [
+    {
+     "file": "engraved-ornaments-sheet-1.lbrn2",
+     "copies": 18,
+     "rotations": {
+      "270": 4,
+      "90": 7,
+      "180": 4,
+      "0": 3
+     },
+     "layer_shapes": {
+      "CUT": 18,
+      "ENGRAVE": 18,
+      "SCORE": 18
+     },
+     "layer_settings_identical": true,
+     "settings_added": [
+      "<CutSetting type=\"Tool\"><index Value=\"30\" /><name Value=\"SHEET\" /></CutSetting>"
+     ],
+     "other_shapes": [
+      {
+       "Type": "Rect",
+       "CutIndex": "30",
+       "W": "304.8",
+       "H": "304.8"
+      }
+     ],
+     "min_gap_mm": 2.025,
+     "min_distance_to_stock_edge_or_hole_mm": 9.016,
+     "part_area_mm2": 42319.6,
+     "stock_area_mm2": 92903.0
+    }
+   ],
+   "copies_per_design": [
+    3,
+    3,
+    3,
+    3,
+    3,
+    3
+   ],
+   "requested_per_design": [
+    3,
+    3,
+    3,
+    3,
+    3,
+    3
+   ],
+   "input_layer_shapes": {
+    "CUT": 6,
+    "ENGRAVE": 6,
+    "SCORE": 6
+   },
+   "problems": [],
+   "ok": true
+  }
+ }
+]
