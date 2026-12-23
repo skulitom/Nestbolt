@@ -15,7 +15,7 @@ results. LightBurn was not run. Every number of the 2026-11-02 run on the page i
 | `full-sheet-request.json` | 3 of each design on a 12 × 12 in sheet, margins 5 mm, edge spacing 1 mm |
 | `traced-offcut-request.json` | Up to 4 of each on the traced offcut (`outline_mm`), edge spacing 5 mm, `fill_area` |
 | `partly-used-request.json` | Up to 3 of each on the partly used sheet (`outline_mm` with two holes), edge spacing 2 mm, `fill_area` |
-| `all-traced-offcut-13-request.json`, `all-partly-used-11-request.json`, `all-partly-used-12-request.json` | The "most found" requests (default mode; the 12 was found with `--seconds 120`) |
+| `all-traced-offcut-13-request.json`, `all-partly-used-11-request.json`, `all-partly-used-12-request.json` | The "most found" requests (default mode; on 2026-11-02 the 12 needed `--seconds 120`) |
 | `full-sheet-18-sheet.lbrn2`, `traced-offcut-13-sheet.lbrn2`, `partly-used-11-sheet.lbrn2` | The nested sheets drawn on the page, as Nestbolt wrote them |
 | `browser-traced-offcut-12-sheet.lbrn2`, `browser-equivalent-request.json` | The sheet the live browser app downloaded (2 of each, 2 mm part and edge spacing), and a request with the same settings for `check.py` |
 | `partly-used-sheet.svg` | The partly used sheet (drawn for this test) as a SHEET drawing; checked with `nestbolt import`, not in the browser app |
@@ -46,7 +46,7 @@ LightBurn was not run.
 | File | What it is |
 | --- | --- |
 | `results-v0.5.0.json` | The output of `check.py` for each layout, the four spacing probes included |
-| `runs-v0.5.0.json` | All 25 runs, the counts that were not found included. The runs shared the PC, so their times are left out |
+| `runs-v0.5.0.json` | The 25 runs behind the page's v0.5.0 numbers, the counts that were not found included. They ran up to 16 at a time, so their times are left out |
 | `partly-used-12-v0.5.0.lbrn2` | The 12 ornaments on the partly used sheet that v0.5.0 found with 30 seconds, as Nestbolt wrote it |
 
 The `new-all-*` requests in `runs-v0.5.0.json` ask for 13 to 16 ornaments and are built the way `maxfit.py` builds them.
