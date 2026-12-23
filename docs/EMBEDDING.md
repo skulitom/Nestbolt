@@ -87,7 +87,8 @@ search takes ([search contract](SEARCH_CONTRACT.md#two-timings)):
 
 On a small server:
 
-- **To make each call shorter, lower `--seconds`.** In a repeatable run it sets the work, and the limit too unless
+- **To make each call shorter, lower `--seconds`.** (On `main` after v0.5.0, a run without `--repeatable` may still take
+  about five seconds, if its first layout does.) In a repeatable run it sets the work, and the limit too unless
   `--time-limit` is given; `--time-limit` changes no work. The promise of the same layout covers the same job,
   engine version, seed and budget, so a new budget is a new search: compare layouts made with the same `--seconds`.
 - **If repeatable calls report `"repeatable": false`, raise `--time-limit`, not `--seconds`.** The work stays the same,

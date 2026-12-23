@@ -242,7 +242,12 @@ impl Run<'_, '_> {
                     let kept = merged.layout.placements.iter().map(|p| p.part_id.clone());
                     incomplete.placed.extend(kept);
                 }
-                self.spent += options.seconds;
+                // On the clock a search can end before its share of the budget,
+                // or after it, for its first layout.
+                self.spent += match options.timing {
+                    Timing::Wall => started.elapsed().as_secs_f64(),
+                    Timing::Work => options.seconds,
+                };
                 // A work budget that ended without a layout repeats unless the
                 // real-time limit ended it.
                 let limit = options.time_limit.unwrap_or(options.seconds);

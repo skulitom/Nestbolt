@@ -1449,8 +1449,18 @@ fn warm_start_reporting(
     };
     let explain_interruption = |e: anyhow::Error| {
         if e.is::<crate::control::Interrupted>() {
+            // The time the first construction really had.
+            let allowed = match clock.timing() {
+                Timing::Wall => seconds.max(first_by),
+                Timing::Work => seconds,
+            };
+            let allowed = if allowed < 0.01 {
+                allowed
+            } else {
+                (allowed * 100.0).round() / 100.0
+            };
             e.context(format!(
-                "no complete layout within {seconds} s: these parts are many or detailed; allow more time"
+                "no complete layout within {allowed} s: these parts are many or detailed; allow more time"
             ))
         } else {
             e
@@ -1791,8 +1801,8 @@ mod tests {
     #[test]
     fn a_short_budget_still_gets_a_first_layout() {
         // The search stops a quarter of a second before its budget ends. Before,
-        // that also cut off the first construction, so these budgets failed on
-        // every job, and one or two seconds failed now and then on a busy PC.
+        // that also cut off the first construction, so these searches failed
+        // every time, and one or two seconds failed now and then on a busy PC.
         let options = Options {
             seconds: 0.2,
             ..Options::default()
