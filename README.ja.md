@@ -8,7 +8,8 @@ Nestbolt は、**サイズの決まった板材**から切り出す人のため�
 
 [ブラウザ版を開く](https://skulitom.github.io/Nestbolt/) ·
 [リリースをダウンロード](https://github.com/skulitom/Nestbolt/releases) ·
-[AI エージェントを接続する](https://github.com/skulitom/Nestbolt/blob/main/docs/AGENT_INTERFACE.md)
+[AI エージェントを接続する](https://github.com/skulitom/Nestbolt/blob/main/docs/AGENT_INTERFACE.md) ·
+[ネスティングライブラリとして自分のプログラムに組み込む](https://github.com/skulitom/Nestbolt/blob/main/docs/EMBEDDING.md)（英語）
 
 ## 比較結果
 

@@ -16,7 +16,8 @@ can call. It opens and writes LightBurn projects (a preview feature), and
 
 [Open the browser app](https://skulitom.github.io/Nestbolt/) ·
 [Download a release](https://github.com/skulitom/Nestbolt/releases) ·
-[Connect an AI agent](docs/AGENT_INTERFACE.md)
+[Connect an AI agent](docs/AGENT_INTERFACE.md) ·
+[Use it as a nesting library in your own program](docs/EMBEDDING.md)
 
 [![skulitom/Nestbolt MCP server](https://glama.ai/mcp/servers/skulitom/Nestbolt/badges/score.svg)](https://glama.ai/mcp/servers/skulitom/Nestbolt)
 
