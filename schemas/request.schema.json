@@ -72,7 +72,7 @@
       "additionalProperties": false,
       "properties": {
         "allow_part_in_hole": {
-          "description": "Permit placement inside holes at the requested clearance. Only outer edges can share cuts.",
+          "description": "Permit placement inside holes at the requested clearance, as mode `all` does without common\nlines. Only outer edges can share cuts.",
           "type": "boolean"
         },
         "kerf_mm": {

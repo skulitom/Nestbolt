@@ -2030,18 +2030,14 @@ fn drawings_nest_in_one_step_and_the_run_folder_is_enough() {
     };
     fs::copy(example("parts.svg"), dir.join("parts.svg")).unwrap();
     let nest = ["nest", "parts.svg", "--sheet", "600x400"];
+    // Little work, and a minute for a slow or busy computer to do it.
+    let brief = ["--seconds", "2", "--repeatable", "--time-limit", "60"];
 
     let (stdout, stderr) = done(
         &[
             &nest[..],
-            &[
-                "--seconds",
-                "2",
-                "--quantity",
-                "2",
-                "--quantity",
-                "parts-2=5",
-            ],
+            &brief,
+            &["--quantity", "2", "--quantity", "parts-2=5"],
         ]
         .concat(),
     );
@@ -2061,15 +2057,8 @@ fn drawings_nest_in_one_step_and_the_run_folder_is_enough() {
     assert_eq!(request["edge_spacing_mm"], 0.0);
 
     // Naming parts leaves the others out, as in a request file.
-    let only = [
-        "--seconds",
-        "1",
-        "--quantity",
-        "parts-2=3",
-        "--out-dir",
-        "washers",
-    ];
-    done(&[&nest[..], &only].concat());
+    let only = ["--quantity", "parts-2=3", "--out-dir", "washers"];
+    done(&[&nest[..], &brief, &only].concat());
     let request = read("washers/request.json");
     assert_eq!(request["parts"].as_array().unwrap().len(), 1);
     assert_eq!(request["parts"][0]["quantity"], 3);
@@ -2089,7 +2078,7 @@ fn drawings_nest_in_one_step_and_the_run_folder_is_enough() {
     refused(&["quote", "again"], "again has no library.json");
 
     // Another run gets its own folder; a folder in use stops it before the search.
-    done(&[&nest[..], &["--seconds", "2"]].concat());
+    done(&[&nest[..], &brief].concat());
     assert!(dir.join("parts-nested-2/layout.json").is_file());
     let with = |more: &[&'static str]| [&nest[..], more].concat();
     refused(

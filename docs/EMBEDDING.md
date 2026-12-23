@@ -35,6 +35,13 @@ nestbolt nest parts.svg --sheet 600x400 --margin 5 --spacing 1 --quantity 4 --ou
 - `nestbolt quote out`, `nestbolt offcut out` and `nestbolt export out --out-dir again` need only the folder.
 - In a terminal, `nest` prints words instead of JSON. Piped output is JSON as before.
 
+**Parts inside holes.** When every part is to be placed (`"mode": "all"`, the default), small parts may go inside the
+holes of larger ones. A small part goes in only if it may turn with the larger one, so under a larger part with free
+rotation only small parts with free rotation do. The search puts no part in a hole in the fill modes, none in the holes
+of parts given to `--keep`, and none in a common-line job unless `--common-line-part-in-hole`
+(`"allow_part_in_hole": true` in the request) is given. `parts_in_holes` in `report.json` counts them. With `--keep` that
+number can be too low, except in a common-line job, where it counts every part in a hole, kept ones included.
+
 ### On a server or in a container
 
 Your own web service, or a job in your own container, can run the same command line. For Linux, v0.5.0's
