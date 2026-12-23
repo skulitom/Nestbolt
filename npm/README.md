@@ -118,7 +118,8 @@ Both searches require a finite positive budget in seconds. The engine refuses mo
 The default seed is 0, repeatable defaults to false, and the preview interval defaults to 0.
 `onProgress({ elapsedSeconds, material, layout? })` reports search-clock seconds and material in
 sheet equivalents. A positive `liveIntervalSeconds` lets `nest` include a checked preview when the
-engine supplies one. A thrown callback disables further callbacks. The search finishes, then the caller
+engine supplies one, at most once per interval; the first quick layouts do not start that interval, so the
+better one after them is included too. A thrown callback disables further callbacks. The search finishes, then the caller
 receives the callback error. A callback return value has no effect on the search.
 
 Sheet export defaults to SVG. DXF and preserving LightBurn (`lbrn2`) export are also available.

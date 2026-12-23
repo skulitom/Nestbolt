@@ -5,7 +5,7 @@ import { exportArchive, exportFilename, exportOffcut, exportSheet, extractOffcut
 import { SheetCanvas } from './canvas';
 import { PALETTE, PartThumb, SheetPreview, sheetUsage } from './preview';
 import type { SheetEdit } from './preview';
-import { betterResult } from './scoring';
+import { betterResult, replacesShown } from './scoring';
 import { fillCountBlocker, fillCountLine, fillQuantity, searchNote } from './fill-count';
 import { fitsNoSheet, partSize, suggestedGap } from './fit';
 import { LengthInput } from './length-input';
@@ -410,8 +410,14 @@ export function App() {
     try {
       const r: NestResult = await portfolio.current.run(lib, asked, { seconds: budget, seed, workers: workersFor(lib, req, workers), repeatable, live: 0.5 },
         (_w, _t, material, layout) => {
-          if (best === null || material < best) best = material;
-          if (layout && (!shown || material <= shown.material)) shown = { layout, material };
+          // A fuller sheet uses more material, and a preview around locked parts can lack copies: there the figure is
+          // the shown layout's.
+          const ofShown = asked.mode !== 'all' || !!asked.keep;
+          if (!ofShown && (best === null || material < best)) best = material;
+          if (layout && (!shown || replacesShown({ layout, material }, shown, lib, asked))) {
+            shown = { layout, material };
+            if (ofShown) best = material;
+          }
         }).catch(async (e) => {
           // Stopped for the layout on screen, or the search failed after showing one: keep it.
           if (!shown || (String(e).includes('cancelled') && !keepShown.current)) throw e;

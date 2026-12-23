@@ -662,13 +662,14 @@ fn optimize_with_areas(
 
 /// One pass of the constructor on the ungrouped job, reported when it is valid.
 /// The search does not use it, so a pass that fails or runs out of time is no error.
+/// Returns the material of the layout it showed.
 fn first_look(
     job: &Job,
     options: Options,
     clock: &Clock,
     until: f64,
     progress: &mut impl FnMut(&Progress, &dyn Fn() -> Option<Layout>),
-) {
+) -> Option<f64> {
     let Ok(look) = warm_start(
         job,
         options.seed,
@@ -679,7 +680,7 @@ fn first_look(
         None,
         Fit::Require,
     ) else {
-        return;
+        return None;
     };
     if let (true, true, Some(metrics)) = (
         look.best.complete,
@@ -693,7 +694,36 @@ fn first_look(
             material: metrics.normalized_material,
         };
         progress(&shown, &|| Some(look.best.layout.clone()));
+        return Some(shown.material);
     }
+    None
+}
+
+/// The stage of a warm start's first complete layout, reported when it is found
+/// rather than when the warm start ends, usually a tenth of the budget later. The
+/// search has already checked it and charged for that, so results do not change.
+pub(crate) const FIRST: &str = "first";
+/// The stages of layouts shown before the first search result.
+pub const QUICK_STAGES: [&str; 2] = ["look", FIRST];
+
+fn report_first(
+    clock: &Clock,
+    layout: &Layout,
+    metrics: &Metrics,
+    progress: &mut impl FnMut(&Progress, &dyn Fn() -> Option<Layout>),
+) {
+    let elapsed_seconds = clock.now();
+    // An empty fill shows nothing, and past the real-time limit there is no search time.
+    if layout.placements.is_empty() || !elapsed_seconds.is_finite() {
+        return;
+    }
+    let shown = Progress {
+        elapsed_seconds,
+        stage: FIRST,
+        sheets: metrics.sheets_used,
+        material: metrics.normalized_material,
+    };
+    progress(&shown, &|| Some(layout.clone()));
 }
 
 fn optimize_with_areas_switched(
@@ -726,13 +756,14 @@ fn optimize_with_areas_switched(
         Timing::Work => options.seconds * WORK_SHARE,
     };
     let mut looked = 0.0;
+    let mut look = None;
     if options.first_look
         && options.timing == Timing::Wall
         && allow_part_in_hole
         && bonus.is_none()
         && crate::holes::has_hosts(job)
     {
-        first_look(job, options, &clock, budget * LOOK_SHARE, &mut progress);
+        look = first_look(job, options, &clock, budget * LOOK_SHARE, &mut progress);
         looked = clock.now();
     }
     // Part-in-part first: filled hosts become rigid groups for the search. The
@@ -753,6 +784,10 @@ fn optimize_with_areas_switched(
     // Improved layouts are offered to the caller lazily, with riders expanded,
     // so callers that only log progress pay nothing.
     let live = |p: &Progress, layout: &dyn Fn() -> Option<Layout>| {
+        // After a first look, only a better first layout is news.
+        if p.stage == FIRST && look.is_some_and(|shown| p.material >= shown) {
+            return;
+        }
         progress(p, &|| {
             let layout = layout()?;
             if grouped.riders_placed > 0 {
@@ -871,7 +906,7 @@ fn optimize_job(
     clock: &Clock,
     budget: f64,
     material: Option<&crate::scoring::MaterialAreas>,
-    progress: impl FnMut(&Progress, &dyn Fn() -> Option<Layout>),
+    mut progress: impl FnMut(&Progress, &dyn Fn() -> Option<Layout>),
 ) -> Result<SheetResult> {
     let finish = match clock.timing() {
         Timing::Wall => budget - 0.25,
@@ -934,7 +969,7 @@ fn optimize_job(
     let delegated = warm.is_some() && !rectangle_started;
     let warm = match warm {
         Some(warm) => warm,
-        None => warm_start(
+        None => warm_start_reporting(
             job,
             options.seed,
             clock,
@@ -943,6 +978,7 @@ fn optimize_job(
             options.seconds,
             material,
             fit,
+            &mut |layout, metrics| report_first(clock, layout, metrics, &mut progress),
         )?,
     };
     if !(warm.best.complete && warm.validation.valid) {
@@ -980,7 +1016,6 @@ fn optimize_job(
             clock.now()
         );
     }
-    let mut progress = progress;
     let restricted: Option<Job>;
     // The full job's own warm start, when a single-size start replaced it.
     let mut fallback: Option<(Layout, Report)> = None;
@@ -1357,6 +1392,41 @@ fn warm_start(
     material: Option<&crate::scoring::MaterialAreas>,
     fit: Fit,
 ) -> Result<crate::optimize::SearchResult> {
+    warm_start_reporting(
+        job,
+        seed,
+        clock,
+        warm_until,
+        finish,
+        seconds,
+        material,
+        fit,
+        &mut |_, _| {},
+    )
+}
+
+/// [`warm_start`], calling `first` once with its first complete valid layout.
+#[allow(clippy::too_many_arguments)]
+fn warm_start_reporting(
+    job: &Job,
+    seed: u64,
+    clock: &Clock,
+    warm_until: f64,
+    finish: f64,
+    seconds: f64,
+    material: Option<&crate::scoring::MaterialAreas>,
+    fit: Fit,
+    first: &mut dyn FnMut(&Layout, &Metrics),
+) -> Result<crate::optimize::SearchResult> {
+    let mut reported = false;
+    let mut first = |best: &crate::construct::Construction, check: &Report| {
+        if let (false, true, true, Some(metrics)) =
+            (reported, best.complete, check.valid, &check.metrics)
+        {
+            reported = true;
+            first(&best.layout, metrics);
+        }
+    };
     let explain_interruption = |e: anyhow::Error| {
         if e.is::<crate::control::Interrupted>() {
             e.context(format!(
@@ -1391,10 +1461,11 @@ fn warm_start(
                 material,
                 fit,
                 None,
-                |p| {
+                |p, best, check| {
                     if p.complete && (p.accepted || p.pass > 0) {
                         complete.set(true);
                     }
+                    first(best, check);
                 },
             )
             .map_err(explain_interruption)?
@@ -1438,7 +1509,10 @@ fn warm_start(
                 material,
                 fit,
                 Some(clock),
-                |_| initial_finished.set(true),
+                |_, best, check| {
+                    initial_finished.set(true);
+                    first(best, check);
+                },
             )
             .map_err(explain_interruption)?;
             let remaining = control.collision_checks().saturating_sub(charged.get());
@@ -1985,7 +2059,7 @@ mod tests {
             .holes
             .push(nestbolt_validator::job::rectangle(5.0, 5.0, 30.0, 20.0).outer);
         job.parts.push(frame);
-        for (timing, first) in [(Timing::Wall, "look"), (Timing::Work, "warm")] {
+        for (timing, first) in [(Timing::Wall, "look"), (Timing::Work, FIRST)] {
             let mut stages = vec![];
             optimize(
                 &job,
@@ -2005,6 +2079,104 @@ mod tests {
             assert_eq!(stages[0], first);
             assert_eq!(stages[1..].iter().filter(|s| **s == "look").count(), 0);
         }
+    }
+
+    #[test]
+    fn the_first_complete_layout_is_reported_when_it_is_found() {
+        // Before, nothing was reported until the warm start's tenth of the budget
+        // had passed, and nothing at all in the fill modes with several designs.
+        let mut job = job(Rotations::Free, false);
+        let mut frame = free_rectangle("frame", 40.0, 30.0);
+        frame.quantity = 3;
+        frame.geometry[0]
+            .holes
+            .push(nestbolt_validator::job::rectangle(5.0, 5.0, 30.0, 20.0).outer);
+        job.parts.push(frame);
+        for (mode, count) in [(Mode::All, None), (Mode::FillArea, Some(1))] {
+            job.mode = mode;
+            job.stocks[0].count = count;
+            let mut seen = vec![];
+            let result = optimize(
+                &job,
+                Options {
+                    seconds: 4.0,
+                    timing: Timing::Work,
+                    time_limit: Some(120.0),
+                    ..Options::default()
+                },
+                |p, layout| {
+                    let layout = layout().unwrap();
+                    assert!(validate(&job, &layout).unwrap().valid);
+                    if mode == Mode::All {
+                        assert_eq!(layout.placements.len(), 9);
+                    }
+                    seen.push(*p);
+                },
+            )
+            .unwrap();
+            assert_eq!(seen[0].stage, FIRST, "{mode:?}");
+            assert_eq!(seen.iter().filter(|p| p.stage == FIRST).count(), 1);
+            // The history starts with the finished warm start, as before.
+            assert_ne!(result.history[0].stage, FIRST);
+            let warm = &result.history[0];
+            assert!(
+                seen[0].elapsed_seconds < warm.elapsed_seconds * 0.75,
+                "{mode:?}: first at {} s, warm start at {} s",
+                seen[0].elapsed_seconds,
+                warm.elapsed_seconds
+            );
+        }
+    }
+
+    #[test]
+    fn a_first_layout_no_better_than_the_look_is_not_reported() {
+        // Parts too large for the frame's hole: grouping changes nothing, so the
+        // search's first construction is the look's own layout again.
+        let mut job = job(Rotations::Free, false);
+        let mut frame = free_rectangle("frame", 40.0, 30.0);
+        frame.geometry[0]
+            .holes
+            .push(nestbolt_validator::job::rectangle(15.0, 10.0, 10.0, 10.0).outer);
+        job.parts.push(frame);
+        let mut seen = vec![];
+        optimize(
+            &job,
+            Options {
+                seconds: 2.0,
+                first_look: true,
+                ..Options::default()
+            },
+            |p, _| seen.push(*p),
+        )
+        .unwrap();
+        // A stalled computer can use up the look's fifth of a second; then the first layout is news.
+        if seen[0].stage == "look" {
+            assert!(seen.iter().all(|p| p.stage != FIRST), "{seen:?}");
+        }
+    }
+
+    #[test]
+    fn a_fill_with_nothing_placed_reports_no_first_layout() {
+        let mut job = job(Rotations::Free, false);
+        job.mode = Mode::FillArea;
+        job.parts = vec![
+            free_rectangle("wide", 90.0, 60.0),
+            free_rectangle("tall", 95.0, 60.0),
+        ];
+        let mut stages = vec![];
+        let result = optimize(
+            &job,
+            Options {
+                seconds: 1.0,
+                timing: Timing::Work,
+                time_limit: Some(60.0),
+                ..Options::default()
+            },
+            |p, _| stages.push(p.stage),
+        )
+        .unwrap();
+        assert!(result.layout.placements.is_empty());
+        assert!(!stages.contains(&FIRST), "{stages:?}");
     }
 
     #[test]
@@ -2068,7 +2240,7 @@ mod tests {
                 None,
                 fit,
                 None,
-                |_| {},
+                |_, _, _| {},
             );
             if fit == Fit::Require {
                 let error = result.unwrap_err();

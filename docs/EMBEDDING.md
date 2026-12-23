@@ -287,7 +287,8 @@ go on improving its layout, which can save material but is not promised; an easy
 - If no complete layout is found in time, `nest` throws an `engine` error. Its text may ask for more time even when the
   real cause is too few sheets (`count`). In the fill modes, copies that do not fit are left out without an error.
 - To stop a search early, terminate its Worker. Its result is lost. Only layouts that your Worker has already posted to
-  the page from `onProgress` remain (`liveIntervalSeconds` above 0), and a search in a fill mode may report none.
+  the page from `onProgress` remain (`liveIntervalSeconds` above 0). Up to v0.5.0 a search in a fill mode may report
+  none; on `main` after it, it reports its first layout, unless it places nothing.
 
 **Following releases.** Install one version by its release address, as above, rather than copy files from the hosted
 app, which is deployed from `main` between releases too; to host the app itself, [build it](../README.md#browser-app)
@@ -302,7 +303,10 @@ upgrade" part) and nest a few of your own jobs again. GitHub also lists the rele
 
 - **The first checked layout.** In three runs of the bundled example on this PC, the first progress line on standard error came
   about 1.2 seconds after the process started with a wall-clock budget (`--seconds 10`), and about 0.7 seconds
-  with a repeatable one (`--seconds 10 --repeatable`). On another computer and another job it will differ. In a
+  with a repeatable one (`--seconds 10 --repeatable`). On another computer and another job it will differ. Up to v0.5.0
+  that line usually comes after a tenth of the search time; on `main` after it, the first layout is reported when it is
+  found, usually as `"stage": "first"` (with `--keep` and every part to be placed, only if it holds them all), and the
+  finished layouts of repeatable runs are the same as before. In a
   repeatable run the `elapsed_seconds` in those lines is the work clock, not real time.
 - **Repeatable results.** Three runs of `--repeatable --seed 1` wrote the same `layout.json` (SHA-256 `9024b98e…`); `--seed 2` wrote a
   different one. It holds only when `report.json` says `"repeatable": true`: the work has to finish before the real-time limit
