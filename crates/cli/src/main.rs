@@ -779,7 +779,7 @@ fn main() -> Result<()> {
                         nestbolt_core::clock::Timing::Wall
                     },
                     time_limit,
-                    first_look: false,
+                    ..Default::default()
                 },
                 |p, _| {
                     eprintln!(

@@ -87,7 +87,8 @@ search takes ([search contract](SEARCH_CONTRACT.md#two-timings)):
 
 On a small server:
 
-- **To make each call shorter, lower `--seconds`.** In a repeatable run it sets the work, and the limit too unless
+- **To make each call shorter, lower `--seconds`.** (On `main` after v0.5.0, a run without `--repeatable` may still take
+  about five seconds, if its first layout does.) In a repeatable run it sets the work, and the limit too unless
   `--time-limit` is given; `--time-limit` changes no work. The promise of the same layout covers the same job,
   engine version, seed and budget, so a new budget is a new search: compare layouts made with the same `--seconds`.
 - **If repeatable calls report `"repeatable": false`, raise `--time-limit`, not `--seconds`.** The work stays the same,
@@ -296,7 +297,9 @@ go on improving its layout, which can save material but is not promised; an easy
   computer, and check `repeatable`. On one job (42 small copies on two sheets, `main` on 22 December 2026, Chromium 156,
   that PC), 1 second was never enough, 2 not always and 6 were: the work took about 4.4 seconds, against 2.9 with the
   native command line.
-- If no complete layout is found in time, `nest` throws an `engine` error. Its text may ask for more time even when the
+- If no complete layout is found in time, `nest` throws an `engine` error. On `main` after v0.5.0, a search in real time
+  may take up to five seconds to build its first layout, even when `seconds` is less; up to v0.5.0, one or two seconds
+  could fail on a busy computer even for a few plain parts. The error's text may ask for more time even when the
   real cause is too few sheets (`count`). In the fill modes, copies that do not fit are left out without an error.
 - To stop a search early, terminate its Worker. Its result is lost. Only layouts that your Worker has already posted to
   the page from `onProgress` remain (`liveIntervalSeconds` above 0). Up to v0.5.0 a search in a fill mode may report
