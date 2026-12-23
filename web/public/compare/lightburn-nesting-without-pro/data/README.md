@@ -2,11 +2,12 @@
 
 Page: https://skulitom.github.io/Nestbolt/compare/lightburn-nesting-without-pro/
 
-Measured on 2026-11-02 with the Nestbolt **v0.2.0-alpha.1** Windows x64 release (a preview; zip SHA-256
+Two runs of the same request files. **2026-12-23, v0.5.0:** see the end of this file. **2026-11-02, v0.2.0-alpha.1:**
+measured with the Nestbolt **v0.2.0-alpha.1** Windows x64 release (a preview; zip SHA-256
 `06852c2d3bdf600a60c4cfc403f1a2a28b5028ec55d3a55eca7d04883b2f8b50`, checked against `SHA256SUMS` and its build
 attestation), on a Windows desktop PC: `--seconds 30 --repeatable` (120 s for `all-partly-used-12-request.json`), seed 0,
 part spacing 2 mm, rotations 0/90/180/270°. The six nest requests behind the page's table were each run twice with byte-identical
-results. LightBurn was not run. Every number on the page is in `results.json`.
+results. LightBurn was not run. Every number of the 2026-11-02 run on the page is in `results.json`.
 
 | File | What it is |
 | --- | --- |
@@ -34,5 +35,20 @@ The traced offcut is [`../../../examples/traced-offcut.svg`](../../../examples/t
   It uses no Nestbolt code.
 - `maxfit.py` raises the ornament count in default mode until a nest fails; set `NB` to your `nestbolt` path.
 - `render.py` draws the page's figures from the `.lbrn2` files; `browser_flow.mjs` drove the live app with Playwright.
+
+## The v0.5.0 run (2026-12-23)
+
+The same project and request files on the **v0.5.0** Windows x64 release (zip SHA-256
+`93cb0aed02fb84a593c141030c5f3c248bd1c7fddad561d73e3ec57f7430e50c`, checked against `SHA256SUMS` and its build
+attestation), with the same settings: `--repeatable --seed 0 --seconds 30`, or 120 where `runs-v0.5.0.json` says so.
+LightBurn was not run.
+
+| File | What it is |
+| --- | --- |
+| `results-v0.5.0.json` | The output of `check.py` for each layout, the four spacing probes included |
+| `runs-v0.5.0.json` | All 25 runs, the counts that were not found included. The runs shared the PC, so their times are left out |
+| `partly-used-12-v0.5.0.lbrn2` | The 12 ornaments on the partly used sheet that v0.5.0 found with 30 seconds, as Nestbolt wrote it |
+
+The `new-all-*` requests in `runs-v0.5.0.json` ask for 13 to 16 ornaments and are built the way `maxfit.py` builds them.
 
 Open each sheet in LightBurn and check it before you cut. Test-cut one part first.
