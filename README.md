@@ -210,6 +210,8 @@ irm https://raw.githubusercontent.com/skulitom/Nestbolt/main/scripts/install.ps1
 ```
 
 It changes nothing else; if the folder isn't on your PATH it says how to add it.
+These are command-line tools: a double-click on `nestbolt.exe` opens no app (up to v0.5.0 its window just
+closes). For a window with buttons, use the browser app.
 On Linux the programs need glibc 2.28 or newer (Ubuntu 20.04, Debian 10, RHEL 8 and later);
 v0.2.0 to v0.4.0 needed 2.43. Each
 archive also contains the licences. The separate Windows MCPB bundle installs the server in

@@ -1,3 +1,5 @@
+#[cfg(windows)]
+mod explorer;
 mod quick;
 
 use std::{
@@ -389,6 +391,11 @@ fn hint_paths_as_files(cmd: clap::Command) -> clap::Command {
 }
 
 fn main() -> Result<()> {
+    #[cfg(windows)]
+    if explorer::started_it() && Cli::try_parse().is_err() {
+        explorer::explain();
+        return Ok(());
+    }
     let Cli { command } = Cli::parse();
     match command {
         Command::Import {

@@ -121,6 +121,7 @@ See benchmarks/makers/README.md, sources.json and licenses/; none is linked into
 | log | 0.4.34 | MIT OR Apache-2.0 | https://github.com/rust-lang/log |
 | memchr | 2.8.3 | Unlicense OR MIT | https://github.com/BurntSushi/memchr |
 | mio | 1.2.4 | MIT | https://github.com/tokio-rs/mio |
+| mousetrap | 0.1.0 | MIT | https://github.com/iyear/mousetrap-rs |
 | nix | 0.31.3 | MIT | https://github.com/nix-rust/nix |
 | num-traits | 0.2.19 | MIT OR Apache-2.0 | https://github.com/rust-num/num-traits |
 | numfmt | 1.2.0 | MIT | https://github.com/kurtlawrence/numfmt |
@@ -212,8 +213,16 @@ See benchmarks/makers/README.md, sources.json and licenses/; none is linked into
 | windows-numerics | 0.3.1 | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
 | windows-result | 0.4.1 | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
 | windows-strings | 0.5.1 | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
+| windows-sys | 0.42.0 | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
 | windows-sys | 0.61.2 | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
 | windows-threading | 0.2.1 | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
+| windows_aarch64_gnullvm | 0.42.2 | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
+| windows_aarch64_msvc | 0.42.2 | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
+| windows_i686_gnu | 0.42.2 | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
+| windows_i686_msvc | 0.42.2 | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
+| windows_x86_64_gnu | 0.42.2 | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
+| windows_x86_64_gnullvm | 0.42.2 | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
+| windows_x86_64_msvc | 0.42.2 | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
 | winnow | 1.0.4 | MIT | https://github.com/winnow-rs/winnow |
 | zmij | 1.0.23 | MIT | https://github.com/dtolnay/zmij |
 
@@ -5359,6 +5368,34 @@ THE SOFTWARE.
 
 ## Notice 67
 
+- mousetrap 0.1.0 / LICENSE
+
+````text
+MIT License
+
+Copyright (c) 2022 iyear
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+````
+
+## Notice 68
+
 - nix 0.31.3 / LICENSE
 
 ````text
@@ -5385,7 +5422,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-## Notice 68
+## Notice 69
 
 - numfmt 1.2.0 / LICENSE
 
@@ -5413,7 +5450,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Notice 69
+## Notice 70
 
 - ordered-float 5.5.0 / LICENSE-MIT
 
@@ -5445,7 +5482,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Notice 70
+## Notice 71
 
 - pin-project-lite 0.2.17 / LICENSE-APACHE
 
@@ -5628,7 +5665,7 @@ Apache License
    END OF TERMS AND CONDITIONS
 ````
 
-## Notice 71
+## Notice 72
 
 - proc-macro-crate 3.5.0 / LICENSE-APACHE
 
@@ -5836,7 +5873,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-## Notice 72
+## Notice 73
 
 - proptest 1.12.0 / LICENSE-MIT
 - rusty-fork 0.3.1 / LICENSE-MIT
@@ -5869,7 +5906,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Notice 73
+## Notice 74
 
 - quick-error 1.2.3 / LICENSE-MIT
 
@@ -5895,7 +5932,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Notice 74
+## Notice 75
 
 - rand 0.10.3 / LICENSE-APACHE
 - rand_xorshift 0.5.0 / LICENSE-APACHE
@@ -6079,7 +6116,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 ````
 
-## Notice 75
+## Notice 76
 
 - rand 0.10.3 / LICENSE-MIT
 - rand_xorshift 0.5.0 / LICENSE-MIT
@@ -6113,7 +6150,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Notice 76
+## Notice 77
 
 - rand_core 0.10.1 / LICENSE-APACHE
 - rand_distr 0.6.0 / LICENSE-APACHE
@@ -6309,7 +6346,7 @@ APPENDIX: How to apply the Apache License to your work.
    identification within third-party archives.
 ````
 
-## Notice 77
+## Notice 78
 
 - rand_core 0.10.1 / LICENSE-MIT
 
@@ -6341,7 +6378,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Notice 78
+## Notice 79
 
 - rand_distr 0.6.0 / LICENSE-MIT
 
@@ -6373,7 +6410,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Notice 79
+## Notice 80
 
 - rand_pcg 0.10.2 / LICENSE-MIT
 
@@ -6406,7 +6443,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Notice 80
+## Notice 81
 
 - rayon 1.12.0 / LICENSE-MIT
 - rayon-core 1.13.0 / LICENSE-MIT
@@ -6439,7 +6476,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Notice 81
+## Notice 82
 
 - robust 1.2.0 / LICENSE-MIT
 
@@ -6472,7 +6509,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Notice 82
+## Notice 83
 
 - roxmltree 0.21.1 / LICENSE-MIT
 
@@ -6500,7 +6537,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Notice 83
+## Notice 84
 
 - schemars 1.2.2 / LICENSE
 - schemars_derive 1.2.2 / LICENSE
@@ -6529,7 +6566,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Notice 84
+## Notice 85
 
 - shlex 2.0.1 / LICENSE-APACHE
 
@@ -6549,7 +6586,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-## Notice 85
+## Notice 86
 
 - shlex 2.0.1 / LICENSE-MIT
 
@@ -6577,7 +6614,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-## Notice 86
+## Notice 87
 
 - sif-itree 0.4.1 / LICENSE-MIT
 
@@ -6609,7 +6646,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Notice 87
+## Notice 88
 
 - signal-hook-registry 1.4.8 / LICENSE-MIT
 
@@ -6641,7 +6678,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Notice 88
+## Notice 89
 
 - siphasher 1.0.4 / COPYING
 
@@ -6655,7 +6692,7 @@ http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
 option.
 ````
 
-## Notice 89
+## Notice 90
 
 - siphasher 1.0.4 / LICENSE-MIT
 
@@ -6679,7 +6716,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Notice 90
+## Notice 91
 
 - slab 0.4.12 / LICENSE
 
@@ -6711,7 +6748,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Notice 91
+## Notice 92
 
 - slotmap 1.1.1 / LICENSE
 
@@ -6737,7 +6774,7 @@ the following restrictions:
  3. This notice may not be removed or altered from any source distribution.
 ````
 
-## Notice 92
+## Notice 93
 
 - smallvec 1.16.3 / LICENSE-MIT
 
@@ -6769,7 +6806,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Notice 93
+## Notice 94
 
 - stable_deref_trait 1.2.1 / LICENSE-MIT
 
@@ -6801,7 +6838,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Notice 94
+## Notice 95
 
 - strsim 0.11.1 / LICENSE
 
@@ -6831,7 +6868,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Notice 95
+## Notice 96
 
 - svg 0.18.0 / LICENSE.md
 
@@ -6887,7 +6924,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 ````
 
-## Notice 96
+## Notice 97
 
 - svgtypes 0.16.1 / LICENSE-MIT
 
@@ -6913,7 +6950,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-## Notice 97
+## Notice 98
 
 - tap 1.0.1 / LICENSE.txt
 
@@ -6941,7 +6978,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Notice 98
+## Notice 99
 
 - tempfile 3.27.0 / LICENSE-MIT
 
@@ -6973,7 +7010,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Notice 99
+## Notice 100
 
 - tokio 1.53.2 / LICENSE
 - tokio-stream 0.1.19 / LICENSE
@@ -7003,7 +7040,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Notice 100
+## Notice 101
 
 - tokio-macros 2.7.2 / LICENSE
 
@@ -7032,7 +7069,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Notice 101
+## Notice 102
 
 - tracing 0.1.44 / LICENSE
 - tracing-attributes 0.1.31 / LICENSE
@@ -7066,7 +7103,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Notice 102
+## Notice 103
 
 - unarray 0.1.4 / LICENSE-MIT
 
@@ -7094,7 +7131,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Notice 103
+## Notice 104
 
 - unicode-ident 1.0.26 / LICENSE-UNICODE
 
@@ -7140,7 +7177,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ````
 
-## Notice 104
+## Notice 105
 
 - utf8parse 0.2.2 / LICENSE-MIT
 
@@ -7172,7 +7209,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Notice 105
+## Notice 106
 
 - uuid 1.28.0 / LICENSE-MIT
 
@@ -7205,7 +7242,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## Notice 106
+## Notice 107
 
 - version_check 0.9.5 / LICENSE-MIT
 
@@ -7231,7 +7268,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-## Notice 107
+## Notice 108
 
 - web-time 1.1.0 / LICENSE-APACHE
 
@@ -7439,7 +7476,7 @@ Apache License
    limitations under the License.
 ````
 
-## Notice 108
+## Notice 109
 
 - web-time 1.1.0 / LICENSE-MIT
 
@@ -7467,7 +7504,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## Notice 109
+## Notice 110
 
 - windows 0.62.2 / license-apache-2.0
 - windows-collections 0.3.2 / license-apache-2.0
@@ -7479,8 +7516,16 @@ SOFTWARE.
 - windows-numerics 0.3.1 / license-apache-2.0
 - windows-result 0.4.1 / license-apache-2.0
 - windows-strings 0.5.1 / license-apache-2.0
+- windows-sys 0.42.0 / license-apache-2.0
 - windows-sys 0.61.2 / license-apache-2.0
 - windows-threading 0.2.1 / license-apache-2.0
+- windows_aarch64_gnullvm 0.42.2 / license-apache-2.0
+- windows_aarch64_msvc 0.42.2 / license-apache-2.0
+- windows_i686_gnu 0.42.2 / license-apache-2.0
+- windows_i686_msvc 0.42.2 / license-apache-2.0
+- windows_x86_64_gnu 0.42.2 / license-apache-2.0
+- windows_x86_64_gnullvm 0.42.2 / license-apache-2.0
+- windows_x86_64_msvc 0.42.2 / license-apache-2.0
 
 ````text
 Apache License
@@ -7686,7 +7731,7 @@ Apache License
    limitations under the License.
 ````
 
-## Notice 110
+## Notice 111
 
 - windows 0.62.2 / license-mit
 - windows-collections 0.3.2 / license-mit
@@ -7698,8 +7743,16 @@ Apache License
 - windows-numerics 0.3.1 / license-mit
 - windows-result 0.4.1 / license-mit
 - windows-strings 0.5.1 / license-mit
+- windows-sys 0.42.0 / license-mit
 - windows-sys 0.61.2 / license-mit
 - windows-threading 0.2.1 / license-mit
+- windows_aarch64_gnullvm 0.42.2 / license-mit
+- windows_aarch64_msvc 0.42.2 / license-mit
+- windows_i686_gnu 0.42.2 / license-mit
+- windows_i686_msvc 0.42.2 / license-mit
+- windows_x86_64_gnu 0.42.2 / license-mit
+- windows_x86_64_gnullvm 0.42.2 / license-mit
+- windows_x86_64_msvc 0.42.2 / license-mit
 
 ````text
 MIT License
@@ -7725,7 +7778,7 @@ MIT License
     SOFTWARE
 ````
 
-## Notice 111
+## Notice 112
 
 - winnow 1.0.4 / LICENSE-MIT
 
