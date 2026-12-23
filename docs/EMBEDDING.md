@@ -1,7 +1,14 @@
-# Embedding Nestbolt
+# Nestbolt as a nesting library for your own program
 
-Three ways to call Nestbolt from your own program: run the command line, link the Rust crates, or load the WebAssembly
-build ([from Node](#webassembly-from-node), or [in a page or an add-on](#in-a-web-page-or-an-add-on-that-ships-it)).
+Nestbolt is a free, open-source (MIT) nesting library that your own program can call. It places irregular 2D parts on
+fixed sheets and offcuts: your program gives it SVG or DXF drawings, quantities and sheet sizes, and gets back a layout
+that an independent check has passed, with the place of every part, and each sheet as SVG or DXF. There are three ways to
+call it: run the [command line](#run-the-command-line) from any language, link the [Rust crates](#link-the-rust-crates), or
+load the WebAssembly build ([from Node](#webassembly-from-node), or
+[in a page or an add-on](#in-a-web-page-or-an-add-on-that-ships-it)). v0.5.0's
+[release](https://github.com/skulitom/Nestbolt/releases/tag/v0.5.0) has all three, the crates as source; none is on
+crates.io or npm.
+
 The [Rust example](#link-the-rust-crates) also works with the small v0.5.0 source archive.
 
 The original measurements used v0.2.0 (the tag `1c2a354c`, 28 November 2026) on Windows 11 with an AMD Ryzen 9 7950X3D, on

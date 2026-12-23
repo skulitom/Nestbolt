@@ -8,7 +8,8 @@ Nestbolt 是免费、开源（MIT）的排样（套料）工具，面向在**固
 
 [打开浏览器版](https://skulitom.github.io/Nestbolt/) ·
 [下载发布版本](https://github.com/skulitom/Nestbolt/releases) ·
-[连接 AI 智能体](https://github.com/skulitom/Nestbolt/blob/main/docs/AGENT_INTERFACE.md)
+[连接 AI 智能体](https://github.com/skulitom/Nestbolt/blob/main/docs/AGENT_INTERFACE.md) ·
+[作为排样（套料）库嵌入自己的程序](https://github.com/skulitom/Nestbolt/blob/main/docs/EMBEDDING.md)（英文）
 
 ## 对比结果
 
