@@ -55,7 +55,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    # Windows runners need about 25 minutes for the debug, release and WASM builds.
+    # On Windows this is one of two parts, 20 to 26 minutes; checks-windows-builds runs the other.
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -71,7 +71,28 @@ jobs:
       - name: Install pinned Rust toolchain
         run: rustup show
       - name: Formatting, lint, native tests, WASM and notices
-        run: python scripts/check.py
+        run: python scripts/check.py ${{ runner.os == 'Windows' && '--part tests' || '' }}
+
+  # The release tests, WASM builds and schema check of the Windows checks, in a job of
+  # their own: together the two parts took up to 42 of one job's 45 minutes.
+  checks-windows-builds:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/benchmarks/results/**/*.zip
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: Install pinned Rust toolchain
+        run: rustup show
+      - name: Release tests, WASM builds and schemas
+        run: python scripts/check.py --part builds
 
   web:
     runs-on: ubuntu-latest

@@ -7,10 +7,17 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def in_builds(command):
+    """The part CI's second Windows job runs: long builds that share little with the debug tests."""
+    return "--release" in command or "wasm32-unknown-unknown" in command or "scripts/schemas.py" in command
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--smoke", action="store_true", help="Also build pinned Sparrow and run two 5-second jobs")
     parser.add_argument("--web", action="store_true", help="Also build the browser app and run its Chromium and Firefox tests")
+    parser.add_argument("--part", choices=["tests", "builds"],
+        help="Run one of two parts: builds (release tests, WebAssembly builds, schema check) or tests (every other command)")
     args = parser.parse_args()
     commands = [
         ["cargo", "fmt", "--all", "--check"],
@@ -66,6 +73,8 @@ def main():
         commands.append([sys.executable, "scripts/smoke.py"])
     if args.web:
         commands.append([sys.executable, "scripts/build_web.py", "--test"])
+    if args.part:
+        commands = [command for command in commands if in_builds(command) == (args.part == "builds")]
     for command in commands:
         print("Running:", " ".join(command), flush=True)
         subprocess.run(command, cwd=ROOT, check=True)
