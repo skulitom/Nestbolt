@@ -789,6 +789,22 @@ pub(crate) fn mirrored(
     })
 }
 
+/// See `project::lettering`.
+#[cfg(feature = "search")]
+pub(crate) fn lettering(text: &str) -> Option<(Vec<Vec<Point>>, f64)> {
+    let (path, width) = lettering::line(text).ok()?;
+    let strokes = svg_path(&path, &Origin::dxf("0", "TEXT")).ok()?;
+    let lines = strokes.into_iter().map(|p| {
+        let line = Contour {
+            start: p.start,
+            segments: p.segments,
+        };
+        let up = |[x, y]: Point| [x / lettering::CAPITAL, -y / lettering::CAPITAL];
+        Some(line.points(0.1)?.into_iter().map(up).collect())
+    });
+    Some((lines.collect::<Option<_>>()?, width / lettering::CAPITAL))
+}
+
 /// How DXF exports write an element, or None when it stays out of them.
 pub(crate) fn mark(element: &ArtworkElement) -> Result<Option<Engraved>, String> {
     let Some(layer) = &element.layer else {

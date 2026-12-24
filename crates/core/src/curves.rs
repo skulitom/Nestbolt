@@ -315,6 +315,17 @@ impl Contour {
         }
     }
 
+    /// Every point of an open line within `tolerance`, its last one too.
+    #[cfg(feature = "search")]
+    pub(crate) fn points(&self, tolerance: f64) -> Option<Vec<Point>> {
+        let (mut points, mut from) = (vec![self.start], self.start);
+        for segment in &self.segments {
+            segment.flatten(from, tolerance, &mut points).ok()?;
+            from = segment.end();
+        }
+        Some(points)
+    }
+
     /// Closed polygon (without a repeated last point) within `tolerance`.
     pub fn flatten(&self, tolerance: f64) -> Result<Vec<Point>> {
         let mut points = vec![self.start];

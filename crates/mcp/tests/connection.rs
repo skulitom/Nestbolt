@@ -896,6 +896,19 @@ async fn kept_placements_stay_while_more_parts_are_nested_over_stdio() {
         assert_eq!(cut["validation"]["metrics"]["placed_parts"], 6);
         assert_eq!(on_first("cut/layout.json"), 2);
         assert!(cut["summary"].as_str().unwrap().contains("Already cut, so unchanged and without new cut files: sheet-0."), "{cut}");
+        assert!(cut["summary"].as_str().unwrap().contains("Earlier cut files of the other sheets are out of date"), "{cut}");
+        assert!(cut["files_note"].as_str().unwrap().contains("layer CUT"), "{cut}");
+        let edges = call("nest", json!({"library_path":library,"request":request(1),"out_dir":"edges","time_budget_s":1,"sheet_outline":true})).await.unwrap().structured_content.unwrap();
+        assert!(edges["files_note"].is_null(), "{edges}");
+        // The quote says what is left of the work.
+        let quote = |path: &str| call("quote_layout", json!({"layout_path":path}));
+        let left = quote("cut/layout.json").await.unwrap().structured_content.unwrap();
+        let sheets = left["quote"]["sheets"].as_array().unwrap();
+        assert_eq!((&sheets[0]["already_cut"], sheets.len()), (&json!(true), 2), "{left}");
+        assert_eq!(left["quote"]["to_cut"]["net_cut_length_mm"], sheets[1]["net_cut_length_mm"], "{left}");
+        assert!(left["markdown"].as_str().unwrap().contains("**Still to cut:** 1 sheet, "), "{left}");
+        let whole = quote("more/layout.json").await.unwrap().structured_content.unwrap();
+        assert!(whole["quote"]["to_cut"].is_null() && !whole["markdown"].as_str().unwrap().contains("ut:** 1 sheet"), "{whole}");
         assert!(!workspace.join("cut/sheet-0.dxf").exists() && workspace.join("cut/sheet-1.dxf").exists());
         let alone = refusal(call("nest", json!({"library_path":library,"request":request(6),"out_dir":"alone","cut_sheets":["sheet-0"]})).await);
         assert!(alone.contains("cut_sheets needs keep_layout_path"), "{alone}");

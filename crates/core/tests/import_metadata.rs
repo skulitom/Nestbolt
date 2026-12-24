@@ -79,6 +79,15 @@ fn a_library_puts_undefined_layers_last_and_in_one_line() {
     // The file's own report still has one entry for each layer.
     let entries = serde_json::to_string(&several.imports[0].report.entries).unwrap();
     assert_eq!(entries.matches("undefined_layer").count(), 2);
+    // Many such files share a line.
+    let files = ["a", "b", "c"].map(|n| (format!("{n}.dxf"), drawing(&line("BEND", 90.0))));
+    let many = nestbolt_core::project::Library::import(&files, &Options::default()).unwrap();
+    let last = many.warnings.last().unwrap();
+    assert!(
+        last.starts_with("3 files use layers that they do not define (a.dxf, b.dxf, c.dxf)"),
+        "{last}"
+    );
+    assert!(!many.warnings.iter().any(|w| w.contains("undefined layer")));
     let one = library(line("BEND", 90.0));
     assert!(
         one.warnings

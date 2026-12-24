@@ -1,14 +1,17 @@
 //! A small PNG of a layout, so an agent or a person without a CAD viewer can
-//! look at it. Sheets stand side by side; every part id has its own colour.
+//! look at it, and to sort the cut parts by. Sheets stand side by side; every part
+//! id has its own colour and a number, which the list below the sheets explains.
 use nestbolt_core::curves::Affine;
 use nestbolt_validator::{
     Polygon,
-    job::{Job, Layout},
+    job::{Job, Layout, Placement},
 };
 
 /// Sheets drawn; a longer job shows its first ones.
 pub const SHEETS: usize = 6;
-const LONG_SIDE: f64 = 900.0;
+/// Capitals in pixels, at least, and the part ids that the list below the sheets holds.
+const LETTERS: f64 = 11.0;
+const LISTED: usize = 60;
 const GAP: usize = 8;
 
 const PALETTE: [[u8; 3]; 14] = [
@@ -43,7 +46,10 @@ impl Canvas {
                 .iter()
                 .flat_map(|r| (0..r.len()).map(|i| (r[i], r[(i + 1) % r.len()])))
         };
-        for y in 0..self.height {
+        let ys = || rings.iter().flatten().map(|p| p[1]);
+        let first = ys().fold(f64::INFINITY, f64::min).max(0.0) as usize;
+        let last = (ys().fold(0.0, f64::max).ceil() as usize).min(self.height);
+        for y in first..last {
             let at = y as f64 + 0.5;
             let mut crossings: Vec<f64> = edges()
                 .filter(|(a, b)| (a[1] <= at) != (b[1] <= at))
@@ -78,10 +84,87 @@ impl Canvas {
             }
         }
     }
+
+    /// Strokes with their left end at `at`, on a white strip so that they stay
+    /// readable over engraving.
+    fn write(&mut self, text: &Lettering, size: f64, at: [f64; 2], strip: bool) {
+        let (lines, width) = text;
+        if strip {
+            let (x0, x1) = (at[0] - 3.0, at[0] + width * size + 3.0);
+            let (y0, y1) = (at[1] - size - 3.0, at[1] + 0.3 * size + 2.0);
+            self.fill(&[vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]], 0, false);
+        }
+        for line in lines {
+            for ends in line.windows(2) {
+                let [a, b] = [ends[0], ends[1]].map(|p| [at[0] + p[0] * size, at[1] - p[1] * size]);
+                self.line(a, b);
+                if size > 1.4 * LETTERS {
+                    self.line([a[0] + 1.0, a[1]], [b[0] + 1.0, b[1]]);
+                }
+            }
+        }
+    }
 }
 
-/// `engraved` gives the engraved lines of a part in its own frame.
-pub fn png(job: &Job, layout: &Layout, engraved: impl Fn(&str) -> Vec<Vec<[f64; 2]>>) -> Vec<u8> {
+type Lettering = (Vec<Vec<[f64; 2]>>, f64);
+
+/// Where a line of text fits inside rings in pixels: the left end of the widest
+/// place, or None. Holes count as outside.
+fn room(rings: &[Vec<[f64; 2]>], text: &Lettering, size: f64) -> Option<[f64; 2]> {
+    let need = text.1 * size + 8.0;
+    let ys = || rings.iter().flatten().map(|p| p[1]);
+    let (top, bottom) = (ys().fold(f64::INFINITY, f64::min), ys().fold(0.0, f64::max));
+    let inside = |y: f64| -> Vec<[f64; 2]> {
+        let mut crossings: Vec<f64> = (rings.iter())
+            .flat_map(|r| (0..r.len()).map(|i| (r[i], r[(i + 1) % r.len()])))
+            .filter(|(a, b)| (a[1] <= y) != (b[1] <= y))
+            .map(|(a, b)| a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]))
+            .collect();
+        crossings.sort_by(f64::total_cmp);
+        crossings.as_chunks::<2>().0.to_vec()
+    };
+    let mut best: Option<(f64, [f64; 2])> = None;
+    for step in 1..24 {
+        let base = top + (bottom - top) * f64::from(step) / 24.0;
+        let mut free = inside(base - size - 4.0);
+        for k in 0..5 {
+            let row = inside(base + 5.0 - f64::from(k) * (size + 9.0) / 5.0);
+            free = (free.iter())
+                .flat_map(|a| row.iter().map(|b| [a[0].max(b[0]), a[1].min(b[1])]))
+                .filter(|x| x[1] - x[0] >= need)
+                .collect();
+        }
+        for [from, to] in free {
+            if best.is_none_or(|(width, _)| to - from > width + 0.5) {
+                best = Some((to - from, [(from + to - text.1 * size) / 2.0, base]));
+            }
+        }
+    }
+    best.map(|(_, at)| at)
+}
+
+/// Text in strokes, with `?` for characters that have none.
+fn letters(text: &str) -> Lettering {
+    let strokes = nestbolt_core::project::lettering;
+    let plain = |c: char| match strokes(&c.to_string()) {
+        Some(_) => c,
+        None => '?',
+    };
+    strokes(text)
+        .or_else(|| strokes(&text.chars().map(plain).collect::<String>()))
+        .unwrap_or_default()
+}
+
+/// `engraved` gives the engraved lines of a part in its own frame, and `name`
+/// what the drawing calls it. `long_side` is the size of the sheets in pixels.
+pub fn png(
+    job: &Job,
+    layout: &Layout,
+    engraved: impl Fn(&str) -> Vec<Vec<[f64; 2]>>,
+    name: impl Fn(&str) -> Option<String>,
+    long_side: f64,
+) -> Vec<u8> {
+    let size = (long_side / 100.0).clamp(LETTERS, 2.0 * LETTERS);
     let engraved: Vec<_> = job.parts.iter().map(|p| engraved(&p.id)).collect();
     let sheets: Vec<_> = layout
         .sheets
@@ -96,12 +179,40 @@ pub fn png(job: &Job, layout: &Layout, engraved: impl Fn(&str) -> Vec<Vec<[f64; 
         .collect();
     let across: f64 = sheets.iter().map(|(_, k)| k.width).sum();
     let tall = sheets.iter().map(|(_, k)| k.height).fold(0.0, f64::max);
-    let scale = LONG_SIDE / across.max(tall).max(1e-9);
+    let scale = long_side / across.max(tall).max(1e-9);
     let pixels = |mm: f64| ((mm * scale).round() as usize).max(1);
     let width = sheets.iter().map(|(_, k)| pixels(k.width)).sum::<usize>()
         + GAP * sheets.len().saturating_sub(1)
         + 1;
-    let height = pixels(tall) + 1;
+    // The list: a number, a name and how many the shown sheets hold.
+    let on_shown = |id: &str| {
+        let shown =
+            |p: &&Placement| p.part_id == id && sheets.iter().any(|(s, _)| s.id == p.sheet_id);
+        layout.placements.iter().filter(shown).count()
+    };
+    let mut listed: Vec<_> = (job.parts.iter().enumerate())
+        .map(|(i, part)| (i, on_shown(&part.id)))
+        .filter(|(_, count)| *count > 0)
+        .collect();
+    let numbers: Vec<_> = (listed.iter().enumerate())
+        .map(|(n, (i, _))| (*i, letters(&(n + 1).to_string())))
+        .collect();
+    listed.truncate(LISTED);
+    let lines: Vec<_> = (listed.iter().enumerate())
+        .map(|(n, &(i, count))| {
+            let id = &job.parts[i].id;
+            let name = name(id).map_or_else(|| id.clone(), |name| format!("{name} ({id})"));
+            let name: String = name.chars().take(48).collect();
+            letters(&format!("{}  {name}  x{count}", n + 1))
+        })
+        .collect();
+    let row = 2.0 * size;
+    let column = lines.iter().map(|l| l.1 * size).fold(0.0, f64::max) + 3.5 * size;
+    let columns = ((width as f64 / column) as usize).max(1);
+    let sheets_height = pixels(tall) + 1;
+    let height = sheets_height + (lines.len().div_ceil(columns) as f64 * row + 6.0) as usize;
+    // A long name on a narrow sheet still gets its room.
+    let width = width.max(column.ceil() as usize);
     let mut canvas = Canvas {
         width,
         height,
@@ -143,7 +254,30 @@ pub fn png(job: &Job, layout: &Layout, engraved: impl Fn(&str) -> Vec<Vec<[f64; 
                 }
             }
         }
+        for placed in layout.placements.iter().filter(|p| p.sheet_id == sheet.id) {
+            let part = job.parts.iter().position(|p| p.id == placed.part_id);
+            let Some((i, number)) = numbers.iter().find(|(i, _)| Some(*i) == part) else {
+                continue;
+            };
+            let transform = Affine::placement(&placed.transform);
+            let drawn = (job.parts[*i].geometry.iter()).map(|g| rings(g, &|p| transform.apply(p)));
+            let place = |rings: Vec<_>| {
+                let at = |size| room(&rings, number, size).map(|at| (at, size));
+                at(size).or_else(|| at(LETTERS))
+            };
+            if let Some((at, size)) = drawn.filter_map(place).next() {
+                canvas.write(number, size, at, true);
+            }
+        }
         left += pixels(stock.width) + GAP;
+    }
+    for (n, (line, (i, _))) in lines.iter().zip(&listed).enumerate() {
+        let x = (n % columns) as f64 * column + 4.0;
+        let y = sheets_height as f64 + (n / columns) as f64 * row + 6.0;
+        let (side, colour) = (1.3 * size, (PARTS + i % (PALETTE.len() - PARTS)) as u8);
+        let swatch = vec![[x, y], [x + side, y], [x + side, y + side], [x, y + side]];
+        canvas.fill(&[swatch], colour, true);
+        canvas.write(line, size, [x + 2.0 * size, y + 1.15 * size], false);
     }
     encode(&canvas)
 }
@@ -264,6 +398,29 @@ pub fn base64(data: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_number_goes_where_the_part_has_room() {
+        let square = |a: f64, b: f64| vec![[a, a], [b, a], [b, b], [a, b]];
+        let text = super::letters("12");
+        let size = super::LETTERS;
+        let plate = [square(0.0, 200.0), square(60.0, 140.0)];
+        let [x, y] = super::room(&plate, &text, size).unwrap();
+        let clear = |v: f64, from: f64, to: f64| v < from || v > to;
+        let right = x + text.1 * size;
+        assert!(x > 0.0 && right < 200.0 && y - size > 0.0 && y < 200.0);
+        assert!(
+            right < 60.0 || x > 140.0 || (clear(y, 60.0, 140.0) && clear(y - size, 60.0, 140.0))
+        );
+        // Too low for the digits.
+        let strip = [vec![[0.0, 0.0], [200.0, 0.0], [200.0, 9.0], [0.0, 9.0]]];
+        assert!(super::room(&strip, &text, size).is_none());
+        // A name in letters without strokes still gets a line.
+        assert_eq!(
+            super::letters("板 1").0.len(),
+            super::letters("? 1").0.len()
+        );
+    }
+
     #[test]
     fn base64_pads() {
         for (text, code) in [

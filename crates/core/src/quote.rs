@@ -107,6 +107,20 @@ pub struct SheetQuote {
     pub offcut_credit: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub net_material_cost: Option<f64>,
+    /// Cut before the request changed, so its figures are not work to come.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub already_cut: bool,
+}
+
+/// The sheets of a quote that are not cut yet.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct ToCut {
+    pub sheets: usize,
+    pub placed_parts: usize,
+    pub total_pierces: usize,
+    pub net_cut_length_mm: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub estimated_cut_seconds: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -145,6 +159,9 @@ pub struct JobQuote {
     pub estimated_cut_seconds: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub costs: Option<CostBreakdown>,
+    /// When some sheets are already cut: the part of the figures above that is left.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_cut: Option<ToCut>,
     pub sheets: Vec<SheetQuote>,
 }
 
@@ -386,6 +403,7 @@ fn compute_checked(
             gross_material_cost: gross_sheet_cost,
             offcut_credit,
             net_material_cost: net_sheet_cost,
+            already_cut: false,
         });
     }
 
@@ -434,6 +452,7 @@ fn compute_checked(
         utilization: metrics.utilization,
         estimated_cut_seconds,
         costs,
+        to_cut: None,
         sheets,
     })
 }
@@ -476,7 +495,7 @@ pub fn for_request(
         }
     }
     let originals = library.lightburn_cut_sources()?;
-    compute_checked(
+    let mut quote = compute_checked(
         &prepared.job,
         layout,
         &report.validation,
@@ -505,7 +524,22 @@ pub fn for_request(
             }
             Ok(cuts)
         },
-    )
+    )?;
+    if !request.cut_sheets.is_empty() {
+        for sheet in &mut quote.sheets {
+            sheet.already_cut = request.cut_sheets.contains(&sheet.sheet_id);
+        }
+        let left = || quote.sheets.iter().filter(|s| !s.already_cut);
+        quote.to_cut = Some(ToCut {
+            sheets: left().count(),
+            placed_parts: left().map(|s| s.placed_parts).sum(),
+            total_pierces: left().map(|s| s.pierce_count).sum(),
+            net_cut_length_mm: left().map(|s| s.net_cut_length_mm).sum(),
+            estimated_cut_seconds: (quote.estimated_cut_seconds)
+                .map(|_| left().filter_map(|s| s.estimated_cut_seconds).sum()),
+        });
+    }
+    Ok(quote)
 }
 
 impl JobQuote {
@@ -594,6 +628,18 @@ impl JobQuote {
             self.hole_contours,
             self.open_contours
         );
+        if let Some(left) = &self.to_cut {
+            let time = left.estimated_cut_seconds;
+            let _ = writeln!(
+                out,
+                "- **Still to cut:** {} {}, {:.2} m net, {} pierces{}. The other figures include the sheets already cut.",
+                left.sheets,
+                if left.sheets == 1 { "sheet" } else { "sheets" },
+                left.net_cut_length_mm / 1000.0,
+                left.total_pierces,
+                time.map_or_else(String::new, |s| format!(", {:.1} min", s / 60.0))
+            );
+        }
         if self.trailing_offcut_area_mm2 > 0.0 {
             let _ = writeln!(
                 out,
@@ -633,8 +679,9 @@ impl JobQuote {
         for s in &self.sheets {
             let _ = writeln!(
                 out,
-                "| {} | {} ({:.0}×{:.0} mm) | {} | {} | {:.2} | {:.1}% |",
+                "| {}{} | {} ({:.0}×{:.0} mm) | {} | {} | {:.2} | {:.1}% |",
                 s.sheet_id,
+                if s.already_cut { " (already cut)" } else { "" },
                 s.stock_id,
                 s.width_mm,
                 s.height_mm,

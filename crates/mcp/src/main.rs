@@ -99,12 +99,11 @@ struct NestParams {
     /// request's other copies are nested around them, on the same sheets too. Quantities include the kept copies.
     keep_layout_path: Option<String>,
     /// Sheets of keep_layout_path that are already cut or must stay exactly as they are, such as ["sheet-0"]. Only these
-    /// stay as they are: nothing is added to them, they get no new cut files (their earlier files stay good), and the
-    /// copies on the other sheets are nested again.
+    /// keep their layout and earlier cut files; copies on other sheets are nested again. A part replaced since then
+    /// stays in the request, with the quantity already cut.
     cut_sheets: Option<Vec<String>>,
     /// Draw the sheet's edge on a SHEET layer of the cut files, not to be cut (default false for
-    /// SVG/DXF). For laser software that places a file by its bounding box, which else shifts the
-    /// parts on the sheet: it matters for a leftover or a second pass.
+    /// SVG/DXF). For software that places a file by its bounding box, which else shifts the parts.
     sheet_outline: Option<bool>,
     /// Also return a picture of the layout (default false). `preview.png` is written either way.
     show_layout: Option<bool>,
@@ -689,8 +688,8 @@ impl Nestbolt {
             destructive_hint = false,
             open_world_hint = false
         ),
-        description = "Extract reusable rectangular (guillotine) or exact (true-shape) leftover \
-        remnants from a valid layout and write SHEET-layer SVG/DXF files ready to re-import as \
+        description = "Extract rectangular (guillotine) or exact (true-shape) leftovers \
+        from a valid layout and write SHEET-layer SVG/DXF files ready to re-import as \
         stock outlines in future jobs. The cut that separates a leftover is not in the sheet's cut file: tell the user where it goes."
     )]
     async fn export_offcut(
@@ -762,9 +761,8 @@ impl Nestbolt {
 
     #[tool(
         annotations(read_only_hint = true, open_world_hint = false),
-        description = "Compute exact curve cut length (deducting verified common-line savings), \
-        pierce count, material utilization, trailing offcut area, estimated cut time and optional \
-        shop cost breakdown for a valid layout."
+        description = "Exact cut length (less verified common-line savings), pierces, material use, trailing offcut, \
+        cut time and optional costs of a valid layout, and what is still to cut."
     )]
     async fn quote_layout(
         &self,
@@ -946,9 +944,20 @@ impl Nestbolt {
             &dir.join("run.json"),
             serde_json::to_string_pretty(&run)?.as_bytes(),
         )?;
-        let picture = picture::png(&job, &layout, |id| library.engraved_lines(id));
+        let draw = |long_side| {
+            let part = |id: &str| library.parts.iter().find(|p| p.id == id);
+            let name = |id: &str| part(id).and_then(|p| p.label.clone());
+            picture::png(
+                &job,
+                &layout,
+                |id| library.engraved_lines(id),
+                name,
+                long_side,
+            )
+        };
         let picture_path = dir.join("preview.png");
-        Self::write_new(&picture_path, &picture)?;
+        let shown = layout.sheets.len().clamp(1, picture::SHEETS) as f64;
+        Self::write_new(&picture_path, &draw((1800.0 * shown).min(5400.0)))?;
 
         let mut reply = serde_json::to_value(&report)?;
         reply["summary"] = json!(
@@ -966,6 +975,12 @@ impl Nestbolt {
         reply["out_dir"] = json!(self.rel(&dir));
         reply["layout_path"] = json!(self.rel(&dir.join("layout.json")));
         reply["preview_path"] = json!(self.rel(&picture_path));
+        if p.sheet_outline != Some(true) && files.iter().any(|f| f.ends_with(".dxf")) {
+            reply["files_note"] = json!(
+                "0,0 in the DXF files is the sheet's lower left corner and the outlines are on layer CUT. Software that \
+                 places a file by its bounding box would shift the parts: tell the user, or set sheet_outline"
+            );
+        }
         reply["files"] = json!(files);
         if !repeatable {
             // The general search has no work budget to repeat.
@@ -978,9 +993,10 @@ impl Nestbolt {
         }
         let mut result = CallToolResult::structured(reply);
         if p.show_layout.unwrap_or(false) {
-            result
-                .content
-                .push(ContentBlock::image(picture::base64(&picture), "image/png"));
+            result.content.push(ContentBlock::image(
+                picture::base64(&draw(900.0)),
+                "image/png",
+            ));
         }
         Ok(result)
     }

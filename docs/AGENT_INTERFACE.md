@@ -35,7 +35,8 @@ export_offcut   {"layout_path": "nestbolt/runs/<run>/layout.json", "out_dir": "o
   zero. `rotations` takes a list of degrees, `"free"` or `"none"`. The long forms still work. Other
   unknown or misspelt fields are refused.
 - **A picture.** `"show_layout": true` also returns the layout as a PNG, up to six sheets side by
-  side. The same picture is always saved as `preview.png`.
+  side. The same picture is always saved as `preview.png`. After v0.5.0 the saved one is larger, parts
+  carry a number, and a list below the sheets gives each number's name and count: use it to sort the parts.
 - **Refusals** are tool results with `isError`, not protocol errors, so that clients show them to the
   model. Those for an unknown part, a missing drawing or a part too large for the sheet name the
   ids, files or sizes.
@@ -81,7 +82,9 @@ first and then on further sheets.
 example `["sheet-0"]` (newer than v0.5.0). Without it, new parts can land on that sheet and the layout is
 still valid. Only the named sheets then stay as they are: nothing is added to them, the
 copies on the other sheets are nested again, and no cut files are written for them, so
-none is cut twice. Quantities still include the copies already cut.
+none is cut twice. Quantities still include the copies already cut, and `count` the sheets.
+A part that a new revision replaces stays in the request with the quantity already cut; add the
+new one beside it. `quote_layout` then also gives what is still to cut, under `to_cut`.
 
 To keep only some placements, put a layout
 with just those placements and their sheets in the request's `"keep"` field

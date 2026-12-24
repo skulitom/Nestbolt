@@ -50,6 +50,10 @@
     },
     "SheetQuote": {
       "properties": {
+        "already_cut": {
+          "description": "Cut before the request changed, so its figures are not work to come.",
+          "type": "boolean"
+        },
         "common_line_saved_mm": {
           "format": "double",
           "type": "number"
@@ -170,6 +174,44 @@
         "trailing_offcut_height_mm"
       ],
       "type": "object"
+    },
+    "ToCut": {
+      "description": "The sheets of a quote that are not cut yet.",
+      "properties": {
+        "estimated_cut_seconds": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "net_cut_length_mm": {
+          "format": "double",
+          "type": "number"
+        },
+        "placed_parts": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sheets": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total_pierces": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sheets",
+        "placed_parts",
+        "total_pierces",
+        "net_cut_length_mm"
+      ],
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -253,6 +295,17 @@
       "format": "uint",
       "minimum": 0,
       "type": "integer"
+    },
+    "to_cut": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ToCut"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "When some sheets are already cut: the part of the figures above that is left."
     },
     "total_pierces": {
       "format": "uint",

@@ -121,6 +121,35 @@ fn undefined_layers(
     (own, Some(line))
 }
 
+/// The files' lines about undefined layers; many files get one line together.
+fn undefined_lines(files: Vec<(String, String)>) -> Vec<String> {
+    if files.len() < 3 {
+        let line = |(name, warning)| format!("{name}: {warning}");
+        return files.into_iter().map(line).collect();
+    }
+    let names: Vec<_> = files
+        .iter()
+        .take(8)
+        .map(|(name, _)| name.as_str())
+        .collect();
+    let more = match files.len() - names.len() {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    vec![format!(
+        "{} files use layers that they do not define ({}{more}): default colour and visibility are assumed. \
+         This matters only for a selection by colour or for hidden layers",
+        files.len(),
+        names.join(", ")
+    )]
+}
+
+/// A line of text as single strokes with capitals 1 high, from its left end at
+/// 0,0 (Y up), and its width. None if a character has no strokes.
+pub fn lettering(text: &str) -> Option<(Vec<Vec<[f64; 2]>>, f64)> {
+    crate::import::engraving::lettering(text)
+}
+
 impl Library {
     /// The sheet outline that a part repeats: a drawing of a leftover alone
     /// gives both, and its outline is stock, not something to cut out.
@@ -159,14 +188,7 @@ impl Library {
                 Mark::Lines(lines) => lines,
                 Mark::Text { .. } => vec![],
             })
-            .filter_map(|line| {
-                let (mut points, mut from) = (vec![line.start], line.start);
-                for segment in &line.segments {
-                    segment.flatten(from, 0.05, &mut points).ok()?;
-                    from = segment.end();
-                }
-                Some(points)
-            })
+            .filter_map(|line| line.points(0.05))
             .collect()
     }
 
@@ -331,7 +353,7 @@ impl Library {
             }
             let (own, undefined) = undefined_layers(import.warnings, &import.report.entries);
             warnings.extend(own.into_iter().map(|w| format!("{name}: {w}")));
-            minor.extend(undefined.map(|w| format!("{name}: {w}")));
+            minor.extend(undefined.map(|w| (name.clone(), w)));
             imports.push(FileImportReport {
                 file: name.clone(),
                 report: import.report,
@@ -401,7 +423,7 @@ impl Library {
             version: 1,
             tolerance: options.tolerance,
             parts,
-            warnings: [warnings, minor].concat(),
+            warnings: [warnings, undefined_lines(minor)].concat(),
             imports,
             sheet_outlines,
             lightburn: None,
@@ -827,7 +849,8 @@ impl Request {
         match self.cut_sheets.len() {
             0 => String::new(),
             n => format!(
-                " Already cut, so unchanged and without new cut files: {}{}.",
+                " Already cut, so unchanged and without new cut files: {}{}. Earlier cut files of the other sheets are out \
+                 of date, though new ones can have the same names.",
                 self.cut_sheets[..n.min(8)].join(", "),
                 if n > 8 { " and others" } else { "" }
             ),
