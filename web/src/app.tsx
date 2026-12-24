@@ -439,9 +439,9 @@ export function App() {
     try {
       const r: NestResult = await portfolio.current.run(lib, asked, { seconds: budget, seed, workers: workersFor(lib, req, workers), repeatable, live: 0.5 },
         (_w, _t, material, layout) => {
-          // A fuller sheet uses more material, and a preview around locked parts can lack copies: there the figure is
-          // the shown layout's.
-          const ofShown = asked.mode !== 'all' || !!asked.keep;
+          // A fuller sheet uses more material, and a preview around locked parts or on a sheet to use first can lack
+          // copies: there the figure is the shown layout's.
+          const ofShown = asked.mode !== 'all' || !!asked.keep || asked.sheets.some((s) => s.use_first);
           if (!ofShown && (best === null || material < best)) best = material;
           if (layout && (!shown || replacesShown({ layout, material }, shown, lib, asked))) {
             shown = { layout, material, missing: missingCopies(layout, asked) };
@@ -484,7 +484,8 @@ export function App() {
     }
   }
 
-  // Around locked parts a search can show a layout before every copy has a place; the validator would refuse it.
+  // Around locked parts, or on a sheet to use first, a search can show a layout before every copy has a place; the
+  // validator would refuse it.
   const usable = !!live && !live.missing;
   function stop() { keepShown.current = usable; portfolio.current?.stop(); }
 
