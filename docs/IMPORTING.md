@@ -339,7 +339,8 @@ nestbolt import bracket.dxf --engrave-layers ENGRAVE --output library.json
 ```
 
 MCP's `import_parts` and the npm package call this `engrave_layers`; in the browser it is
-**Engraving** under a file's "Layers and colours". A name can be:
+**Engraving** under a file's "Layers and colours", or press **Engrave them** when the app says that text or open
+lines will be missing from the DXF files. The app draws the engraving on the parts. A name can be:
 
 | Name | What is engraved | Layer in the DXF |
 | --- | --- | --- |

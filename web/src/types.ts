@@ -10,7 +10,7 @@ export interface LibraryPart {
   bounds_mm: [number, number, number, number];
   holes: unknown[];
   /** SVG parts: contour colours and the elements that move with the part in SVG exports. */
-  artwork?: { contour_colors: string[]; elements?: { svg: string; transform: [number, number, number, number, number, number] }[] };
+  artwork?: { contour_colors: string[]; elements?: { svg: string; layer?: string; transform: [number, number, number, number, number, number] }[] };
 }
 export interface SheetOutline { id: string; source: string; width_mm: number; height_mm: number; origin_mm: Point; outline_mm: Polygon[]; tolerance_mm: number }
 export interface SheetImport { outlines: SheetOutline[]; warnings: string[]; imports: { file: string; report: ImportReport }[] }

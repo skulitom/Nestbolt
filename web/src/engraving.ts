@@ -1,0 +1,37 @@
+import type { ImportReport, LibraryPart } from './types';
+
+/** What a drawing has on its parts that is neither cut nor chosen for engraving, so that DXF files miss it. */
+export interface Unengraved { file: string; texts: number; lines: number }
+
+/** `chosen` are the file's engraving choices, as the engine's `engrave_layers`. */
+export function unengraved(file: string, report: ImportReport, chosen: string[] = []): Unengraved | null {
+  const entries = report.entries ?? [];
+  // An SVG's own entry counts the texts on parts; a DXF's texts are only skipped.
+  const texts = chosen.includes('text') ? 0 : entries.reduce((n, e) => n + (e.kind === 'svg_text' ? e.count
+    : e.kind === 'skipped' && e.reason === 'not_cut_geometry' && ['TEXT', 'MTEXT'].includes(e.source.entity) ? e.count : 0), 0);
+  const lines = chosen.includes('open') ? 0 : entries.reduce((n, e) => n + (e.kind === 'open_artwork' ? e.sources.length : 0), 0);
+  return texts || lines ? { file, texts, lines } : null;
+}
+
+const counted = (n: number, noun: string) => (n ? `${n} ${noun}${n === 1 ? '' : 's'}` : '');
+export const describe = (u: Unengraved) => [counted(u.texts, 'text'), counted(u.lines, 'open line')].filter(Boolean).join(' and ');
+
+/** Whether an import message says only what `describe` says in fewer words. */
+export function isCovered(warning: string, found: Unengraved[]): boolean {
+  const u = found.find((f) => warning.startsWith(`${f.file}: `));
+  if (!u) return false;
+  const message = warning.slice(u.file.length + 2);
+  if (/^ignored \d+ (text|TEXT|MTEXT) on layer .*: not a cut outline/.test(message) || /^\d+ text element\(s\) will be missing/.test(message)) return u.texts > 0;
+  if (/^kept \d+ open path\(s\) lying on part outlines/.test(message)) return u.lines > 0;
+  // Other marks, such as filled shapes, are not in the short sentence.
+  const kept = /^(\d+) drawing element\(s\) .*; DXF exports leave out (\d+) of them[^;]*$/.exec(message);
+  return !!kept && Number(kept[2]) <= u.texts + u.lines;
+}
+
+/** The lines a part engraves: path data, and the matrix to mm in the part's frame, Y up. */
+export function engravedPaths(part: LibraryPart): { d: string; matrix: [number, number, number, number, number, number] }[] {
+  return (part.artwork?.elements ?? []).flatMap((e) => {
+    const d = e.layer ? /^<path d="([^"]*)"/.exec(e.svg)?.[1] : undefined;
+    return d ? [{ d, matrix: e.transform }] : [];
+  });
+}

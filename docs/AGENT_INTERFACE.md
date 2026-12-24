@@ -29,7 +29,7 @@ export_offcut   {"layout_path": "nestbolt/runs/<run>/layout.json", "out_dir": "o
 
 - **`layout_path` is enough after `nest`.** Each run folder keeps its library path and request in
   `run.json`, so `validate_layout`, `export_layout`, `export_offcut` and `quote_layout` need neither (the two
-  exports still need a new `out_dir`).
+  exports still need a new `out_dir`). The library itself is not copied: leave its file where it is.
   Give `library_path` and `request` for a layout from elsewhere.
 - **Shorthand.** `margins_mm` takes one number for all four sides, or only the sides that are not
   zero. `rotations` takes a list of degrees, `"free"` or `"none"`. The long forms still work. Other
