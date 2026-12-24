@@ -17,6 +17,7 @@ const PLATE: &str = include_str!("fixtures/engraved-plate.dxf");
 
 fn etched(layers: &[&str]) -> Options {
     Options {
+        live_text: true,
         engrave_layers: Some(layers.iter().map(|l| l.to_string()).collect()),
         ..Options::default()
     }
@@ -201,6 +202,57 @@ fn engraving_never_shares_a_colour_with_a_cut_or_comes_close_to_one() {
     let saved = serde_json::to_string(&library).unwrap();
     let again: Library = serde_json::from_str(&saved).unwrap();
     assert_eq!(elements(&again), elements(&library));
+}
+
+#[test]
+fn engraved_text_is_drawn_where_the_live_text_would_stand() {
+    let lines = Options {
+        live_text: false,
+        ..etched(&["ETCH"])
+    };
+    let (drawn, live) = (
+        read(PLATE, &lines).unwrap(),
+        read(PLATE, &etched(&["ETCH"])).unwrap(),
+    );
+    assert_eq!(elements(&drawn).len(), elements(&live).len());
+    for (line, text) in elements(&drawn).iter().zip(elements(&live)) {
+        assert!(line.svg.starts_with("<path"), "{}", line.svg);
+        assert_eq!(line.layer, text.layer);
+        let Some((words, [origin, _, up])) = letters(text, &Affine::IDENTITY) else {
+            assert_eq!(line, text);
+            continue;
+        };
+        // The strokes hang from the text's own point, and a capital is as high
+        // as a capital of the text: 0.716 of its font size.
+        let [a, b, c, d, e, f] = line.transform;
+        let off = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]);
+        assert!(off([e, f], origin) < 1e-6, "{words}");
+        let capital = [0, 1].map(|i| origin[i] + 0.716 * (up[i] - origin[i]));
+        assert!(off([e - 10.0 * c, f - 10.0 * d], capital) < 1e-5, "{words}");
+        assert!((a * d - b * c).abs() > 0.0);
+    }
+    let (request, layout, _) = placed(&drawn, 0.6);
+    for format in ["dxf", "svg"] {
+        let file = drawn
+            .export_sheet(&request, &layout, "sheet-0", format, None)
+            .unwrap();
+        assert!(!file.contains("<text") && !file.contains("\nTEXT\n"));
+        assert!(!drawn.warnings.iter().any(|w| w.contains("stay text")));
+    }
+
+    // A character outside the alphabet keeps its line as text, and says so.
+    let foreign = read(&PLATE.replace("Plain 45%%d", "\\U+68DA 1"), &lines).unwrap();
+    let texts = elements(&foreign)
+        .iter()
+        .filter(|e| e.svg.starts_with("<text"));
+    assert_eq!(texts.count(), 1);
+    let warned =
+        "1 line(s) of text on engraving layer \"ETCH\" stay text, since Nestbolt cannot draw '棚'";
+    assert!(
+        foreign.warnings.iter().any(|w| w.contains(warned)),
+        "{:#?}",
+        foreign.warnings
+    );
 }
 
 #[test]

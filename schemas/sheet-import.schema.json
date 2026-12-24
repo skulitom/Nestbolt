@@ -483,6 +483,33 @@
           "type": "object"
         },
         {
+          "description": "Engraved text kept as text, since the single-line alphabet lacks\n`character`. Laser software without a font for it can leave it out.",
+          "properties": {
+            "character": {
+              "type": "string"
+            },
+            "count": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "text_kept",
+              "type": "string"
+            },
+            "layer": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "layer",
+            "character",
+            "count"
+          ],
+          "type": "object"
+        },
+        {
           "description": "SVG elements kept with parts for SVG export, and elements that exports\nleave out: outside every part outline, or images linked to a file.",
           "properties": {
             "kept": {

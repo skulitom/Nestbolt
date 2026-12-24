@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 
 use anyhow::{Result, ensure};
 
-use super::artwork::{ArtworkElement, PartArtwork, escape};
-use super::{Affine, Entity, Options, Origin, Point, svg_path};
+use super::artwork::{ArtworkElement, DRAWN_STROKE_MM, PartArtwork, escape};
+use super::{Affine, Entity, Options, Origin, Point, lettering, svg_path};
 use crate::curves::Contour;
 use crate::export::num;
 
@@ -175,6 +175,27 @@ pub(super) struct Text {
 impl Text {
     pub fn start(&self) -> Point {
         self.transform.apply([0.0, self.baseline])
+    }
+    /// The line as strokes in a frame of their own, or its first character that
+    /// the alphabet lacks.
+    pub fn strokes(&self, color: &str) -> Result<(Affine, String), char> {
+        let (path, width) = lettering::line(&self.line)?;
+        let from = match self.anchor {
+            "middle" => -width / 2.0,
+            "end" => -width,
+            _ => 0.0,
+        };
+        let scale = self.height / lettering::CAPITAL;
+        let frame = Affine {
+            m: [[scale, 0.0], [0.0, scale]],
+            t: [0.0, self.baseline],
+        };
+        let svg = format!(
+            "<path d=\"{}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{}\"/>",
+            lettering::shifted(&path, from),
+            num((DRAWN_STROKE_MM / scale).max(1e-6)),
+        );
+        Ok((frame.then(self.transform), svg))
     }
     pub fn svg(&self, color: &str) -> String {
         format!(

@@ -342,7 +342,7 @@ pub(super) enum ArtworkRule {
 }
 
 /// Stroke width of DXF artwork in SVG exports, in mm.
-const DRAWN_STROKE_MM: f64 = 0.1;
+pub(super) const DRAWN_STROKE_MM: f64 = 0.1;
 
 /// What a reader keeps of one drawing entity, parallel to
 /// `Drawing::entities`.
@@ -427,13 +427,15 @@ impl Item {
         }
     }
 
-    /// A line of DXF text, kept as text.
-    pub fn text(text: &super::engraving::Text, color: &str) -> Self {
+    /// A line of DXF text, as strokes or, if `live`, kept as text.
+    pub fn text(text: &super::engraving::Text, color: &str, live: bool) -> Self {
+        let strokes = (!live).then(|| text.strokes(color).ok()).flatten();
+        let (transform, markup) = strokes.unwrap_or_else(|| (text.transform, text.svg(color)));
         Self {
-            transform: Some(text.transform),
+            transform: Some(transform),
             attributes: String::new(),
             pieces: vec![],
-            markup: Some(text.svg(color)),
+            markup: Some(markup),
             probe: Probe::Point(text.start()),
             fill_only: false,
         }

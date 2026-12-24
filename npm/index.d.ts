@@ -40,6 +40,8 @@ export interface ImportOptions {
   sheet_layers?: string[] | null;
   /** Layers of lines and text to engrave: never cut, and kept in SVG and DXF exports. */
   engrave_layers?: string[] | null;
+  /** Keep DXF text on engraving layers as text. By default it is drawn as single lines, which every laser program reads alike. */
+  live_text?: boolean;
 }
 
 /** File-level importer details inside report are not promised. */

@@ -111,6 +111,13 @@ pub enum ImportEntry {
     OpenArtwork {
         sources: Vec<ImportSource>,
     },
+    /// Engraved text kept as text, since the single-line alphabet lacks
+    /// `character`. Laser software without a font for it can leave it out.
+    TextKept {
+        layer: String,
+        character: String,
+        count: usize,
+    },
     /// SVG elements kept with parts for SVG export, and elements that exports
     /// leave out: outside every part outline, or images linked to a file.
     Artwork {

@@ -346,14 +346,17 @@ written to a layer of the same name in DXF exports, before the cuts, and to the
 so check that your laser software marks that layer or colour and does not cut it.
 Things to know:
 
-- From a DXF, single-line `TEXT` and plain `MTEXT` stay text, with their
-  position, height, angle, slant, width factor and alignment. The font does not come along: the
-  program that opens the export uses its own, so letter widths can differ. Explode text
-  to paths if its look matters, or if your laser software does not read DXF text.
+- From a DXF, single-line `TEXT` and plain `MTEXT` are drawn as single lines, with their
+  position, height, angle, slant, width factor and alignment. Laser programs read these lines alike, while
+  some leave live text out and others set it in a font of their own. The letters are Nestbolt's plain
+  ones, whatever font the drawing names; explode text to paths there if its look matters.
+- To keep the text itself, for editing in the laser software, add `--live-text` (`live_text` in MCP and
+  the npm package). Text with a character that Nestbolt cannot draw, such as Chinese or Japanese, stays
+  text too, and the import warns about it.
 - Underlined, stacked, resized or wrapped text, attributes, dimensions and hatches are left out, and
   the import warns about each. Engraving outside every part, or across an outline, is left out and counted.
 - Text belongs to the part that holds its starting (or centre, or right-hand) point. Keep all of it
-  inside the outline: its full width is unknown without the font.
+  inside the outline: lettering can come out wider or narrower than in the drawing.
 - From an SVG, paths on a named layer reach the DXF. SVG text stays in SVG exports only.
 - Contents of drawing layer `0` are written to `ENGRAVE`. A layer called `CUT`, `COMMON`, `LEADIN` or
   `SHEET` cannot be engraved, since exports write cuts and sheets there.

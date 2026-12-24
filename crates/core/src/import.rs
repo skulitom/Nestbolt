@@ -22,6 +22,7 @@ mod bounds_tree;
 mod cleanup;
 mod diagnostics;
 pub(crate) mod engraving;
+mod lettering;
 mod nurbs;
 mod selection;
 use diagnostics::{Diagnostics, Origin};
@@ -60,6 +61,10 @@ pub struct Options {
     /// Layers of lines and text to engrave: never cut, moved with the part they
     /// lie on, and written to a layer of the same name in DXF exports.
     pub engrave_layers: Option<Vec<String>>,
+    /// Keep text on engraving layers as text, for the laser software to set in a
+    /// font of its own. Otherwise it is drawn as single lines, which every
+    /// program reads alike.
+    pub live_text: bool,
 }
 
 impl Default for Options {
@@ -73,6 +78,7 @@ impl Default for Options {
             colors: None,
             sheet_layers: None,
             engrave_layers: None,
+            live_text: false,
         }
     }
 }

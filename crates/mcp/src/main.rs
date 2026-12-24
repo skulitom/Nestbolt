@@ -65,6 +65,9 @@ struct ImportParams {
     /// Layers of lines and text to engrave: never cut, moved with their part, and kept on a
     /// layer of the same name in DXF exports. Without it DXF text is left out of exports.
     engrave_layers: Option<Vec<String>>,
+    /// Keep DXF text on engrave_layers as text for the laser software's own font (default false:
+    /// drawn as single lines, which every program reads alike).
+    live_text: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -414,6 +417,7 @@ impl Nestbolt {
                 colors: p.colors,
                 sheet_layers: p.sheet_layers,
                 engrave_layers: p.engrave_layers,
+                live_text: p.live_text.unwrap_or(false),
                 ..Default::default()
             };
             if let Some(t) = p.tolerance_mm {

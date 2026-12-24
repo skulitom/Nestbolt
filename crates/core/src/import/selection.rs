@@ -398,12 +398,23 @@ impl Drawing {
         };
         if self.artwork_rule == ArtworkRule::Dxf {
             let cut = unmark_cut_colors(&mut roles, &mut drawn);
+            let mut live = BTreeMap::<String, (char, usize)>::new();
             for (layer, pieces, texts) in engravings {
                 let color = engraving::color(options, &layer, &cut);
                 let items = (!pieces.is_empty())
                     .then(|| artwork::Item::drawn(pieces, color))
                     .into_iter()
-                    .chain(texts.iter().map(|t| artwork::Item::text(t, color)));
+                    .chain(
+                        texts
+                            .iter()
+                            .map(|t| artwork::Item::text(t, color, options.live_text)),
+                    );
+                for text in texts.iter().filter(|_| !options.live_text) {
+                    if let Err(c) = text.strokes(color) {
+                        let kept = live.entry(layer.clone()).or_insert((c, 0));
+                        kept.1 += 1;
+                    }
+                }
                 for item in items {
                     drawn.push(item);
                     roles.push(artwork::Role {
@@ -413,6 +424,20 @@ impl Drawing {
                         layer: Some(layer.clone()),
                     });
                 }
+            }
+            for (layer, (character, count)) in live {
+                let message = format!(
+                    "{count} line(s) of text on engraving layer {layer:?} stay text, since Nestbolt cannot draw {character:?}: your laser software uses a font of its own or leaves them out. Explode them to paths in the source drawing"
+                );
+                let character = character.to_string();
+                warnings.push(
+                    ImportEntry::TextKept {
+                        layer,
+                        character,
+                        count,
+                    },
+                    message,
+                );
             }
         }
         let items = match self.artwork_rule {

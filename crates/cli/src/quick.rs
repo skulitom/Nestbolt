@@ -41,6 +41,10 @@ pub struct ImportArgs {
     /// part, and kept on a layer of the same name in the SVG and DXF exports.
     #[arg(long, value_delimiter = ',')]
     engrave_layers: Option<Vec<String>>,
+    /// Keep text on engraving layers as text, for laser software to set in its own font.
+    /// Without it the text is drawn as single lines, which every program reads alike.
+    #[arg(long, requires = "engrave_layers")]
+    live_text: bool,
 }
 
 impl ImportArgs {
@@ -53,6 +57,7 @@ impl ImportArgs {
             && self.colors.is_none()
             && self.sheet_layers.is_none()
             && self.engrave_layers.is_none()
+            && !self.live_text
     }
 
     pub fn import(self, inputs: &[PathBuf]) -> Result<Library> {
@@ -62,6 +67,7 @@ impl ImportArgs {
             colors: self.colors,
             sheet_layers: self.sheet_layers,
             engrave_layers: self.engrave_layers,
+            live_text: self.live_text,
             ..Default::default()
         };
         if let Some(t) = self.tolerance {
