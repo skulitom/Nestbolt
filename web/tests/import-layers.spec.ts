@@ -158,8 +158,8 @@ test('one button engraves the text and lines of a drawing, keeps the quantity an
   // The lettering lies on its part, whatever way that is turned.
   const inside = await page.locator('svg.sheet').first().evaluate((svg) => {
     const box = (e: Element) => e.getBoundingClientRect();
-    const parts = [...svg.querySelectorAll('use.part')].map(box);
-    return [...svg.querySelectorAll('use.engraving')].map(box).every((m) => m.width > 0
+    const parts = Array.from(svg.querySelectorAll('use.part')).map(box);
+    return Array.from(svg.querySelectorAll('use.engraving')).map(box).every((m) => m.width > 0
       && parts.some((p) => m.left >= p.left && m.right <= p.right && m.top >= p.top && m.bottom <= p.bottom));
   });
   expect(inside).toBe(true);
