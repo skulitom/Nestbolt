@@ -127,6 +127,8 @@ per-job number, tool revision, seed and the hardware; `python scripts/reproduce.
   outlines inside it are its holes. Choose cutting layers, identify stock outlines,
   and review repairs and unsupported geometry. See [import options](docs/IMPORTING.md)
   and the [shop-file verification](docs/STATUS.md#v11--real-shop-files).
+- **Parts lists** (newer than v0.5.0): quantities, plain rectangles and discs from Excel, LibreOffice or CSV,
+  or typed as `Shelf 600x300 x4`, with a tab for each material in the browser. See [parts lists](docs/IMPORTING.md#parts-lists).
 - **LightBurn projects** (`.lbrn2` and legacy `.lbrn`, a preview feature): nest groups as rigid units
   and export an editable `.lbrn2` per sheet, preserving original artwork, text,
   images and layer settings. Tool and output-disabled shapes stay fixed. Older

@@ -1,4 +1,5 @@
-import type { CheckReport, ImportSelection, Layout, Library, LibraryPart, NestRequest, NestResult, OffcutOptions, OffcutReport, Pricing, Project, QuoteResult, Remnant, SheetImport } from './types';
+import type { CheckReport, ImportSelection, Layout, Library, LibraryPart, ListText, NestRequest, NestResult, OffcutOptions, OffcutReport, PartsList, Pricing, Project, QuoteResult, Remnant, SheetImport } from './types';
+import type { ListReading } from './parts-list';
 import { betterResult } from './scoring';
 
 type Progress = (t: number, material: number, layout?: Layout) => void;
@@ -88,6 +89,22 @@ export async function importSheet(file: { name: string; text: string }, closeGap
 export async function readDrawingFile(file: File): Promise<{ name: string; text: string }> {
   const text = await tool().call('decode', { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
   return { name: file.name, text };
+}
+
+/** The text of a parts list's file, or of one sheet of a workbook. */
+export async function decodeList(file: string, bytes: Uint8Array, sheet?: string): Promise<ListText> {
+  return JSON.parse(await tool().call('decode_list', { name: file, bytes, sheet }));
+}
+
+/** What a parts list asks for beside these drawings. Their names and sizes are all that the engine needs of them. */
+export async function readList(library: Library | null, { name, text, unit_mm }: PartsList): Promise<ListReading> {
+  const { version = 1, tolerance = 0.005, sheet_outlines, lightburn, parts = [] } = library ?? {};
+  const known = { version, tolerance, warnings: [], sheet_outlines, lightburn: lightburn && { ...lightburn, xml: '' },
+    parts: parts.map(({ id, source, area_mm2, bounds_mm }) => (
+      { id, source, area_mm2, bounds_mm, outer: { start: [0, 0], segments: [] }, holes: [], polygon: { outer: [], holes: [] } })) };
+  const read = JSON.parse(await tool().call('add_list', { library: JSON.stringify(known), name, text, options: JSON.stringify({ unit_mm }) }));
+  const { version: v, tolerance: t, warnings, parts: all } = read.library;
+  return { report: read.report, library: { version: v, tolerance: t, warnings, parts: all.filter((p: LibraryPart) => p.source.startsWith(`${name}#`)) } };
 }
 
 export async function validate(library: Library, request: NestRequest, layout: unknown): Promise<CheckReport> {

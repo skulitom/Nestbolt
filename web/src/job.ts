@@ -2,7 +2,7 @@ import { joinBoards, splitBoards } from './boards.js';
 import { keptLayout, keysOn, placementKey } from './edit.js';
 import { UNTITLED } from './export-names.js';
 import type { ImportFailure } from './import-failures.js';
-import type { CheckReport, ImportSelection, Layout, Library, NestRequest, NestResult, Project, RequestSheet, SavedBoard } from './types.js';
+import type { CheckReport, ImportSelection, Layout, Library, NestRequest, NestResult, PartsList, Project, RequestSheet, SavedBoard } from './types.js';
 
 // What a job is, in one place. `BoardState` and `Job` list everything a person's work consists of: Undo and Redo
 // (history.ts), switching between boards and saved projects all follow from them. A field added to one of them is part
@@ -55,6 +55,10 @@ export interface Job extends BoardState {
   gapLimit: number;
   /** Drawings of the last import that were left out; they stay in sight until repaired or dismissed. */
   failures: ImportFailure[];
+  /** The parts lists that were used, in this order (parts-list.ts). */
+  lists: PartsList[];
+  /** How many times to make everything, on all boards. Every quantity includes it. */
+  sets: number;
   lightburnOutline: boolean;
   seconds: number;
   workers: number;
@@ -68,7 +72,7 @@ export const blankSheet = (w = 600, h = 400, m = 5): RequestSheet => ({
 export const emptyRequest = (sheet = blankSheet()): NestRequest => ({ parts: [], sheets: [sheet], spacing_mm: 1, edge_spacing_mm: 1, mode: 'all' });
 
 const NONE: ReadonlySet<string> = new Set();
-const noLayout = { result: null, edited: false, locked: NONE, cut: NONE, kept: null };
+export const noLayout = { result: null, edited: false, locked: NONE, cut: NONE, kept: null };
 
 /** The layout with what was done to it. */
 export const layoutOf = ({ result, edited, locked, cut, kept }: BoardState): Pick<BoardState, keyof typeof noLayout> => (
@@ -77,10 +81,10 @@ export const layoutOf = ({ result, edited, locked, cut, kept }: BoardState): Pic
 const emptyBoard = (): BoardState => ({ library: null, request: emptyRequest(), ...noLayout, choices: {}, inventory: [], sheetMessages: [] });
 
 export const emptyJob = (): Job => ({ id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`, name: UNTITLED,
-  ...emptyBoard(), board: null, boards: [], files: [], closeGaps: false, gapLimit: 0.05, failures: [], lightburnOutline: true,
+  ...emptyBoard(), board: null, boards: [], files: [], closeGaps: false, gapLimit: 0.05, failures: [], lists: [], sets: 1, lightburnOutline: true,
   seconds: 30, workers: 4, seed: 0, repeatable: false });
 
-const boardOf = (state: BoardState): BoardState =>
+export const boardOf = (state: BoardState): BoardState =>
   Object.fromEntries(Object.keys(emptyBoard()).map((key) => [key, state[key as keyof BoardState]])) as unknown as BoardState;
 
 // ---- Saved projects ----
@@ -98,12 +102,13 @@ function savedBoard(state: BoardState): SavedBoard {
 
 /** What Save and Project ZIP write. */
 export function projectOf(job: Job): Project {
-  const { name, lightburnOutline, board, boards,
+  const { name, lightburnOutline, board, boards, lists, sets,
     // Not saved: what belongs to the drawings at hand, and how to search, which stays as it is set in the app.
     id, files, closeGaps, gapLimit, failures, seconds, workers, seed, repeatable, ...state } = job;
   // What is left is the board's. A new field of `Job` has to be named above, to be saved or not.
   ({}) satisfies Record<Exclude<keyof typeof state, keyof BoardState>, never>;
   return { lightburnOutline, version: 1, name, ...savedBoard(state), savedAt: new Date().toISOString(),
+    ...(sets > 1 ? { sets } : {}), ...(lists.length ? { lists } : {}),
     ...(board ? { board: board.label, boards: boards.map(({ label, at, fresh, ...b }) => (
       { label, at, ...(fresh ? { fresh } : {}), ...savedBoard(b) })) } : {}) };
 }
@@ -121,16 +126,35 @@ export function openJob(job: Job, project?: Project): Job {
   const { seconds, workers, seed, repeatable } = job;
   const empty = { ...emptyJob(), seconds, workers, seed, repeatable };
   if (!project) return empty;
-  const { version, savedAt, name, lightburnOutline = true, board, boards = [],
+  const { version, savedAt, name, lightburnOutline = true, board, boards = [], lists = [], sets = 1,
     library, request, result, locked, cutSheets, kept, ...unread } = project;
   unread satisfies Record<string, never>;
   const others = boards.map(({ label, at, fresh, ...b }) => ({ label, at, ...(fresh ? { fresh } : {}), ...openedBoard(b) }));
-  return { ...empty, name, lightburnOutline, ...openedBoard({ library, request, result, locked, cutSheets, kept }), boards: others,
+  return { ...empty, name, lightburnOutline, lists, sets, ...openedBoard({ library, request, result, locked, cutSheets, kept }), boards: others,
     board: board !== undefined && others.length
       ? { label: board, at: [...others.keys(), others.length].find((at) => !others.some((b) => b.at === at)) ?? 0 } : null };
 }
 
 // ---- Boards ----
+
+/** Every board in its order, with the one on screen. A job without boards has one, without a label. */
+export const boardsOf = (job: Job): OtherBoard[] => (
+  [{ ...boardOf(job), ...(job.board ?? { label: '', at: 0 }) }, ...job.boards].sort((a, b) => a.at - b.at));
+
+/** The job with these boards for its own. The one on screen stays there if it is among them, and layouts that the
+ * change has made wrong are set aside on the others. */
+export function withBoards(job: Job, boards: OtherBoard[]): Job {
+  const before = boardsOf(job);
+  const all = boards.map((b, at) => {
+    const madeFor = b.result && before.find((w) => w.result === b.result);
+    return { ...b, at, ...(madeFor && !asksTheSame(madeFor, b) ? aside(b) : {}) };
+  });
+  const still = all.find((b) => b.label === (job.board?.label ?? ''));
+  const shown = still ?? all[0];
+  // The layout of the one that was on screen is the history's to set aside, or to bring back (`withLayout`).
+  return { ...job, ...boardOf(shown), ...(still ? layoutOf(boards[still.at]) : {}),
+    board: all.length > 1 ? { label: shown.label, at: shown.at } : null, boards: all.filter((b) => b !== shown) };
+}
 
 /** One board per cut layer, each with the sheets and settings as they are now, and the first on screen. */
 export function split(job: Job): Job {
@@ -168,7 +192,7 @@ export function same(a: unknown, b: unknown, nothing: (value: unknown) => boolea
 /** Whether a layout for `a` is one for `b`: the same drawings for the same request. Ticking a box and clearing it again
  * leaves a `false` where nothing was, which asks for the same. So do the same parts in another order: opening one of
  * several drawings again puts its parts last. */
-export function asksTheSame(a: Job, b: Job): boolean {
+export function asksTheSame(a: Pick<BoardState, 'library' | 'request'>, b: Pick<BoardState, 'library' | 'request'>): boolean {
   const nothing = (v: unknown) => v == null || v === false || (Array.isArray(v) && !v.length);
   const [{ parts, ...rest }, { parts: others, ...rest2 }] = [a.request, b.request];
   if (parts.length !== others.length || !same(rest, rest2, nothing)) return false;
@@ -181,6 +205,10 @@ export function asksTheSame(a: Job, b: Job): boolean {
   };
   return one.version === other.version && one.tolerance === other.tolerance && same(one.lightburn, other.lightburn) && same(drawn(one), drawn(other));
 }
+
+/** What is left of a layout that no longer fits its request: the locked parts, for the next Nest. */
+const aside = ({ result, locked, cut }: BoardState) => (
+  { ...noLayout, ...(result && locked.size ? { locked, cut, kept: keptLayout(result.layout, locked) } : {}) });
 
 /** Whether `layout` leaves the kept parts where they are, and adds none to a sheet that is cut. */
 function holds(layout: Layout, { kept, cut }: Job): boolean {
@@ -196,8 +224,7 @@ function holds(layout: Layout, { kept, cut }: Job): boolean {
  */
 export function withLayout(from: Job, to: Job, earlier: Job[]): Job {
   if (asksTheSame(from, to)) return to;
-  const next: Job = to.result && to.result === from.result
-    ? { ...to, ...noLayout, ...(to.locked.size ? { locked: to.locked, cut: to.cut, kept: keptLayout(to.result.layout, to.locked) } : {}) } : to;
+  const next: Job = to.result && to.result === from.result ? { ...to, ...aside(to) } : to;
   if (next.result) return next;
   const found = earlier.find((e) => e.result && e.id === next.id && asksTheSame(e, next) && holds(e.result.layout, next));
   return found ? { ...next, result: found.result, edited: found.edited, kept: null,

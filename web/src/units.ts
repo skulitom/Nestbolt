@@ -55,6 +55,10 @@ export function lengthText(mm: number, unit: Unit, mmDigits?: number): string {
 /** A length with its unit: "24 in", "609.6 mm". */
 export const withUnit = (mm: number, unit: Unit, mmDigits?: number) => `${lengthText(mm, unit, mmDigits)} ${unit}`;
 
+/** Width and height to read: "600 × 300 mm". */
+export const sizeText = (width: number, height: number, unit: Unit) =>
+  `${[width, height].map((mm) => trimmed(lengthText(mm, unit, 1))).join(' × ')} ${unit}`;
+
 /** An area: cm² with one decimal, or in² with two. */
 export const areaText = (mm2: number, unit: Unit) =>
   unit === 'mm' ? `${(mm2 / 100).toFixed(1)} cm²` : `${(mm2 / (MM_PER_INCH * MM_PER_INCH)).toFixed(2)} in²`;

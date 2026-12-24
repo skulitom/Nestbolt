@@ -48,7 +48,12 @@ export interface ImportOptions {
 }
 
 /** File-level importer details inside report are not promised. */
-export interface FileReport { file: string; report: Record<string, unknown> }
+export interface FileReport {
+  file: string;
+  report: Record<string, unknown>;
+  /** How many of it the file's name seems to ask for, such as 4 for `bracket_x4.dxf`. Nothing uses it unasked. */
+  quantity_in_name?: number;
+}
 export interface SheetOutline {
   id: string;
   source: string;

@@ -1,4 +1,4 @@
-import type { Board, Library, LibraryPart, NestRequest } from './types.js';
+import type { Board, Library, LibraryPart, NestRequest, RequestPart } from './types.js';
 
 /** The layer that a part's outline is drawn on, from its source: `<file>#<layer>:<entity>`. */
 export const layerOf = (part: LibraryPart): string => part.source.split('#')[1]?.split(':')[0] ?? '';
@@ -33,7 +33,11 @@ type Part = Pick<Board, 'at' | 'library' | 'request'>;
 export function joinBoards(first: Part, others: Part[]): { library: Library; request: NestRequest } {
   const all = [first, ...others].sort((a, b) => a.at - b.at);
   const parts = new Map(all.flatMap((b) => (b.library?.parts ?? []).map((p) => [p.id, p] as const)));
-  const wanted = new Map(all.flatMap((b) => b.request.parts.map((p) => [p.id, p] as const)));
+  const wanted = new Map<string, RequestPart>();
+  // A parts list can ask for one drawing in several materials.
+  for (const p of all.flatMap((b) => b.request.parts)) {
+    wanted.set(p.id, { ...p, quantity: p.quantity + (wanted.get(p.id)?.quantity ?? 0) });
+  }
   const by = <T>(key: (item: T) => string, items: T[]) => [...new Map(items.map((i) => [key(i), i] as const)).values()];
   const libraries = all.flatMap((b) => b.library ?? []);
   return {

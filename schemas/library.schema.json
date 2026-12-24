@@ -127,6 +127,15 @@
         "file": {
           "type": "string"
         },
+        "quantity_in_name": {
+          "description": "How many of it the file's name seems to ask for, such as 4 for\n`bracket_x4.dxf`. Nothing uses it unasked.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "report": {
           "$ref": "#/$defs/ImportReport"
         }

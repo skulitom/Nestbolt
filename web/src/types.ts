@@ -16,7 +16,7 @@ export interface SheetOutline { id: string; source: string; width_mm: number; he
 export interface SheetImport { outlines: SheetOutline[]; warnings: string[]; imports: { file: string; report: ImportReport }[] }
 export interface LightBurnProject { file: string; xml: string; unit_ids: string[]; fixed_top_level: number; mirror_x: boolean; mirror_y: boolean; layers: { index: number; image: boolean; name: string; mode: string; output: boolean; hidden: boolean; cuts: boolean; kerf_mm: number }[] }
 export const partGeometry = (part: LibraryPart): Polygon[] => part.components?.length ? part.components : [part.polygon];
-export interface Library { lightburn?: LightBurnProject; version: number; tolerance: number; parts: LibraryPart[]; warnings: string[]; imports?: { file: string; report: ImportReport }[]; sheet_outlines?: SheetOutline[] }
+export interface Library { lightburn?: LightBurnProject; version: number; tolerance: number; parts: LibraryPart[]; warnings: string[]; imports?: { file: string; report: ImportReport; quantity_in_name?: number }[]; sheet_outlines?: SheetOutline[] }
 export interface ImportReport {
   /** In warning order for this file. Older saved projects can omit this field. */
   entries?: ImportEntry[];
@@ -60,7 +60,9 @@ export type ImportEntry =
   | { kind: 'svg_text'; count: number }
   | { kind: 'artwork'; kept: number; parts: number; left_out: number };
 export interface ImportChannel { name: string; entities: number; geometry_entities: number; selected_entities: number }
-export interface ImportSelection { layers?: string[]; colors?: string[]; dxfUnitMm?: number; svgUnitMm?: number; sheetLayers?: string[]; engraveLayers?: string[] }
+export interface ImportSelection { layers?: string[]; colors?: string[]; dxfUnitMm?: number; svgUnitMm?: number; sheetLayers?: string[]; engraveLayers?: string[];
+  /** The quantity in the file's name is not one. */
+  ignoreQuantity?: boolean }
 
 export type Rotations =
   | { kind: 'free' }
@@ -147,6 +149,38 @@ export interface NestResult { layout: Layout; validation: Report; seed: number; 
 /** The count search for "as many as fit": one design, fill_area, one rectangular sheet with Count 1. */
 export const FILL_COUNT = 'nestbolt-fill-count-v1';
 
+/** A parts list's text from its file, and which sheet of a workbook it is. */
+export interface ListText { text: string; sheet: string | null; sheets: string[]; notes: string[] }
+export interface ListedPart { id: string; quantity: number; grain?: 'length' | 'width' }
+/** How a parts list was read (crates/core/src/project/list.rs). */
+export interface ListReport {
+  columns: string;
+  parts: ListedPart[];
+  /** With parts of several materials: those of each. */
+  boards: { label: string; parts: ListedPart[] }[];
+  added: string[];
+  problems: { line: number; row: string; reason: string }[];
+  /** Drawings that the list does not speak of, because it has only sizes: they are parts of the job too. */
+  beside: string[];
+  /** Drawings that the list leaves out. */
+  unlisted: string[];
+  notes: string[];
+}
+
+/** A parts list of the job, as text: it can be changed and used again. */
+export interface PartsList {
+  /** Its file, or `TYPED`. The rectangles and discs it adds have `<name>#...` as their source. */
+  name: string;
+  text: string;
+  /** Millimetres per unit of the sizes that state none. */
+  unit_mm: number;
+  /** What it asked for when it was last used, for one set, by board and part. A quantity changed in the parts table
+   * since then stays, unless it was changed in the list too. */
+  asked?: Record<string, number>;
+  /** How many of its rows could not be used then. */
+  unusable?: number;
+}
+
 /** What a saved project keeps of a board, or of a job without boards. */
 export interface SavedBoard {
   library: Library | null;
@@ -164,6 +198,9 @@ export interface Project extends SavedBoard { lightburnOutline?: boolean;
   version: 1;
   name: string;
   savedAt: string;
+  /** How many times to make everything: every quantity includes it. Absent for once. */
+  sets?: number;
+  lists?: PartsList[];
   /** With parts for several boards: the label of the one above, and the others. */
   board?: string;
   boards?: Board[];

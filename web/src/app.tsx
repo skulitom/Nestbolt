@@ -18,17 +18,20 @@ import type { ImportFailure } from './import-failures';
 import { asksTheSame, blankSheet, emptyJob, emptyRequest, join, marksTakenBack, openJob, projectOf, same, split, switchBoard, withEdit } from './job';
 import type { Job, SheetMessage } from './job';
 import { LengthInput, LIMITS } from './length-input';
+import { ListDialog } from './list-dialog';
 import { NumberInput } from './number-input';
+import { askedFor, everyPart, isListFile, listTitle, mostSets, quantitiesInNames, withSets } from './parts-list';
 import { ResultSheets } from './result-sheets';
 import { SheetSettings } from './sheet-settings';
 import { cutLayers, layerOf } from './boards';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
-import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
+import { parseBedSize, pastedDrawings, pastedRows, webToolHost } from './webtool';
 import { workersFor } from './worker-policy';
 import type { Example, Layout, Library, LibraryPart, Mode, NestRequest, NestResult, OffcutMode, Placement, Pricing, Project, QuoteResult, RequestPart, RequestSheet, SheetOutline, SheetPreset, Transform } from './types';
-import { cutLengthText, lengthText, nudgeStep, unitFromAddress, withUnit } from './units';
+import { cutLengthText, lengthText, nudgeStep, sizeText, unitFromAddress, withUnit } from './units';
 import type { Unit } from './units';
 import { REDO_KEYS, UNDO_KEYS, useJob, useUndoKeys } from './use-job';
+import { useLists } from './use-lists';
 import { unzip } from './zip';
 
 /** `name` starts the label in inches; presets saved in the browser have none. */
@@ -111,7 +114,7 @@ export function App() {
     return { ...emptyJob(), request: emptyRequest(blankSheet(bed?.width_mm, bed?.height_mm)), workers: Math.min(4, cores) };
   });
   const { name, library, request, locked, cut, choices: importChoices, inventory: importInventory, sheetMessages, board, boards,
-    files: lastFiles, closeGaps, gapLimit, failures, lightburnOutline, seconds, workers, seed, repeatable } = job;
+    files: lastFiles, closeGaps, gapLimit, failures, sets, lightburnOutline, seconds, workers, seed, repeatable } = job;
 
   // From here to the job's changes: what is only on screen, and no part of the job.
   // The address's units (LightBurn's {units}) win at load; otherwise the switch's last choice, then millimetres.
@@ -220,7 +223,7 @@ export function App() {
   }
 
   const colors = useMemo(() => new Map((library?.parts ?? []).map((p, i) => [p.id, PALETTE[i % PALETTE.length]])), [library]);
-  const sizeText = (p: LibraryPart) => partSize(p).map((v) => Number(lengthText(v, unit, 1))).join(' × ') + ` ${unit}`;
+  const partText = (p: LibraryPart) => sizeText(...partSize(p), unit);
   const part = (id: string) => library?.parts.find((p) => p.id === id);
   /** The drawing's own element name ("front", "bracket") when it has one. */
   const label = (id: string) => {
@@ -238,6 +241,10 @@ export function App() {
   }
   const set = (part: Partial<Job>) => change((j) => ({ ...j, ...part }));
   const setImportChoices = (to: (current: Job['choices']) => Job['choices']) => change((j) => ({ ...j, choices: to(j.choices) }));
+  const lists = useLists({ job, now, change, unit,
+    fail: (file, message) => change((j) => ({ ...j, failures: [...j.failures.filter((f) => f.file !== file), { file, message }] })) });
+  const drawings = useMemo(() => everyPart(job), [job.library, job.boards]);
+
   /** Whether New or Open has not put another job in place of the one of now: work that takes a while is not for that one. */
   const stay = () => { const { id } = now(); return () => now().id === id; };
 
@@ -281,15 +288,25 @@ export function App() {
     if (!lp || fillCountBlocker(request, keeping > 0)) return;
     // Common-line cutting replaces the part spacing; 0 keeps the bound safe there.
     const quantity = fillQuantity(lp, s, request.common_line ? 0 : request.spacing_mm);
-    update({ mode: 'fill_area', parts: [{ ...p, quantity }], sheets: [{ ...s, count: 1 }] });
+    change((j) => ({ ...j, sets: 1, request: { ...j.request, mode: 'fill_area', parts: [{ ...p, quantity }], sheets: [{ ...s, count: 1 }] } }));
   };
   const updatePart = (i: number, part: Partial<RequestPart>) => change((j) => (
     { ...j, request: { ...j.request, parts: j.request.parts.map((p, k) => (k === i ? { ...p, ...part } : p)) } }));
   const updateSheet = (i: number, sheet: Partial<RequestSheet>) => change((j) => (
     { ...j, request: { ...j.request, sheets: j.request.sheets.map((s, k) => (k === i ? { ...s, ...sheet } : s)) } }));
 
-  async function onFiles(list: FileList | File[] | null) {
-    if (!list?.length) return;
+  /** Drawings and parts lists that were chosen, dropped or pasted. */
+  async function onFiles(files: FileList | File[] | null) {
+    const drawings = [...files ?? []].filter((f) => !isListFile(f.name));
+    if (drawings.length) await openDrawings(drawings);
+    // After the drawings, whose names its rows may have.
+    const tables = [...files ?? []].filter((f) => isListFile(f.name));
+    if (busyNow.current) return;
+    if (tables.length) await lists.openFiles(tables);
+    else if (drawings.length) await lists.recheck();
+  }
+
+  async function openDrawings(list: File[]) {
     if (busyNow.current) { setError('Wait for this to finish, or stop it, before opening another drawing.'); return; }
     const isLightburn = (file: { name: string }) => /\.lbrn2?$/i.test(file.name);
     if (now().library?.lightburn && ![...list].some(isLightburn)) {
@@ -313,15 +330,18 @@ export function App() {
   // The document listener stays mounted while the importer and its project state change.
   const pasteImport = useRef(onFiles);
   pasteImport.current = onFiles;
+  const pasteList = useRef(lists.openText);
+  pasteList.current = lists.openText;
   useEffect(() => {
     function paste(event: ClipboardEvent) {
       const target = event.target instanceof Element ? event.target : document.activeElement;
       if (busyNow.current || !event.clipboardData || target?.closest('input, textarea')
         || (target instanceof HTMLElement && target.isContentEditable)) return;
       const files = pastedDrawings(event.clipboardData);
-      if (!files.length) return;
+      const rows = pastedRows(event.clipboardData);
+      if (!files.length && !rows) return;
       event.preventDefault();
-      void pasteImport.current(files);
+      void (files.length ? pasteImport.current(files) : pasteList.current(rows));
     }
     document.addEventListener('paste', paste);
     return () => document.removeEventListener('paste', paste);
@@ -403,7 +423,7 @@ export function App() {
           request: { ...rest, parts: [...rest.parts, ...merged.parts.map((p) => {
             const known = j.request.parts.find((q) => q.id === p.id);
             return known ? { ...known, allow_mirror: known.allow_mirror && !p.artwork?.elements?.length }
-              : { id: p.id, quantity: 1, rotations: ROTATIONS[0].value, allow_mirror: false, priority: 1 };
+              : { id: p.id, quantity: j.sets, rotations: ROTATIONS[0].value, allow_mirror: false, priority: 1 };
           })] } };
       });
     } catch (e) {
@@ -744,7 +764,8 @@ export function App() {
   /** Open the layer choices only when a file needs one: no units in it, or nothing taken from it. */
   const needsChoices = (file: string, report: NonNullable<Library['imports']>[number]['report']) =>
     (!!report.units && !report.units.declared) || !library?.parts.some((p) => p.source.startsWith(`${file}#`));
-  const canRun = !!library && request.parts.length > 0 && request.sheets.length > 0 && !busy && commonValid && leadValid;
+  const inNames = library?.lightburn ? [] : quantitiesInNames(job);
+  const canRun = !!library && request.parts.some((p) => p.quantity > 0) && request.sheets.length > 0 && !busy && commonValid && leadValid;
   const only = request.sheets.length === 1 ? request.sheets[0] : null;
   const tooLarge = only ? `Larger than the ${lengthText(only.width_mm, unit)} × ${withUnit(only.height_mm, unit)} sheet` : 'Larger than every sheet';
   const turned = turnedSheets(request.parts, request.sheets);
@@ -792,9 +813,17 @@ export function App() {
             {host && !library?.lightburn ? <p class="hint">In {host.product}, use <strong>Send Design to Web Tool</strong> to put your selection in Parts.
               After nesting, use the sheet’s <strong>SVG</strong> button to return it to your open project (enable <strong>Keep the file's coordinates</strong> to keep the sheet positions).</p> : null}
             <label class={`drop${dropping ? ' dropping' : ''}`}>
-              <input key={`${opened} ${emptied}`} type="file" accept=".svg,.dxf,.lbrn,.lbrn2" multiple onClick={emptyBox} onChange={(e) => onFiles((e.target as HTMLInputElement).files)} />
-              <span>Import SVG, DXF or LightBurn, or drop files anywhere</span>
+              <input key={`${opened} ${emptied}`} type="file" accept=".svg,.dxf,.lbrn,.lbrn2,.csv,.tsv,.txt,.xlsx,.xlsm,.xls,.ods" multiple onClick={emptyBox} onChange={(e) => onFiles((e.target as HTMLInputElement).files)} />
+              <span>Import SVG, DXF or LightBurn, or a parts list (CSV, Excel). Or drop files anywhere.</span>
             </label>
+            <div class="lists">
+              <button type="button" onClick={() => lists.open()}>Type sizes or paste a list…</button>
+              {job.lists.map((l) => <p key={l.name}>{listTitle(l.name)}: {askedFor(l).size} {askedFor(l).size === 1 ? 'part' : 'parts'}{l.unusable
+                ? <strong class="error">, {l.unusable} {l.unusable === 1 ? 'row' : 'rows'} not used</strong> : null}{lists.waiting.includes(l.name) ? ', changed since' : ''}
+                {' '}<button type="button" class="link" aria-label={`Change ${listTitle(l.name)}`} onClick={() => lists.open(l.name)}>Change</button></p>)}
+              {lists.waiting.filter((name) => !job.lists.some((l) => l.name === name)).map((name) => <p key={name}>{listTitle(name)}: not used yet
+                {' '}<button type="button" class="link" aria-label={`Open ${listTitle(name)}`} onClick={() => lists.open(name)}>Open</button></p>)}
+            </div>
             {!library && examples.length ? (
               <div class="examples">
                 <p>Or try an example:</p>
@@ -853,12 +882,22 @@ export function App() {
               <button type="button" disabled={!!busy} onClick={() => { setError(null); change(split); }}>Nest each layer on its own sheets</button>
               {leftOut.length || marks.length ? <small class="hint"> Keep pockets and engraving first.</small> : null}
             </div> : null}
+            {inNames.length ? <div class="engrave" role="group" aria-label="Quantities in file names">
+              <p>{inNames.length === 1 ? `The name of ${inNames[0].file} asks for ${inNames[0].quantity} pieces.`
+                : `The names of ${inNames.length} files say how many to cut: ${inNames.slice(0, 6).map((n) => `${n.file} (${n.quantity})`).join(', ')}${inNames.length > 6 ? ' and more' : ''}.`}</p>
+              <button type="button" disabled={!!busy} onClick={() => change((j) => {
+                const of = new Map(quantitiesInNames(j).flatMap((n) => n.ids.map((id) => [id, n.quantity * j.sets] as const)));
+                return { ...j, request: { ...j.request, parts: j.request.parts.map((p) => ({ ...p, quantity: of.get(p.id) ?? p.quantity })) } };
+              })}>Cut that many</button>{' '}
+              <button type="button" class="link" disabled={!!busy} onClick={() => setImportChoices((current) => ({ ...current,
+                ...Object.fromEntries(inNames.map(({ file }) => [file, { ...current[file], ignoreQuantity: true }])) }))}>No, one of each</button>
+            </div> : null}
             {importMessages.length ? <ul class="warnings">{importMessages.slice(0, 5).map((w) => <li>{w}</li>)}</ul> : null}
             {library?.warnings.some((w) => inMm(w)) ? engineNote() : null}
             {importMessages.length > 5 ? <details><summary>Show all import messages ({importMessages.length})</summary>
               <ul class="warnings">{importMessages.map((w) => <li>{w}</li>)}</ul></details> : null}
-            <PartsTable request={request} library={library} unit={unit} busy={busy} colors={colors} tooLarge={tooLarge} part={part} label={label} sizeText={sizeText}
-              update={update} updatePart={updatePart} addMirrored={addMirrored} />
+            <PartsTable request={request} library={library} unit={unit} busy={busy} colors={colors} tooLarge={tooLarge} part={part} label={label} sizeText={partText}
+              update={update} updatePart={updatePart} addMirrored={addMirrored} sets={sets} mostSets={mostSets(job)} onSets={(n) => change((j) => withSets(j, n))} />
             {busy === 'Importing…' && !request.parts.length
               ? <div class="parts-loading" aria-hidden="true">{[0, 1, 2].map((k) => <div key={k} class="skeleton line" />)}</div>
               : null}
@@ -1120,7 +1159,7 @@ export function App() {
                   const lp = part(p.id);
                   return lp ? <li key={p.id}>
                     <PartThumb polygons={partGeometry(lp)} color={colors.get(p.id) ?? '#888'} part={lp} />
-                    <small>{sizeText(lp)}{p.quantity > 1 ? ` · ${p.quantity}×` : ''}</small>
+                    <small>{partText(lp)}{p.quantity > 1 ? ` · ${p.quantity}×` : ''}</small>
                     {fitsNoSheet(lp, p, request.sheets) ? <small class="too-large">{tooLarge}</small> : null}
                   </li> : null;
                 })}
@@ -1224,6 +1263,8 @@ export function App() {
           ) : null}
         </section>
       </main>
+      {lists.draft ? <ListDialog key={lists.draft.list.name} list={lists.draft.list} book={lists.draft.book} drawings={drawings} failures={failures} sets={sets} unit={unit} busy={!!busy}
+        used={lists.used} label={label} onChange={lists.edit} onSheet={lists.readSheet} onFiles={onFiles} onUse={lists.use} onRemove={lists.remove} onClose={lists.close} /> : null}
       <footer>
         Built on <a href="https://github.com/JeroenGar/jagua-rs">jagua-rs</a> and <a href="https://github.com/JeroenGar/sparrow">sparrow</a> by Jeroen Gardeyn et al. MIT licensed;{' '}
         <a href="./THIRD_PARTY_NOTICES.txt">third-party notices</a>. <a href="./results/">Benchmark results</a> against Deepnest, SVGnest and Sparrow.

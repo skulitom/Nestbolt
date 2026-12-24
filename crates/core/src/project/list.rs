@@ -2157,6 +2157,15 @@ mod tests {
         ] {
             assert_eq!(quantity_in_name(name), quantity, "{name}");
         }
+        // An import mentions it, and changes nothing.
+        let drawing = r#"<svg xmlns="http://www.w3.org/2000/svg" width="9mm" height="9mm" viewBox="0 0 9 9"><rect width="9" height="9"/></svg>"#;
+        let files = ["bracket_x4.svg", "box.svg"].map(|name| (name.to_owned(), drawing.to_owned()));
+        let library = Library::import(&files, &ImportOptions::default()).unwrap();
+        let mentioned: Vec<_> = (library.imports.iter())
+            .map(|i| i.quantity_in_name)
+            .collect();
+        assert_eq!(mentioned, [Some(4), None]);
+        assert!(library.listed.is_empty());
     }
 
     #[test]

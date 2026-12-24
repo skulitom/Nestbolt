@@ -212,7 +212,13 @@ unnoticed. `--skip-rows` leaves such rows out and names them in the messages. Th
 quantities stay in the library: a request without `parts` nests them.
 
 Without a list, `--quantity` takes a file's name for all its parts, and `--quantity names` takes
-the number in each file's name, such as `bracket_x4.dxf` or `4x lid.svg`.
+the number in each file's name, such as `bracket_x4.dxf` or `4x lid.svg`. The app asks whether to use such numbers.
+
+**In the app**, drop the list with its drawings, choose **Type sizes or paste a list…**, or paste cells from a
+spreadsheet anywhere on the page. The window shows how each row is read while you type, and names rows that cannot be used.
+Nothing changes until **Use these parts**, and Undo takes it back. Each material gets a tab with sheets of its own.
+**Change** opens a list again: only the rows that you change there are changed in the job, so a quantity set by hand
+stays. **Sets**, above the parts, makes everything on all tabs several times.
 
 MCP `import_parts` takes the list in `paths`, or its rows in `list_text`, with `list_sheet`,
 `material`, `sets`, `list_unit_mm` and `skip_rows`; each part in the reply then has a

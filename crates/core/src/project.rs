@@ -68,6 +68,10 @@ pub struct Library {
 pub struct FileImportReport {
     pub file: String,
     pub report: crate::import::ImportReport,
+    /// How many of it the file's name seems to ask for, such as 4 for
+    /// `bracket_x4.dxf`. Nothing uses it unasked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quantity_in_name: Option<u32>,
 }
 
 #[derive(Clone, Debug, Serialize, JsonSchema)]
@@ -342,6 +346,7 @@ impl Library {
             imports.push(FileImportReport {
                 file: name.clone(),
                 report: import.report,
+                quantity_in_name: quantity_in_name(name),
             });
             for (i, p) in import.parts.into_iter().enumerate() {
                 let source = format!("{name}#{}", p.source);

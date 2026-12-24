@@ -59,3 +59,9 @@ export function pastedDrawings(data: DataTransfer): File[] {
   }
   return [];
 }
+
+/** Text on the clipboard that can be rows of a parts list; empty for a drawing's source, or for words alone. */
+export function pastedRows(data: DataTransfer): string {
+  const text = data.getData('text/plain').trim();
+  return /\d/.test(text) && !text.startsWith('<') && text.length < 1_000_000 ? text : '';
+}

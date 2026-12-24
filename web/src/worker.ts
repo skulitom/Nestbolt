@@ -1,5 +1,5 @@
 // One Nestbolt engine per worker: the main thread never runs geometry.
-import init, { decode_drawing, export_offcut, export_sheet, extract_offcuts, import_files_with_options, import_sheet, inspect_files, memory_bytes, mirror_part, nest, nest_job, quote_layout, validate } from './pkg/nestbolt_wasm.js';
+import init, { add_list, decode_drawing, decode_list, export_offcut, export_sheet, extract_offcuts, import_files_with_options, import_sheet, inspect_files, memory_bytes, mirror_part, nest, nest_job, quote_layout, validate } from './pkg/nestbolt_wasm.js';
 
 const ready = init();
 
@@ -16,6 +16,12 @@ self.onmessage = async (event: MessageEvent) => {
     switch (type) {
       case 'decode':
         value = decode_drawing(args.name, args.bytes);
+        break;
+      case 'decode_list':
+        value = decode_list(args.name, args.bytes, args.sheet);
+        break;
+      case 'add_list':
+        value = add_list(args.library, args.name, args.text, args.options);
         break;
       case 'mirror_part':
         value = mirror_part(JSON.stringify(args.part));

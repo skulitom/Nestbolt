@@ -126,6 +126,7 @@ pub fn inspect_files(files_json: &str, options_json: &str) -> Result<String, JsV
         }
         .map_err(|e| fail(format!("{}: {e:#}", file.name)))?;
         reports.push(nestbolt_core::project::FileImportReport {
+            quantity_in_name: nestbolt_core::project::quantity_in_name(&file.name),
             file: file.name,
             report,
         });
