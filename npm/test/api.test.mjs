@@ -5,7 +5,8 @@ import { access, constants, stat, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import {
   init, importFiles, inspectFiles, importSheet, decodeDrawing, decodeList, addList, inspectJob, estimateSheets,
-  nest, nestJob, validate, exportSheet, extractOffcuts, exportOffcut, quoteLayout, memoryBytes,
+  nest, nestJob, validate, exportSheet, partNames, partLabels, jobSheet, partsCsv, extractOffcuts, exportOffcut,
+  quoteLayout, memoryBytes,
 } from 'nestbolt-wasm';
 import { example, files, root, search, smallJob, svg, tempDirectory } from './fixtures.mjs';
 
@@ -173,6 +174,31 @@ test('lbrn2 export keeps the engine default: the stock outline is on unless shee
   assert.ok(exportSheet(project, job, nested.layout, sheet, { format: 'lbrn2' }).includes(outline));
   assert.ok(exportSheet(project, job, nested.layout, sheet, { format: 'lbrn2', sheetOutline: true }).includes(outline));
   assert.ok(!exportSheet(project, job, nested.layout, sheet, { format: 'lbrn2', sheetOutline: false }).includes(outline));
+});
+
+test('labels, the job sheet and the table of parts have the same numbers and names', () => {
+  const named = { ...request, name: 'Emma <box>', labels: { text: 'name' },
+    parts: request.parts.map((p, i) => (i ? p : { ...p, name: 'Lid, oak' })) };
+  const names = partNames(library, named);
+  assert.deepEqual(names.map(n => n.number), names.map((_, i) => i + 1));
+  assert.deepEqual(names[0], { id: request.parts[0].id, number: 1, name: 'Lid, oak' });
+  const labels = partLabels(library, named);
+  assert.equal(labels.labels[0].text, 'Lid, oak');
+  assert.equal(labels.note, '');
+  assert.match(labels.labels[0].path, /^M[^Z]*$/);
+  assert.notEqual(labels.labels[0].path, labels.labels[0].mirrored_path);
+  assert.equal(partLabels(library, request), null);
+  assert.match(exportSheet(library, named, layout, sheetId), /<g id="LABEL"/);
+  assert.doesNotMatch(exportSheet(library, request, layout, sheetId), /LABEL/);
+
+  const page = jobSheet(library, named, layout, { unit: 'in', files: { [sheetId]: ['box.svg'] } });
+  assert.match(page, /^<!DOCTYPE html>[^]*Emma &lt;box&gt;[^]*Size, in[^]*Lid, oak[^]*File: box\.svg/);
+  assert.match(jobSheet(library, named, layout), /Size, mm/);
+  assert.throws(() => jobSheet(library, named, layout, { units: 'in' }), /unknown field `units`/);
+  const table = partsCsv(library, named, layout);
+  assert.match(table, /^\ufeffsheet,number,name,id,copies,width_mm,height_mm\r\n1,1,"Lid, oak",/);
+  assert.match(partsCsv(library, named, layout, { decimalComma: true }), /\r\n1;1;Lid, oak;/);
+  assert.throws(() => partsCsv(library, named, layout, { decimalComma: 'yes' }), { code: 'invalid_argument', field: 'decimalComma' });
 });
 
 test('a budget above the engine limit of 300 s is refused by the engine', () => {

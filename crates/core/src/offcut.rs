@@ -148,8 +148,20 @@ pub fn for_request(
 ) -> Result<OffcutReport> {
     let prepared = request.prepare(library)?;
     let report = prepared.report(layout)?;
+    for_report(&prepared, &report, layout, sheet_id, options)
+}
+
+/// [`for_request`] with the request already prepared and the layout checked.
+#[cfg(feature = "search")]
+pub(crate) fn for_report(
+    prepared: &crate::project::PreparedRequest,
+    report: &crate::project::CuttingReport,
+    layout: &Layout,
+    sheet_id: Option<&str>,
+    options: Options,
+) -> Result<OffcutReport> {
     let mut cuts = BTreeMap::new();
-    if let Some(leads) = report.lead_in {
+    if let Some(leads) = &report.lead_in {
         let placements: BTreeMap<_, _> = layout
             .placements
             .iter()

@@ -67,6 +67,8 @@ export interface SheetImport { outlines: SheetOutline[]; warnings: string[]; imp
 export interface LibraryPart {
   id: string;
   source: string;
+  /** What the drawing calls it: an Inkscape label, an id that is a word, a block, a layer of its own or a text on it. */
+  name?: string;
   outer: Contour;
   holes: Contour[];
   polygon: Polygon;
@@ -185,6 +187,8 @@ export type Rotations =
   | { kind: 'list'; degrees: number[] };
 export interface RequestPart {
   id: string;
+  /** What to call it on the job sheet, on labels and in reports, in place of the name that partNames finds. */
+  name?: string | null;
   quantity?: number;
   rotations?: Rotations;
   allow_mirror?: boolean;
@@ -211,6 +215,13 @@ export interface LeadOptions {
   outer_angle_degrees?: number;
   hole_angle_degrees?: number;
 }
+/** Text on every piece in single lines, on layer LABEL of SVG and DXF exports, to engrave or draw. */
+export interface Labels {
+  /** The part's number, as on the job sheet, by default. */
+  text?: 'number' | 'name';
+  /** Height of the capitals, 1 to 100; 5 by default. A label shrinks to fit its part, down to 2 mm. */
+  height_mm?: number;
+}
 /** Omit parts to select all imported parts with their default quantities. */
 export interface NestRequest {
   sheets: RequestSheet[];
@@ -233,6 +244,7 @@ export interface NestRequest {
   keep?: Layout | null;
   /** Ids of sheets in `keep` that are already cut: nothing is added to them. */
   cut_sheets?: string[];
+  labels?: Labels | null;
 }
 export type PlacementAnchor = 'none' | 'bottom-left' | 'bottom-right';
 /** The translation applied to one layout sheet by a placement anchor, or why it stayed. */
@@ -397,6 +409,49 @@ export interface SheetExportOptions { format?: 'svg' | 'dxf' | 'lbrn2'; sheetOut
  */
 export function exportSheet(library: Document<Library>, request: Document<NestRequest>, layout: Document<Layout>,
   sheetId: string, options?: SheetExportOptions): string;
+/** The number and the name of a part, alike in labels, on the job sheet and in the table of parts. */
+export interface PartName { id: string; number: number; name: string }
+/** Number and name every part of a request, or all that the library gives if the request has no parts. */
+export function partNames(library: Document<Library>, request: Document<NestRequest>): PartName[];
+/** A part's label in the part's own frame: millimetres, Y up. */
+export interface PartLabel {
+  id: string;
+  text: string;
+  height_mm: number;
+  center_mm: Point;
+  /** The direction it is written in, counter-clockwise. */
+  angle_degrees: number;
+  /** Its strokes as SVG path data: open lines, without a fill. */
+  path: string;
+  /** The same for a copy placed with `mirrored`, so that it reads the right way round there. */
+  mirrored_path: string;
+}
+export interface PartLabels {
+  layer: string;
+  /** Its colour, `#rrggbb`: unlike those of the cuts and engravings. */
+  color: string;
+  labels: PartLabel[];
+  /** Parts with their number instead of their name: there is no room for it, or labels lack its letters. */
+  numbered: PartName[];
+  /** Parts with no room for a label. */
+  without: PartName[];
+  /** The last two in words; empty if every part has the label that was asked for. */
+  note: string;
+}
+/** The labels that `request.labels` asks for; null without it, or for a LightBurn project, which is exported as it was drawn. */
+export function partLabels(library: Document<Library>, request: Document<NestRequest>): PartLabels | null;
+export interface JobSheetOptions {
+  /** The unit of all sizes; 'mm' by default. */
+  unit?: 'mm' | 'in';
+  /** The names of each sheet's cut files, by the sheet's id in the layout. */
+  files?: Record<string, string[]>;
+}
+/** A job sheet to print, as one HTML file without scripts or links: what to fetch, all parts, and every sheet with the number on each piece. */
+export function jobSheet(library: Document<Library>, request: Document<NestRequest>, layout: Document<Layout>,
+  options?: Document<JobSheetOptions>): string;
+/** Which parts are on which sheet, how many and how large, as CSV for a spreadsheet: with decimalComma for a country where 1.5 is written 1,5. */
+export function partsCsv(library: Document<Library>, request: Document<NestRequest>, layout: Document<Layout>,
+  options?: { decimalComma?: boolean }): string;
 export type OffcutMode = 'rectangular' | 'exact';
 export interface OffcutOptions { mode?: OffcutMode; min_area_mm2?: number; min_dimension_mm?: number }
 export interface Remnant {

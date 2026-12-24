@@ -522,7 +522,7 @@ impl Item {
 }
 
 /// An open or closed run as a polyline within `tolerance`.
-pub(super) fn polyline(start: Point, segments: &[Segment], tolerance: f64) -> Option<Vec<Point>> {
+pub(crate) fn polyline(start: Point, segments: &[Segment], tolerance: f64) -> Option<Vec<Point>> {
     let mut points = vec![start];
     let mut from = start;
     for s in segments {
@@ -547,6 +547,24 @@ fn anchor(node: Node, page: &Page) -> Point {
             .map_or(0.0, |l| l.number)
     };
     [first("x"), first("y")]
+}
+
+/// About the middle of a text's first line and its capital height, in user units.
+/// Without its font the length of the line is a guess.
+pub(super) fn text_middle(node: Node, style: &Style, page: &Page, line: &str) -> (Point, f64) {
+    let size = (style.property("font-size"))
+        .and_then(|v| v.parse::<svgtypes::Length>().ok())
+        .and_then(|len| page.user_units(len, "font-size"))
+        .unwrap_or(16.0);
+    let [x, y] = anchor(node, page);
+    let half = 0.3 * size * line.chars().count() as f64;
+    let across = match style.property("text-anchor") {
+        Some("middle") => 0.0,
+        Some("end") => -half,
+        _ => half,
+    };
+    let height = CAPITALS * size;
+    ([x + across, y - height / 2.0], height)
 }
 
 const TEXT_POSITION: [&str; 7] = ["x", "y", "dx", "dy", "rotate", "textLength", "lengthAdjust"];

@@ -1,5 +1,37 @@
 {
   "$defs": {
+    "LabelText": {
+      "description": "What labels say.",
+      "oneOf": [
+        {
+          "const": "number",
+          "description": "The part's place in the request's list, as on the job sheet.",
+          "type": "string"
+        },
+        {
+          "const": "name",
+          "description": "The part's name. A piece without room for it gets the number.",
+          "type": "string"
+        }
+      ]
+    },
+    "Labels": {
+      "additionalProperties": false,
+      "description": "Text on every piece, in single lines for a pen, an engraving pass or a V-bit.",
+      "properties": {
+        "height_mm": {
+          "default": 5.0,
+          "description": "Height of the capitals, 1 to 100 mm. A label shrinks to fit its part, down\nto 2 mm; a part with no room for that gets none.",
+          "format": "double",
+          "type": "number"
+        },
+        "text": {
+          "$ref": "#/$defs/LabelText",
+          "default": "number"
+        }
+      },
+      "type": "object"
+    },
     "Layout": {
       "additionalProperties": false,
       "properties": {
@@ -207,6 +239,13 @@
         "id": {
           "description": "A library part id.",
           "type": "string"
+        },
+        "name": {
+          "description": "What to call this part on the job sheet, on labels and in reports. Without\nit: its file's name, or its name in the drawing. Releases up to v0.5.0 refuse\nthis field as unknown.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "priority": {
           "default": 1.0,
@@ -466,6 +505,17 @@
         }
       ],
       "description": "Placements to keep where they are, as a layout: the `layout.json`\nof an earlier nest, or some of its placements with their sheets. The kept\nparts count toward the quantities; the remaining copies are placed around\nthem, first on the kept sheets and then on further sheets, and a sheet\n`count` includes the kept sheets. Kept placements must themselves be a\nvalid layout for this request apart from being complete. Holes of kept\nparts stay empty, the common-line search bonus applies only on further\nsheets, and `placement_anchor` is refused. Reading a kept coordinate from\nJSON can change its last binary digit, far below any cutting accuracy. `validate`, `export`, `offcut`\nand `quote` read the saved layout without looking at this field.\nReleases up to v0.2.0 refuse this field as unknown."
+    },
+    "labels": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Labels"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Write each part's number or name on its pieces, on layer LABEL of the SVG and\nDXF files. It changes these files and nothing about the layout, so `export`\ncan add it to a finished run. Releases up to v0.5.0 refuse this field as\nunknown."
     },
     "lead_in": {
       "anyOf": [

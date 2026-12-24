@@ -145,6 +145,7 @@ fn measure(task: &Task) -> Result<serde_json::Value> {
     let request = Request {
         keep: None,
         cut_sheets: vec![],
+        labels: None,
         quick_start: false,
         placement_anchor: Default::default(),
         lead_in: None,
@@ -154,6 +155,7 @@ fn measure(task: &Task) -> Result<serde_json::Value> {
             .iter()
             .map(|p| RequestPart {
                 id: p.id.clone(),
+                name: None,
                 quantity: 1,
                 rotations: Rotations::List {
                     degrees: vec![0.0, 90.0, 180.0, 270.0],

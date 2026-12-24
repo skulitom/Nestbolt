@@ -140,6 +140,8 @@ pub enum ImportEntry {
 pub(super) struct Origin {
     pub label: String,
     pub location: ImportSource,
+    /// The named element, group or block that it is in.
+    pub scope: super::naming::Scope,
 }
 
 impl Origin {
@@ -147,6 +149,7 @@ impl Origin {
         Self {
             label: format!("{layer}:{entity}"),
             location: ImportSource::new(layer, entity, None),
+            scope: None,
         }
     }
 }

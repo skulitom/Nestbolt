@@ -6,9 +6,9 @@ same core as the CLI. It needs no network, account or credentials.
 | Tool | What it does |
 | --- | --- |
 | `import_parts` | Reads SVG/DXF files or one LightBurn project, writes a part library (exact curves plus nesting polygons, mm) and returns part ids, areas, bounds, import warnings and separate stock-outline summaries |
-| `nest` | Nests library parts on fixed sheets with a repeatable budget (`time_budget_s` ≤ 300, optional `time_limit_s` ≤ 600, `seed`, `threads`); writes `job.json`, `layout.json`, `report.json`, `run.json`, `preview.png` and per-sheet SVG/DXF or preserving LBRN2 files; replies with a `summary` sentence and each sheet's part counts; sends progress notifications |
+| `nest` | Nests library parts on fixed sheets with a repeatable budget (`time_budget_s` ≤ 300, optional `time_limit_s` ≤ 600, `seed`, `threads`); writes `job.json`, `layout.json`, `report.json`, `run.json`, `preview.png`, per-sheet SVG/DXF or preserving LBRN2 files, and `job-sheet.html` and `parts.csv` to tell the pieces apart; replies with a `summary` sentence and each sheet's part counts; sends progress notifications |
 | `validate_layout` | Checks a layout file against a request with the independent validator; each violation has a `code`, a `message` and, for one about particular parts, `placements` (indexes into the layout's placements) |
-| `export_layout` | Writes per-sheet SVG/DXF or preserving LBRN2 files from a valid layout; arcs and splines stay curves |
+| `export_layout` | Writes per-sheet SVG/DXF or preserving LBRN2 files from a valid layout, with `labels` on the pieces if asked, and the job sheet and table of parts; arcs and splines stay curves |
 | `export_offcut` | Extracts reusable rectangular (guillotine) or exact (true-shape) leftover remnants from a valid layout and writes `SHEET`-layer SVG/DXF files ready to re-import as stock outlines in future jobs |
 | `quote_layout` | Computes exact curve cut lengths (deducting verified common-line savings), pierce counts, material utilization, trailing offcut area, estimated cut time and optional shop cost breakdown |
 | `estimate_sheets` | Net part area over usable sheet area: a necessary lower bound, never a layout; flags parts that fit no sheet |
@@ -40,12 +40,18 @@ export_offcut   {"layout_path": "nestbolt/runs/<run>/layout.json", "out_dir": "o
   nests what the list asks for. See [parts lists](IMPORTING.md#parts-lists).
 - **A picture.** `"show_layout": true` also returns the layout as a PNG, up to six sheets side by
   side. The same picture is always saved as `preview.png`.
+- **Which piece is which** (newer than v0.5.0). Each run has a `job-sheet.html` to print, with the
+  number of its part on every piece: tell the user. `part_names` in the reply gives the `number` and
+  `name` of the parts in `sheets[].parts`; of more than 200 parts it has the first 200, with
+  `part_names_truncated`, and `parts.csv` has all. Give a part a better name with `"name"` in the
+  request. `export_layout` with `"labels": "number"` or `"name"` writes them on the pieces of a
+  finished run, on layer `LABEL`. See [telling the pieces apart](IMPORTING.md#telling-the-pieces-apart).
 - **Refusals** are tool results with `isError`, not protocol errors, so that clients show them to the
   model. Those for an unknown part, a missing drawing or a part too large for the sheet name the
   ids, files or sizes. For programs, their structured content is
   `{"error": {"code", "message", "file", "part"}}` (newer than v0.5.0), with the
   [codes of the command line](EMBEDDING.md#exit-codes-and-failures).
-- **Size.** The whole tool list is about 14 KB; in v0.4.0 it was 64 KB, sent with every request.
+- **Size.** The whole tool list is under 18 KB; in v0.4.0 it was 64 KB, sent with every request.
 
 v0.4.0 and earlier need `library_path` and `request` in every call and the long forms.
 

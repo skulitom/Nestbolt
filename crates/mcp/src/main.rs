@@ -26,8 +26,9 @@ use ask::{Ask, SameAsk};
 use nestbolt_core::{
     control::Stop,
     project::{
-        Draft, Failed, Failure, FailureCode, Library, ListOptions, ListRefused, ListText, Place,
-        Request, decode_list, discard_drafts, is_list, outcome, read_file, read_request, write_new,
+        Draft, Failed, Failure, FailureCode, LengthUnit, Library, ListOptions, ListRefused,
+        ListText, PaperOptions, Place, Request, decode_list, discard_drafts, is_list, outcome,
+        papers_note, read_file, read_request, write_new,
     },
 };
 use nestbolt_validator::job::Layout;
@@ -51,7 +52,8 @@ use tokio::{
 
 /// Every tool's schema goes into the model's context, so it says nothing twice:
 /// an optional parameter is one that is not required, and need not say that it may
-/// be null too, nor how many bits its number has.
+/// be null too, nor how many bits its number has. What a parameter's description
+/// says of its type and choices, their own need not repeat.
 fn compact(schema: &mut Value) {
     match schema {
         Value::Object(map) => {
@@ -70,6 +72,25 @@ fn compact(schema: &mut Value) {
                 types.retain(|t| t != "null");
                 if let [one] = &types[..] {
                     map["type"] = one.clone();
+                }
+            }
+            if let Some(Value::Array(kinds)) = map.get_mut("anyOf") {
+                kinds.retain(|k| *k != json!({"type": "null"}));
+                if let [Value::Object(one)] = &kinds[..] {
+                    let one = one.clone();
+                    map.remove("anyOf");
+                    map.extend(one);
+                }
+            }
+            if let Some(Value::Array(choices)) = map.get("oneOf")
+                && let Some(names) = (choices.iter().map(|c| c.get("const").cloned())).collect()
+            {
+                map.remove("oneOf");
+                map.insert("enum".into(), Value::Array(names));
+            }
+            if let Some(Value::Object(types)) = map.get_mut("$defs") {
+                for kind in types.values_mut().filter_map(Value::as_object_mut) {
+                    kind.remove("description");
                 }
             }
             map.values_mut().for_each(compact);
@@ -185,21 +206,23 @@ struct NestParams {
     sheet_outline: Option<bool>,
     /// Also return a picture of the layout (default false). `preview.png` is written either way.
     show_layout: Option<bool>,
+    /// Job sheet in inches.
+    inches: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 struct OffcutParams {
     /// The run's `layout.json`, or its folder.
     layout_path: String,
-    /// Only for a layout that `nest` did not write: the library it was made from.
+    /// Only for a layout that `nest` did not write: its library.
     library_path: Option<String>,
-    /// Only with library_path. Leave both out to use the run's own.
+    /// Only with library_path.
     request: Option<SameAsk>,
     /// New output directory for SHEET-layer remnant SVG/DXF files and `offcut-report.json`.
     out_dir: String,
-    /// Optional single sheet id; omit to inspect every sheet in the layout.
+    /// One sheet's id; omit for all.
     sheet_id: Option<String>,
-    /// `rectangular` (guillotine slab, default) or `exact` (true-shape subtraction).
+    /// `rectangular` (default): the straight slab above the highest part; `exact`: the whole shape that the parts leave.
     mode: Option<nestbolt_core::offcut::OffcutMode>,
     /// Minimum remnant area in mm² (default 2500).
     min_area_mm2: Option<f64>,
@@ -211,11 +234,11 @@ struct OffcutParams {
 struct QuoteParams {
     /// The run's `layout.json`, or its folder.
     layout_path: String,
-    /// Only for a layout that `nest` did not write: the library it was made from.
+    /// Only for a layout that `nest` did not write: its library.
     library_path: Option<String>,
-    /// Only with library_path. Leave both out to use the run's own.
+    /// Only with library_path.
     request: Option<SameAsk>,
-    /// Optional shop pricing and machine-rate parameters.
+    /// Prices and machine rates.
     #[serde(default)]
     pricing: nestbolt_core::quote::Pricing,
 }
@@ -224,9 +247,9 @@ struct QuoteParams {
 struct LayoutParams {
     /// The run's `layout.json`, or its folder.
     layout_path: String,
-    /// Only for a layout that `nest` did not write: the library it was made from.
+    /// Only for a layout that `nest` did not write: its library.
     library_path: Option<String>,
-    /// Only with library_path. Leave both out to use the run's own.
+    /// Only with library_path.
     request: Option<SameAsk>,
 }
 
@@ -234,16 +257,21 @@ struct LayoutParams {
 struct ExportParams {
     /// The run's `layout.json`, or its folder.
     layout_path: String,
-    /// Only for a layout that `nest` did not write: the library it was made from.
+    /// Only for a layout that `nest` did not write: its library.
     library_path: Option<String>,
-    /// Only with library_path. Leave both out to use the run's own.
+    /// Only with library_path.
     request: Option<SameAsk>,
-    /// New output directory; preserving .lbrn2 for LightBurn, SVG/DXF otherwise.
+    /// New output directory.
     out_dir: String,
-    /// Optional svg, dxf or lbrn2; omit to use the source format default.
+    /// svg, dxf or lbrn2; omit for the source's own.
     format: Option<String>,
     /// Draw sheet boundaries (default true for LightBurn, false for SVG/DXF).
     sheet_outline: Option<bool>,
+    /// Other labels than the run's: "number", "name" or "none".
+    labels: Option<String>,
+    label_height_mm: Option<f64>,
+    /// Job sheet in inches.
+    inches: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -258,6 +286,13 @@ struct Run {
     version: u32,
     library_path: String,
     request: Request,
+}
+
+/// The names of the files that `exports` wrote.
+struct Exported {
+    cut_files: Vec<String>,
+    job_sheet: String,
+    parts_table: String,
 }
 
 /// A finished layout with the library and request it answers.
@@ -499,21 +534,33 @@ impl Nestbolt {
         })
     }
 
-    /// Write the cut files and return their names.
+    /// Write the cut files, the job sheet and the table of parts.
     fn exports(
         library: &Library,
         request: &Request,
         layout: &nestbolt_validator::job::Layout,
         dir: &Draft,
         options: (Option<&str>, Option<bool>),
-    ) -> Result<Vec<String>> {
-        let exports = library.export_files(request, layout, options.0, options.1)?;
-        let mut files = vec![];
-        for file in exports {
+        inches: Option<bool>,
+    ) -> Result<Exported> {
+        let papers = PaperOptions {
+            unit: match inches {
+                Some(true) => LengthUnit::In,
+                _ => LengthUnit::Mm,
+            },
+            ..Default::default()
+        };
+        let (cuts, papers) =
+            library.export_with_papers(request, layout, options.0, options.1, papers)?;
+        for file in cuts.iter().chain(&papers) {
             dir.write(&file.name, file.text.as_bytes())?;
-            files.push(file.name);
         }
-        Ok(files)
+        let [job_sheet, parts_table] = papers.map(|p| p.name);
+        Ok(Exported {
+            cut_files: cuts.into_iter().map(|f| f.name).collect(),
+            job_sheet,
+            parts_table,
+        })
     }
 
     /// The files of a folder as paths in the workspace.
@@ -719,7 +766,8 @@ impl Nestbolt {
             open_world_hint = false
         ),
         description = "Nest library parts on fixed sheets. Writes one SVG and DXF cut file per sheet \
-        (LBRN2 for LightBurn), layout.json, preview.png and reports into a new folder, and returns a \
+        (LBRN2 for LightBurn), job-sheet.html to print (each sheet with the number on every piece), \
+        parts.csv, layout.json, preview.png and reports into a new folder, and returns a \
         summary, each sheet's part counts and the independently checked figures. In mode all, small \
         parts may go inside the holes of larger ones. The same inputs repeat the same layout. \
         Part outlines in the cut files stay as drawn, without kerf compensation: unless the drawing \
@@ -801,7 +849,7 @@ impl Nestbolt {
             open_world_hint = false
         ),
         description = "Write per-sheet SVG/DXF or preserving LBRN2 for a valid layout, transforming \
-        the original curves (arcs and splines stay curves). Refuses invalid layouts."
+        the original curves (arcs and splines stay curves), with a job sheet and parts.csv. Refuses invalid layouts."
     )]
     async fn export_layout(
         &self,
@@ -810,9 +858,11 @@ impl Nestbolt {
         (|| -> Result<CallToolResult> {
             let Finished {
                 library,
-                request,
+                mut request,
                 layout,
             } = self.finished(&p.layout_path, p.library_path.as_deref(), p.request)?;
+            request.set_labels(p.labels.as_deref(), p.label_height_mm)?;
+            let labels = library.label_report(&request, &layout)?;
             let (job, _) = request.job(&library)?;
             let report = nestbolt_validator::job::validate(&job, &layout)?;
             ensure!(
@@ -825,15 +875,22 @@ impl Nestbolt {
             );
             let place = self.place(Some(&p.out_dir), "export")?;
             let dir = place.draft()?;
-            let names = Self::exports(
+            let written = Self::exports(
                 &library,
                 &request,
                 &layout,
                 &dir,
                 (p.format.as_deref(), p.sheet_outline),
+                p.inches,
             )?;
-            let files = self.paths(&place.publish(dir)?, &names);
-            Ok(CallToolResult::structured(json!({"files": files,
+            let dir = place.publish(dir)?;
+            let path = |name: &String| self.rel(&dir.join(name));
+            Ok(CallToolResult::structured(json!({
+                "summary": papers_note(&library, &request, &layout, labels.as_ref()).trim(),
+                "files": self.paths(&dir, &written.cut_files),
+                "job_sheet": path(&written.job_sheet),
+                "parts_table": path(&written.parts_table),
+                "labels": labels,
                 "common_line":request.common_line_reports(&library,&layout)?,
                 "lead_in":request.cutting_report(&library,&layout)?.lead_in})))
         })()
@@ -1040,6 +1097,7 @@ impl Nestbolt {
         let (time_limit, seed) = (p.time_limit_s, p.seed.unwrap_or(0));
         let library = self.library(&p.library_path)?;
         let prepared = request.prepare(&library)?;
+        library.labels(&request)?;
         let job = prepared.job.clone();
         let named = request.name.as_deref().and_then(run_name);
         let stamp = named.unwrap_or_else(|| {
@@ -1110,9 +1168,18 @@ impl Nestbolt {
             "layout.json",
             serde_json::to_string_pretty(&layout)?.as_bytes(),
         )?;
-        let names = Self::exports(&library, &request, &layout, &dir, (None, p.sheet_outline))?;
+        let written = Self::exports(
+            &library,
+            &request,
+            &layout,
+            &dir,
+            (None, p.sheet_outline),
+            p.inches,
+        )?;
         let repeatable = result.repeatable;
-        let mut report = nestbolt_core::project::NestReport::new(result, budget, names);
+        let mut report = nestbolt_core::project::NestReport::new(result, budget, written.cut_files);
+        report.job_sheet = Some(written.job_sheet);
+        report.parts_table = Some(written.parts_table);
         report.searches = searches as u32;
         report.common_line = cutting.common_line;
         report.lead_in = cutting.lead_in;
@@ -1120,6 +1187,9 @@ impl Nestbolt {
         report.engraving = library.engraving(&request, &layout);
         let engraving = report.engraving.as_ref().map(|e| e.note());
         report.guessed_sizes = library.guessed_sizes(&request);
+        report.labels = library.label_report(&request, &layout)?;
+        let apart = papers_note(&library, &request, &layout, report.labels.as_ref());
+        let names = library.names(&request);
         report.warnings = library.import_warnings("svg_user_unit_mm", "dxf_unit_mm");
         dir.write(
             "report.json",
@@ -1143,6 +1213,7 @@ impl Nestbolt {
                 + &nestbolt_core::project::guessed_sizes_note(&report.guessed_sizes)
                 + &cut_note
                 + &engraving.unwrap_or_default()
+                + &apart
         );
         // Which of the engine's searches ran means nothing to a caller; report.json has it.
         if let Some(reply) = reply.as_object_mut() {
@@ -1153,12 +1224,24 @@ impl Nestbolt {
             reply["warnings"] = json!(report.warnings[..20]);
             reply["warnings_truncated"] = json!(true);
         }
+        reply["part_names"] = json!(names[..names.len().min(LIST_LIMIT)]);
+        if names.len() > LIST_LIMIT {
+            // `parts.csv` has them all.
+            reply["part_names_truncated"] = json!(true);
+        }
         reply["sheets"] = json!(contents(&job, &layout));
         reply["validation"] = Self::summary(&report.validation);
         reply["out_dir"] = json!(self.rel(&dir));
         reply["layout_path"] = json!(self.rel(&dir.join("layout.json")));
         reply["preview_path"] = json!(self.rel(&dir.join("preview.png")));
         reply["files"] = json!(self.paths(&dir, &report.files));
+        // They lie beside the others, wherever that is in the workspace.
+        for (key, name) in [
+            ("job_sheet", &report.job_sheet),
+            ("parts_table", &report.parts_table),
+        ] {
+            reply[key] = json!(name.as_ref().map(|name| self.rel(&dir.join(name))));
+        }
         if !repeatable {
             // The general search has no work budget to repeat.
             reply["note"] = json!(if report.unsupported.is_some() {
@@ -1213,7 +1296,7 @@ impl ServerHandler for Nestbolt {
             .with_instructions(format!(
                 "Nestbolt nests parts on fixed sheets for laser, CNC and fabric cutting, on this computer. Lengths are millimetres. \
                  Paths are inside the workspace, {}. 1) import_parts: check each part's width_mm and height_mm against \
-                 the drawing. 2) nest, with the library_path and a request. 3) Give the user the summary and the cut files. \
+                 the drawing. 2) nest, with the library_path and a request. 3) Give the user the summary, the cut files and the job sheet. \
                  With the returned layout_path alone: quote_layout (cut length, time, cost), export_offcut (save the \
                  leftover for a later job), export_layout, validate_layout. estimate_sheets is only a lower bound.",
                 self.root.display()

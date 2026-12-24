@@ -22,6 +22,7 @@ keep the original arcs and curves.
 | What is left of the sheet as a reusable offcut file? | `export_offcut` (rectangular remnants by default, or `exact` ones; pieces under 2,500 mm² or 25 mm are left out unless asked for) |
 | How long is the cut, how many pierces, what does the job cost? | `quote_layout` (speed in mm per minute, so 20 mm/s is 1200; without prices it gives lengths, pierces, areas and the offcut) |
 | Write the cut files again as DXF | `export_layout` |
+| Which piece is which after cutting? Something to print for the workshop | `job-sheet.html` beside the cut files, and `labels` in `export_layout` (servers newer than v0.5.0) |
 | Generating tool paths or G-code, feeds and speeds, or machine settings | Not Nestbolt: it writes nested SVG or DXF files (or LightBurn projects, a preview feature) for the user's CAM or laser software. Drawings whose lines are already the tool paths can still be nested: see `tool_paths` below |
 | A guarantee that parts fit the machine or are safe to cut | Not given: Nestbolt gives no machine-safety or fit certification |
 
@@ -67,7 +68,10 @@ Nestbolt never overwrites a file: outputs go to new files and new or empty folde
    repeatable work). The reply gives the sheets used, material use and the per-sheet SVG and
    DXF files it wrote.
 3. **Report.** Tell the user the sheets used and the material figures from the reply, and where the
-   cut files are. `validate_layout` re-checks a layout file; `export_layout` writes SVG, DXF (or
+   cut files are. Servers newer than v0.5.0 also write `job-sheet.html`: tell the user to print it, since it shows
+   which piece is which. If they want that on the pieces, `export_layout` with `"labels": "number"` or `"name"` writes it
+   on layer LABEL, to engrave or draw and not to cut. Give parts names people know with `"name"` in the request.
+   `validate_layout` re-checks a layout file; `export_layout` writes SVG, DXF (or
    LBRN2 for a LightBurn library, a preview feature) into a new folder. `validate_layout` and
    `quote_layout` write no file: save their reply if the user wants it. Without `out_dir`, `nest` makes a new folder
    under `nestbolt/runs/` and names it in the reply. With v0.4.0 or earlier, give `out_dir` when you nest more than

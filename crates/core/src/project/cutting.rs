@@ -52,6 +52,10 @@ pub struct CuttingReport {
     sources: Option<crate::lead_in::source::Sources>,
 }
 
+/// A request, and a layout as it was checked against it: once for all that is written
+/// of it, since planning its lead-ins can take many seconds.
+pub(super) type Checked<'a> = (&'a PreparedRequest, &'a CuttingReport);
+
 impl Request {
     pub fn prepare(&self, library: &Library) -> Result<PreparedRequest> {
         let (job, outlines, defect_clearance) = self.job_and_defect_clearance(library)?;
@@ -390,12 +394,23 @@ impl PreparedRequest {
 }
 
 impl CuttingReport {
-    pub fn review(&self, layout: &Layout, sheet_id: &str) -> Result<crate::export::ReviewPaths> {
+    /// The check that a layout must pass before anything is cut or printed of it.
+    pub fn cuttable(&self) -> Result<&Report> {
         ensure!(
             self.validation.valid,
-            "layout failed independent validation: {:?}",
-            self.validation.violations
+            Failure::new(
+                FailureCode::LayoutRefused,
+                format!(
+                    "layout failed independent validation: {:?}",
+                    self.validation.violations
+                )
+            )
         );
+        Ok(&self.validation)
+    }
+
+    pub fn review(&self, layout: &Layout, sheet_id: &str) -> Result<crate::export::ReviewPaths> {
+        self.cuttable()?;
         let mut review = self
             .lead_in
             .as_ref()

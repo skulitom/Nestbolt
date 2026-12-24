@@ -48,6 +48,8 @@ pub mod export;
 pub mod holes;
 pub mod import;
 #[cfg(feature = "search")]
+mod label;
+#[cfg(feature = "search")]
 pub mod lead_in;
 pub mod lightburn;
 #[cfg(not(target_arch = "wasm32"))]

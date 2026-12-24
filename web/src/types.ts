@@ -4,6 +4,8 @@ export interface Polygon { outer: Point[]; holes: Point[][] }
 export interface LibraryPart {
   id: string;
   source: string;
+  /** What the drawing calls it. The engine's `part_names` finds the name to show. */
+  name?: string;
   polygon: Polygon;
   components?: Polygon[];
   area_mm2: number;
@@ -69,7 +71,15 @@ export type Rotations =
   | { kind: 'list'; degrees: number[] }
   | { kind: 'step'; degrees: number };
 
-export interface RequestPart { id: string; quantity: number; rotations: Rotations; allow_mirror: boolean; priority: number }
+export interface RequestPart {
+  id: string;
+  /** What to call it on the job sheet, on labels and in reports. */
+  name?: string;
+  quantity: number;
+  rotations: Rotations;
+  allow_mirror: boolean;
+  priority: number;
+}
 export interface Margins { left: number; right: number; bottom: number; top: number }
 export interface RequestSheet {
   id?: string;
@@ -101,7 +111,36 @@ export interface NestRequest {
   keep?: Layout;
   /** Ids of sheets in `keep` that are already cut: nothing is added to them. */
   cut_sheets?: string[];
+  /** Text on every piece, on layer LABEL of the SVG and DXF files. */
+  labels?: Labels;
 }
+export interface Labels { text?: 'number' | 'name'; height_mm?: number }
+
+/** The number and the name of a part, alike in labels, on the job sheet and in the table of parts (engine: `part_names`). */
+export interface PartName { id: string; number: number; name: string }
+/** A part's label in the part's own frame, in mm with Y up. */
+export interface PartLabel {
+  id: string;
+  text: string;
+  height_mm: number;
+  center_mm: Point;
+  angle_degrees: number;
+  /** Its strokes as SVG path data, and those of a copy that is placed mirrored, on which they read the right way round. */
+  path: string;
+  mirrored_path: string;
+}
+/** What the files have on layer LABEL (engine: `part_labels`, null without `labels` or for a LightBurn project). */
+export interface PartLabels {
+  layer: string;
+  color: string;
+  labels: PartLabel[];
+  /** Parts with their number in place of their name, and parts with no room for a label; `note` says it in words. */
+  numbered: PartName[];
+  without: PartName[];
+  note: string;
+}
+/** For the engine's `job_sheet`: the unit of its sizes, and the cut files of each sheet by the sheet's id. */
+export interface JobSheetOptions { unit?: 'mm' | 'in'; files?: Record<string, string[]> }
 
 export interface Transform { translation: Point; rotation_radians: number; mirrored: boolean }
 export interface Placement { part_id: string; copy_index: number; sheet_id: string; transform: Transform }

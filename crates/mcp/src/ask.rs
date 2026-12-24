@@ -63,6 +63,7 @@ impl JsonSchema for Ask {
                         "required": ["id"],
                         "properties": {
                             "id": {"type": "string", "description": "A part id from import_parts."},
+                            "name": {"type": "string", "description": "What the job sheet and labels call it."},
                             "quantity": {"type": "integer", "minimum": 0, "default": 1, "description": "0 leaves it out."},
                             "rotations": {
                                 "description": "Allowed turns: a list of degrees such as [0, 180] to keep a grain direction, \"free\" for any angle, \"none\", or {\"kind\": \"step\", \"degrees\": 15}. Default [0, 90, 180, 270].",
@@ -98,6 +99,15 @@ impl JsonSchema for Ask {
                             "outline_mm": {"type": "array", "items": {"type": "object"}, "description": "An irregular sheet's outline, as polygons like defects_mm."},
                             "outline_tolerance_mm": {"type": "number", "default": 0}
                         }
+                    }
+                },
+                "labels": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "description": "Write its number or name on each piece, on layer LABEL to engrave or draw.",
+                    "properties": {
+                        "text": {"type": "string", "enum": ["number", "name"], "default": "number"},
+                        "height_mm": {"type": "number", "default": 5}
                     }
                 },
                 "spacing_mm": {"type": "number", "default": 0, "description": "Minimum gap between parts, kerf included."},

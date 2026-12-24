@@ -17,12 +17,13 @@ use crate::curves::{
     Affine, Contour, Point, Segment, bounds, contains, contains_reach, signed_area,
 };
 
-mod artwork;
+pub(crate) mod artwork;
 mod bounds_tree;
 mod cleanup;
 mod diagnostics;
 pub(crate) mod engraving;
-mod lettering;
+pub(crate) mod lettering;
+pub(crate) mod naming;
 mod nurbs;
 mod selection;
 use diagnostics::{Diagnostics, Origin};
@@ -97,6 +98,13 @@ pub struct ImportedPart {
     pub id: String,
     /// Source element id, layer or block, for the user's reference.
     pub source: String,
+    /// What the drawing calls the part, where `source` does not say: a label, a
+    /// group or a block with only this part, a text on it, or a layer of its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Where its outline was drawn, until the names are given.
+    #[serde(skip)]
+    scope: naming::Scope,
     pub outer: Contour,
     pub holes: Vec<Contour>,
     /// Counter-clockwise outer and clockwise holes, flattened within tolerance.
@@ -809,6 +817,8 @@ fn assemble(
         parts.push(ImportedPart {
             id: format!("part-{}", parts.len() + 1),
             source: source.label.clone(),
+            name: None,
+            scope: source.scope,
             bounds: bounds(&polygon.outer),
             outer: outer.clone(),
             holes,
@@ -1293,8 +1303,9 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         Ok(Affine::IDENTITY),
         0_u32,
         svg_style::Style::default(),
+        None,
     )];
-    while let Some((node, parent, depth, parent_style)) = stack.pop() {
+    while let Some((node, parent, depth, parent_style, around)) = stack.pop() {
         if !node.is_element() {
             continue;
         }
@@ -1333,6 +1344,9 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         } else {
             parent.map(|p| local.then(p))
         };
+        // The name of the whole drawing says nothing about one of its parts.
+        let own = (node != root).then(|| naming::svg(node)).flatten();
+        let scope = drawing.names.enter(around, own);
         if name == "use" {
             ensure!(depth < 16, "SVG <use> nesting is too deep");
             let href = node
@@ -1345,7 +1359,7 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
                         .map(|offset| offset.then(parent))
                         .map_err(|e| e.to_string())
                 });
-                stack.push((*target, shift, depth + 1, style));
+                stack.push((*target, shift, depth + 1, style, scope));
             } else {
                 warnings.push(
                     ImportEntry::UnresolvedUse {
@@ -1362,6 +1376,7 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         let source = Origin {
             label: id.map_or_else(|| format!("{name}-{counter}"), str::to_owned),
             location: ImportSource::new(&style.layer, name, id),
+            scope,
         };
         let shape = svg_shape(&node, &source, &page);
         let user_pieces: Vec<(Point, Vec<Segment>)> = match (&shape, inspect_only) {
@@ -1424,11 +1439,24 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
                 texts: vec![],
             });
         }
+        if name == "text"
+            && !style.hidden
+            && let Ok(ctm) = &ctm
+        {
+            let line = naming::svg_line(node);
+            let to = ctm.then(page.transform);
+            let (at, height) = artwork::text_middle(node, &style, &page, &line);
+            drawing.names.note(
+                &[line],
+                to.apply(at),
+                height * to.determinant().abs().sqrt(),
+            );
+        }
         if matches!(name, "text" | "image" | "foreignObject") {
             continue;
         }
         for child in node.children().collect::<Vec<_>>().into_iter().rev() {
-            stack.push((child, ctm.clone(), depth, style.clone()));
+            stack.push((child, ctm.clone(), depth, style.clone(), scope));
         }
     }
     if !inspect_only {
@@ -1585,6 +1613,7 @@ fn dxf_entity(
     let source = Origin {
         label: format!("{layer}:{}", e.kind),
         location: ImportSource::new(effective_layer, e.kind, None),
+        scope: None,
     };
     let point = |x: i32, y: i32| -> Option<Point> { Some([e.get(x)?, e.get(y)?]) };
     // LINE, ELLIPSE and SPLINE store world coordinates, which their extrusion
@@ -1968,6 +1997,7 @@ fn dxf_pieces(
     layers: &HashMap<String, DxfStyle>,
     options: &Options,
     drawing: &mut Drawing,
+    scope: naming::Scope,
     remaining_expansion: &mut usize,
 ) -> Result<()> {
     ensure!(
@@ -2109,6 +2139,8 @@ fn dxf_pieces(
                                 m: [[c * sx, -s * sy], [s * sx, c * sy]],
                                 t: [at[0] + c * dx - s * dy, at[1] + s * dx + c * dy],
                             };
+                            let own = Some(naming::tidy(name)).filter(|n| naming::given(n));
+                            let inside = drawing.names.enter(scope, own);
                             dxf_pieces(
                                 &block.entities,
                                 blocks,
@@ -2122,6 +2154,7 @@ fn dxf_pieces(
                                 layers,
                                 options,
                                 drawing,
+                                inside,
                                 remaining_expansion,
                             )?;
                         }
@@ -2155,6 +2188,16 @@ fn dxf_pieces(
                 });
             }
             _ => {}
+        }
+        for piece in &mut pieces {
+            piece.source.scope = scope;
+        }
+        if matches!(e.kind, "TEXT" | "MTEXT" | "ATTRIB") && !style.hidden && !style.paper_space {
+            let lines = naming::dxf_lines(e.text(1).unwrap_or(""), e.kind == "MTEXT");
+            let (at, height) = engraving::text_middle(e, &lines);
+            drawing
+                .names
+                .note(&lines, transform.apply(at), height * stretch);
         }
         drawing.entities.push(DrawingEntity {
             layer: style.layer,
@@ -2369,6 +2412,7 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         &layers,
         options,
         &mut drawing,
+        None,
         &mut remaining_expansion,
     )?;
     let mut imported = drawing.finish(options, warnings, report, inspect_only)?;
@@ -2432,6 +2476,7 @@ mod tests {
             &HashMap::new(),
             &Options::default(),
             &mut drawing,
+            None,
             &mut remaining,
         )
         .unwrap();

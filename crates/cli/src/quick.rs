@@ -9,8 +9,8 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use clap::Args;
 use nestbolt_core::project::{
-    Failure, FailureCode, Library, LibraryPart, ListOptions, ListRefused, Place, Request,
-    decode_list, is_list, quantity_in_name, read_file, read_request,
+    Failure, FailureCode, LengthUnit, Library, LibraryPart, ListOptions, ListRefused, PaperOptions,
+    Place, Request, decode_list, is_list, quantity_in_name, read_file, read_request,
 };
 use nestbolt_validator::job::Layout;
 use serde::{Serialize, de::DeserializeOwned};
@@ -280,11 +280,54 @@ pub struct Source {
     import: ImportArgs,
 }
 
+/// What tells the pieces apart after cutting, for `nest` and `export`.
+#[derive(Args)]
+pub struct Papers {
+    /// Write each part's number or name on its pieces in single lines, on layer LABEL of the
+    /// SVG and DXF files, to engrave or draw: `number` is the one on the job sheet, `none`
+    /// leaves out labels that the request asks for.
+    #[arg(long, value_parser = ["number", "name", "none"])]
+    labels: Option<String>,
+    /// Height of the labels [default: 5]. One shrinks to fit its part, down to 2 mm; a part
+    /// without room for that gets none and is named.
+    #[arg(long, value_parser = length)]
+    label_height: Option<f64>,
+    /// Unit of the sizes on the job sheet [default: mm, or in when `nest` has a --sheet in inches].
+    #[arg(long, value_name = "UNIT", value_parser = ["mm", "in"])]
+    job_sheet_unit: Option<String>,
+    /// Write parts.csv for a spreadsheet of a country where 1.5 is written 1,5: with decimal
+    /// commas, and semicolons between the columns.
+    #[arg(long)]
+    decimal_comma: bool,
+}
+
+impl Papers {
+    /// Put the labels into the request, which the run folder keeps.
+    pub fn label(&self, request: &mut Request) -> Result<()> {
+        request.set_labels(self.labels.as_deref(), self.label_height)
+    }
+
+    /// `inches`: whether the sheets were given in inches.
+    pub fn options(&self, inches: bool) -> PaperOptions {
+        let inches = self.job_sheet_unit.as_deref().map_or(inches, |u| u == "in");
+        PaperOptions {
+            unit: if inches {
+                LengthUnit::In
+            } else {
+                LengthUnit::Mm
+            },
+            decimal_comma: self.decimal_comma,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SheetSize {
     width: f64,
     height: f64,
     count: Option<u32>,
+    /// Whether it was given in inches.
+    inches: bool,
 }
 
 /// Millimetres from `5`, `5mm` or `0.25in`.
@@ -325,6 +368,7 @@ pub fn sheet(text: &str) -> Result<SheetSize, String> {
         width: shared(width, height).map_err(|_| wrong())?,
         height: shared(height, width).map_err(|_| wrong())?,
         count,
+        inches: lower.contains("in"),
     };
     (size.width > 0.0 && size.height > 0.0 && count != Some(0))
         .then_some(size)
@@ -339,6 +383,11 @@ impl Source {
     /// Whether `--fill` was given.
     pub fn fills(&self) -> bool {
         self.fill.is_some()
+    }
+
+    /// Whether the sheets were given in inches.
+    pub fn inches(&self) -> bool {
+        self.sheets.iter().any(|s| s.inches)
     }
 
     /// The library, its JSON for the run folder, the request, and the folder's name.
@@ -384,7 +433,7 @@ impl Source {
                 request
             }
             None => flags(
-                &name,
+                &title(&self.drawings).unwrap_or_else(|| name.clone()),
                 &library,
                 &self.sheets,
                 self.margin.unwrap_or(5.0),
@@ -404,6 +453,20 @@ impl Source {
     }
 }
 
+/// What a person calls a job of several files: after its parts list, or its first
+/// drawing and how many more there are.
+fn title(files: &[PathBuf]) -> Option<String> {
+    let stem = |file: &PathBuf| Some(file.file_stem()?.to_string_lossy().into_owned());
+    let list = |file: &&PathBuf| file_name(file).is_ok_and(is_list);
+    match files {
+        [first, _, ..] => match files.iter().find(list) {
+            Some(list) => stem(list),
+            None => Some(format!("{} and {} more", stem(first)?, files.len() - 1)),
+        },
+        _ => None,
+    }
+}
+
 /// The import messages, naming the options that settle a guessed scale.
 pub fn import_messages(library: &Library) -> Vec<String> {
     (library.warnings.iter())
@@ -413,7 +476,8 @@ pub fn import_messages(library: &Library) -> Vec<String> {
 
 /// A part's name in its drawing, when that differs from its id.
 fn drawn_name(part: &LibraryPart) -> Option<&str> {
-    let (_, name) = part.source.rsplit_once('#')?;
+    let element = part.source.rsplit_once('#').map(|(_, name)| name);
+    let name = part.name.as_deref().or(element)?;
     (!name.is_empty() && name != part.id).then_some(name)
 }
 
@@ -699,6 +763,8 @@ impl OutDir {
             "layout.json",
             "report.json",
             "library.json",
+            "job-sheet.html",
+            "parts.csv",
         ] {
             if path.join(file).exists() && !(has_library && file == "library.json") {
                 return Err(taken(file, &format!("a {file}")).into());
@@ -752,17 +818,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_job_of_several_files_is_not_called_after_one_of_them() {
+        let of = |files: &[&str]| title(&files.iter().map(PathBuf::from).collect::<Vec<_>>());
+        assert_eq!(of(&["a/lid.svg"]), None);
+        assert_eq!(of(&["a/lid.svg", "b/tray.dxf"]).unwrap(), "lid and 1 more");
+        assert_eq!(of(&["lid.svg", "order 12.csv"]).unwrap(), "order 12");
+    }
+
+    #[test]
     fn sheet_sizes_and_lengths() {
         let size = |w, h, count| SheetSize {
             width: w,
             height: h,
             count,
+            inches: false,
         };
         assert_eq!(sheet("600x400"), Ok(size(600.0, 400.0, None)));
         assert_eq!(sheet("600 × 400 X 3"), Ok(size(600.0, 400.0, Some(3))));
         let inches = sheet("24x12in").unwrap();
         assert!((inches.width - 609.6).abs() < 1e-9 && (inches.height - 304.8).abs() < 1e-9);
         assert_eq!(sheet("24inx12"), Ok(inches));
+        assert!(inches.inches);
         assert_eq!(sheet("24inx300mm").unwrap().height, 300.0);
         for bad in [
             "600", "600x", "0x400", "-6x4", "6x4x0", "6x4x1.5", "axb", "1x2x3x4", "infx3",

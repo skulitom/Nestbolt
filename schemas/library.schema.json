@@ -843,6 +843,13 @@
         "id": {
           "type": "string"
         },
+        "name": {
+          "description": "What the drawing calls the part, where `source` does not say: a label, a\ngroup or a block with only this part, a text on it, or a layer of its own.\nReleases up to v0.5.0 refuse this field as unknown.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "outer": {
           "$ref": "#/$defs/Contour"
         },

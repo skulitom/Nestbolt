@@ -324,6 +324,59 @@ pub fn export_sheet(
         .map_err(|e| fail(format!("{e:#}")))
 }
 
+/// The number and the name of every part, alike in labels, on the job sheet and in the
+/// table of parts: `[{"id": "side-1", "number": 1, "name": "Side"}]`. A request without
+/// parts takes all that the library gives.
+#[wasm_bindgen]
+pub fn part_names(library_json: &str, request_json: &str) -> Result<String, JsValue> {
+    let library: Library = parse(library_json, "library")?;
+    let request: Request = parse(request_json, "request")?;
+    serde_json::to_string(&library.names(&request)).map_err(fail)
+}
+
+/// The label of every part as `request.labels` asks for it, which SVG and DXF exports
+/// have on layer LABEL: its strokes in the part's own frame, and which parts have
+/// none. `null` without `labels`, or for a LightBurn project.
+#[wasm_bindgen]
+pub fn part_labels(library_json: &str, request_json: &str) -> Result<String, JsValue> {
+    let library: Library = parse(library_json, "library")?;
+    let request: Request = parse(request_json, "request")?;
+    let labels = (library.labels(&request)).map_err(|e| fail(format!("{e:#}")))?;
+    serde_json::to_string(&labels).map_err(fail)
+}
+
+/// The job sheet of a valid layout: one HTML file to print, with a table of all parts
+/// and every sheet with the number on each piece. `options_json` can give the `unit`
+/// (`"mm"` or `"in"`) and the names of each sheet's cut `files` by its id.
+#[wasm_bindgen]
+pub fn job_sheet(
+    library_json: &str,
+    request_json: &str,
+    layout_json: &str,
+    options_json: &str,
+) -> Result<String, JsValue> {
+    let library: Library = parse(library_json, "library")?;
+    let request: Request = parse(request_json, "request")?;
+    let layout: nestbolt_validator::job::Layout = parse(layout_json, "layout")?;
+    let options = parse(options_json, "job sheet options")?;
+    (library.job_sheet(&request, &layout, &options)).map_err(|e| fail(format!("{e:#}")))
+}
+
+/// Which parts are on which sheet, how many and how large, as CSV text for a
+/// spreadsheet. `decimal_comma` writes it for a country where 1.5 is written 1,5.
+#[wasm_bindgen]
+pub fn parts_csv(
+    library_json: &str,
+    request_json: &str,
+    layout_json: &str,
+    decimal_comma: bool,
+) -> Result<String, JsValue> {
+    let library: Library = parse(library_json, "library")?;
+    let request: Request = parse(request_json, "request")?;
+    let layout: nestbolt_validator::job::Layout = parse(layout_json, "layout")?;
+    (library.parts_csv(&request, &layout, decimal_comma)).map_err(|e| fail(format!("{e:#}")))
+}
+
 /// Net part area over usable sheet area: a necessary lower bound only.
 #[wasm_bindgen]
 pub fn estimate_sheets(library_json: &str, request_json: &str) -> Result<String, JsValue> {

@@ -61,6 +61,8 @@ const TEXT_LAYER: &str = "ENGRAVE-TEXT";
 /// if they have the layer and colour of the cuts; and their layer.
 pub(crate) const OPEN: &str = "open";
 pub(super) const OPEN_LAYER: &str = "ENGRAVE-OPEN";
+/// The layer that exports write the labels of the parts on.
+pub(crate) const LABEL: &str = "LABEL";
 
 pub(super) fn engraves_open(options: &Options) -> bool {
     let mut entries = options.engrave_layers.iter().flatten();
@@ -123,12 +125,12 @@ fn check_layer(name: &str) -> Result<(), String> {
     {
         return Err(format!("{name:?} cannot be a DXF layer name"));
     }
-    if ["CUT", "COMMON", "LEADIN", "SHEET"]
+    if ["CUT", "COMMON", "LEADIN", "SHEET", LABEL]
         .iter()
         .any(|s| s.eq_ignore_ascii_case(name))
     {
         return Err(format!(
-            "exports write cuts or sheets on layer {name:?}; rename the engraving layer"
+            "exports write cuts, sheets or labels on layer {name:?}; rename the engraving layer"
         ));
     }
     Ok(())
@@ -322,6 +324,140 @@ pub(crate) fn layer_colors<'a>(
         .collect()
 }
 
+/// The colour of labels, with its DXF number: laser software takes it for none of
+/// the cuts, sheets and engravings of these parts.
+#[cfg(feature = "search")]
+pub(crate) fn label_color<'a>(
+    artworks: impl Iterator<Item = &'a PartArtwork> + Clone,
+) -> (&'static str, u8) {
+    const LABELS: [(&str, u8); 4] = [
+        ("#00a0ff", 140),
+        ("#808080", 8),
+        ("#8cd78c", 91),
+        ("#fa9ed4", 221),
+    ];
+    let own = artworks.clone().flat_map(|a| {
+        let elements = a.elements.iter().filter_map(paint);
+        a.contour_colors.iter().cloned().chain(elements)
+    });
+    let layers = layer_colors(artworks.clone());
+    let used: BTreeSet<String> = own
+        .chain(layers.values().map(|(c, _)| (*c).to_owned()))
+        .chain(crate::export::own_colors())
+        .collect();
+    let candidates = || LABELS.iter().chain(&PALETTE);
+    let farthest =
+        || candidates().max_by(|a, b| clearance(a.0, &used).total_cmp(&clearance(b.0, &used)));
+    *(candidates().find(|c| clearance(c.0, &used) >= APART))
+        .or_else(farthest)
+        .expect("there are colours for labels")
+}
+
+/// What an element covers in the part's frame: filled areas, and lines. How far
+/// live text reaches is a guess, since its font is unknown.
+#[cfg(feature = "search")]
+#[derive(Default)]
+pub(crate) struct Cover {
+    pub solids: Vec<Vec<Point>>,
+    pub lines: Vec<Vec<Point>>,
+}
+
+#[cfg(feature = "search")]
+pub(crate) fn cover(element: &ArtworkElement) -> Cover {
+    let [a, b, c, d, e, f] = element.transform;
+    let transform = Affine {
+        m: [[a, c], [b, d]],
+        t: [e, f],
+    };
+    let mut out = Cover::default();
+    let Ok(doc) = roxmltree::Document::parse(&element.svg) else {
+        return out;
+    };
+    let node = doc.root_element();
+    let area = |[x0, y0, x1, y1]: [f64; 4]| {
+        [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+            .map(|p| transform.apply(p))
+            .to_vec()
+    };
+    match node.tag_name().name() {
+        "path" => {
+            let filled = node.attribute("fill") != Some("none");
+            let source = Origin::dxf("", "path");
+            for piece in svg_path(node.attribute("d").unwrap_or(""), &source).unwrap_or_default() {
+                let contour = Contour {
+                    start: piece.start,
+                    segments: piece.segments,
+                }
+                .transformed(&transform);
+                let points = super::artwork::polyline(contour.start, &contour.segments, 0.05);
+                (if filled {
+                    &mut out.solids
+                } else {
+                    &mut out.lines
+                })
+                .extend(points);
+            }
+        }
+        "image" => {
+            let [x, y, w, h] = ["x", "y", "width", "height"].map(|k| first_number(node, k));
+            let (x, y) = (x.unwrap_or(0.0), y.unwrap_or(0.0));
+            if let (Some(w), Some(h)) = (w, h) {
+                out.solids.push(area([x, y, x + w, y + h]));
+            }
+        }
+        _ => {
+            let mut lines = vec![];
+            written(node, 16.0, "start", &mut lines);
+            for (x, y, size, anchor, letters) in lines.into_iter().filter(|l| l.4 > 0) {
+                let width = 0.65 * size * letters as f64;
+                let x = match anchor {
+                    "middle" => x - width / 2.0,
+                    "end" => x - width,
+                    _ => x,
+                };
+                let reach = [x, y - size, x + width, y + 0.3 * size];
+                out.solids.push(area(reach));
+            }
+        }
+    }
+    out
+}
+
+#[cfg(feature = "search")]
+fn first_number(node: roxmltree::Node, key: &str) -> Option<f64> {
+    let value = node.attribute(key)?.split([' ', ',']).next()?;
+    value.parse().ok().filter(|v: &f64| v.is_finite())
+}
+
+/// The lines of a kept text: their start, font size and anchor, and how many
+/// characters they have.
+#[cfg(feature = "search")]
+fn written<'a>(
+    node: roxmltree::Node<'a, '_>,
+    size: f64,
+    anchor: &'a str,
+    lines: &mut Vec<(f64, f64, f64, &'a str, usize)>,
+) {
+    let size = first_number(node, "font-size").unwrap_or(size);
+    let anchor = node.attribute("text-anchor").unwrap_or(anchor);
+    let [x, y, dx, dy] = ["x", "y", "dx", "dy"].map(|k| first_number(node, k));
+    if lines.is_empty() || [x, y, dy].iter().any(Option::is_some) {
+        let from = lines.last().map_or((0.0, 0.0), |l| (l.0, l.1));
+        let at = (
+            x.unwrap_or(from.0) + dx.unwrap_or(0.0),
+            y.unwrap_or(from.1) + dy.unwrap_or(0.0),
+        );
+        lines.push((at.0, at.1, size, anchor, 0));
+    }
+    for child in node.children() {
+        if child.is_element() {
+            written(child, size, anchor, lines);
+        } else if let (Some(text), Some(line)) = (child.text(), lines.last_mut()) {
+            line.4 += text.trim().chars().count();
+        }
+    }
+}
+
 /// The layer's name in DXF exports: layer 0 of a drawing has the cuts' colour.
 pub(crate) fn dxf_layer(layer: &str) -> &str {
     if layer == "0" { "ENGRAVE" } else { layer }
@@ -413,6 +549,37 @@ impl Text {
             escape(&self.line)
         )
     }
+}
+
+/// About the middle of the first of a text's lines and its capital height, in
+/// drawing units. Without its font the length of the line is a guess.
+pub(super) fn text_middle(e: &Entity, lines: &[String]) -> (Point, f64) {
+    if let Ok(texts) = texts(e, &Affine::IDENTITY, 1.0)
+        && let Some(first) = texts.first()
+    {
+        let half = 0.3 * first.height * first.line.chars().count() as f64;
+        let across = match first.anchor {
+            "middle" => 0.0,
+            "end" => -half,
+            _ => half,
+        };
+        let at = [across, first.baseline - first.height / 2.0];
+        return (first.transform.apply(at), first.height);
+    }
+    // A paragraph with formatting that exports cannot repeat still has a place.
+    let height = e.get(40).unwrap_or(0.0);
+    let place = (e.get(71).unwrap_or(1.0) as i64).clamp(1, 9) - 1;
+    let longest = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
+    let (sin, cos) = match (e.get(11), e.get(21)) {
+        (Some(x), Some(y)) if e.kind == "MTEXT" => y.atan2(x),
+        _ => e.get(50).unwrap_or(0.0).to_radians(),
+    }
+    .sin_cos();
+    let x = 0.3 * height * longest as f64 * (1 - place % 3) as f64;
+    let y = LINE * height * lines.len() as f64 / 2.0 * (place / 3 - 1) as f64;
+    let at = [e.get(10).unwrap_or(0.0), e.get(20).unwrap_or(0.0)];
+    let at = [at[0] + x * cos - y * sin, at[1] + x * sin + y * cos];
+    (e.ocs().apply(at), height)
 }
 
 /// The lines of a TEXT or MTEXT entity, or why exports cannot repeat it.

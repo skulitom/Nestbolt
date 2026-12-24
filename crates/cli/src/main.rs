@@ -18,9 +18,11 @@ use nestbolt_core::{
     Units,
     control::{Stop, was_stopped},
     inspect_json,
-    project::{Draft, Failed, Failure, FailureCode, Place, read_file, write_new},
+    project::{
+        Draft, Failed, Failure, FailureCode, PaperOptions, Place, papers_note, read_file, write_new,
+    },
 };
-use quick::{ImportArgs, OutDir, Run, Source, note};
+use quick::{ImportArgs, OutDir, Papers, Run, Source, note};
 
 /// `nest` ended early by hand, with a layout. 3 is for parts without a place.
 const STOPPED: u8 = 4;
@@ -65,7 +67,8 @@ enum Command {
         #[command(flatten)]
         options: ImportArgs,
     },
-    /// Nest drawings on sheets, and write the layout and one SVG and DXF per sheet.
+    /// Nest drawings on sheets, and write the layout, one SVG and DXF per sheet, and a job
+    /// sheet to print that shows which piece is which.
     ///
     /// The run folder also holds the library, request and report, so `quote` and
     /// `offcut` need only its name, and `export` that and a new --out-dir.
@@ -153,8 +156,11 @@ a second Ctrl+C quits at once. `nestbolt --help` lists the exit codes.")]
         lead_outer_angle: f64,
         #[arg(long, requires = "lead_in", default_value_t = 90.0)]
         lead_hole_angle: f64,
+        #[command(flatten)]
+        papers: Papers,
     },
-    /// Write per-sheet SVG/DXF or preserving .lbrn2 files for an existing layout.
+    /// Write per-sheet SVG/DXF or preserving .lbrn2 files, a job sheet to print and a table of
+    /// the parts for an existing layout.
     Export {
         #[command(flatten)]
         run: Run,
@@ -162,6 +168,8 @@ a second Ctrl+C quits at once. `nestbolt --help` lists the exit codes.")]
         out_dir: PathBuf,
         #[arg(long, num_args = 0..=1, default_missing_value = "true")]
         sheet_outline: Option<bool>,
+        #[command(flatten)]
+        papers: Papers,
     },
     /// Extract reusable rectangular or true-shape offcut remnants on the SHEET layer.
     Offcut {
@@ -401,21 +409,33 @@ impl From<InputUnits> for Units {
     }
 }
 
-/// Write the cut files and return their names.
+/// The names of the files that `exports` wrote.
+struct Exported {
+    cut_files: Vec<String>,
+    job_sheet: String,
+    parts_table: String,
+}
+
+/// Write the cut files, the job sheet and the table of parts.
 fn exports(
     library: &nestbolt_core::project::Library,
     request: &nestbolt_core::project::Request,
     layout: &nestbolt_validator::job::Layout,
     out_dir: &Draft,
     sheet_outline: Option<bool>,
-) -> Result<Vec<String>> {
-    let exports = library.export_files(request, layout, None, sheet_outline)?;
-    let mut written = vec![];
-    for file in exports {
+    papers: PaperOptions,
+) -> Result<Exported> {
+    let (cuts, papers) =
+        library.export_with_papers(request, layout, None, sheet_outline, papers)?;
+    for file in cuts.iter().chain(&papers) {
         out_dir.write(&file.name, file.text.as_bytes())?;
-        written.push(file.name);
     }
-    Ok(written)
+    let [job_sheet, parts_table] = papers.map(|p| p.name);
+    Ok(Exported {
+        cut_files: cuts.into_iter().map(|f| f.name).collect(),
+        job_sheet,
+        parts_table,
+    })
 }
 
 /// Marks every path argument of `cmd` and its subcommands as a file path. The bash script
@@ -598,10 +618,14 @@ fn run(command: Command) -> Result<ExitCode> {
             lead_style,
             lead_outer_angle,
             lead_hole_angle,
+            papers,
         } => {
             let library_path = source.library().map(PathBuf::from);
             let fills = source.fills();
+            let paper_options = papers.options(source.inches());
             let (library, library_text, mut request, name) = source.open()?;
+            papers.label(&mut request)?;
+            library.labels(&request)?;
             request.quick_start |= quick_start;
             if let Some(keep) = keep {
                 ensure!(
@@ -740,9 +764,21 @@ fn run(command: Command) -> Result<ExitCode> {
                 "layout.json",
                 serde_json::to_string_pretty(&result.layout)?.as_bytes(),
             )?;
-            let names = exports(&library, &request, &result.layout, &out_dir, sheet_outline)?;
+            let written = exports(
+                &library,
+                &request,
+                &result.layout,
+                &out_dir,
+                sheet_outline,
+                paper_options,
+            )?;
             let engraving = library.engraving(&request, &result.layout);
-            let mut report = nestbolt_core::project::NestReport::new(result, seconds, names);
+            let labels = library.label_report(&request, &result.layout)?;
+            let apart = papers_note(&library, &request, &result.layout, labels.as_ref());
+            let mut report =
+                nestbolt_core::project::NestReport::new(result, seconds, written.cut_files);
+            report.job_sheet = Some(written.job_sheet);
+            report.parts_table = Some(written.parts_table);
             report.searches = searches as u32;
             report.common_line = cutting.common_line;
             report.lead_in = cutting.lead_in;
@@ -757,8 +793,10 @@ fn run(command: Command) -> Result<ExitCode> {
             let summary = early
                 + &summary
                 + &nestbolt_core::project::guessed_sizes_note(&report.guessed_sizes)
-                + &engraving.as_ref().map(|e| e.note()).unwrap_or_default();
+                + &engraving.as_ref().map(|e| e.note()).unwrap_or_default()
+                + &apart;
             report.engraving = engraving;
+            report.labels = labels;
             out_dir.write(
                 "report.json",
                 serde_json::to_string_pretty(&report)?.as_bytes(),
@@ -772,7 +810,7 @@ fn run(command: Command) -> Result<ExitCode> {
                 &serde_json::json!({"stage": "done", "out_dir": out_dir, "summary": summary}),
                 || {
                     format!(
-                        "{summary}\nIn {}: {} and report.json",
+                        "{summary}\nIn {}: {}, job-sheet.html, parts.csv and report.json",
                         out_dir.display(),
                         report.files.join(", ")
                     )
@@ -786,8 +824,10 @@ fn run(command: Command) -> Result<ExitCode> {
             run,
             out_dir,
             sheet_outline,
+            papers,
         } => {
-            let (library, request, layout) = run.open()?;
+            let (library, mut request, layout) = run.open()?;
+            papers.label(&mut request)?;
             let (job, _) = request.job(&library)?;
             let report = nestbolt_validator::job::validate(&job, &layout)?;
             ensure!(
@@ -802,9 +842,32 @@ fn run(command: Command) -> Result<ExitCode> {
             );
             let place = Place::at(out_dir);
             let draft = place.draft()?;
-            let files = exports(&library, &request, &layout, &draft, sheet_outline)?;
-            let files = quick::paths(&place.publish(draft)?, &files);
-            quick::print_json(&serde_json::json!({"files": files}))?;
+            let written = exports(
+                &library,
+                &request,
+                &layout,
+                &draft,
+                sheet_outline,
+                papers.options(false),
+            )?;
+            let labels = library.label_report(&request, &layout)?;
+            let words = papers_note(&library, &request, &layout, labels.as_ref());
+            let out_dir = place.publish(draft)?;
+            let path = |name: &String| out_dir.join(name).display().to_string();
+            let mut files = serde_json::json!({
+                "files": quick::paths(&out_dir, &written.cut_files),
+                "job_sheet": path(&written.job_sheet),
+                "parts_table": path(&written.parts_table),
+            });
+            if let Some(labels) = labels {
+                files["labels"] = serde_json::json!(labels);
+            }
+            quick::print_json(&files)?;
+            let words = words.trim();
+            note(
+                &serde_json::json!({"stage": "done", "summary": words}),
+                || words.to_owned(),
+            );
         }
         Command::Offcut {
             run,

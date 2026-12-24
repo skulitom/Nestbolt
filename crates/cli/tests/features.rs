@@ -578,6 +578,9 @@ fn lightburn_import_and_direct_nest_preserve_editable_units_and_sheet_files() {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
+        for paper in ["job-sheet.html", "parts.csv"] {
+            fs::remove_file(reexport.join(paper)).unwrap();
+        }
         for file in fs::read_dir(reexport).unwrap() {
             let xml = fs::read_to_string(file.unwrap().path()).unwrap();
             let doc = nestbolt_core::lightburn::Document::read(&xml, 0.005).unwrap();
@@ -2421,7 +2424,9 @@ fn a_leftover_is_filled_first_and_can_be_free() {
     // Every part fits on one full sheet, so the leftover stays, and the summary says so.
     let summary = nest("all.json", "plain", &[]);
     assert!(
-        summary.ends_with(" Not used: leftover (100 × 100 mm)."),
+        summary.ends_with(
+            " Not used: leftover (100 × 100 mm). Print job-sheet.html to see which piece is which."
+        ),
         "{summary}"
     );
 

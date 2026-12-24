@@ -1106,6 +1106,75 @@ async fn a_parts_list_sets_quantities_and_adds_rectangles_over_stdio() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn names_labels_and_a_job_sheet_tell_the_pieces_apart_over_stdio() {
+    let workspace =
+        std::env::temp_dir().join(format!("nestbolt-mcp-job-sheet-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&workspace);
+    std::fs::create_dir_all(&workspace).unwrap();
+    std::fs::copy(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/parts.svg"),
+        workspace.join("parts.svg"),
+    )
+    .unwrap();
+    timeout(Duration::from_secs(120), async {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nestbolt-mcp"));
+        command.env("NESTBOLT_WORKSPACE", &workspace);
+        let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
+        let call = |name: &'static str, value: Value| {
+            let client = &client;
+            async move {
+                client
+                    .call_tool(CallToolRequestParams::new(name).with_arguments(args(value)))
+                    .await
+            }
+        };
+        let imported = call("import_parts", json!({"paths": ["parts.svg"]})).await.unwrap().structured_content.unwrap();
+        let nested = call("nest", json!({"library_path": imported["library_path"], "time_budget_s": 1, "time_limit_s": 30, "inches": true,
+            "request": {"name": "Emma's box", "labels": {"text": "name"}, "sheets": [{"width_mm": 600, "height_mm": 400}],
+                "parts": [{"id": "parts-1", "quantity": 2, "name": "Lid (Emma)"}, {"id": "parts-2", "quantity": 3}]}}))
+            .await.unwrap().structured_content.unwrap();
+        let read = |value: &Value| std::fs::read_to_string(workspace.join(value.as_str().unwrap())).unwrap();
+        // The same numbers and names in the reply, on paper and in the table.
+        assert_eq!(nested["part_names"][0], json!({"id": "parts-1", "number": 1, "name": "Lid (Emma)"}));
+        assert_eq!(nested["sheets"][0]["parts"], json!({"parts-1": 2, "parts-2": 3}));
+        let summary = nested["summary"].as_str().unwrap();
+        assert!(summary.contains("Print job-sheet.html to see which piece is which. 5 pieces have a label on layer LABEL"), "{summary}");
+        let sheet = read(&nested["job_sheet"]);
+        assert!(sheet.contains("Emma&#39;s box") && sheet.contains("Lid (Emma)") && sheet.contains("23.622 × 15.748 in"));
+        assert!(read(&nested["parts_table"]).contains("\r\n1,1,Lid (Emma),parts-1,2,"));
+        assert_eq!(nested["labels"]["copies"], 5);
+        assert!(read(&nested["files"][0]).contains("<g id=\"LABEL\""));
+
+        // Other labels for the finished layout, or none.
+        let export = |out: &'static str, labels: Value| call("export_layout", json!({"layout_path": nested["layout_path"], "out_dir": out, "labels": labels}));
+        let plain = export("plain", json!("none")).await.unwrap().structured_content.unwrap();
+        assert!(!read(&plain["files"][0]).contains("LABEL") && plain["labels"].is_null());
+        assert!(read(&plain["job_sheet"]).contains("600 × 400 mm"));
+        let numbers = export("numbers", json!("number")).await.unwrap().structured_content.unwrap();
+        assert!(numbers["summary"].as_str().unwrap().contains("5 pieces have a label"));
+        assert_ne!(read(&numbers["files"][0]), read(&nested["files"][0]));
+        let refused = refusal(export("wrong", json!("both")).await);
+        assert!(refused.contains("\"number\", \"name\" or \"none\""), "{refused}");
+        assert!(!workspace.join("wrong").exists());
+
+        // A reply without all the names says so.
+        assert!(nested.get("part_names_truncated").is_none());
+        let rows: String = (0..201).map(|i| format!("Tag {i},10,10,1\n")).collect();
+        let listed = call("import_parts", json!({"list_text": format!("name,length,width,quantity\n{rows}")})).await.unwrap().structured_content.unwrap();
+        let tags = call("nest", json!({"library_path": listed["library_path"], "time_budget_s": 1, "time_limit_s": 60,
+            "request": {"mode": "fill_area", "sheets": [{"width_mm": 50, "height_mm": 50, "count": 1}]}}))
+            .await.unwrap().structured_content.unwrap();
+        assert_eq!(tags["part_names"].as_array().unwrap().len(), 200);
+        assert_eq!(tags["part_names_truncated"], true);
+        assert_eq!(read(&tags["parts_table"]).lines().count(), 202);
+        client.cancel().await.unwrap();
+    })
+    .await
+    .expect("MCP session timed out");
+    let _ = std::fs::remove_dir_all(&workspace);
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn refusals_have_a_code_and_the_report_repeats_what_the_import_said() {
     let workspace = std::env::temp_dir().join(format!("nestbolt-mcp-codes-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&workspace);

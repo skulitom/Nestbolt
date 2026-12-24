@@ -102,6 +102,23 @@ impl Layer {
     }
 }
 
+/// The colours of the exports' own layers.
+#[cfg(feature = "search")]
+pub(crate) fn own_colors() -> impl Iterator<Item = String> {
+    Layer::ALL.iter().map(|l| format!("#{:06x}", l.rgb()))
+}
+
+/// Lines on a layer of their own that are drawn or engraved, not cut, in sheet
+/// coordinates (mm, Y up). Open lines stay open.
+#[derive(Clone, Debug)]
+pub struct DrawnLayer {
+    pub name: String,
+    /// `0xrrggbb`, and the nearest DXF colour number.
+    pub color: (u32, u8),
+    /// Each with the id of its SVG element.
+    pub paths: Vec<(String, Vec<Contour>)>,
+}
+
 /// Optional toolpaths in sheet coordinates, in millimetres, computed by the
 /// caller: the exporter never generates compensation, leads or cut order.
 /// Open paths stay open. Part outlines remain on CUT, as drawn or as given by
@@ -122,6 +139,10 @@ pub struct ReviewPaths {
     /// Keep every part's contours on CUT, as common-line and lead workflows
     /// expect; SVG artwork elements still move with each placement.
     pub outlines_on_cut: bool,
+    /// Layers of their own that a machine runs before it cuts, such as labels. The
+    /// rest of a file is the same bytes with and without them, apart from a DXF's
+    /// counts of layers and handles.
+    pub before_cuts: Vec<DrawnLayer>,
 }
 
 /// Each placed copy's cutting paths, keyed by `part_id#copy_index`.
@@ -430,6 +451,27 @@ pub fn svg_with_review_paths(
             r##"<g id="SHEET" fill="none" stroke="#{:06x}" stroke-width="0.2">{shape}</g>"##,
             Layer::Sheet.rgb(),
         )?;
+    }
+    for layer in &review.before_cuts {
+        writeln!(
+            out,
+            r##"<g id="{}" fill="none" stroke="#{:06x}" stroke-width="0.1">"##,
+            xml_escape(&layer.name),
+            layer.color.0
+        )?;
+        for (id, contours) in &layer.paths {
+            let mut d = String::new();
+            for contour in contours {
+                svg_path(&contour.transformed(&flip), &mut d, false);
+            }
+            writeln!(
+                out,
+                r#"<path id="{}" d="{}"/>"#,
+                xml_escape(id),
+                d.trim_end()
+            )?;
+        }
+        out.push_str("</g>\n");
     }
     writeln!(
         out,
@@ -873,7 +915,7 @@ pub fn dxf_with_review_paths(
         }
         engraved.insert(&p.part_id, marks);
     }
-    let layer_count = LAYER_RECORDS + engraving_layers.len();
+    let layer_count = LAYER_RECORDS + engraving_layers.len() + review.before_cuts.len();
     let mut w = Dxf {
         text: String::new(),
         handle: 0x100,
@@ -885,7 +927,7 @@ pub fn dxf_with_review_paths(
         let rgb = u32::from_str_radix(&engraved.0[1..], 16).expect("palette colour");
         w.layer(name, engraved.1, rgb);
     }
-    let layers = std::mem::take(&mut w.text);
+    let mut layers = std::mem::take(&mut w.text);
     for (code, value) in [(0, "SECTION"), (2, "ENTITIES")] {
         w.pair(code, value);
     }
@@ -906,6 +948,7 @@ pub fn dxf_with_review_paths(
             w.engraving(&m.mark, &engraving_layers[&m.layer.to_lowercase()].0, &a)?;
         }
     }
+    let cuts_from = w.text.len();
     inner_parts_first(&mut parts);
     for (id, contours) in parts {
         // Holes before the outer contour: a part can move once it is cut out.
@@ -942,6 +985,20 @@ pub fn dxf_with_review_paths(
         }
     }
     w.pair(0, "ENDSEC");
+    // Drawn layers go in front of the cuts but take the handles after them, so that
+    // a cut has the same ones with and without labels.
+    let rest = std::mem::take(&mut w.text);
+    for layer in &review.before_cuts {
+        w.layer(&layer.name, layer.color.1, layer.color.0);
+    }
+    layers += &std::mem::take(&mut w.text);
+    for layer in &review.before_cuts {
+        for path in layer.paths.iter().flat_map(|(_, contours)| contours) {
+            let last = path.segments.last().map_or(path.start, Segment::end);
+            w.path(&layer.name, path, same_as_written(path.start, last))?;
+        }
+    }
+    w.text = [&rest[..cuts_from], &w.text, &rest[cuts_from..]].concat();
     Ok(AC1021_TEMPLATE
         .replacen("{handseed}", &format!("{:X}", w.handle + 1), 1)
         .replacen("{layer_count}", &layer_count.to_string(), 1)

@@ -22,18 +22,27 @@ mod cutting;
 mod draft;
 mod explain;
 mod failure;
+mod job_sheet;
+mod labels;
 mod list;
+mod names;
 mod outcome;
 mod shorthand;
+mod tally;
 mod warnings;
 mod workbook;
 
+pub use job_sheet::{JobSheetOptions, LengthUnit, PaperOptions};
+use labels::labels_note;
+pub use labels::{LabelReport, LabelText, Labels, PartLabel, PartLabels, papers_note};
 pub use list::{
     Grain, ListBoard, ListOptions, ListProblem, ListRefused, ListReport, ListText, ListedPart,
     decode_list, is_list, quantity_in_name,
 };
+pub use names::PartName;
 pub use outcome::outcome;
 pub use shorthand::read_request;
+pub use tally::PartCount;
 pub use warnings::ImportWarning;
 mod keep;
 mod lightburn;
@@ -88,6 +97,11 @@ pub struct LibraryPart {
     pub id: String,
     /// Source file and element, layer or block.
     pub source: String,
+    /// What the drawing calls the part, where `source` does not say: a label, a
+    /// group or a block with only this part, a text on it, or a layer of its own.
+    /// Releases up to v0.5.0 refuse this field as unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub outer: Contour,
     pub holes: Vec<Contour>,
     pub polygon: nestbolt_validator::Polygon,
@@ -491,6 +505,8 @@ impl<'de> Deserialize<'de> for LibraryPart {
         struct Fields {
             id: String,
             source: String,
+            #[serde(default)]
+            name: Option<String>,
             outer: Contour,
             holes: Vec<Contour>,
             polygon: nestbolt_validator::Polygon,
@@ -511,6 +527,7 @@ impl<'de> Deserialize<'de> for LibraryPart {
         Ok(Self {
             id: f.id,
             source: f.source,
+            name: f.name,
             outer: f.outer,
             holes: f.holes,
             polygon: f.polygon,
@@ -527,6 +544,7 @@ impl LibraryPart {
         Self {
             id,
             source,
+            name: part.name,
             outer: part.outer,
             holes: part.holes,
             polygon: part.polygon,
@@ -578,6 +596,7 @@ impl LibraryPart {
         Ok(Self {
             id: format!("{}-mirrored", self.id),
             source: format!("{} (mirrored)", self.source),
+            name: self.name.clone(),
             outer: self.outer.transformed(&mirror),
             holes: self.holes.iter().map(|h| h.transformed(&mirror)).collect(),
             polygon: nestbolt_validator::Polygon {
@@ -688,6 +707,12 @@ pub struct NestReport {
     pub unsupported: Option<String>,
     /// Exported sheets, relative to the report's directory.
     pub files: Vec<String>,
+    /// The job sheet to print, beside them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub job_sheet: Option<String>,
+    /// The table of which parts are on which sheet, beside them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parts_table: Option<String>,
     pub validation: nestbolt_validator::job::Report,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub common_line: Option<Vec<crate::common_line::Report>>,
@@ -699,6 +724,9 @@ pub struct NestReport {
     /// Engraving layers of the DXF files, and what those files leave out.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub engraving: Option<EngravingReport>,
+    /// The labels in the cut files, and the parts without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub labels: Option<LabelReport>,
     /// Drawings that do not say how big they are, read at the default scale:
     /// their parts may have the wrong size.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -745,11 +773,14 @@ impl NestReport {
             parts_in_holes: result.riders,
             unsupported: result.unsupported,
             files,
+            job_sheet: None,
+            parts_table: None,
             validation: result.validation,
             common_line: None,
             lead_in: None,
             placement_anchor: None,
             engraving: None,
+            labels: None,
             guessed_sizes: vec![],
             warnings: vec![],
         }
@@ -775,6 +806,11 @@ fn default_priority() -> f64 {
 pub struct RequestPart {
     /// A library part id.
     pub id: String,
+    /// What to call this part on the job sheet, on labels and in reports. Without
+    /// it: its file's name, or its name in the drawing. Releases up to v0.5.0 refuse
+    /// this field as unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// Copies to place. 0 leaves the part out this time; releases up to v0.5.0
     /// refuse it.
     #[serde(default = "default_quantity")]
@@ -880,6 +916,12 @@ pub struct Request {
     /// refuse this field as unknown.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cut_sheets: Vec<String>,
+    /// Write each part's number or name on its pieces, on layer LABEL of the SVG and
+    /// DXF files. It changes these files and nothing about the layout, so `export`
+    /// can add it to a finished run. Releases up to v0.5.0 refuse this field as
+    /// unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub labels: Option<Labels>,
 }
 
 fn default_mode() -> Mode {

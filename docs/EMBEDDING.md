@@ -79,6 +79,9 @@ breaks a rule, `validate` prints its report, with `"valid": false`, and no `erro
 - **A run folder is complete or not there.** `nest` makes it when all of its files are written, so nothing is left of a run
   that failed. In a folder that was there before, `report.json` comes last. If the program itself is killed while it writes,
   a folder named `.nestbolt-unfinished-…` can stay beside it or in it; it can be deleted.
+- **Which piece is which** is in two more files of the run folder: `job-sheet.html` to print, and `parts.csv` with the parts
+  on each sheet. `report.json` names them in `job_sheet` and `parts_table`, not in `files`, and `labels` counts the pieces
+  with a label. See [telling the pieces apart](IMPORTING.md#telling-the-pieces-apart).
 - **Doubts about a drawing** are in `report.json` as well: `warnings` repeats all that the import said, such as a layer it left
   out or a size it had to guess, each with the `file` it is about.
 

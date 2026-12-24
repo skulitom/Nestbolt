@@ -370,6 +370,31 @@
       ],
       "type": "object"
     },
+    "PartName": {
+      "description": "The number and the name of a part, for labels, the job sheet and reports.",
+      "properties": {
+        "id": {
+          "description": "Its id in the library and in layouts.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The request's name for it, or its file's if it is alone in there, or the\ndrawing's own, or its id. No two parts have the same.",
+          "type": "string"
+        },
+        "number": {
+          "description": "Its place in the request's `parts`, from 1. Without any there, its place\namong the parts that the library gives.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "number",
+        "name"
+      ],
+      "type": "object"
+    },
     "Path": {
       "oneOf": [
         {
@@ -996,6 +1021,24 @@
       },
       "type": "array"
     },
+    "job_sheet": {
+      "description": "The job sheet to print, beside them.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "labels": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LabelReport"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The labels in the cut files, and the parts without one."
+    },
     "lead_in": {
       "anyOf": [
         {
@@ -1011,6 +1054,13 @@
       "format": "uint32",
       "minimum": 0,
       "type": "integer"
+    },
+    "parts_table": {
+      "description": "The table of which parts are on which sheet, beside them.",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "placement_anchor": {
       "description": "Applied translations in layout sheet order, when a placement anchor was requested.",

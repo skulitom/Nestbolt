@@ -1,4 +1,7 @@
-import { init, importFiles, nest, NestboltError, type AnchorMove, type NestRequest, type Progress } from 'nestbolt-wasm';
+import {
+  init, importFiles, jobSheet, nest, NestboltError, partLabels, partNames, partsCsv,
+  type AnchorMove, type NestRequest, type PartLabels, type Progress,
+} from 'nestbolt-wasm';
 
 await init();
 const library = importFiles([{ name: 'part.svg', text: '<svg><rect width="10" height="20"/></svg>' }]);
@@ -16,6 +19,11 @@ try {
   console.log(library.parts[0].artwork?.contour_colors[0], library.parts[0].artwork?.elements?.[0]?.transform[4]);
   const around: NestRequest = { ...onePart, keep: result.layout };
   console.log(nest(library, around, { seconds: 1 }).layout.placements.length);
+  const labelled: NestRequest = { ...onePart, labels: { text: 'name', height_mm: 4 } };
+  const labels: PartLabels | null = partLabels(library, labelled);
+  console.log(partNames(library, labelled)[0]?.name.length, labels?.labels[0]?.mirrored_path.length);
+  console.log(jobSheet(library, labelled, result.layout, { unit: 'in', files: { 'sheet-0': ['a.svg'] } }).length);
+  console.log(partsCsv(library, labelled, result.layout, { decimalComma: true }).length);
 } catch (error) {
   if (!(error instanceof NestboltError)) throw error;
   console.error(error.code, error.field, error.cause);
@@ -31,5 +39,7 @@ nest(library, 17, { seconds: 1 });
 nest(library, request, {});
 // @ts-expect-error Kept placements are a layout, not a list of part ids.
 nest(library, { ...request, keep: ['part-1'] }, { seconds: 1 });
+// @ts-expect-error A label is the number or the name.
+nest(library, { ...request, labels: { text: 'id' } }, { seconds: 1 });
 // @ts-expect-error The anchor is one of the named corners.
 nest(library, { ...anchored, placement_anchor: 'top-left' }, { seconds: 1 });

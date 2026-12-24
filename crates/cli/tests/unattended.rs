@@ -14,10 +14,12 @@ use serde_json::Value;
 const SHORT: &str = "--repeatable --seconds 1 --time-limit 200";
 
 const CUT_FILES: [&str; 2] = ["sheet-0.dxf", "sheet-0.svg"];
-const RECORDS: [&str; 5] = [
+const RECORDS: [&str; 7] = [
+    "job-sheet.html",
     "job.json",
     "layout.json",
     "library.json",
+    "parts.csv",
     "report.json",
     "request.json",
 ];

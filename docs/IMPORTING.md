@@ -444,8 +444,8 @@ Things to know:
   inside the outline: lettering can come out wider or narrower than in the drawing.
 - Text, lines and images that you do not name stay in the SVG exports and are missing from the DXF
   ones. The import warns about text, and the summary of a nest counts the parts concerned.
-- Contents of drawing layer `0` are written to `ENGRAVE`. A layer called `CUT`, `COMMON`, `LEADIN` or
-  `SHEET` cannot be engraved, since exports write cuts and sheets there.
+- Contents of drawing layer `0` are written to `ENGRAVE`. A layer called `CUT`, `COMMON`, `LEADIN`, `SHEET` or
+  `LABEL` cannot be engraved, since exports write cuts, sheets and [labels](#labels-on-the-pieces) there.
 - The search never turns a part with engraving over. `quote` does not count engraving time.
 
 The same option is for pockets and drill holes on a CNC router: name their layers, and they stay on layers of their
@@ -524,6 +524,7 @@ SVG groups and DXF layers use the locally verified LightBurn palette:
 | COMMON | C01 | `#0000ff` | 5 |
 | LEADIN | C02 | `#ff0000` | 1 |
 | SHEET | T1 | `#f36926` | 30 |
+| [LABEL](#labels-on-the-pieces) | by its colour | `#00a0ff`, or another if the job has one like it | 140 |
 
 *Newer than v0.5.0.* An outline of lines and circular arcs is one polyline (`LWPOLYLINE`), so CAM software does not
 have to join its edges, and a full circle is one `CIRCLE`. Outlines with splines or elliptical arcs are still written
@@ -558,6 +559,59 @@ These are initial N1 capabilities. Full corpus fidelity and 10,000-case property
 testing still need their H2 evidence. The frozen corpus and held-out partition
 must not change in response to these tests.
 
+
+## Telling the pieces apart
+
+*Newer than v0.5.0.* After cutting there is a heap of pieces. These say which is which, and never change the layout.
+
+### Numbers and names
+
+A part's number is its place in the request's list, from 1. Its name is the first of these that there is:
+
+1. the `name` that the request gives it: `"parts": [{"id": "box-1", "name": "Lid, oak"}]`;
+2. its file's name, when it is the only part in its file;
+3. what the drawing calls it: an Inkscape label, an id that is a word, a block, a text on the part, or a layer that
+   only this part is on. `path1007`, `Layer 1` or `0` are no names;
+4. its id, which is also its name in a [parts list](#parts-lists).
+
+Two parts of one name get the file's name in front, or their id behind it.
+
+### The job sheet and the table of parts
+
+`nestbolt nest` and `nestbolt export`, and MCP's `nest` and `export_layout`, write two more files beside the cut files:
+
+- **`job-sheet.html`** is for the workshop. Open it in a browser and print it, on A4 or Letter. The first page says what
+  to fetch and what to know before cutting, and lists all parts with a box to tick. Then each sheet has a page with the
+  number on every piece, the defects and what is left over. It holds everything it needs, and works without a network.
+  `--job-sheet-unit in` gives the sizes in inches (MCP: `"inches": true`).
+- **`parts.csv`** is for a spreadsheet: `sheet, number, name, id, copies, width_mm, height_mm`, with a row for each part
+  on each sheet. A part that is on no sheet has a row without one. With `--decimal-comma` it opens correctly in
+  Excel where 1.5 is written 1,5. A name that a spreadsheet would take for a formula, a number or a date has an apostrophe in front.
+
+Sheet 1 is the first of the layout, whose files are called `sheet-0`: the job sheet names the files of each sheet.
+
+### Labels on the pieces
+
+`--labels number` or `--labels name` writes each part's number or name on all of its pieces, in single lines for a pen,
+an engraving pass or a V-bit. No new nest is needed for them:
+
+```sh
+nestbolt export parts-nested --labels number --out-dir parts-labelled
+```
+
+In a request, for MCP or the npm package, they are `"labels": {"text": "name", "height_mm": 4}`.
+
+- **Set layer `LABEL` to engrave or draw, not to cut.** It comes before the cuts in both the SVG and the DXF files. The
+  cuts are the same as without labels.
+- A label lies on the part's own material, clear of its edges, holes and engraving, and reads the right way round on a
+  copy that is turned over. A number that would read as another one upside down, such as 6 or 9, is underlined.
+- Capitals and digits are 5 mm high, or what `--label-height` says, from 1 to 100. They shrink to fit, down to 2 mm.
+- A letter that Nestbolt cannot draw is left out of a name. A name that loses too much by that, or does not fit even
+  so, becomes the number, and a part with no room for the number has no label. The summary and the job sheet name
+  all of these.
+- The files of a LightBurn project have no labels: it is exported as it was drawn.
+
+Releases up to v0.5.0 refuse the request fields `name` and `labels` as unknown.
 
 ## Sheet outlines in pre-arranged nests
 

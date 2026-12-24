@@ -11,7 +11,7 @@ fn short(value: f64) -> f64 {
 
 /// Margins count from the rectangle around a leftover. Say so when that let
 /// parts closer to its own edges than the margin all four sides have.
-fn near_own_edges(job: &Job, layout: &Layout) -> Option<String> {
+pub(super) fn near_own_edges(job: &Job, layout: &Layout) -> Option<String> {
     let mut near = 0;
     let mut wanted = 0.0_f64;
     let mut names = vec![];
@@ -43,7 +43,7 @@ fn near_own_edges(job: &Job, layout: &Layout) -> Option<String> {
     (near > 0).then(|| {
         format!(
             " Check before cutting: {near} part{} closer than {} mm to the edge of {}: margins count from the \
-             rectangle around it. Use edge_spacing_mm instead to keep a distance from its real outline.",
+             rectangle around it.",
             if near == 1 { " is" } else { "s are" },
             short(wanted * job.units.to_mm()),
             names.join(", ")
@@ -134,7 +134,10 @@ pub fn outcome(job: &Job, layout: &Layout, report: &Report) -> String {
         );
     }
     text += ".";
-    text += &near_own_edges(job, layout).unwrap_or_default();
+    if let Some(near) = near_own_edges(job, layout) {
+        text += &near;
+        text += " Use edge_spacing_mm instead to keep a distance from its real outline.";
+    }
     // A leftover offered to the search but not cut from: easy to miss, and maybe not what was meant.
     let unused: Vec<_> = job
         .stocks

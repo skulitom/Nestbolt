@@ -72,6 +72,7 @@ impl ListedPart {
     pub fn wanted(&self, upright: bool) -> RequestPart {
         RequestPart {
             id: self.id.clone(),
+            name: None,
             quantity: self.quantity,
             rotations: match self.grain {
                 None => default_rotations(),
@@ -1043,6 +1044,10 @@ impl Names {
             add(1, drawn.to_owned());
             add(3, loose(&part.id));
             add(4, loose(drawn));
+            if let Some(name) = &part.name {
+                add(1, name.clone());
+                add(4, loose(name));
+            }
             // A drawing of a leftover is stock, not something to cut out.
             if library.same_as_sheet(part).is_none() {
                 add(2, file.to_owned());

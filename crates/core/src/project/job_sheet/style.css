@@ -1,0 +1,66 @@
+@page { margin: 10mm }
+@page turned { page-orientation: rotate-right }
+* { box-sizing: border-box; margin: 0; padding: 0 }
+body { font: 3.8mm/1.3 Arial, Helvetica, "Liberation Sans", sans-serif; color: #000; background: #fff }
+h1 { font-size: 8mm; line-height: 1.15; overflow-wrap: anywhere }
+h2 { font-size: 5mm; margin: 6mm 0 1.5mm; break-after: avoid }
+.kind { font-size: 4.2mm }
+.sum { font-size: 6mm; margin-top: 1mm }
+.fill { display: flex; gap: 6mm; margin-top: 5mm }
+.fill span { flex: 1; border-bottom: .3mm solid; padding-bottom: .6mm }
+.note { border: .8mm solid; padding: 2mm 3mm 2mm 7mm }
+.note li { overflow-wrap: anywhere }
+.note li + li { margin-top: 1.2mm }
+table { width: 100%; border-collapse: collapse }
+thead { display: table-header-group }
+tr { break-inside: avoid }
+th { font-size: 3.2mm; text-align: left; font-weight: normal; padding: 0 2mm .6mm 0; vertical-align: bottom }
+td { border-top: .2mm solid; padding: 1.2mm 2mm 1.2mm 0; vertical-align: middle }
+tbody tr:last-child td { border-bottom: .2mm solid }
+.number { font-size: 6mm; font-weight: bold; white-space: nowrap }
+.name { font-size: 4.4mm; font-weight: bold }
+.name, .what { overflow-wrap: anywhere }
+.count { font-size: 5mm; font-weight: bold; white-space: nowrap }
+.size { white-space: nowrap }
+.tick { display: block; width: 6mm; height: 6mm; border: .4mm solid }
+svg { display: block }
+svg text { text-anchor: middle; paint-order: stroke; stroke: #fff; stroke-width: .8px; stroke-linejoin: round }
+.n { font-weight: bold }
+.piece { fill: #e4e4e4; fill-rule: evenodd; stroke: #000; stroke-linejoin: round }
+.sheet { fill: none; stroke: #000; stroke-width: .6 }
+.around { fill: none; stroke: #000; stroke-width: .15 }
+.gap { stroke: #fff; stroke-width: 1 }
+.defect { fill: url(#hatch); fill-rule: evenodd; stroke: #000; stroke-width: .3 }
+.leftover { fill: none; stroke: #000; stroke-width: .35; stroke-dasharray: 2.5 1.5 }
+.to { fill: none; stroke: #000; stroke-width: .2 }
+.to circle { fill: #000; stroke: none }
+.top { display: flex; justify-content: space-between; align-items: flex-start; gap: 6mm; height: 17mm }
+.top h2 { font-size: 11mm; line-height: 1; margin: 0; white-space: nowrap }
+.top h2, .top .done { flex: none }
+.top small { font-size: 6mm; font-weight: normal }
+.top div { text-align: right; line-height: 1.35; min-width: 0 }
+.top div p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.top strong { font-size: 5mm }
+.done { border: .8mm solid; padding: 0 2mm; font-size: 6mm; line-height: 8mm; font-weight: bold; white-space: nowrap }
+.with { display: flex; gap: 4mm }
+.with .on { width: 62mm; columns: 1 }
+.on { list-style: none; columns: 3; column-gap: 7mm; margin-top: 1.5mm }
+.turned .on { columns: 4 }
+.on li { display: flex; gap: 2mm; align-items: baseline; break-inside: avoid; border-top: .2mm solid; padding: .5mm 0; line-height: 4.6mm }
+.on b { font-size: 4.6mm; min-width: 7mm }
+.on span { flex: 1; overflow-wrap: anywhere }
+.on i { font-style: normal; font-weight: bold; white-space: nowrap }
+.small { font-size: 3.2mm }
+@media screen {
+  body { background: #ddd }
+  .page { background: #fff; width: 210mm; margin: 6mm auto; padding: 10mm }
+  .turned { width: 276mm }
+  .hint { background: #fff; width: 210mm; margin: 6mm auto 0; padding: 4mm 10mm }
+}
+@media print {
+  .hint { display: none }
+  .page { width: 190mm; break-after: page }
+  .page:last-child { break-after: auto }
+  .turned { page: turned; height: 256mm }
+  .turned > div { width: 255mm; height: 190mm; transform-origin: 0 0; transform: translateY(255.5mm) rotate(-90deg) }
+}

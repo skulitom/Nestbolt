@@ -8,7 +8,7 @@
 //! every token apart, so that a glyph moves by adding to its coordinates.
 
 /// Capital height of the glyphs.
-pub(super) const CAPITAL: f64 = 10.0;
+pub(crate) const CAPITAL: f64 = 10.0;
 /// Room between two glyphs, and the width of a space.
 const GAP: f64 = 2.2;
 const SPACE: f64 = 5.0;
@@ -214,6 +214,25 @@ pub(super) fn line(text: &str) -> Result<(String, f64), char> {
         x = end + GAP;
     }
     Ok((out, end))
+}
+
+/// Whether the alphabet can write this character.
+#[cfg(feature = "search")]
+pub(crate) fn has(c: char) -> bool {
+    c.is_whitespace() || draw(c, 0.0, &mut String::new()).is_some()
+}
+
+/// A line of text as strokes, in the glyphs' units; or the character that is missing.
+#[cfg(feature = "search")]
+pub(crate) fn contours(text: &str) -> Result<Vec<crate::curves::Contour>, char> {
+    let (path, _) = line(text)?;
+    let source = super::Origin::dxf("", "path");
+    let pieces = super::svg_path(&path, &source).unwrap_or_default();
+    let contour = |p: super::Piece| crate::curves::Contour {
+        start: p.start,
+        segments: p.segments,
+    };
+    Ok(pieces.into_iter().map(contour).collect())
 }
 
 /// The same path data moved by `x` and `y`.

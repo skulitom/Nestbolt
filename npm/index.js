@@ -223,6 +223,20 @@ export const exportSheet = operation((library, request, layout, sheetId, options
     string(sheetId, 'sheetId'), string(format, 'format'), boolean(sheetOutline, 'sheetOutline'));
 });
 
+export const partNames = operation((library, request) =>
+  JSON.parse(engine.part_names(document(library, 'library'), document(request, 'request'))));
+
+export const partLabels = operation((library, request) =>
+  JSON.parse(engine.part_labels(document(library, 'library'), document(request, 'request'))));
+
+export const jobSheet = operation((library, request, layout, options) =>
+  engine.job_sheet(...layoutDocuments(library, request, layout), namedOptions(options)));
+
+export const partsCsv = operation((library, request, layout, options) => {
+  const { decimalComma = false } = optionsObject(options);
+  return engine.parts_csv(...layoutDocuments(library, request, layout), boolean(decimalComma, 'decimalComma'));
+});
+
 export const extractOffcuts = operation((library, request, layout, sheetId, options) =>
   JSON.parse(engine.extract_offcuts(...layoutDocuments(library, request, layout),
     string(sheetId ?? '', 'sheetId'), namedOptions(options))));

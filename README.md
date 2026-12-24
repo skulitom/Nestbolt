@@ -150,6 +150,8 @@ per-job number, tool revision, seed and the hardware; `python scripts/reproduce.
   fills and text move with each placement in the SVG export; see
   [SVG artwork](docs/IMPORTING.md#svg-scores-engraves-and-text-move-with-their-part).
   [Export fidelity checks](benchmarks/results/h2-training-exports-20261120/README.md) record the tested files and tolerances.
+- **Know which piece is which** (newer than v0.5.0, command line and MCP): each run has a job sheet to print, with the
+  number of its part on every piece. `--labels number` puts it on the pieces too, for engraving. See [telling the pieces apart](docs/IMPORTING.md#telling-the-pieces-apart).
 - **Closed-loop remnant & offcut export**: extract reusable rectangular
   (guillotine) or exact (true-shape subtracted) remnants from nested sheets and
   export `SHEET`-layer SVG/DXF files that re-import directly into Nestbolt for
@@ -249,8 +251,8 @@ target/release/nestbolt nest examples/parts.svg --sheet 600x400 --quantity 4 --s
 target/release/nestbolt quote parts-nested --cut-speed 1200 --format markdown
 ```
 
-`parts-nested/` holds one SVG and one DXF per sheet, and everything `quote`, `offcut`
-and `export` need. The defaults are a 5 mm margin and 1 mm between
+`parts-nested/` holds one SVG and one DXF per sheet, a job sheet to print (newer than v0.5.0), and everything
+`quote`, `offcut` and `export` need. The defaults are a 5 mm margin and 1 mm between
 parts. Set them with `--margin` and `--spacing`; `--sheet 24x12in` takes inches,
 `--quantity frame=4 --quantity parts-2=12` nests just those parts, by id or by name in the drawing,
 `--rotations 0,180` keeps a grain direction and `--fill` fits as many copies of one part as it can

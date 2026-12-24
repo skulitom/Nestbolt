@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     Diagnostics, FailureReason, Import, ImportEntry, ImportFailed, ImportReport, ImportSource,
-    Options, Piece, SILENT_JOIN_MM, SkipReason, artwork, assemble, dist, engraving,
+    Options, Piece, SILENT_JOIN_MM, SkipReason, artwork, assemble, dist, engraving, naming,
 };
 use artwork::ArtworkRule;
 
@@ -40,6 +40,8 @@ pub(super) struct Drawing {
     /// Read a layer named in `Options::layers` even when its name marks bend,
     /// extent or construction lines. Only the DXF reader sets this.
     pub listed_layers_override_names: bool,
+    /// What could name the parts.
+    pub names: naming::Names,
     /// Parallel to `entities`: what parts can carry into SVG exports.
     pub artwork: Option<Vec<artwork::Item>>,
     /// Which entities parts keep as artwork. An SVG reader fills `artwork`; a
@@ -408,6 +410,8 @@ impl Drawing {
                 self.artwork_rule == ArtworkRule::Svg || engraving::engraves_open(options),
             )?
         };
+        self.names
+            .give(&mut parts, self.artwork_rule == ArtworkRule::Dxf);
         // The colours of the engraving layers in a DXF, for them to keep.
         let mut engraved_colors = engraving::Drawn::new();
         if self.artwork_rule == ArtworkRule::Dxf {

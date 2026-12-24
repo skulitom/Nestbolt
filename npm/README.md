@@ -105,6 +105,10 @@ Use JavaScript objects for search and export options. Decoded and exported drawi
 | `nestJob` | `job, { seconds, seed?, repeatable?, onProgress? }` | `NestJobResult` |
 | `validate` | `library, request, layout` | `ValidationReport` |
 | `exportSheet` | `library, request, layout, sheetId, { format?, sheetOutline? }?` | drawing text |
+| `partNames` | `library, request` | `PartName[]`: the number and the name of each part |
+| `partLabels` | `library, request` | `PartLabels` or null: the strokes that `request.labels` asks for |
+| `jobSheet` | `library, request, layout, { unit?, files? }?` | an HTML page to print |
+| `partsCsv` | `library, request, layout, { decimalComma? }?` | a table of the parts on each sheet, as CSV text |
 | `extractOffcuts` | `library, request, layout, sheetId?, options?` | `OffcutReport` |
 | `exportOffcut` | `remnant, { format? }?` | drawing text |
 | `quoteLayout` | `library, request, layout, pricing?` | `{ quote, csv, markdown }` |
@@ -132,6 +136,9 @@ Sheet export defaults to SVG. DXF and preserving LightBurn (`lbrn2`) export are 
 The stock outline defaults to off for SVG and DXF and on for `lbrn2`, as in the engine, the CLI and the app;
 `sheetOutline: true` or `false` overrides it. The outline is the stock bounding rectangle. An omitted or null `sheetId`
 selects all sheets for offcut extraction. Remnant export accepts SVG (default) and DXF.
+`jobSheet` and `partsCsv` say [which piece is which](https://github.com/skulitom/Nestbolt/blob/main/docs/IMPORTING.md#telling-the-pieces-apart)
+after cutting. With `labels: { text: 'number' }` in the request, SVG and DXF exports also have the number on each piece,
+on layer `LABEL`. `partLabels` gives the same strokes for a preview: draw `mirrored_path` for a copy whose placement is mirrored.
 See the declarations for named options and result fields. [TypeScript API](./index.d.ts)
 
 ## Results and errors

@@ -9,7 +9,7 @@ use nestbolt_validator::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{ImportOptions, Library, LibraryPart, Request};
+use super::{ImportOptions, Library, LibraryPart, PaperOptions, Request, cutting::Checked};
 use crate::{
     export::Outline,
     lightburn::{Document, Layer, UnitPlacement},
@@ -46,6 +46,9 @@ impl LightBurnProject {
 pub struct ExportFile {
     pub name: String,
     pub text: String,
+    /// The sheet of the layout that it is for; none for the job sheet and the table
+    /// of parts.
+    pub sheet_id: Option<String>,
 }
 
 pub(super) fn is_project(name: &str) -> bool {
@@ -65,6 +68,35 @@ impl Library {
     ) -> Result<Vec<ExportFile>> {
         let prepared = request.prepare(self)?;
         let report = prepared.report(layout)?;
+        self.cut_files(request, layout, (&prepared, &report), format, sheet_outline)
+    }
+
+    /// [`Library::export_files`], and the papers that go beside them: `job-sheet.html`
+    /// and `parts.csv`.
+    pub fn export_with_papers(
+        &self,
+        request: &Request,
+        layout: &Layout,
+        format: Option<&str>,
+        sheet_outline: Option<bool>,
+        papers: PaperOptions,
+    ) -> Result<(Vec<ExportFile>, [ExportFile; 2])> {
+        let prepared = request.prepare(self)?;
+        let report = prepared.report(layout)?;
+        let checked = (&prepared, &report);
+        let cuts = self.cut_files(request, layout, checked, format, sheet_outline)?;
+        let papers = self.papers(request, layout, checked, &cuts, papers)?;
+        Ok((cuts, papers))
+    }
+
+    fn cut_files(
+        &self,
+        request: &Request,
+        layout: &Layout,
+        (prepared, report): Checked,
+        format: Option<&str>,
+        sheet_outline: Option<bool>,
+    ) -> Result<Vec<ExportFile>> {
         let (job, outlines) = (&prepared.job, &prepared.outlines);
         let sidecars = self.lightburn.is_some() && request.lead_in.is_some();
         let formats = match (self.lightburn.is_some(), format) {
@@ -83,11 +115,13 @@ impl Library {
             }
             _ => anyhow::bail!("format must be svg, dxf or lbrn2"),
         };
+        let labels = self.labels(request)?;
         let mut files = vec![];
         // A second file for a sheet that is already cut would invite cutting it twice.
         let cut = |id: &String| request.cut_sheets.contains(id);
         for sheet in layout.sheets.iter().filter(|s| !cut(&s.id)) {
-            let review = report.review(layout, &sheet.id)?;
+            let mut review = report.review(layout, &sheet.id)?;
+            (review.before_cuts).extend(labels.iter().map(|l| l.on_sheet(layout, &sheet.id)));
             for format in &formats {
                 let options = crate::export::Options {
                     sheet_outline: sheet_outline.unwrap_or(*format == "lbrn2"),
@@ -124,7 +158,11 @@ impl Library {
                     !name.contains(['/', '\\']) && name != "." && name != "..",
                     "sheet id cannot contain a path separator"
                 );
-                files.push(ExportFile { name, text });
+                files.push(ExportFile {
+                    name,
+                    text,
+                    sheet_id: Some(sheet.id.clone()),
+                });
             }
         }
         Ok(files)
@@ -166,6 +204,7 @@ impl Library {
             parts.push(LibraryPart {
                 id: format!("{stem}-unit-{}", unit.id + 1),
                 source: format!("{name}#unit-{}", unit.id + 1),
+                name: None,
                 // These display footprints do not replace the source curves.
                 // LightBurn exports always use the retained original XML.
                 outer: outline.outer,
@@ -283,7 +322,9 @@ impl Library {
         let options = crate::export::Options {
             sheet_outline: sheet_outline.unwrap_or(format == "lbrn2"),
         };
-        let review = report.review(layout, sheet_id)?;
+        let mut review = report.review(layout, sheet_id)?;
+        let labels = self.labels(request)?;
+        (review.before_cuts).extend(labels.iter().map(|l| l.on_sheet(layout, sheet_id)));
         match (&self.lightburn, format) {
             (Some(_), "lbrn2") => {
                 self.write_lightburn(job, layout, sheet_id, options.sheet_outline)
