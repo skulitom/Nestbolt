@@ -1,9 +1,9 @@
 import { download } from './download';
 import { exportFilename, exportSheet } from './engine';
-import { SheetPreview, sheetUsage } from './preview';
+import { SheetPreview } from './preview';
 import type { SheetEdit } from './preview';
+import { SheetLeftover } from './sheet-leftover';
 import type { Library, NestRequest, NestResult, OffcutMode } from './types';
-import { lengthText, withUnit } from './units';
 import type { Unit } from './units';
 
 /** The sheets of the result, each with its caption, its "Already cut" mark and its downloads. */
@@ -31,17 +31,7 @@ export function ResultSheets(props: {
             {s.id}
             <label class="check" title="Nest adds nothing to this sheet and leaves its parts where they are"><input type="checkbox" aria-label={`${s.id} is already cut`}
               checked={cut.has(s.id)} disabled={blocked && !cut.has(s.id)} onChange={() => toggleCut(s.id)} /> Already cut</label>
-            {(() => {
-              const u = sheetUsage(library, request, result.layout, s.id, result.lead_in ?? undefined);
-              return u && u.offcut > 0.01 * u.height
-                ? <>
-                    <span class="usage" title="Clear material above the placed parts">offcut {lengthText(u.width, unit, 0)} × {withUnit(u.offcut, unit, 0)}</span>
-                    <button type="button" disabled={blocked} title="Download reusable straight-cut offcut on the SHEET layer" onClick={guarded(() => downloadOffcut(s.id, 'rectangular', 'svg'))}>Offcut SVG</button>
-                    <button type="button" disabled={blocked} title="Download reusable straight-cut offcut DXF on the SHEET layer" onClick={guarded(() => downloadOffcut(s.id, 'rectangular', 'dxf'))}>Offcut DXF</button>
-                  </>
-                : null;
-            })()}
-            <button type="button" disabled={blocked} title="Download exact true-shape leftover remnant on the SHEET layer" onClick={guarded(() => downloadOffcut(s.id, 'exact', 'svg'))}>Remnant SVG</button>
+            <SheetLeftover library={library} request={request} result={result} sheet={s.id} unit={unit} blocked={blocked} guarded={guarded} downloadOffcut={downloadOffcut} />
             {library.lightburn && !cut.has(s.id) ? <button disabled={blocked} onClick={guarded(async () => download(exportFilename(library, result.layout, s.id, 'lbrn2'), await exportSheet(library, request, result.layout, s.id, 'lbrn2', lightburnOutline), 'application/xml'))}>LightBurn</button> : null}
             {(!library.lightburn || lead) && !cut.has(s.id) ? <>
               <button disabled={blocked} onClick={guarded(async () => download(cutName(s.id, 'svg'), await exportSheet(library, request, result.layout, s.id, 'svg'), 'image/svg+xml'))}>{library.lightburn ? 'Cutting SVG' : 'SVG'}</button>

@@ -176,16 +176,27 @@ as a successful layout.
 
 `web/src/job.ts` lists what a job is, in two interfaces: `BoardState`, what each board has of its own, and `Job`. The
 history, the boards and saved projects follow from them, so whatever a person changes belongs there and not in a
-`useState` of `app.tsx`. A new field is part of every Undo step at once, and `projectOf` does not compile until the field
+`useState` of the page. A new field is part of every Undo step at once, and `projectOf` does not compile until the field
 is saved or left out by name.
 
-- `app.tsx` changes the job only through `change(job => next)`. One call is one step (`history.ts` keeps the last 100);
+- The page changes the job only through `change(job => next)`. One call is one step (`history.ts` keeps the last 100);
   calls with the same `by` object, and the keys typed in one visit to a box, are one step together. Values are
   replaced, never changed in place, because the steps refer to them.
 - A layout stays only as long as the request and the drawings are the ones it was made for. `withLayout` sets it aside
   after any other change, and brings an earlier one back when the job asks for the same again.
 - A layout changed by hand counts as invalid until the validator has answered, and its answer goes to every step that
   has this layout.
+
+`app.tsx` only puts the page together. `use-app.ts` holds what all of it shares: the job and the ways to change it, the
+unit, what is going on, and what a part is called. One hook beside it holds each kind of work, and one file each part of
+the page:
+
+| Work | Part of the page |
+|---|---|
+| `use-drawings.ts`, `use-lists.ts`, `use-examples.ts`: files, parts lists and examples | `parts-section.tsx` with `drop-box.tsx`, `boards-bar.tsx`, `import-questions.tsx`, `parts-table.tsx`, `import-options.tsx`; `list-dialog.tsx` |
+| | `sheets-section.tsx` with `sheet-settings.tsx`; `settings-section.tsx` with `cutting-options.tsx` |
+| `use-search.ts`: starting and stopping a search | `run-bar.tsx` with `failure-box.tsx` |
+| `use-editing.ts`: moving parts by hand, and the check after it | `result-panel.tsx` with `before-result.tsx`, `edit-actions.tsx`, `result-headline.tsx`, `cutting-reports.tsx`, `download-row.tsx`, `quote-panel.tsx`, `result-sheets.tsx` |
 
 ## MCP and distribution
 

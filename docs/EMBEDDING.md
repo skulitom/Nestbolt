@@ -282,7 +282,7 @@ and keeps the best valid layout, as [`scoring.ts`](../web/src/scoring.ts) compar
 least `material_area` (`fill_area`: the most area first; `fill_priority`: the most priority first). So more Workers do
 not shorten the wait or speed up one search. They try more seeds in the same time, for a better chance of a good
 layout. Each loads its own copy of the engine, with its own memory, and gets less done when many run at once. The
-app's own numbers, in [`app.tsx`](../web/src/app.tsx) and [`worker-policy.ts`](../web/src/worker-policy.ts): at most
+app's own numbers, in [`use-app.ts`](../web/src/use-app.ts) and [`worker-policy.ts`](../web/src/worker-policy.ts): at most
 one fewer than the logical processors the browser reports, never more than 8, and 4 to start with where that allows;
 to limit memory, at most 2 above 1,000 copies, and 1 when the copies' outlines add up to 500,000 points or more.
 

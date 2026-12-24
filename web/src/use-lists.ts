@@ -99,3 +99,4 @@ export function useLists(app: { job: Job; now: () => Job; change: (to: (job: Job
     },
   };
 }
+export type Lists = ReturnType<typeof useLists>;

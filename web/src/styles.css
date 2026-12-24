@@ -156,6 +156,8 @@ button.link { background: none; border: none; padding: 0; color: var(--accent); 
 .error { color: var(--danger); margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .warnings, .sheet-messages { color: var(--muted); font-size: 13px; margin: 6px 0 0; padding-left: 18px; }
 .hint { color: var(--muted); }
+/* News: what just happened, with the way back or on as a button. The next change takes it away. */
+.said { margin: 0; padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--bg); font-size: 13px; overflow-wrap: anywhere; }
 .summary { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0 0 8px; }
 .summary dt { color: var(--muted); font-size: 12px; }
 .summary dd { margin: 0; font-size: 20px; font-weight: 600; }

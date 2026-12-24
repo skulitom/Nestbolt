@@ -58,3 +58,7 @@ export function fillCountLine(result: { algorithm?: string; valid: boolean; plac
   if (placed >= requested) return placed === 1 ? 'The one copy fits on one sheet.' : `All ${placed} copies fit on one sheet.`;
   return `${placed} ${placed === 1 ? 'copy fits' : 'copies fit'} on one sheet: the most the count search found in the time you set.`;
 }
+
+/** Whether this request is the count search's: it never reads Quick initial layout, so the app does not offer it. */
+export const isCountSearch = (request: NestRequest, keeping: number) =>
+  request.mode === 'fill_area' && !fillCountBlocker(request, keeping > 0) && request.sheets[0]?.count === 1;

@@ -25,7 +25,7 @@ const reading = (on: Job, boards: Record<string, Row[]>, name = LIST.name): List
   const rows = Object.values(boards).flat();
   const drawn = new Set(boardsOf(on).flatMap((b) => b.library?.parts ?? []).filter((p) => !p.source.startsWith(`${name}#`)).map((p) => p.id));
   const ids = [...new Set(rows.map(([id]) => id))];
-  const part = ([id, quantity, grain = null]: Row): ListedPart => ({ id, quantity, grain });
+  const part = ([id, quantity, grain]: Row): ListedPart => ({ id, quantity, grain });
   return { library: { version: 1, tolerance: 0.005, warnings: [], parts: ids.filter((id) => !drawn.has(id)).map((id, i) => shape(id, `${name}#rect-${i + 1}`)) },
     report: { columns: 'as told', added: ids.filter((id) => !drawn.has(id)), problems: [], beside: [], notes: [],
       parts: rows.map(part), boards: Object.keys(boards).some(Boolean) ? Object.entries(boards).map(([label, r]) => ({ label, parts: r.map(part) })) : [],

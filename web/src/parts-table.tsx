@@ -3,22 +3,12 @@ import { mirroredId } from './engine';
 import { fitsNoSheet } from './fit';
 import { NumberInput } from './number-input';
 import { PartThumb } from './preview';
+import { QuantityBox } from './quantity-box';
+import { GrainNote, RotationChoice } from './rotation-choice';
 import { partGeometry } from './types';
-import type { Library, LibraryPart, NestRequest, RequestPart, Rotations } from './types';
+import type { Library, LibraryPart, NestRequest, RequestPart } from './types';
 import { areaText } from './units';
 import type { Unit } from './units';
-
-export const ROTATIONS: { label: string; value: Rotations }[] = [
-  { label: '0/90/180/270°', value: { kind: 'list', degrees: [0, 90, 180, 270] } },
-  { label: '0/180° (grain)', value: { kind: 'list', degrees: [0, 180] } },
-  { label: '90/270° (grain)', value: { kind: 'list', degrees: [90, 270] } },
-  { label: 'Fixed 0°', value: { kind: 'list', degrees: [0] } },
-  { label: 'Every 15°', value: { kind: 'step', degrees: 15 } },
-  { label: 'Free', value: { kind: 'free' } },
-];
-const isGrain = (r: Rotations) => /grain/.test(rotationLabel(r));
-const rotationLabel = (r: Rotations) =>
-  ROTATIONS.find((o) => JSON.stringify(o.value) === JSON.stringify(r))?.label ?? 'Custom';
 
 /** Taken over when the typing is done: on the way to 12 sets nobody wants 1. */
 function Sets({ sets, most, onSets }: { sets: number; most: number; onSets: (sets: number) => void }) {
@@ -59,13 +49,8 @@ export function PartsTable(props: {
                 <td>{lp ? <PartThumb polygons={partGeometry(lp)} color={colors.get(p.id) ?? '#888'} part={lp} /> : null}</td>
                 <td title={lp?.source}>{label(p.id)}<small>{lp ? `${sizeText(lp)} · ${areaText(lp.area_mm2, unit)}` : ''}</small>
                   {lp && fitsNoSheet(lp, p, request.sheets) ? <small class="too-large">{tooLarge}</small> : null}</td>
-                <td><NumberInput min={0} max={10000} value={p.quantity} aria-label={`Quantity of ${p.id}`}
-                  toValue={(t) => (t.trim() === '0' ? 0 : Math.max(1, Math.round(Number(t))))} onValue={(v) => updatePart(i, { quantity: v })} />
-                  {p.quantity ? null : <small>not cut</small>}</td>
-                <td><select aria-label={`Rotations of ${p.id}`} value={rotationLabel(p.rotations)}
-                  onChange={(e) => updatePart(i, { rotations: ROTATIONS.find((o) => o.label === (e.target as HTMLSelectElement).value)!.value })}>
-                  {ROTATIONS.map((o) => <option key={o.label}>{o.label}</option>)}
-                </select></td>
+                <td><QuantityBox p={p} onQuantity={(quantity) => updatePart(i, { quantity })} /></td>
+                <td><RotationChoice p={p} onRotations={(rotations) => updatePart(i, { rotations })} /></td>
                 <td><input type="checkbox" checked={p.allow_mirror} aria-label={`Allow mirroring ${p.id}`}
                   onChange={(e) => updatePart(i, { allow_mirror: (e.target as HTMLInputElement).checked })} /></td>
                 {request.mode === 'fill_priority' ? <td><NumberInput min={0} value={p.priority} aria-label={`Priority of ${p.id}`}
@@ -80,7 +65,7 @@ export function PartsTable(props: {
           })}
         </tbody>
       </table> : null}
-      {request.parts.some((p) => isGrain(p.rotations)) ? <p class="hint">Grain: turn each part so that its grain runs the way it does on your sheets, as you enter them. 0/180° keeps a part as it is drawn; 90/270° turns it a quarter.</p> : null}
+      <GrainNote parts={request.parts} />
     </>
   );
 }
