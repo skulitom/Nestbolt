@@ -378,6 +378,13 @@ pub struct RequestSheet {
     /// increased by this error as well as the part-library curve tolerance.
     #[serde(default)]
     pub outline_tolerance_mm: f64,
+    /// Fill these sheets before any other, such as a leftover to use up; needs a
+    /// `count`. Without it the search uses the least material overall, whatever
+    /// the order of the sheets, and may leave a leftover unused. The other sheets
+    /// then take what is left. Not with `placement_anchor`. Releases up to v0.5.0
+    /// refuse this field as unknown.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub use_first: bool,
 }
 
 /// What to nest. Lengths are millimetres.
@@ -569,6 +576,18 @@ impl Request {
                     holes: p.holes.clone(),
                     artwork: p.artwork.clone(),
                 },
+            );
+        }
+        for (i, s) in self.sheets.iter().enumerate().filter(|(_, s)| s.use_first) {
+            ensure!(
+                s.count.is_some(),
+                "sheet {} is to be used first, so it needs a count: the number of them you have",
+                s.id.clone()
+                    .unwrap_or_else(|| format!("sheet-type-{}", i + 1))
+            );
+            ensure!(
+                self.placement_anchor.is_none(),
+                "use_first cannot be combined with placement_anchor yet; set one of them"
             );
         }
         let mut stock_tolerance = 0.0_f64;

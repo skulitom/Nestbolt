@@ -117,3 +117,28 @@ test('an engraving layer has one use, and its lines and text stay with the part'
   expect(project.library!.parts[0].holes).toHaveLength(0);
   expect(JSON.stringify(project.library).match(/"layer":"ETCH"/g)?.length).toBeGreaterThanOrEqual(14);
 });
+
+test('a sheet marked Use first gets a count and is filled before the others', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.drop input[type=file]').setInputFiles({ name: 'square.svg', mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg width="20mm" height="20mm" viewBox="0 0 20 20"><rect width="20" height="20"/></svg>') });
+  await page.getByLabel(/^Quantity/).first().fill('6');
+  await expect(page.getByLabel('Use sheet size 1 first')).toHaveCount(0);
+  await page.getByLabel('Add a sheet size').selectOption({ index: 1 });
+  const second = page.locator('fieldset.sheet-row').nth(1);
+  await second.getByLabel('Width').fill('60');
+  await second.getByLabel('Height').fill('60');
+  await second.getByLabel('Use sheet size 2 first').check();
+  await expect(second.getByLabel('Count')).toHaveValue('1');
+  await page.getByRole('button', { name: 'Nest', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Project ZIP' })).toBeEnabled({ timeout: 60_000 });
+  await expect(async () => {
+    const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
+    const project: Project = JSON.parse(new TextDecoder().decode(unzip(readFileSync(await archive.path())).get('project.json')));
+    expect(JSON.stringify(project)).toContain('"stock_id":"sheet-type-2"');
+  }).toPass({ timeout: 60_000 });
+  // Without a count there is no number of sheets to fill.
+  await second.getByLabel('Count').fill('');
+  await second.getByLabel('Count').blur();
+  await expect(second.getByLabel('Use sheet size 2 first')).not.toBeChecked();
+});

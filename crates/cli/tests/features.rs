@@ -2375,6 +2375,16 @@ fn a_leftover_is_filled_first_and_can_be_free() {
     );
     assert!(!summary.contains("Not used"), "{summary}");
 
+    // The same in one run.
+    let mut first = leftover.clone();
+    first["use_first"] = true.into();
+    request("first.json", serde_json::json!({"sheets": [first, full]}));
+    let summary = nest("first.json", "one-run", &[]);
+    assert!(
+        summary.starts_with("All 6 parts are on 2 sheets"),
+        "{summary}"
+    );
+
     let material = |more: &[&str]| {
         let (quote, stderr) = done(&[&["quote", "step2", "--sheet-cost", "38"], more].concat());
         let quote: Value = serde_json::from_str(&quote).unwrap();

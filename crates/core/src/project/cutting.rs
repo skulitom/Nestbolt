@@ -1,6 +1,7 @@
 //! One preparation/report path for CLI, MCP, browser and standalone exports.
 use super::*;
 use nestbolt_validator::job::{Layout, Report};
+use std::collections::HashSet;
 
 /// What a search reports while it runs: its figures, and the layout on request.
 pub(super) type ProgressCallback<'a> =
@@ -17,6 +18,8 @@ pub struct PreparedRequest {
     quick_start: bool,
     pub(super) placement_anchor: PlacementAnchor,
     keep: Option<Layout>,
+    /// Stocks to fill before the others; empty when that is all of them.
+    pub(super) first: HashSet<String>,
     /// The part clearance of a sheet with defects, which a kept sheet is.
     pub(super) defect_clearance: f64,
 }
@@ -57,7 +60,17 @@ impl Request {
                 crate::lead_in::prepare_sources(&job, &sources, options, &HashMap::new())
             })
             .transpose()?;
+        let first: HashSet<String> = std::iter::zip(&self.sheets, &job.stocks)
+            .filter(|(sheet, _)| sheet.use_first)
+            .map(|(_, stock)| stock.id.clone())
+            .collect();
+        let first = if first.len() < job.stocks.len() {
+            first
+        } else {
+            HashSet::new()
+        };
         Ok(PreparedRequest {
+            first,
             job,
             outlines,
             sources,
@@ -145,6 +158,16 @@ impl PreparedRequest {
             // Its several short searches start from the layout already on screen.
             options.first_look = false;
             return keep::optimize(self, keep, options, &mut progress);
+        }
+        if !self.first.is_empty() {
+            options.first_look = false;
+            let nothing = Layout {
+                version: 1,
+                units: self.job.units,
+                sheets: vec![],
+                placements: vec![],
+            };
+            return keep::optimize(self, &nothing, options, &mut progress);
         }
         let mut preview;
         let progress: &mut ProgressCallback<'_> = if self.placement_anchor.is_none() {

@@ -138,6 +138,8 @@ export interface RequestSheet {
   defects_mm?: Polygon[];
   outline_mm?: Polygon[];
   outline_tolerance_mm?: number;
+  /** Fill these sheets before the others, such as a leftover; needs a count. */
+  use_first?: boolean;
 }
 export interface LeadOptions {
   kerf_mm: number;

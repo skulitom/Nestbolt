@@ -318,23 +318,18 @@ add parts to a layout. Releases through v0.2.0 refuse the field.
 
 **Use up a leftover first.** The search uses the least material overall, whatever order the
 sheets are listed in, so it may leave a leftover unused; the summary then says `Not used`.
-To fill it first, draw its outline on a `SHEET` layer, import it with the parts, and nest twice.
-The first request holds all the parts, only the leftover, and `"mode": "fill_area"`:
+To fill it before the other sheets, give it a `count` and `"use_first": true` (newer than v0.5.0). Its outline
+can come from a `SHEET` layer in a drawing imported with the parts; `import` prints its name (`sheet_outlines`):
 
 ```json
-"sheets": [{"id": "leftover", "from_import": "scrap-sheet-1", "count": 1}], "mode": "fill_area"
+"sheets": [
+  {"id": "leftover", "from_import": "scrap-sheet-1", "count": 1, "use_first": true},
+  {"id": "full", "width_mm": 1000, "height_mm": 500}
+]
 ```
 
-The second has no `mode` and adds the full sheets, `{"id": "full", "width_mm": 1000, "height_mm": 500}`:
-
-```sh
-nestbolt nest --library library.json --request leftover.json --out-dir step1
-nestbolt nest --library library.json --request all.json --keep step1/layout.json --out-dir step2
-nestbolt quote step2 --sheet-cost 38 --stock-cost leftover=0
-```
-
-`import` prints the outline's name (`sheet_outlines`). `--stock-cost` (newer than v0.5.0) prices one
-stock by its `id`; without it the leftover is charged like a full sheet.
+In the browser, tick **Use first** beside the sheet's count. For a price, `nestbolt quote run --sheet-cost 38 --stock-cost
+leftover=0` makes that stock free; without `--stock-cost` (newer than v0.5.0) it is charged like a full sheet.
 
 `nestbolt completions <shell>` prints a completion script for bash, zsh, fish,
 elvish or PowerShell, for example

@@ -87,6 +87,7 @@ impl JsonSchema for Ask {
                             "width_mm": {"type": "number"},
                             "height_mm": {"type": "number"},
                             "count": {"type": "integer", "minimum": 0, "description": "Sheets of this size available; leave out for unlimited."},
+                            "use_first": {"type": "boolean", "default": false, "description": "Fill these before the other sheets, such as a leftover to use up; needs count. Otherwise the least material overall decides, whatever the order."},
                             "margins_mm": {
                                 "description": "Border to keep clear: one number, or an object with left, right, bottom and top.",
                                 "anyOf": [{"type": "number"}, {"type": "object"}]

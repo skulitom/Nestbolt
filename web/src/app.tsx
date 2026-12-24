@@ -834,7 +834,10 @@ export function App() {
                 <label>Width <LengthInput limits={LIMITS.sheet} unit={unit} mm={s.width_mm} onMm={(v) => updateSheet(i, { width_mm: v })} /> {unit}</label>
                 <label>Height <LengthInput limits={LIMITS.sheet} unit={unit} mm={s.height_mm} onMm={(v) => updateSheet(i, { height_mm: v })} /> {unit}</label>
                 <label>Count <NumberInput min={1} placeholder="∞" value={s.count ?? null}
-                  toValue={(t) => t ? Math.max(1, Number(t)) : null} onValue={(v) => updateSheet(i, { count: v })} /></label>
+                  toValue={(t) => t ? Math.max(1, Number(t)) : null} onValue={(v) => updateSheet(i, { count: v, ...(v ? {} : { use_first: undefined }) })} /></label>
+                {request.sheets.length > 1 || s.use_first ? <label title="Fill these sheets before the others, for example to use up a leftover. Without it, the search uses the least material overall.">
+                  <input type="checkbox" checked={!!s.use_first} disabled={!!busy} aria-label={`Use sheet size ${i + 1} first`}
+                    onChange={(e) => updateSheet(i, (e.target as HTMLInputElement).checked ? { use_first: true, count: s.count ?? 1 } : { use_first: undefined })} /> Use first</label> : null}
                 <label>Margin <LengthInput limits={LIMITS.margin} unit={unit} mm={s.margins_mm.left}
                   onMm={(m) => updateSheet(i, { margins_mm: { left: m, right: m, top: m, bottom: m } })} /> {unit}</label>
                 {s.outline_mm?.length ? (

@@ -217,8 +217,7 @@ Use `{"from_import":"arranged-sheet-1","count":1}` as a request sheet. The same
 request is used for nesting, validation, re-export and estimation.
 
 The search uses the least material overall and ignores the order of the sheets. To use up a leftover
-first, call `nest` with only that sheet and `"mode": "fill_area"`, then again with the full sheets added,
-no `mode`, and the first run's layout as `keep_layout_path`. In `quote_layout`,
+first, give its request sheet a `count` and `"use_first": true`: it is filled before the other sheets, which take the rest. In `quote_layout`,
 `"pricing": {"sheet_cost": 38, "stock_costs": {"leftover": 0}}` keeps a leftover with the request `id`
 `leftover` from being charged as a full sheet. See
 [stock selection, normalization and curve clearance](IMPORTING.md#sheet-outlines-in-pre-arranged-nests).

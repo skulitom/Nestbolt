@@ -77,6 +77,8 @@ export interface RequestSheet {
   /** A remnant's usable outline inside width x height; absent or empty is the full rectangle. */
   outline_mm?: Polygon[];
   outline_tolerance_mm?: number;
+  /** Fill these sheets before the others; needs a count. */
+  use_first?: boolean;
 }
 export type Mode = 'all' | 'fill_area' | 'fill_priority';
 export interface NestRequest {
