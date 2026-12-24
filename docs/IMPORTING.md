@@ -374,7 +374,8 @@ the drawing, in a standard shade, if it can. It gets another if a cut has one li
 DXF exports have shared cuts in blue and lead-ins in red. It never gets the drawing colour of another engraving layer.
 Things to know:
 
-- Text is drawn as single lines, with its position, height, angle and alignment: `TEXT` and plain
+- Text is drawn as single lines (after v0.5.0 in DXF files without splines and ellipses, which some laser software
+  cannot read), with its position, height, angle and alignment: `TEXT` and plain
   `MTEXT` from a DXF, `<text>` from an SVG. Laser programs read these lines alike, while
   some leave live text out and others set it in a font of their own. The letters are Nestbolt's plain
   ones, whatever font the drawing names; convert text to paths there if its look matters.

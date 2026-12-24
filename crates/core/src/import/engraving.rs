@@ -805,6 +805,32 @@ pub(crate) fn lettering(text: &str) -> Option<(Vec<Vec<Point>>, f64)> {
     Some((lines.collect::<Option<_>>()?, width / lettering::CAPITAL))
 }
 
+/// A stroke of a letter without splines and elliptical arcs, which some laser
+/// software cannot read: short lines within 0.02 mm. The alphabet is
+/// Nestbolt's own, so no drawn curve loses its shape.
+fn plain(line: Contour) -> Contour {
+    let (mut segments, mut from) = (vec![], line.start);
+    for segment in line.segments {
+        let round = match &segment {
+            Segment::Line { .. } => true,
+            Segment::Arc { radii, .. } => (radii[0] - radii[1]).abs() <= 1e-9 * radii[0],
+            _ => false,
+        };
+        let mut points = vec![];
+        let to = segment.end();
+        if round || segment.flatten(from, 0.02, &mut points).is_err() {
+            segments.push(segment);
+        } else {
+            segments.extend(points.into_iter().map(|to| Segment::Line { to }));
+        }
+        from = to;
+    }
+    Contour {
+        start: line.start,
+        segments,
+    }
+}
+
 /// How DXF exports write an element, or None when it stays out of them.
 pub(crate) fn mark(element: &ArtworkElement) -> Result<Option<Engraved>, String> {
     let Some(layer) = &element.layer else {
@@ -831,11 +857,12 @@ pub(crate) fn mark(element: &ArtworkElement) -> Result<Option<Engraved>, String>
                 pieces
                     .into_iter()
                     .map(|p| {
-                        whole(Contour {
+                        let line = whole(Contour {
                             start: p.start,
                             segments: p.segments,
                         })
-                        .transformed(&transform)
+                        .transformed(&transform);
+                        if element.lettering { plain(line) } else { line }
                     })
                     .collect(),
             )

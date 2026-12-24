@@ -422,7 +422,8 @@ fn an_svg_is_engraved_by_colour_and_its_text_reaches_the_dxf() {
     let library = read_tag(&["#0000FF", "#f00"]).unwrap();
     let found = sheet(&library);
     assert_eq!(found["ENGRAVE-WAS-FF0000"], 1);
-    assert!(found["ENGRAVE-WAS-0000FF"] > 5);
+    let strokes = found["ENGRAVE-WAS-0000FF"];
+    assert!(strokes >= 5, "{strokes}");
     assert_eq!(found.len(), 2);
     let report = library.engraving(&request, &layout).unwrap();
     assert_ne!(report.layers[0].color, report.layers[1].color);

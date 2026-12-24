@@ -1,5 +1,5 @@
-//! Parts named by the drawing's own texts, damaged areas in exports, and the
-//! note about sheets whose grain runs across.
+//! Parts named by the drawing's own texts, damaged areas and etched text in
+//! exports, and the note about sheets whose grain runs across.
 #![cfg(feature = "search")]
 use nestbolt_core::{import::Options, project::Library};
 
@@ -151,4 +151,38 @@ fn sheets_that_lie_and_stand_are_pointed_out_for_parts_with_a_grain() {
         r#"[{"width_mm": 400, "height_mm": 300, "count": 1}, {"width_mm": 500, "height_mm": 400, "count": 1}]"#,
     );
     assert!(!alike.contains("grain"), "{alike}");
+}
+
+#[test]
+fn etched_text_has_no_splines_or_ellipses() {
+    let ellipse = [(10, 150), (20, 25), (11, 20), (21, 0)].map(|(c, v)| (c, v.to_string()));
+    let entities = [
+        board(0.0, 0.0, 200.0, 50.0),
+        text(10.0, 20.0, 12.0, "BRK-8069 S"),
+        entity(
+            "ELLIPSE",
+            "DIM",
+            &[&ellipse[..], &[(40, "0.5".into())]].concat(),
+        ),
+    ];
+    let dxf = format!(
+        "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{}0\nENDSEC\n0\nEOF\n",
+        entities.concat()
+    );
+    let options = Options {
+        engrave_layers: Some(vec!["DIM".into()]),
+        ..Default::default()
+    };
+    let library = Library::import(&[("shop.dxf".into(), dxf)], &options).unwrap();
+    let (_, request, layout) = layout(
+        r#"[{"width_mm": 400, "height_mm": 300, "count": 1}, {"width_mm": 400, "height_mm": 300, "count": 1}]"#,
+    );
+    let out = library
+        .export_sheet(&request, &layout, "sheet-0", "dxf", None)
+        .unwrap();
+    let entities = out.split("\nENTITIES\n").nth(1).unwrap();
+    // The drawn ellipse stays as drawn.
+    assert_eq!(entities.matches("\nELLIPSE\n").count(), 1);
+    assert!(!entities.contains("\nSPLINE\n"));
+    assert!(entities.matches("\nLWPOLYLINE\n").count() > 6);
 }
