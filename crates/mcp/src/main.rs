@@ -508,6 +508,9 @@ impl Nestbolt {
                     let mut part = json!({"id": q.id, "source": q.source,
                     "width_mm": short(b[2] - b[0]), "height_mm": short(b[3] - b[1]),
                     "area_mm2": q.area_mm2, "bounds_mm": b, "holes": q.hole_count()});
+                    if let Some(label) = &q.label {
+                        part["label"] = json!(label);
+                    }
                     let holes = q.hole_sizes_mm();
                     if !holes.is_empty() {
                         // Bolt holes and slots give a wrong scale away sooner than an outline.

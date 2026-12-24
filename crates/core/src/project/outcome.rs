@@ -1,7 +1,7 @@
 //! A nest's result in words, for people and agents.
 use nestbolt_validator::{
     Footprint, RigidTransform,
-    job::{Job, Layout, Mode, Report},
+    job::{Job, Layout, Mode, Report, Rotations},
 };
 
 /// Thousandths of a millimetre: summaries do not need a float's last digits.
@@ -47,6 +47,45 @@ fn near_own_edges(job: &Job, layout: &Layout) -> Option<String> {
             if near == 1 { " is" } else { "s are" },
             short(wanted * job.units.to_mm()),
             names.join(", ")
+        )
+    })
+}
+
+/// Parts that keep to a grain, on used sheets of which some lie flat and some
+/// stand upright: across it on one of them, if it runs along the long side.
+fn across_the_grain(job: &Job, layout: &Layout) -> Option<String> {
+    let follows = |id: &str| {
+        let part = job.parts.iter().find(|part| part.id == id);
+        part.is_some_and(|part| match &part.rotations {
+            Rotations::List { degrees } => (degrees.iter()).all(|d| {
+                ((d - degrees[0]) / 180.0 - ((d - degrees[0]) / 180.0).round()).abs() < 1e-9
+            }),
+            _ => false,
+        })
+    };
+    let (mut flat, mut upright) = (vec![], vec![]);
+    for sheet in &layout.sheets {
+        let stock = job.stocks.iter().find(|s| s.id == sheet.stock_id)?;
+        let on_it = |p: &&nestbolt_validator::job::Placement| p.sheet_id == sheet.id;
+        if (layout.placements.iter().filter(on_it)).any(|p| follows(&p.part_id)) {
+            match stock.width.total_cmp(&stock.height) {
+                std::cmp::Ordering::Greater => flat.push(sheet.id.as_str()),
+                std::cmp::Ordering::Less => upright.push(sheet.id.as_str()),
+                std::cmp::Ordering::Equal => {}
+            }
+        }
+    }
+    (!flat.is_empty() && !upright.is_empty()).then(|| {
+        let some = |ids: &[&str]| match ids {
+            [a, b, c, _, ..] => format!("{a}, {b}, {c} and {} more", ids.len() - 3),
+            _ => ids.join(", "),
+        };
+        format!(
+            " Check the grain: parts that may not turn by 90° are on sheets that lie flat ({}) and on sheets that stand \
+             upright ({}). If the grain runs along the long side of both, swap width_mm and height_mm of one kind and \
+             nest again.",
+            some(&flat),
+            some(&upright)
         )
     })
 }
@@ -135,6 +174,7 @@ pub fn outcome(job: &Job, layout: &Layout, report: &Report) -> String {
     }
     text += ".";
     text += &near_own_edges(job, layout).unwrap_or_default();
+    text += &across_the_grain(job, layout).unwrap_or_default();
     // A leftover offered to the search but not cut from: easy to miss, and maybe not what was meant.
     let unused: Vec<_> = job
         .stocks

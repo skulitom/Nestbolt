@@ -10,6 +10,7 @@ const CABINET = ['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0'
   box('18MM_CUT', 0, 0, 100, 300), box('18MM_POCKET', 10, 20, 9, 260),
   ...[60, 200].map((y) => entity('CIRCLE', '18MM_DRILL', [[10, 60], [20, y], [40, 2.5]])),
   box('18MM_CUT', 200, 0, 300, 50), box('6MM_CUT', 600, 0, 280, 280),
+  entity('TEXT', 'DIM', [[10, 20], [20, -15], [40, 10], [1, 'SIDE LEFT']]),
   entity('LINE', 'DIM', [[10, 0], [20, -20], [11, 100], [21, -20]]), '0', 'ENDSEC', '0', 'EOF', ''].join('\n');
 
 test('pockets, pin holes and grain are asked about before a cabinet is cut', async ({ page }) => {
@@ -18,6 +19,10 @@ test('pockets, pin holes and grain are asked about before a cabinet is cut', asy
   const rows = page.locator('table.parts tbody tr');
   await expect(rows).toHaveCount(3);
   await page.getByRole('button', { name: 'Remove cabinet-3' }).click();
+
+  // The drawing's own word for a part, where it has one.
+  await expect(rows.nth(0)).toContainText('SIDE LEFT (cabinet-1)');
+  await expect(rows.nth(1)).toContainText('18MM_CUT (cabinet-2)');
 
   // Layers that would be missing are named, once.
   const left = page.getByRole('group', { name: 'Other layers in cabinet.dxf' });
@@ -76,6 +81,13 @@ test('pockets, pin holes and grain are asked about before a cabinet is cut', asy
     expect(size(s.xs)).toBeCloseTo(300, 4);
     expect(s.xs.some((x) => x > 500) && Math.min(...s.ys) < 100).toBe(false);
   }
+
+  // The damaged area can go into the files, on a layer of its own.
+  expect(dxf).not.toContain('DEFECT');
+  await page.getByLabel('Draw the sheet and its defects in the files too').check();
+  const again = page.waitForEvent('download');
+  await page.getByRole('button', { name: /^Download .*ZIP/ }).click();
+  expect(zipEntry(await (await again).path(), 'sheets/Lund_18_mm-sheet-0.dxf')).toMatch(/\r?\n8\r?\nDEFECT\r?\n/);
 
   // A new project starts clean, down to the file picker and the defect boxes.
   await page.getByRole('button', { name: 'New', exact: true }).click();

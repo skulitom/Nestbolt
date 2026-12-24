@@ -407,6 +407,12 @@ own quantity in the request, and with the pockets, drill holes and engraving whe
 draws stays readable; text that is shapes in the drawing is reversed. Import once without the option to see the ids.
 This is not `allow_mirror`, which lets the search turn copies of a part over to save material, in any number.
 
+### Part names from the drawing
+
+*Newer than v0.5.0.* A DXF part takes its name from the drawing's own text: the largest line on the part, or else the
+closest one beside it, up to three times its height away. Sizes such as "300 mm" name nothing, and neither does a text
+about as close to two parts. It is a guess for people to go by: parts keep their ids, and cut files don't contain it.
+
 ### Several boards in one drawing
 
 *Newer than v0.5.0.* When a drawing has its outlines on two to six cut layers, such as `18MM_CUT` and `6MM_CUT`, the
@@ -467,6 +473,9 @@ SVG groups and DXF layers use the locally verified LightBurn palette:
 | COMMON | C01 | `#0000ff` | 5 |
 | LEADIN | C02 | `#ff0000` | 1 |
 | SHEET | T1 | `#f36926` | 30 |
+| DEFECT | T2 | `#0c96d9` | 150 |
+
+SHEET, and DEFECT for a sheet's damaged areas (newer than v0.5.0), are only drawn when the sheet outline is asked for.
 
 *Newer than v0.5.0.* An outline of lines and circular arcs is one polyline (`LWPOLYLINE`), so CAM software does not
 have to join its edges, and a full circle is one `CIRCLE`. Outlines with splines or elliptical arcs are still written

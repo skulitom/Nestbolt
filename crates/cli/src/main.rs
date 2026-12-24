@@ -430,7 +430,7 @@ fn main() -> Result<()> {
                 .parts
                 .iter()
                 .map(|p| {
-                    serde_json::json!({"id": p.id, "source": p.source, "area_mm2": p.area_mm2,
+                    serde_json::json!({"id": p.id, "label": p.label, "source": p.source, "area_mm2": p.area_mm2,
                     "bounds_mm": p.bounds_mm, "holes": p.hole_count()})
                 })
                 .collect();

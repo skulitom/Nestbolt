@@ -37,6 +37,8 @@ pub(super) struct DrawingEntity {
 pub(super) struct Drawing {
     pub entities: Vec<DrawingEntity>,
     pub known_layers: Vec<String>,
+    /// Readable texts, which can name the parts. Only the DXF reader fills it.
+    pub labels: Vec<super::labels::Label>,
     /// Read a layer named in `Options::layers` even when its name marks bend,
     /// extent or construction lines. Only the DXF reader sets this.
     pub listed_layers_override_names: bool,
@@ -408,6 +410,7 @@ impl Drawing {
                 self.artwork_rule == ArtworkRule::Svg || engraving::engraves_open(options),
             )?
         };
+        super::labels::name(&mut parts, &self.labels);
         // The colours of the engraving layers in a DXF, for them to keep.
         let mut engraved_colors = engraving::Drawn::new();
         if self.artwork_rule == ArtworkRule::Dxf {

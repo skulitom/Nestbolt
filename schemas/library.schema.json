@@ -819,6 +819,13 @@
         "id": {
           "type": "string"
         },
+        "label": {
+          "description": "The text that names the part in a DXF drawing, such as \"SHELF\": the one on\nit, or the closest one beside it. A guess, for people to go by.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "outer": {
           "$ref": "#/$defs/Contour"
         },

@@ -383,6 +383,29 @@ impl Text {
     pub fn start(&self) -> Point {
         self.transform.apply([0.0, self.baseline])
     }
+    /// The line and the rectangle it fills, for naming the part it belongs to.
+    pub fn label(&self) -> super::labels::Label {
+        let width = lettering::line(&self.line).map_or(
+            0.7 * self.height * self.line.chars().count() as f64,
+            |(_, width)| width * self.height / lettering::CAPITAL,
+        );
+        let from = match self.anchor {
+            "middle" => -width / 2.0,
+            "end" => -width,
+            _ => 0.0,
+        };
+        let corners = [from, from + width]
+            .map(|x| [self.baseline - self.height, self.baseline].map(|y| [x, y]))
+            .concat()
+            .iter()
+            .map(|p| self.transform.apply(*p))
+            .collect::<Vec<_>>();
+        super::labels::Label {
+            text: self.line.clone(),
+            height: super::dist(corners[0], corners[1]),
+            bounds: crate::curves::bounds(&corners),
+        }
+    }
     /// The line as strokes in a frame of their own, or its first character that
     /// the alphabet lacks.
     pub fn strokes(&self, color: &str) -> Result<(Affine, String), char> {

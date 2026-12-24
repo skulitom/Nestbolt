@@ -27,7 +27,7 @@ self.onmessage = async (event: MessageEvent<{ project: Project; includeProject: 
       const stem = library.lightburn ? '' : boardStem(project.name, project.board);
       for (const sheet of sheets) for (const format of formats) {
         archive.add(`sheets/${stem && `${stem}-`}${exportFilename(library, result.layout, sheet.id, format)}`,
-          export_sheet(lib, req, layout, sheet.id, format, format === 'lbrn2' ? (project.lightburnOutline ?? true) : false));
+          export_sheet(lib, req, layout, sheet.id, format, format === 'lbrn2' ? (project.lightburnOutline ?? true) : !!project.sheetMarks));
       }
     } else if (!includeProject) {
       throw new Error('No completed layout to export.');

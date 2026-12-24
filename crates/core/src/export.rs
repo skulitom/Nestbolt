@@ -49,7 +49,8 @@ impl Outline {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Options {
-    /// Draw the sheet boundary in its own group or layer.
+    /// Draw the sheet boundary in its own group or layer, SHEET, and its damaged
+    /// areas on DEFECT.
     pub sheet_outline: bool,
 }
 
@@ -89,6 +90,10 @@ impl Layer {
         }
     }
 }
+
+/// Damaged areas, in the colour of LightBurn's tool layer T2, which has no output.
+/// Only drawings that show one have this layer.
+const DEFECT: (&str, u8, u32) = ("DEFECT", 150, 0x0c96d9);
 
 /// Optional toolpaths in sheet coordinates, in millimetres, computed by the
 /// caller: the exporter never generates compensation, leads or cut order.
@@ -194,6 +199,17 @@ fn remnant_edges(job: &Job, layout: &Layout, sheet_id: &str) -> Vec<Contour> {
             std::iter::once(outline.outer).chain(outline.holes)
         })
         .map(|contour| contour.transformed(&scale))
+        .collect()
+}
+
+/// The sheet's damaged areas in mm (Y up), as the request gives them.
+fn defect_edges(job: &Job, layout: &Layout, sheet_id: &str) -> Vec<Contour> {
+    let sheet = layout.sheets.iter().find(|s| s.id == sheet_id);
+    let scale = Affine::scale(job.units.to_mm());
+    (job.stocks.iter())
+        .filter(|stock| sheet.is_some_and(|s| s.stock_id == stock.id))
+        .flat_map(|stock| &stock.defects)
+        .map(|defect| Outline::from_polygon(defect).outer.transformed(&scale))
         .collect()
 }
 
@@ -418,6 +434,19 @@ pub fn svg_with_review_paths(
             r##"<g id="SHEET" fill="none" stroke="#{:06x}" stroke-width="0.2">{shape}</g>"##,
             Layer::Sheet.rgb(),
         )?;
+        let mut d = String::new();
+        for edge in defect_edges(job, layout, sheet_id) {
+            svg_path(&edge.transformed(&flip), &mut d, true);
+        }
+        if !d.is_empty() {
+            writeln!(
+                out,
+                r##"<g id="{}" fill="none" stroke="#{:06x}" stroke-width="0.2"><path d="{}"/></g>"##,
+                DEFECT.0,
+                DEFECT.2,
+                d.trim_end()
+            )?;
+        }
     }
     writeln!(
         out,
@@ -861,7 +890,14 @@ pub fn dxf_with_review_paths(
         }
         engraved.insert(&p.part_id, marks);
     }
-    let layer_count = LAYER_RECORDS + engraving_layers.len();
+    let defects = if options.sheet_outline {
+        defect_edges(job, layout, sheet_id)
+    } else {
+        vec![]
+    };
+    // An engraving layer of that name has its own record.
+    let defect_layer = !defects.is_empty() && !engraving_layers.contains_key("defect");
+    let layer_count = LAYER_RECORDS + engraving_layers.len() + usize::from(defect_layer);
     let mut w = Dxf {
         text: String::new(),
         handle: 0x100,
@@ -872,6 +908,9 @@ pub fn dxf_with_review_paths(
     for (name, engraved) in engraving_layers.values() {
         let rgb = u32::from_str_radix(&engraved.0[1..], 16).expect("palette colour");
         w.layer(name, engraved.1, rgb);
+    }
+    if defect_layer {
+        w.layer(DEFECT.0, DEFECT.1, DEFECT.2);
     }
     let layers = std::mem::take(&mut w.text);
     for (code, value) in [(0, "SECTION"), (2, "ENTITIES")] {
@@ -886,6 +925,9 @@ pub fn dxf_with_review_paths(
         for edge in &edges {
             w.path("SHEET", edge, true)?;
         }
+    }
+    for edge in &defects {
+        w.path(DEFECT.0, edge, true)?;
     }
     // Engraving comes first: a part can move once it is cut out.
     for p in layout.placements.iter().filter(|p| p.sheet_id == sheet_id) {

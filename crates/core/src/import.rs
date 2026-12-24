@@ -22,6 +22,7 @@ mod bounds_tree;
 mod cleanup;
 mod diagnostics;
 pub(crate) mod engraving;
+mod labels;
 mod lettering;
 mod nurbs;
 mod selection;
@@ -97,6 +98,9 @@ pub struct ImportedPart {
     pub id: String,
     /// Source element id, layer or block, for the user's reference.
     pub source: String,
+    /// The text that names the part in a DXF drawing: on it, or beside it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     pub outer: Contour,
     pub holes: Vec<Contour>,
     /// Counter-clockwise outer and clockwise holes, flattened within tolerance.
@@ -809,6 +813,7 @@ fn assemble(
         parts.push(ImportedPart {
             id: format!("part-{}", parts.len() + 1),
             source: source.label.clone(),
+            label: None,
             bounds: bounds(&polygon.outer),
             outer: outer.clone(),
             holes,
@@ -1984,11 +1989,15 @@ fn dxf_pieces(
         let style = dxf_style(e, parent_style, layers, options);
         let mut pieces = vec![];
         let mut hidden_geometry = false;
-        let texts = (matches!(e.kind, "TEXT" | "MTEXT")
-            && !style.hidden
-            && !style.paper_space
-            && engraving::engraved(options, &style.layer, &style.color, e.kind).is_some())
-        .then(|| engraving::texts(e, &transform, stretch));
+        let read = (matches!(e.kind, "TEXT" | "MTEXT") && !style.hidden && !style.paper_space)
+            .then(|| engraving::texts(e, &transform, stretch));
+        if let Some(Ok(lines)) = &read {
+            drawing
+                .labels
+                .extend(lines.iter().map(engraving::Text::label));
+        }
+        let texts = read
+            .filter(|_| engraving::engraved(options, &style.layer, &style.color, e.kind).is_some());
         let ignored = if style.paper_space {
             Some((
                 SkipReason::PaperSpace,

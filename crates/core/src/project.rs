@@ -66,6 +66,10 @@ pub struct LibraryPart {
     pub id: String,
     /// Source file and element, layer or block.
     pub source: String,
+    /// The text that names the part in a DXF drawing, such as "SHELF": the one on
+    /// it, or the closest one beside it. A guess, for people to go by.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     pub outer: Contour,
     pub holes: Vec<Contour>,
     pub polygon: nestbolt_validator::Polygon,
@@ -336,6 +340,7 @@ impl Library {
                 parts.push(LibraryPart {
                     id: format!("{stem}-{}", i + 1),
                     source: format!("{name}#{}", p.source),
+                    label: p.label,
                     outer: p.outer,
                     holes: p.holes,
                     polygon: p.polygon,
@@ -414,6 +419,8 @@ impl<'de> Deserialize<'de> for LibraryPart {
         struct Fields {
             id: String,
             source: String,
+            #[serde(default)]
+            label: Option<String>,
             outer: Contour,
             holes: Vec<Contour>,
             polygon: nestbolt_validator::Polygon,
@@ -434,6 +441,7 @@ impl<'de> Deserialize<'de> for LibraryPart {
         Ok(Self {
             id: f.id,
             source: f.source,
+            label: f.label,
             outer: f.outer,
             holes: f.holes,
             polygon: f.polygon,
@@ -487,6 +495,7 @@ impl LibraryPart {
         Ok(Self {
             id: format!("{}-mirrored", self.id),
             source: format!("{} (mirrored)", self.source),
+            label: (self.label.as_ref()).map(|label| format!("{label} (mirrored)")),
             outer: self.outer.transformed(&mirror),
             holes: self.holes.iter().map(|h| h.transformed(&mirror)).collect(),
             polygon: nestbolt_validator::Polygon {

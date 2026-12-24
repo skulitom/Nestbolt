@@ -164,6 +164,7 @@ impl Library {
                 .clone();
             let outline = Outline::from_polygon(&polygon);
             parts.push(LibraryPart {
+                label: None,
                 id: format!("{stem}-unit-{}", unit.id + 1),
                 source: format!("{name}#unit-{}", unit.id + 1),
                 // These display footprints do not replace the source curves.

@@ -4,6 +4,8 @@ export interface Polygon { outer: Point[]; holes: Point[][] }
 export interface LibraryPart {
   id: string;
   source: string;
+  /** The text that names it in a DXF drawing: on it, or beside it. */
+  label?: string;
   polygon: Polygon;
   components?: Polygon[];
   area_mm2: number;
@@ -156,6 +158,8 @@ export interface Project { lightburnOutline?: boolean;
   /** Sheets of the result that are already cut: their parts are locked, nothing is added, and the ZIP leaves them out. */
   cutSheets?: string[];
   savedAt: string;
+  /** Files show the sheet and its damaged areas, on layers SHEET and DEFECT. */
+  sheetMarks?: boolean;
   /** With parts for several boards: the label of the one above, and the others. */
   board?: string;
   boards?: Board[];

@@ -1,0 +1,154 @@
+//! Parts named by the drawing's own texts, damaged areas in exports, and the
+//! note about sheets whose grain runs across.
+#![cfg(feature = "search")]
+use nestbolt_core::{import::Options, project::Library};
+
+fn entity(kind: &str, layer: &str, pairs: &[(i32, String)]) -> String {
+    let mut out = format!("0\n{kind}\n8\n{layer}\n");
+    for (code, value) in pairs {
+        out += &format!("{code}\n{value}\n");
+    }
+    out
+}
+fn board(x: f64, y: f64, w: f64, h: f64) -> String {
+    let mut pairs = vec![(90, "4".into()), (70, "1".into())];
+    for (x, y) in [(x, y), (x + w, y), (x + w, y + h), (x, y + h)] {
+        pairs.extend([(10, x.to_string()), (20, y.to_string())]);
+    }
+    entity("LWPOLYLINE", "CUT", &pairs)
+}
+fn text(x: f64, y: f64, height: f64, words: &str) -> String {
+    let at = [(10, x), (20, y), (40, height)].map(|(c, v)| (c, v.to_string()));
+    entity("TEXT", "DIM", &[&at[..], &[(1, words.into())]].concat())
+}
+fn library(entities: &[String]) -> Library {
+    let dxf = format!(
+        "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{}0\nENDSEC\n0\nEOF\n",
+        entities.concat()
+    );
+    Library::import(&[("shop.dxf".into(), dxf)], &Options::default()).unwrap()
+}
+fn labels(library: &Library) -> Vec<Option<&str>> {
+    library.parts.iter().map(|p| p.label.as_deref()).collect()
+}
+
+#[test]
+fn a_part_takes_the_text_on_it_or_beside_it() {
+    let named = library(&[
+        board(0.0, 0.0, 300.0, 720.0),
+        // Its size is closer than its name, but names nothing.
+        text(60.0, -40.0, 20.0, "SIDE  LEFT"),
+        text(130.0, -18.0, 16.0, "300 mm"),
+        board(420.0, 0.0, 582.0, 291.0),
+        // The largest line on a part, not the note under it.
+        text(500.0, 150.0, 30.0, "Bottom"),
+        text(500.0, 120.0, 12.0, "cut two, sand edges"),
+        // Too far from any part.
+        text(420.0, 900.0, 20.0, "KITCHEN LUND"),
+        board(1120.0, 0.0, 562.0, 270.0),
+    ]);
+    assert_eq!(labels(&named), [Some("SIDE LEFT"), Some("Bottom"), None]);
+    let right = named.parts[0].mirrored().unwrap();
+    assert_eq!(right.label.as_deref(), Some("SIDE LEFT (mirrored)"));
+    // A library keeps its names, and one from before has none.
+    let json = serde_json::to_string(&named).unwrap();
+    let read: Library = serde_json::from_str(&json).unwrap();
+    assert_eq!(labels(&read), labels(&named));
+    assert!(
+        !serde_json::to_string(&named.parts[2])
+            .unwrap()
+            .contains("label")
+    );
+
+    // Midway between two parts, a text could mean either.
+    let between = [
+        board(0.0, 0.0, 100.0, 100.0),
+        text(20.0, 105.0, 10.0, "SHELF"),
+        board(0.0, 120.0, 100.0, 100.0),
+    ];
+    assert_eq!(labels(&library(&between)), [None, None]);
+}
+
+fn layout(
+    sheets: &str,
+) -> (
+    Library,
+    nestbolt_core::project::Request,
+    nestbolt_validator::job::Layout,
+) {
+    let library = library(&[board(0.0, 0.0, 200.0, 50.0)]);
+    let request = nestbolt_core::project::read_request(serde_json::json!({
+        "parts": [{"id": "shop-1", "quantity": 2, "rotations": {"kind": "list", "degrees": [0, 180]}}],
+        "sheets": serde_json::from_str::<serde_json::Value>(sheets).unwrap()
+    }))
+    .unwrap();
+    let place = |copy: u32, sheet: &str| {
+        serde_json::json!({"part_id": "shop-1", "copy_index": copy, "sheet_id": sheet,
+            "transform": {"translation": [10.0, 10.0], "rotation_radians": 0.0, "mirrored": false}})
+    };
+    let stock = |i: usize| request.job(&library).unwrap().0.stocks[i].id.clone();
+    let layout = serde_json::from_value(serde_json::json!({"version": 1, "units": "mm",
+        "sheets": [{"id": "sheet-0", "stock_id": stock(0)}, {"id": "sheet-1", "stock_id": stock(1)}],
+        "placements": [place(0, "sheet-0"), place(1, "sheet-1")]}))
+    .unwrap();
+    (library, request, layout)
+}
+
+#[test]
+fn a_damaged_area_is_drawn_with_the_sheet() {
+    let sheets = r#"[{"width_mm": 400, "height_mm": 300, "count": 1,
+        "defects_mm": [{"outer": [[300, 0], [400, 0], [400, 100], [300, 100]]}]},
+        {"width_mm": 400, "height_mm": 300, "count": 1}]"#;
+    let (library, request, layout) = layout(sheets);
+    let export = |sheet: &str, format: &str, marks: bool| {
+        library
+            .export_sheet(&request, &layout, sheet, format, Some(marks))
+            .unwrap()
+    };
+    let dxf = export("sheet-0", "dxf", true);
+    let entities = dxf.split("\nENTITIES\n").nth(1).unwrap();
+    assert_eq!(entities.matches("\n8\nDEFECT\n").count(), 1);
+    assert!(
+        dxf.contains("\n2\nDEFECT\n") && export("sheet-0", "svg", true).contains("id=\"DEFECT\"")
+    );
+    // Only where there is one, and only when asked.
+    for text in [
+        export("sheet-1", "dxf", true),
+        export("sheet-0", "dxf", false),
+        export("sheet-0", "svg", false),
+    ] {
+        assert!(!text.contains("DEFECT"));
+    }
+    // Read back, the marks are neither parts nor holes.
+    let back = Library::import(&[("back.dxf".into(), dxf)], &Options::default()).unwrap();
+    assert_eq!(
+        (
+            back.parts.len(),
+            back.parts[0].holes.len(),
+            back.sheet_outlines.len()
+        ),
+        (1, 0, 1)
+    );
+}
+
+#[test]
+fn sheets_that_lie_and_stand_are_pointed_out_for_parts_with_a_grain() {
+    let said = |sheets: &str| {
+        let (library, request, layout) = layout(sheets);
+        let (job, _) = request.job(&library).unwrap();
+        let report = nestbolt_validator::job::validate(&job, &layout).unwrap();
+        assert!(report.valid, "{:?}", report.violations);
+        nestbolt_core::project::outcome(&job, &layout, &report)
+    };
+    let mixed = said(
+        r#"[{"width_mm": 400, "height_mm": 300, "count": 1}, {"width_mm": 300, "height_mm": 400, "count": 1}]"#,
+    );
+    assert!(
+        mixed.contains("lie flat (sheet-0) and on sheets that stand upright (sheet-1)"),
+        "{mixed}"
+    );
+    let alike = said(
+        r#"[{"width_mm": 400, "height_mm": 300, "count": 1}, {"width_mm": 500, "height_mm": 400, "count": 1}]"#,
+    );
+    assert!(!alike.contains("grain"), "{alike}");
+}

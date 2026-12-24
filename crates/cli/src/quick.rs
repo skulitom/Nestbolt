@@ -294,6 +294,9 @@ pub fn import_messages(library: &Library) -> Vec<String> {
 
 /// A part's name in its drawing, when that differs from its id.
 fn drawn_name(part: &LibraryPart) -> Option<&str> {
+    if part.label.is_some() {
+        return part.label.as_deref();
+    }
     let (_, name) = part.source.rsplit_once('#')?;
     (!name.is_empty() && name != part.id).then_some(name)
 }
