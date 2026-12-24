@@ -10,7 +10,7 @@ pub const QUIT: u8 = 130;
 /// From now on the first press raises `stop` instead of ending the program.
 pub fn watch(stop: &Stop) -> io::Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_io()
+        .enable_all()
         .build()?;
     let (stop, (tx, watching)) = (stop.clone(), mpsc::channel());
     thread::Builder::new()
