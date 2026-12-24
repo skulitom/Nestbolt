@@ -245,9 +245,9 @@ and `export` need. The defaults are a 5 mm margin and 1 mm between
 parts. Set them with `--margin` and `--spacing`; `--sheet 24x12in` takes inches,
 `--quantity frame=4 --quantity parts-2=12` nests just those parts, by id or by name in the drawing,
 `--rotations 0,180` keeps a grain direction and `--fill` fits as many copies of one part as it can
-(`--fill=frame` when the drawing has several). Add a CSV with names, sizes and quantities to cut
-rectangles without drawing them, or to order drawn parts (newer than v0.5.0): see
-[parts lists](docs/IMPORTING.md#parts-lists).
+(`--fill=frame` when the drawing has several). Add an Excel, LibreOffice or CSV file with names,
+sizes and quantities to cut rectangles without drawing them, or to order drawn parts (newer than
+v0.5.0): see [parts lists](docs/IMPORTING.md#parts-lists).
 `nestbolt nest --help` lists the rest.
 
 For everything else, write a request file. In v0.4.0 and earlier this is the only way:

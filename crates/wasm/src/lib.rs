@@ -77,6 +77,33 @@ pub fn decode_drawing(name: &str, bytes: &[u8]) -> Result<String, JsValue> {
     nestbolt_core::import::decode_drawing(name, bytes).map_err(|e| fail(format!("{name}: {e:#}")))
 }
 
+/// A parts list's text from its file: a CSV file, or a sheet of an Excel or
+/// LibreOffice workbook, by its name or else the one most like a parts list.
+#[wasm_bindgen]
+pub fn decode_list(name: &str, bytes: &[u8], sheet: Option<String>) -> Result<String, JsValue> {
+    let list = nestbolt_core::project::decode_list(bytes, sheet.as_deref())
+        .map_err(|e| fail(format!("{name}: {e:#}")))?;
+    serde_json::to_string(&list).map_err(fail)
+}
+
+/// The library with what a parts list asks for: quantities for its parts, by their
+/// id, name in the drawing or file, and rectangles and discs for rows with a size.
+/// A request without parts nests just that. The report beside it names the rows that
+/// could not be used, and the materials if there are several.
+#[wasm_bindgen]
+pub fn add_list(
+    library_json: &str,
+    name: &str,
+    text: &str,
+    options_json: &str,
+) -> Result<String, JsValue> {
+    let mut library: Library = parse(library_json, "library")?;
+    let options = parse(options_json, "list options")?;
+    let report = (library.add_list(name, text, &options)).map_err(|e| fail(format!("{e:#}")))?;
+    library.listed.clone_from(&report.parts);
+    serde_json::to_string(&serde_json::json!({"library": library, "report": report})).map_err(fail)
+}
+
 /// Show layer/colour choices even when a drawing has no closed selected outline.
 #[wasm_bindgen]
 pub fn inspect_files(files_json: &str, options_json: &str) -> Result<String, JsValue> {

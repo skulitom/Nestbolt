@@ -22,10 +22,11 @@ mod explain;
 mod list;
 mod outcome;
 mod shorthand;
+mod workbook;
 
 pub use list::{
-    Grain, ListBoard, ListOptions, ListProblem, ListRefused, ListReport, ListedPart, decode_list,
-    is_list, quantity_in_name,
+    Grain, ListBoard, ListOptions, ListProblem, ListRefused, ListReport, ListText, ListedPart,
+    decode_list, is_list, quantity_in_name,
 };
 pub use outcome::outcome;
 pub use shorthand::read_request;

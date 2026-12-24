@@ -36,7 +36,7 @@ test('private dependency-free package matches the workspace and its paired build
 test('every generated operation has a public wrapper or an explicit legacy exemption', () => {
   const wrappers = {
     import_files_with_options: 'importFiles', inspect_files: 'inspectFiles', import_sheet: 'importSheet',
-    decode_drawing: 'decodeDrawing', inspect_job: 'inspectJob', estimate_sheets: 'estimateSheets',
+    decode_drawing: 'decodeDrawing', decode_list: 'decodeList', add_list: 'addList', inspect_job: 'inspectJob', estimate_sheets: 'estimateSheets',
     nest: 'nest', nest_job: 'nestJob', validate: 'validate', export_sheet: 'exportSheet',
     extract_offcuts: 'extractOffcuts', export_offcut: 'exportOffcut', quote_layout: 'quoteLayout', memory_bytes: 'memoryBytes',
   };

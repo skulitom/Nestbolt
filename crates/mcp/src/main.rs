@@ -18,7 +18,7 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use ask::{Ask, SameAsk};
 use nestbolt_core::project::{
-    Library, ListOptions, ListRefused, Request, decode_list, is_list, outcome,
+    Library, ListOptions, ListRefused, ListText, Request, decode_list, is_list, outcome,
 };
 use nestbolt_validator::job::Layout;
 use rmcp::{
@@ -89,7 +89,7 @@ struct Nestbolt {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 struct ImportParams {
-    /// SVG/DXF files or one LightBurn project, inside the workspace, and a parts list (.csv, .tsv, .txt) if
+    /// SVG/DXF files or one LightBurn project, inside the workspace, and a parts list (.csv, .txt, .xlsx) if
     /// there is one: name and quantity for drawn parts (id, name in the drawing, or file for all its parts);
     /// name, length, width and quantity for rectangles.
     #[serde(default)]
@@ -97,6 +97,8 @@ struct ImportParams {
     /// The list's rows in place of a file: "name,length,width,quantity", then "Shelf,600,300,6". Lengths are mm
     /// unless they say "24in".
     list_text: Option<String>,
+    /// The sheet of a workbook to read (default: the one most like a parts list).
+    list_sheet: Option<String>,
     /// Of a list with several materials, take the one with these words ("18 mm birch"). Each needs its own nest.
     material: Option<String>,
     /// Make the whole list this many times.
@@ -521,7 +523,8 @@ impl Nestbolt {
                 options.dxf_unit = u;
             }
             let mut files = vec![];
-            let mut lists: Vec<_> = p.list_text.map(|t| ("list".to_owned(), t)).into_iter().collect();
+            let mut lists: Vec<_> =
+                p.list_text.map(|t| ("list".to_owned(), ListText::from(t))).into_iter().collect();
             for path in &p.paths {
                 let full = self.inside(path)?;
                 let name = full
@@ -536,7 +539,8 @@ impl Nestbolt {
                 );
                 let bytes = std::fs::read(&full).with_context(|| format!("cannot read {path}"))?;
                 if is_list(&name) {
-                    let text = decode_list(&bytes).with_context(|| format!("cannot read {path}"))?;
+                    let text = decode_list(&bytes, p.list_sheet.as_deref())
+                        .with_context(|| format!("cannot read {path}"))?;
                     lists.push((name, text));
                     continue;
                 }
@@ -566,10 +570,11 @@ impl Nestbolt {
             } else {
                 ensure!(
                     p.material.is_none()
+                        && p.list_sheet.is_none()
                         && p.sets.is_none()
                         && p.list_unit_mm.is_none()
                         && p.skip_rows.is_none(),
-                    "material, sets, list_unit_mm and skip_rows are for a parts list: add its .csv file to paths, or give list_text"
+                    "material, list_sheet, sets, list_unit_mm and skip_rows are for a parts list: add its file to paths, or give list_text"
                 );
             }
             let out = match &p.library_path {
@@ -577,7 +582,8 @@ impl Nestbolt {
                 None => {
                     let dir = self.root.join("nestbolt");
                     std::fs::create_dir_all(&dir)?;
-                    let first = &files.first().or(lists.first()).expect("a file").0;
+                    let first = files.first().map(|f| &f.0).or(lists.first().map(|l| &l.0));
+                    let first = first.expect("a file");
                     let stem = first.rsplit_once('.').map_or(first.as_str(), |(s, _)| s);
                     (1..)
                         .map(|i| dir.join(format!("{stem}-library-{i}.json")))

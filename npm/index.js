@@ -156,6 +156,16 @@ export const decodeDrawing = operation((name, bytes) => {
   return engine.decode_drawing(string(name, 'name'), bytes);
 });
 
+export const decodeList = operation((name, bytes, sheet) => {
+  if (bytes instanceof ArrayBuffer) bytes = new Uint8Array(bytes);
+  if (!(bytes instanceof Uint8Array)) throw invalid('bytes', 'a Uint8Array or ArrayBuffer');
+  return JSON.parse(engine.decode_list(string(name, 'name'), bytes,
+    sheet === undefined || sheet === null ? undefined : string(sheet, 'sheet')));
+});
+
+export const addList = operation((library, name, text, options) =>
+  JSON.parse(engine.add_list(document(library, 'library'), string(name, 'name'), string(text, 'text'), namedOptions(options))));
+
 export const inspectJob = operation((job, units) =>
   JSON.parse(engine.inspect_job(document(job, 'job'), string(units, 'units'))));
 

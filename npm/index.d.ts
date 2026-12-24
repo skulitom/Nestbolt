@@ -89,6 +89,8 @@ export interface Library {
   warnings: string[];
   imports?: FileReport[];
   sheet_outlines?: SheetOutline[];
+  /** What a parts list asked for: a request without `parts` nests just this. */
+  listed?: ListedPart[];
   /** Preserved LightBurn project data. Its internal fields are not promised. */
   lightburn?: Record<string, unknown> | null;
 }
@@ -101,6 +103,55 @@ export function inspectFiles(files: DrawingFile[], options?: Document<ImportOpti
 export function importSheet(name: string, text: string, options?: Document<ImportOptions>): SheetImport;
 /** Decode drawing bytes using the engine's DXF/XML encoding rules. */
 export function decodeDrawing(name: string, bytes: Uint8Array | ArrayBuffer): string;
+
+/** The rows of a parts list's file as text. */
+export interface ListText {
+  text: string;
+  /** Of a workbook: the sheet that was read, and the names of all that hold something. */
+  sheet: string | null;
+  sheets: string[];
+  /** What to know about how the text was taken out of the file. */
+  notes: string[];
+}
+export interface ListOptions {
+  /** Millimetres per unit of the sizes that state none: 1 by default, 25.4 for inches. */
+  unit_mm?: number;
+  /** Take only the rows of this material, by some of its words. */
+  material?: string | null;
+  /** How many times to make everything on the list. */
+  sets?: number;
+}
+export interface ListedPart {
+  id: string;
+  quantity: number;
+  /** The side of the part that its grain runs along; absent when it may turn any way. */
+  grain?: 'length' | 'width';
+}
+export interface ListReport {
+  /** How the columns were read. */
+  columns: string;
+  /** The parts to nest and how many of each. */
+  parts: ListedPart[];
+  /** The parts by material when there are several: each needs sheets of its own. */
+  boards: { label: string; parts: ListedPart[] }[];
+  /** Ids of the rectangles and discs added to the library. */
+  added: string[];
+  /** Rows that could not be used: their parts would be missing. */
+  problems: { line: number; row: string; reason: string }[];
+  /** Imported parts among `parts` that a list of sizes alone does not name. */
+  beside: string[];
+  /** Imported parts that no row names, and that are not nested. */
+  unlisted: string[];
+  notes: string[];
+}
+/** Decode a CSV file, or a sheet of an Excel or LibreOffice workbook: the named one, else the one most like a parts list. */
+export function decodeList(name: string, bytes: Uint8Array | ArrayBuffer, sheet?: string | null): ListText;
+/**
+ * Add what a parts list asks for: quantities for the library's parts, by id, name in the drawing or file, and
+ * rectangles and discs for rows with a size. Check the report for rows that could not be used and for several materials.
+ */
+export function addList(library: Document<Library>, name: string, text: string, options?: Document<ListOptions>):
+  { library: Library; report: ListReport };
 
 /** Upstream jagua-rs BPP input. Detailed upstream item and bin records are not promised. */
 export interface InspectionJob {

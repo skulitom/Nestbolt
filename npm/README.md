@@ -97,6 +97,8 @@ Use JavaScript objects for search and export options. Decoded and exported drawi
 | `inspectFiles` | `files, options?` | `FileReport[]` |
 | `importSheet` | `name, text, options?` | `SheetImport` |
 | `decodeDrawing` | `name, bytes` | drawing text |
+| `decodeList` | `name, bytes, sheet?` | `ListText`: a parts list's text from CSV or a workbook |
+| `addList` | `library, name, text, options?` | `{ library, report }` |
 | `inspectJob` | `job, units` | `JobInspection` |
 | `estimateSheets` | `library, request` | `SheetEstimate` |
 | `nest` | `library, request, { seconds, seed?, repeatable?, liveIntervalSeconds?, onProgress? }` | `NestResult` |
@@ -110,6 +112,10 @@ Use JavaScript objects for search and export options. Decoded and exported drawi
 
 Each input file has a string `name` and `text`. Import options include `tolerance` and `svg_user_unit`
 in millimetres. The decoder accepts a Uint8Array (including a Node Buffer) or an ArrayBuffer.
+`addList` reads a parts list: a row that names a part of the library sets its quantity, and a row with
+a size becomes a rectangle or a disc. A request without `parts` nests what the list asks for. Look at
+`report.problems` for rows that could not be used, and at `report.boards` when parts of several
+materials need sheets of their own.
 `inspectJob` takes a jagua-rs BPP job and units of `mm`, `inch` or `unitless`. `nestJob` takes a
 validator polygon job with parts and stocks. Its detailed solver counters and the importer's
 report details have no stable package contract.

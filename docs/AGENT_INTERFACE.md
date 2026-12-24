@@ -34,9 +34,9 @@ export_offcut   {"layout_path": "nestbolt/runs/<run>/layout.json", "out_dir": "o
 - **Shorthand.** `margins_mm` takes one number for all four sides, or only the sides that are not
   zero. `rotations` takes a list of degrees, `"free"` or `"none"`. The long forms still work. Other
   unknown or misspelt fields are refused.
-- **Parts lists.** `import_parts` also reads a CSV with quantities and plain rectangles, or the same rows as
-  `list_text` (newer than v0.5.0). `nest` without `parts` then nests what the list asks for. See
-  [parts lists](IMPORTING.md#parts-lists).
+- **Parts lists.** `import_parts` also reads quantities and plain rectangles from a CSV file or an Excel or
+  LibreOffice workbook, or the same rows as `list_text` (newer than v0.5.0). `nest` without `parts` then
+  nests what the list asks for. See [parts lists](IMPORTING.md#parts-lists).
 - **A picture.** `"show_layout": true` also returns the layout as a PNG, up to six sheets side by
   side. The same picture is always saved as `preview.png`.
 - **Refusals** are tool results with `isError`, not protocol errors, so that clients show them to the

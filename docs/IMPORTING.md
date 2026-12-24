@@ -170,8 +170,8 @@ and the possible-inches flag.
 ## Parts lists
 
 A parts list says how many of each part to cut, and adds rectangles and discs
-that have no drawing. It is the CSV, TSV or text file that a spreadsheet saves, one row
-for each part (newer than v0.5.0):
+that have no drawing. It is an Excel or LibreOffice workbook (`.xlsx`, `.ods`) or a CSV or
+text file, with one row for each part (newer than v0.5.0):
 
 ```csv
 Part;Length;Width;Quantity;Material;Thickness;Grain
@@ -200,17 +200,23 @@ nestbolt nest bracket.dxf cabinet.csv --material birch --sheet 1220x2440 --spaci
 - **Material and thickness** keep parts apart, since they need sheets of their own: a list with several is
   nested one at a time, chosen with `--material`.
 - **Sets**: `--sets 3` makes everything on the list three times.
+- **Workbooks**: of several sheets, the one that looks most like a parts list is read, and the messages name
+  it; `--list-sheet` takes another. Hidden rows, columns and sheets are left out, as a filter leaves
+  them. Formulas count with the result that was saved. Old `.xls` files and workbooks with a password cannot be
+  read: save them as `.xlsx`, or the list as CSV.
+- **Drawings that no row names** are left out, and the messages say so. A list of sizes alone does not speak of the
+  drawings beside it: they are nested too, one of each for every set.
 
 A row that cannot be used stops the import and is named, so that no part goes missing
-unnoticed. `--skip-rows` leaves such rows out and names them in the messages, as it does
-imported parts that no row asks for. The list's quantities stay in the library: a request
-without `parts` nests them. Excel workbooks are not read: save the sheet as CSV.
+unnoticed. `--skip-rows` leaves such rows out and names them in the messages. The list's
+quantities stay in the library: a request without `parts` nests them.
 
 Without a list, `--quantity` takes a file's name for all its parts, and `--quantity names` takes
 the number in each file's name, such as `bracket_x4.dxf` or `4x lid.svg`.
 
-MCP `import_parts` takes the list in `paths`, or its rows in `list_text`, with `material`,
-`sets`, `list_unit_mm` and `skip_rows`; each part in the reply then has a `listed_quantity`.
+MCP `import_parts` takes the list in `paths`, or its rows in `list_text`, with `list_sheet`,
+`material`, `sets`, `list_unit_mm` and `skip_rows`; each part in the reply then has a
+`listed_quantity`. The npm package has `decodeList` and `addList`.
 
 ## Duplicate and overlap cleanup
 

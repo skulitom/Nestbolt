@@ -54,6 +54,10 @@ pub struct ImportArgs {
     /// to a left one, with its engraving, pockets and holes.
     #[arg(long, value_delimiter = ',')]
     mirrored_copies: Option<Vec<String>>,
+    /// The sheet of a workbook that holds the parts list [default: the one that looks most
+    /// like it].
+    #[arg(long, value_name = "NAME")]
+    list_sheet: Option<String>,
     /// Millimetres per unit of the sizes in a parts list that name none, such as 25.4 for
     /// inches [default: 1].
     #[arg(long)]
@@ -82,13 +86,20 @@ impl ImportArgs {
             && self.engrave_layers.is_none()
             && !self.live_text
             && self.mirrored_copies.is_none()
-            && self.list_unit_mm.is_none()
-            && self.material.is_none()
-            && self.sets.is_none()
-            && !self.skip_rows
+            && !self.reads_list()
+    }
+
+    /// Whether any option for a parts list was given.
+    fn reads_list(&self) -> bool {
+        self.list_sheet.is_some()
+            || self.list_unit_mm.is_some()
+            || self.material.is_some()
+            || self.sets.is_some()
+            || self.skip_rows
     }
 
     pub fn import(self, inputs: &[PathBuf]) -> Result<Library> {
+        let reads_list = self.reads_list();
         let mut options = nestbolt_core::import::Options {
             close_gaps_mm: self.close_gaps_mm,
             layers: self.layers,
@@ -118,12 +129,8 @@ impl ImportArgs {
         );
         let list = lists.first();
         ensure!(
-            list.is_some()
-                || self.list_unit_mm.is_none()
-                    && self.material.is_none()
-                    && self.sets.is_none()
-                    && !self.skip_rows,
-            "--list-unit-mm, --material, --sets and --skip-rows are for a parts list: add its .csv file"
+            list.is_some() || !reads_list,
+            "--list-sheet, --list-unit-mm, --material, --sets and --skip-rows are for a parts list: add its .csv or .xlsx file"
         );
         let files = drawings
             .iter()
@@ -163,7 +170,8 @@ impl ImportArgs {
                 material: self.material,
                 sets: self.sets.unwrap_or(1),
             };
-            let text = decode_list(&bytes).with_context(|| format!("cannot read {name}"))?;
+            let text = decode_list(&bytes, self.list_sheet.as_deref())
+                .with_context(|| format!("cannot read {name}"))?;
             library
                 .set_list(name, &text, &options, self.skip_rows)
                 .map_err(|error| match error.downcast_ref() {
@@ -183,9 +191,9 @@ impl ImportArgs {
 /// What to nest: drawings or a library, with flags or a request.
 #[derive(Args)]
 pub struct Source {
-    /// SVG, DXF or LightBurn drawings to nest, and a parts list if there is one: a CSV file
-    /// with a row for each part's name and quantity, or for a rectangle's name, length, width
-    /// and quantity.
+    /// SVG, DXF or LightBurn drawings to nest, and a parts list if there is one: a CSV file or
+    /// an Excel workbook with a row for each part's name and quantity, or for a rectangle's
+    /// name, length, width and quantity.
     #[arg(required_unless_present = "library", conflicts_with = "library")]
     drawings: Vec<PathBuf>,
     /// A library from `import`, or a LightBurn project, in place of drawings.

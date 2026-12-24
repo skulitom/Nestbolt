@@ -1,5 +1,5 @@
 //! Parts lists on the command line: quantities for drawn parts, and rectangles
-//! and discs without a drawing, from the CSV a spreadsheet saves.
+//! and discs without a drawing, from the files that a spreadsheet saves.
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -123,6 +123,82 @@ fn a_cut_list_nests_one_material_without_a_drawing() {
         .sum();
     assert_eq!(cuts, 12);
     done(&nestbolt(&dir, "quote run --sheet-cost 40"));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// LibreOffice wrote both files, from one that a program made: the list is on the
+/// second sheet, below a merged title, with a formula and a hidden row.
+#[test]
+fn a_workbook_is_read_as_it_is() {
+    let dir = folder();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    for name in ["kitchen.xlsx", "kitchen.ods"] {
+        fs::copy(fixtures.join(name), dir.join(name)).unwrap();
+        let both = refused(&dir, &format!("nest {name} --sheet 1220x2440 --seconds 1"));
+        assert!(
+            both.contains("Birke 18 (6 parts), HDF 3 (2 parts)"),
+            "{both}"
+        );
+        let out = nestbolt(
+            &dir,
+            &format!(
+                "nest {name} parts.svg --material birke --quantity parts-1=1 --sheet 1220x2440 --seconds 1 --out-dir {name}-run"
+            ),
+        );
+        done(&out);
+        assert_eq!(
+            nested(&dir.join(format!("{name}-run"))),
+            owned(&[("Seite", 4), ("Boden, unten", 2), ("parts-1", 1)])
+        );
+        let words = String::from_utf8_lossy(&out.stderr);
+        for expected in [
+            r#"read from the sheet \"Zuschnitt\"; not read: \"Preise\""#,
+            "1 hidden row was left out",
+            r#"only the parts of \"Birke 18\"; the list also has \"HDF 3\""#,
+            r#"not on the list, so not nested: \"parts-1\""#,
+        ] {
+            assert!(words.contains(expected), "{expected}: {words}");
+        }
+        let prices = refused(
+            &dir,
+            &format!("nest {name} --list-sheet preise --sheet 1220x2440 --seconds 1"),
+        );
+        assert!(
+            prices.contains("so their parts would be missing"),
+            "{prices}"
+        );
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn drawings_beside_a_list_of_sizes_are_cut_too() {
+    let dir = folder();
+    fs::write(
+        dir.join("shelves.csv"),
+        "name,length,width,qty\nShelf,60,30,2\n",
+    )
+    .unwrap();
+    let out = nestbolt(
+        &dir,
+        "nest shelves.csv parts.svg --sheet 600x400 --seconds 1 --out-dir run",
+    );
+    done(&out);
+    assert_eq!(
+        nested(&dir.join("run")),
+        owned(&[
+            ("Shelf", 2),
+            ("parts-1", 1),
+            ("parts-2", 1),
+            ("parts-3", 1),
+            ("parts-4", 1)
+        ])
+    );
+    let words = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        words.contains("shelves.csv: names no drawing, so these are nested too"),
+        "{words}"
+    );
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -256,11 +332,11 @@ fn a_list_that_cannot_be_meant_is_refused() {
         ),
         (
             "parts.svg book.xlsx --sheet 600x400",
-            "save the sheet with the parts as CSV",
+            "this file is damaged: it cannot be unpacked",
         ),
         (
             "parts.svg --sets 2 --sheet 600x400",
-            "are for a parts list: add its .csv file",
+            "are for a parts list: add its .csv or .xlsx file",
         ),
         (
             "parts.svg two.csv --request request.json",

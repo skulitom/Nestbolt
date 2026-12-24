@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { access, constants, stat, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import {
-  init, importFiles, inspectFiles, importSheet, decodeDrawing, inspectJob, estimateSheets,
+  init, importFiles, inspectFiles, importSheet, decodeDrawing, decodeList, addList, inspectJob, estimateSheets,
   nest, nestJob, validate, exportSheet, extractOffcuts, exportOffcut, quoteLayout, memoryBytes,
 } from 'nestbolt-wasm';
 import { example, files, root, search, smallJob, svg, tempDirectory } from './fixtures.mjs';
@@ -46,6 +46,22 @@ test('sheet import preserves the six-vertex L-shaped outline', () => {
   assert.equal(outline.tolerance_mm, 0);
   const curved = importSheet('round.svg', svg('<circle cx="50" cy="50" r="25"/>'), '{"tolerance":0.01}');
   assert.equal(curved.outlines[0].tolerance_mm, 0.01);
+});
+
+test('a parts list sets quantities and adds rectangles, and a request without parts nests them', () => {
+  const bytes = new TextEncoder().encode('Part;Länge;Breite;Anzahl\ntwo-parts-1;;;3\nLeiste;120,5;20;2\n');
+  const list = decodeList('order.csv', bytes.buffer);
+  assert.deepEqual([list.sheet, list.sheets, list.notes], [null, [], []]);
+  const { library: listed, report } = addList(library, 'order.csv', list.text, { sets: 2 });
+  assert.deepEqual(report.parts, [{ id: 'two-parts-1', quantity: 6 }, { id: 'Leiste', quantity: 4 }]);
+  assert.deepEqual([report.added, report.beside, report.unlisted], [['Leiste'], [], ['two-parts-2']]);
+  assert.deepEqual([report.boards, report.problems], [[], []]);
+  assert.deepEqual(listed.listed, report.parts);
+  const nested = nest(listed, { sheets: request.sheets }, search);
+  assert.equal(nested.validation.metrics.placed_parts, 10);
+  const { report: unknown } = addList(listed, 'order.csv', 'Name,Qty\nlid,2\n');
+  assert.match(unknown.problems[0].reason, /no part is called "lid"/);
+  assert.throws(() => decodeList('order.xlsx', new TextEncoder().encode('PK\x03\x04')), /order\.xlsx: .*damaged/);
 });
 
 test('inspection accepts the upstream job, estimate uses the imported part areas', async () => {

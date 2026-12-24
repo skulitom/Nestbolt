@@ -1048,6 +1048,14 @@ async fn a_parts_list_sets_quantities_and_adds_rectangles_over_stdio() {
         "Part,Length,Width,Qty\nframe,,,1\nSpacer,30,20,2\ngusset,,,4\n",
     )
     .unwrap();
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../cli/tests/fixtures/kitchen.xlsx"
+        ),
+        workspace.join("kitchen.xlsx"),
+    )
+    .unwrap();
     timeout(Duration::from_secs(90), async {
         let mut command = Command::new(env!("CARGO_BIN_EXE_nestbolt-mcp"));
         command.env("NESTBOLT_WORKSPACE", &workspace);
@@ -1081,6 +1089,11 @@ async fn a_parts_list_sets_quantities_and_adds_rectangles_over_stdio() {
         let typed = call("import_parts", typed).await.unwrap().structured_content.unwrap();
         assert_eq!((&typed["parts"][0]["width_mm"], &typed["parts"][0]["listed_quantity"]), (&json!(508.0), &json!(6)));
         assert_eq!(typed["library_path"], "nestbolt/list-library-1.json");
+        let prices = refusal(call("import_parts", json!({"paths": ["kitchen.xlsx"], "list_sheet": "Preise"})).await);
+        assert!(prices.contains(r#"no part is called "Birke 18""#), "{prices}");
+        let kitchen = call("import_parts", json!({"paths": ["kitchen.xlsx"], "material": "hdf"})).await.unwrap();
+        let kitchen = kitchen.structured_content.unwrap();
+        assert_eq!((&kitchen["parts"][0]["id"], &kitchen["parts"][0]["listed_quantity"]), (&json!("Rückwand"), &json!(2)));
         let nothing = refusal(call("import_parts", json!({})).await);
         assert!(nothing.contains("or list_text"), "{nothing}");
         let no_list = refusal(call("import_parts", json!({"paths": ["parts.svg"], "sets": 2})).await);

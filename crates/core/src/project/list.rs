@@ -10,7 +10,7 @@ use nestbolt_validator::job::{MAX_COPIES, Rotations};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{Library, LibraryPart, RequestPart, default_rotations};
+use super::{Library, LibraryPart, RequestPart, default_rotations, workbook};
 use crate::export::num;
 use crate::import::{Options as ImportOptions, import_svg};
 
@@ -113,45 +113,154 @@ pub struct ListReport {
     pub columns: String,
     /// The parts to nest and how many of each.
     pub parts: Vec<ListedPart>,
-    /// The materials, when the list has more than one. Each needs sheets of its own.
+    /// The materials, when there are parts of more than one. Each needs sheets of its
+    /// own.
     pub boards: Vec<ListBoard>,
     /// Ids of the rectangles and discs added to the library.
     pub added: Vec<String>,
     /// Rows that could not be used: their parts would be missing.
     pub problems: Vec<ListProblem>,
-    /// Imported parts that no row names.
+    /// Imported parts among `parts` that no row names: a list of sizes alone does not
+    /// speak of the drawings beside it.
+    pub beside: Vec<String>,
+    /// Imported parts that no row names, and that are not nested.
     pub unlisted: Vec<String>,
     /// What else to know, such as columns that were not used.
     pub notes: Vec<String>,
 }
 
-/// Whether a file is a parts list, by its ending. A workbook is one that cannot be
-/// read, which [`decode_list`] says.
+/// Whether a file is a parts list, by its ending. Some of these cannot be read, which
+/// [`decode_list`] says.
 pub fn is_list(file: &str) -> bool {
-    const ENDINGS: [&str; 7] = ["csv", "tsv", "txt", "xlsx", "xls", "xlsm", "ods"];
+    const ENDINGS: [&str; 9] = [
+        "csv", "tsv", "txt", "xlsx", "xlsm", "xlsb", "xls", "ods", "numbers",
+    ];
     let ending = file.rsplit_once('.').map_or("", |(_, ending)| ending);
     ENDINGS.iter().any(|e| ending.eq_ignore_ascii_case(e))
 }
 
-/// A list's text from a file: UTF-8, what Excel writes as Unicode text, or the
-/// code page of Western Europe.
-pub fn decode_list(bytes: &[u8]) -> Result<String> {
+/// The rows of a parts list's file as text.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct ListText {
+    pub text: String,
+    /// Of a workbook: the sheet that was read.
+    pub sheet: Option<String>,
+    /// Of a workbook: the names of all its sheets that hold something.
+    pub sheets: Vec<String>,
+    /// What to know about how the text was taken out of the file.
+    pub notes: Vec<String>,
+}
+
+impl From<String> for ListText {
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            ..Default::default()
+        }
+    }
+}
+
+/// A list's text from its file: a sheet of an Excel or LibreOffice workbook, or text
+/// in UTF-8, in what Excel writes as Unicode text, or in the code page of Western
+/// Europe. Without the name of a sheet it takes the one that looks most like a list.
+pub fn decode_list(bytes: &[u8], sheet: Option<&str>) -> Result<ListText> {
     ensure!(
-        !bytes.starts_with(b"PK\x03\x04") && !bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]),
-        "this is a workbook: save the sheet with the parts as CSV, or copy its cells and paste them"
+        !bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]),
+        "this is an old Excel workbook or one with a password: save it as .xlsx without a password, or save the list as CSV"
     );
+    if bytes.starts_with(b"PK\x03\x04") {
+        return from_workbook(bytes, sheet);
+    }
     for (bom, encoding) in [(&[0xFF, 0xFE][..], UTF_16LE), (&[0xFE, 0xFF], UTF_16BE)] {
         if bytes.starts_with(bom) {
-            return Ok(encoding.decode(bytes).0.into_owned());
+            return Ok(encoding.decode(bytes).0.into_owned().into());
         }
     }
     let (text, _, bad) = UTF_8.decode(bytes);
-    Ok(if bad {
+    let text = if bad {
         WINDOWS_1252.decode(bytes).0
     } else {
         text
+    };
+    Ok(text.into_owned().into())
+}
+
+fn from_workbook(bytes: &[u8], wanted: Option<&str>) -> Result<ListText> {
+    let mut sheets = workbook::sheets(bytes)?;
+    let names: Vec<_> = sheets.iter().map(|s| s.name.clone()).collect();
+    let titles = |text: &str| {
+        let known = |cells: &[String]| cells.iter().filter(|c| title(c).is_some()).count();
+        let rows = table(text).1;
+        rows.iter().take(20).map(|r| known(&r.1)).max().unwrap_or(0)
+    };
+    let known: Vec<_> = sheets.iter().map(|s| titles(&s.text)).collect();
+    let at = match wanted {
+        Some(name) => {
+            let same = |s: &workbook::Sheet| s.name.to_lowercase() == name.trim().to_lowercase();
+            (sheets.iter().position(same)).with_context(|| {
+                format!(
+                    "the workbook has no sheet {name:?}; it has {}",
+                    some(&names)
+                )
+            })?
+        }
+        // The most titles, then the sheet on screen, then the first.
+        None => (0..sheets.len())
+            .rev()
+            .max_by_key(|&i| (known[i], sheets[i].open))
+            .expect("a workbook has a sheet"),
+    };
+    let read = sheets.swap_remove(at);
+    let mut notes = vec![];
+    if names.len() > 1 {
+        let alike: Vec<_> = (names.iter().zip(&known).enumerate())
+            .filter(|&(i, (_, &k))| i != at && k > 1 && k == known[at])
+            .map(|(_, (name, _))| name.clone())
+            .collect();
+        notes.push(format!(
+            "read from the sheet {:?}; not read: {}",
+            read.name,
+            some(
+                &names
+                    .iter()
+                    .filter(|n| **n != read.name)
+                    .cloned()
+                    .collect::<Vec<_>>()
+            )
+        ));
+        if !alike.is_empty() {
+            let (look, each) = if alike.len() == 1 {
+                ("looks like a parts list too", "nest it")
+            } else {
+                ("look like parts lists too", "nest each")
+            };
+            notes.push(format!(
+                "{} {look}: {each} as a job of its own",
+                some(&alike)
+            ));
+        }
     }
-    .into_owned())
+    for (many, one, several) in [
+        (read.hidden[0], "row", "rows"),
+        (read.hidden[1], "column", "columns"),
+    ] {
+        if many > 0 {
+            notes.push(format!(
+                "{many} hidden {} left out",
+                if many == 1 {
+                    format!("{one} was")
+                } else {
+                    format!("{several} were")
+                }
+            ));
+        }
+    }
+    Ok(ListText {
+        text: read.text,
+        sheet: Some(read.name),
+        sheets: names,
+        notes,
+    })
 }
 
 /// The quantity in a file's name, such as `bracket_x4.dxf`, `4x bracket.svg` or
@@ -218,9 +327,15 @@ fn table(text: &str) -> (Option<char>, Vec<(usize, Vec<String>)>) {
     let lines: Vec<_> = text.lines().filter(|l| !l.trim().is_empty()).collect();
     let separator = separator.or_else(|| {
         // Names may hold a comma, so it comes last.
-        ['\t', ';', '|', ','].into_iter().find(|&c| {
-            2 * lines.iter().filter(|l| outside_quotes(l, c)).count() >= lines.len().max(1)
-        })
+        const SIGNS: [char; 4] = ['\t', ';', '|', ','];
+        let with = SIGNS.map(|c| lines.iter().filter(|l| outside_quotes(l, c)).count());
+        // Nobody types a tab: a few mark a sheet's cells, below any number of headings.
+        if with[0] > 0 && with[0] == with.into_iter().max().unwrap_or(0) {
+            return Some('\t');
+        }
+        (SIGNS.into_iter().zip(with))
+            .find(|&(_, n)| 2 * n >= lines.len().max(1))
+            .map(|(c, _)| c)
     });
     let mut rows = vec![];
     let (mut row, mut cell, mut quoted, mut line, mut start) =
@@ -708,6 +823,8 @@ struct Row {
     text: String,
     names: Vec<String>,
     quantity: Result<u32, String>,
+    /// Whether the list has quantities, but none for this row.
+    uncounted: bool,
     /// The shape in mm, or why the size cannot be used; none without a size.
     shape: Option<Result<Shape, String>>,
     board: String,
@@ -721,6 +838,7 @@ fn typed(line: usize, text: &str, comma: bool, unit_mm: f64, drawn: &impl Fn(&st
         text: text.to_owned(),
         names,
         quantity,
+        uncounted: false,
         shape,
         board: String::new(),
         grain: None,
@@ -787,6 +905,22 @@ fn typed(line: usize, text: &str, comma: bool, unit_mm: f64, drawn: &impl Fn(&st
     )
 }
 
+/// Why a cell cannot be used.
+fn wrong(text: &str, what: &str) -> String {
+    let shape: String = (text.chars().take(10))
+        .map(|c| if c.is_ascii_digit() { '0' } else { c })
+        .collect();
+    if text.starts_with('=') {
+        format!(
+            "{text:?} is a formula without its result: open the workbook in a spreadsheet program and save it"
+        )
+    } else if shape == "0000-00-00" {
+        format!("{text:?} is a date, not {what}: a spreadsheet makes one of 1/2")
+    } else {
+        format!("{text:?} is not {what}")
+    }
+}
+
 fn row(line: usize, cells: &[String], columns: &Columns, comma: bool, unit_mm: f64) -> Option<Row> {
     let cell = |i: Option<usize>| i.and_then(|i| cells.get(i)).map_or("", String::as_str);
     let no = |text: &str| {
@@ -811,7 +945,7 @@ fn row(line: usize, cells: &[String], columns: &Columns, comma: bool, unit_mm: f
                 let lower = text.to_lowercase();
                 length(round(&lower).unwrap_or(text), comma)
                     .map(|(v, unit)| v * unit.or(title).unwrap_or(unit_mm))
-                    .ok_or_else(|| format!("{text:?} is not a length"))
+                    .ok_or_else(|| wrong(text, "a length"))
             })
     };
     let mut thick = mm(columns.thickness).and_then(Result::ok);
@@ -825,7 +959,7 @@ fn row(line: usize, cells: &[String], columns: &Columns, comma: bool, unit_mm: f
                 thick = thick.or(third);
                 Ok(shape)
             }
-            None => Err(format!("{text:?} is not a size such as 600x300")),
+            None => Err(wrong(text, "a size such as 600x300")),
         })
     } else if let Some(diameter) = mm(columns.diameter) {
         Some(diameter.map(Shape::Disc))
@@ -839,7 +973,7 @@ fn row(line: usize, cells: &[String], columns: &Columns, comma: bool, unit_mm: f
     let quantity = match cell(columns.quantity) {
         "" => Ok(1),
         text => count(text, comma)
-            .ok_or_else(|| format!("{text:?} is not a quantity from 0 to {MAX_COPIES}")),
+            .ok_or_else(|| wrong(text, &format!("a quantity from 0 to {MAX_COPIES}"))),
     };
     let thickness = thick.map_or_else(
         || cell(columns.thickness.map(|t| t.0)).to_owned(),
@@ -861,6 +995,7 @@ fn row(line: usize, cells: &[String], columns: &Columns, comma: bool, unit_mm: f
             .join(", "),
         names,
         quantity,
+        uncounted: columns.quantity.is_some() && cell(columns.quantity).is_empty(),
         shape,
         board,
         grain: (!no(grain)).then(|| match grain.to_lowercase().as_str() {
@@ -978,13 +1113,14 @@ impl Library {
     pub fn set_list(
         &mut self,
         file: &str,
-        text: &str,
+        list: &ListText,
         options: &ListOptions,
         skip_unusable: bool,
     ) -> Result<()> {
-        let report = self.add_list(file, text, options)?;
+        let report = self.add_list(file, &list.text, options)?;
         report.check(file, skip_unusable)?;
-        self.warnings.extend(report.messages(file));
+        let notes = list.notes.iter().map(|note| format!("{file}: {note}"));
+        self.warnings.extend(notes.chain(report.messages(file)));
         self.listed = report.parts;
         Ok(())
     }
@@ -994,6 +1130,9 @@ impl Library {
     /// parts of the file. Another row with a size becomes a rectangle or a disc of
     /// the library. The report has the parts and quantities for a request, and the
     /// rows that mean nothing here. A list of the same name replaces its shapes.
+    ///
+    /// Where every row has a size and none names a part, the drawings are parts of the
+    /// job too, one of each for every set, unless the list has several materials.
     pub fn add_list(
         &mut self,
         file: &str,
@@ -1078,6 +1217,14 @@ impl Library {
                 some(&headings)
             ));
         }
+        // Also those of other materials, whose drawings are not missing here.
+        let named: HashSet<usize> = rows
+            .iter()
+            .filter_map(|r| r.names.iter().find_map(|n| names.find(n)))
+            .flatten()
+            .copied()
+            .collect();
+        let names_drawings = !named.is_empty() || rows.iter().any(|r| r.shape.is_none());
         let mut boards: Vec<String> = vec![];
         for row in &mut rows {
             match boards
@@ -1088,9 +1235,22 @@ impl Library {
                 None => boards.push(row.board.clone()),
             }
         }
+        let one_material = boards.len() < 2;
         if let Some(wanted) = &options.material {
             let board = pick(&boards, wanted)?;
             rows.retain(|r| r.board == board);
+            if boards.len() > 1 {
+                notes.push(format!(
+                    "only the parts of {board:?}; the list also has {}",
+                    some(
+                        &boards
+                            .iter()
+                            .filter(|b| **b != board)
+                            .cloned()
+                            .collect::<Vec<_>>()
+                    )
+                ));
+            }
             boards = vec![board];
         }
         struct Wanted {
@@ -1101,9 +1261,9 @@ impl Library {
         }
         let mut wanted: Vec<Wanted> = vec![];
         let mut shapes: Vec<(String, String, Shape, String)> = vec![];
+        let imported = self.parts.len();
         let mut taken: HashSet<String> = self.parts.iter().map(|p| p.id.clone()).collect();
-        let (mut added, mut problems, mut none) = (vec![], vec![], 0);
-        let mut listed = HashSet::new();
+        let (mut added, mut problems, mut uncounted, mut none) = (vec![], vec![], vec![], 0);
         for row in rows {
             let mut refuse = |reason: String| {
                 problems.push(ListProblem {
@@ -1112,6 +1272,10 @@ impl Library {
                     reason,
                 });
             };
+            if let Some(formula) = row.names.iter().find(|n| n.starts_with('=')) {
+                refuse(wrong(formula, "a name"));
+                continue;
+            }
             let quantity = match &row.quantity {
                 Ok(quantity) => *quantity,
                 Err(reason) => {
@@ -1199,8 +1363,10 @@ impl Library {
                 }]
             };
             none += u32::from(quantity == 0);
+            if row.uncounted {
+                uncounted.push(row.names.first().unwrap_or(&ids[0]).clone());
+            }
             for id in ids {
-                listed.insert(id.clone());
                 match wanted
                     .iter_mut()
                     .find(|w| w.id == id && w.board == row.board)
@@ -1225,6 +1391,12 @@ impl Library {
                 if none == 1 { "is" } else { "are" }
             ));
         }
+        if !uncounted.is_empty() {
+            notes.push(format!(
+                "without a quantity, so taken as 1: {}",
+                some(&uncounted)
+            ));
+        }
         wanted.retain(|w| w.quantity > 0);
         let part = |w: &Wanted| ListedPart {
             id: w.id.clone(),
@@ -1238,6 +1410,19 @@ impl Library {
                 None => parts.push(part(w)),
             }
         }
+        let mut unlisted: Vec<String> = (self.parts[..imported].iter().enumerate())
+            .filter(|(i, p)| !named.contains(i) && self.same_as_sheet(p).is_none())
+            .map(|(_, p)| p.id.clone())
+            .collect();
+        let mut beside = vec![];
+        if !names_drawings && one_material {
+            std::mem::swap(&mut beside, &mut unlisted);
+        }
+        parts.extend(beside.iter().map(|id| ListedPart {
+            id: id.clone(),
+            quantity: options.sets,
+            grain: None,
+        }));
         let boards: Vec<_> = (boards.into_iter())
             .map(|label| ListBoard {
                 parts: wanted
@@ -1252,10 +1437,8 @@ impl Library {
         Ok(ListReport {
             columns,
             boards: if boards.len() > 1 { boards } else { vec![] },
-            unlisted: (self.parts.iter())
-                .filter(|p| !listed.contains(&p.id) && self.same_as_sheet(p).is_none())
-                .map(|p| p.id.clone())
-                .collect(),
+            beside,
+            unlisted,
             parts,
             added,
             problems,
@@ -1364,6 +1547,12 @@ impl ListReport {
             read += &format!("; {note}");
         }
         let mut out = vec![read];
+        if !self.beside.is_empty() {
+            out.push(format!(
+                "{file}: names no drawing, so these are nested too: {}",
+                some(&self.beside)
+            ));
+        }
         if !self.unlisted.is_empty() {
             out.push(format!(
                 "{file}: not on the list, so not nested: {}",
@@ -1626,8 +1815,13 @@ mod tests {
             sets: 2,
             ..Default::default()
         };
-        assert!(library.set_list("list.csv", list, &options, false).is_err());
-        library.set_list("list.csv", list, &options, true).unwrap();
+        let list = list.to_owned().into();
+        assert!(
+            library
+                .set_list("list.csv", &list, &options, false)
+                .is_err()
+        );
+        library.set_list("list.csv", &list, &options, true).unwrap();
         assert_eq!(
             asked(&library, &library.listed),
             ["kit-1 ×4", "Spacer 30x20 ×12"]
@@ -1690,9 +1884,10 @@ mod tests {
     #[test]
     fn rows_that_mean_nothing_are_named_not_dropped() {
         let mut library = drawings();
-        let text = "Part,Width,Height,Qty\nlid,,,2\nGusset,,,3\nSide,720,,1\nTop,wide,20,1\nFoot,20,20,2.5\nCap,20,20,0\n";
+        let text = "Part,Width,Height,Qty\nlid,,,2\nGusset,,,3\nSide,720,,1\nTop,wide,20,1\nFoot,20,20,2.5\nCap,20,20,0\n\
+            Rail,2026-01-02,20,1\nBar,20,20,=A1\n=A2,20,20,1\nPeg,20,20,\n";
         let report = read(&mut library, text);
-        assert_eq!(asked(&library, &report.parts), ["kit-1 ×2"]);
+        assert_eq!(asked(&library, &report.parts), ["kit-1 ×2", "Peg 20x20 ×1"]);
         let problems: Vec<_> = report
             .problems
             .iter()
@@ -1705,12 +1900,21 @@ mod tests {
                 "4: a size needs two sides",
                 r#"5: "wide" is not a length"#,
                 r#"6: "2.5" is not a quantity from 0 to 10000"#,
+                r#"8: "2026-01-02" is a date, not a length: a spreadsheet makes one of 1/2"#,
+                r#"9: "=A1" is a formula without its result: open the workbook in a spreadsheet program and save it"#,
+                r#"10: "=A2" is a formula without its result: open the workbook in a spreadsheet program and save it"#,
             ]
         );
-        assert_eq!(report.notes, ["1 row has quantity 0 and is left out"]);
+        assert_eq!(
+            report.notes,
+            [
+                "1 row has quantity 0 and is left out",
+                r#"without a quantity, so taken as 1: "Peg""#
+            ]
+        );
         let refusal = format!("{:#}", report.check("list.csv", false).unwrap_err());
         assert!(
-            refusal.contains("4 rows cannot be used") && refusal.contains("line 3 (Gusset, 3)"),
+            refusal.contains("7 rows cannot be used") && refusal.contains("line 3 (Gusset, 3)"),
             "{refusal}"
         );
         report.check("list.csv", true).unwrap();
@@ -1819,13 +2023,119 @@ mod tests {
             wide(u16::to_be_bytes, [0xFE, 0xFF]),
             western,
         ] {
-            assert_eq!(decode_list(&bytes).unwrap(), text);
+            assert_eq!(decode_list(&bytes, None).unwrap().text, text);
         }
+        let old = decode_list(&[0xD0, 0xCF, 0x11, 0xE0, 0], None).unwrap_err();
         assert!(
-            decode_list(b"PK\x03\x04...")
-                .unwrap_err()
-                .to_string()
-                .contains("save the sheet with the parts as CSV")
+            old.to_string()
+                .contains("save it as .xlsx without a password")
+        );
+    }
+
+    #[test]
+    fn a_workbook_gives_the_sheet_that_looks_like_a_parts_list() {
+        let row = |cells: &str| {
+            let cell = |c| format!(r#"<c t="inlineStr"><is><t>{c}</t></is></c>"#);
+            format!(
+                "<row>{}</row>",
+                cells.split(',').map(cell).collect::<String>()
+            )
+        };
+        let sheet = |rows: &[&str]| rows.iter().map(|r| row(r)).collect::<String>();
+        let prices = sheet(&["Material,Price", "Birch,40"]);
+        // More headings than rows, and commas in them: the cells still count.
+        let birch = sheet(&[
+            "Kitchen, left",
+            "Meyer, 2nd floor",
+            "Please cut, sand",
+            "Part,Length,Width,Qty",
+            "Side,720,560,2",
+        ]);
+        let back = sheet(&["Part,Length,Width,Qty", "Back,700,540,1"]);
+        let bytes = workbook::tests::excel(&[
+            ("Prices", "", &prices),
+            ("Notes", "", &row("Call the customer")),
+            (
+                "18 mm",
+                "",
+                &birch.replace("</t></is></c><c t=\"inlineStr\"><is><t> ", ", "),
+            ),
+            ("6 mm", "", &back),
+        ]);
+        let read = |sheet| {
+            let list = decode_list(&bytes, sheet)?;
+            let mut library = Library::import(&[], &ImportOptions::default())?;
+            library.set_list("order.xlsx", &list, &ListOptions::default(), false)?;
+            Ok::<_, anyhow::Error>((asked_all(&library), list))
+        };
+        let (parts, list) = read(None).unwrap();
+        assert_eq!(parts, ["Side ×2"]);
+        assert_eq!(list.sheet.as_deref(), Some("18 mm"));
+        assert_eq!(list.sheets, ["Prices", "Notes", "18 mm", "6 mm"]);
+        assert_eq!(
+            list.notes,
+            [
+                r#"read from the sheet "18 mm"; not read: "Prices", "Notes", "6 mm""#,
+                r#""6 mm" looks like a parts list too: nest it as a job of its own"#,
+            ]
+        );
+        assert_eq!(read(Some("6 MM")).unwrap().0, ["Back ×1"]);
+        let refused = format!("{:#}", read(Some("9 mm")).unwrap_err());
+        assert!(
+            refused.contains(r#"no sheet "9 mm"; it has "Prices", "Notes", "18 mm", "6 mm""#),
+            "{refused}"
+        );
+    }
+
+    fn asked_all(library: &Library) -> Vec<String> {
+        let one = |p: &ListedPart| format!("{} ×{}", p.id, p.quantity);
+        library.listed.iter().map(one).collect()
+    }
+
+    #[test]
+    fn drawings_beside_a_list_of_sizes_are_nested_too() {
+        let nested = |text: &str, options: ListOptions| {
+            let mut library = drawings();
+            let list = text.to_owned().into();
+            library.set_list("list.csv", &list, &options, true).unwrap();
+            let messages = library.warnings.join("\n");
+            (asked_all(&library), messages)
+        };
+        let sets = ListOptions {
+            sets: 3,
+            ..Default::default()
+        };
+        // The list says nothing about the drawings.
+        let (parts, messages) = nested("Part,L,W,Qty\nSide,720,560,2\n", sets.clone());
+        assert_eq!(parts, ["Side ×6", "Bracket A-1 ×3", "kit-1 ×3", "kit-2 ×3"]);
+        assert!(
+            messages.contains(
+                r#"list.csv: names no drawing, so these are nested too: "Bracket A-1", "kit-1", "kit-2""#
+            ),
+            "{messages}"
+        );
+        // It names one of them, or means one that is not there.
+        for (row, parts) in [
+            ("lid,,,1", vec!["Side ×6", "kit-1 ×3"]),
+            ("lid,,,0", vec!["Side ×6"]),
+            ("hinge,,,1", vec!["Side ×6"]),
+        ] {
+            let text = format!("Part,L,W,Qty\nSide,720,560,2\n{row}\n");
+            let (nested, messages) = nested(&text, sets.clone());
+            assert_eq!(nested, parts, "{row}");
+            assert!(messages.contains("not on the list, so not nested"), "{row}");
+        }
+        // Nobody knows which of two materials a drawing is of.
+        let birch = ListOptions {
+            material: Some("birch".into()),
+            ..Default::default()
+        };
+        let text = "Part,L,W,Qty,Material\nSide,720,560,2,birch\nTop,720,560,1,oak\n";
+        let (parts, messages) = nested(text, birch);
+        assert_eq!(parts, ["Side ×2"]);
+        assert!(
+            messages.contains(r#"only the parts of "birch"; the list also has "oak""#),
+            "{messages}"
         );
     }
 
