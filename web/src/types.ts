@@ -114,7 +114,9 @@ export interface Metrics {
   placed_area: number;
   placed_priority: number;
 }
-export interface Report { valid: boolean; violation_count: number; violations: { code: string; message: string; placements?: number[] }[]; metrics: Metrics | null }
+export interface Report { valid: boolean; violation_count: number; violations: { code: string; message: string; placements?: number[] }[]; metrics: Metrics | null;
+  /** The layout was changed by hand and the validator has not answered yet. Only the app sets it, with `valid` false and the metrics of before. */
+  pending?: boolean }
 /** What `validate` returns: the check, with the cutting reports of a valid layout. */
 export type CheckReport = Report & { common_line?: CommonLineReport[] | null; lead_in?: LeadReport | null };
 export interface CommonLineReport { sheet_id: string; kerf_mm: number; shared_length_mm: number; saved_length_mm: number; saved_fraction: number; cut_length_without_common_mm: number; cut_length_with_common_mm: number; contours_without_common: number; paths_with_common: number }
@@ -145,16 +147,22 @@ export interface NestResult { layout: Layout; validation: Report; seed: number; 
 /** The count search for "as many as fit": one design, fill_area, one rectangular sheet with Count 1. */
 export const FILL_COUNT = 'nestbolt-fill-count-v1';
 
-export interface Project { lightburnOutline?: boolean;
-  version: 1;
-  name: string;
+/** What a saved project keeps of a board, or of a job without boards. */
+export interface SavedBoard {
   library: Library | null;
   request: NestRequest;
   result: NestResult | null;
-  /** Locked placements of the result, as `part_id#copy_index`. */
+  /** Locked placements of the result, or of `kept`, as `part_id#copy_index`. */
   locked?: string[];
-  /** Sheets of the result that are already cut: their parts are locked, nothing is added, and the ZIP leaves them out. */
+  /** Sheets that are already cut: their parts are locked, nothing is added, and the ZIP leaves them out. */
   cutSheets?: string[];
+  /** Without a result: the locked parts of the layout before the last change, for the next nest to build on. */
+  kept?: Layout;
+}
+
+export interface Project extends SavedBoard { lightburnOutline?: boolean;
+  version: 1;
+  name: string;
   savedAt: string;
   /** With parts for several boards: the label of the one above, and the others. */
   board?: string;
@@ -162,15 +170,10 @@ export interface Project { lightburnOutline?: boolean;
 }
 
 /** The parts of a job that come from one board, with their own sheets, settings and result. */
-export interface Board {
+export interface Board extends SavedBoard {
   label: string;
   /** Its place among the boards. */
   at: number;
-  library: Library | null;
-  request: NestRequest;
-  result: NestResult | null;
-  locked?: string[];
-  cutSheets?: string[];
   /** Not opened since the split: it takes over the sheet size and settings of the board before it. */
   fresh?: boolean;
 }

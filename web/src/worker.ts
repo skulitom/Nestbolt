@@ -7,6 +7,11 @@ self.onmessage = async (event: MessageEvent) => {
   const { id, type, args } = event.data;
   try {
     await ready;
+  } catch (error) {
+    self.postMessage({ id, type: 'error', broken: 'did not load', message: error instanceof Error ? error.message : String(error) });
+    return;
+  }
+  try {
     let value: string;
     switch (type) {
       case 'decode':
@@ -62,6 +67,8 @@ self.onmessage = async (event: MessageEvent) => {
     }
     self.postMessage({ id, type: 'done', value, memory: memory_bytes() });
   } catch (error) {
-    self.postMessage({ id, type: 'error', message: String(error) });
+    // The engine reports what is wrong with a job as text. A trap is a fault of its own, and its memory cannot be trusted after one.
+    self.postMessage(error instanceof WebAssembly.RuntimeError ? { id, type: 'error', broken: 'stopped', message: error.message }
+      : { id, type: 'error', message: String(error) });
   }
 };

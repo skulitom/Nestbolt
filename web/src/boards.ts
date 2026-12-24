@@ -1,4 +1,4 @@
-import type { Board, Library, LibraryPart, NestRequest } from './types';
+import type { Board, Library, LibraryPart, NestRequest } from './types.js';
 
 /** The layer that a part's outline is drawn on, from its source: `<file>#<layer>:<entity>`. */
 export const layerOf = (part: LibraryPart): string => part.source.split('#')[1]?.split(':')[0] ?? '';
@@ -27,8 +27,10 @@ export function splitBoards(library: Library, request: NestRequest): Board[] {
   });
 }
 
+type Part = Pick<Board, 'at' | 'library' | 'request'>;
+
 /** All parts of all boards together again, with the sheets and settings of `first`. */
-export function joinBoards(first: Board, others: Board[]): { library: Library; request: NestRequest } {
+export function joinBoards(first: Part, others: Part[]): { library: Library; request: NestRequest } {
   const all = [first, ...others].sort((a, b) => a.at - b.at);
   const parts = new Map(all.flatMap((b) => (b.library?.parts ?? []).map((p) => [p.id, p] as const)));
   const wanted = new Map(all.flatMap((b) => b.request.parts.map((p) => [p.id, p] as const)));

@@ -144,7 +144,8 @@ test('locked parts stay where they are when the others are nested again', async 
   await expect(page.locator('.sheet .mark.locked')).toHaveCount(2);
   // A locked part does not move.
   await page.keyboard.press('ArrowUp');
-  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+  await expect(status(page)).toHaveText('2 of 7 parts locked.');
+  expect((await project(page)).result).toEqual(before.result);
   await expect(page.locator('.keep-note')).toHaveText('2 locked parts stay in place.');
 
   await nest(page);

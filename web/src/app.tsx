@@ -1,40 +1,35 @@
 import { partGeometry } from './types';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fitting, keptLayout, keysOn, nextRotation, placementKey, problems, reoriented, usedSheets, violating, withTransform } from './edit';
-import { exportArchive, exportFilename, exportOffcut, exportSheet, extractOffcuts, importFiles, importSheet, inspectFiles, mirroredId, mirrorPart, quoteLayout, readDrawingFile, validate, Portfolio } from './engine';
+import { exportArchive, exportFilename, exportOffcut, extractOffcuts, importFiles, importSheet, inspectFiles, mirroredId, mirrorPart, quoteLayout, readDrawingFile, validate, Portfolio } from './engine';
 import { SheetCanvas } from './canvas';
+import { download } from './download';
 import { ILLUSTRATOR_MM, PIXEL_MM, guessedSize, isUnitMessage, sizeQuestions, unitChosen, withSvgOrDxfUnit } from './drawing-size';
 import { describe, isCovered, unengraved, isLeftLayer, leftLayers } from './engraving';
-import { PALETTE, PartThumb, SheetPreview, sheetUsage } from './preview';
+import { PartsTable, ROTATIONS } from './parts-table';
+import { PALETTE, PartThumb, SheetPreview } from './preview';
 import type { SheetEdit } from './preview';
 import { betterResult, missingCopies, replacesShown } from './scoring';
-import { boardStem, fileStem, UNTITLED } from './export-names';
+import { boardStem, fileStem } from './export-names';
 import { fillCountBlocker, fillCountLine, fillQuantity, searchNote } from './fill-count';
 import { fitsNoSheet, turnedSheets, partSize } from './fit';
 import { gapForAll, plainReason } from './import-failures';
 import type { ImportFailure } from './import-failures';
-import { LengthInput } from './length-input';
+import { asksTheSame, blankSheet, emptyJob, emptyRequest, join, marksTakenBack, openJob, projectOf, same, split, switchBoard, withEdit } from './job';
+import type { Job, SheetMessage } from './job';
+import { LengthInput, LIMITS } from './length-input';
 import { NumberInput } from './number-input';
-import { cutLayers, joinBoards, layerOf, splitBoards } from './boards';
+import { ResultSheets } from './result-sheets';
+import { SheetSettings } from './sheet-settings';
+import { cutLayers, layerOf } from './boards';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
 import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
 import { workersFor } from './worker-policy';
-import type { Board, Example, ImportSelection, Layout, Library, LibraryPart, Mode, NestRequest, NestResult, OffcutMode, Placement, Pricing, Project, QuoteResult, RequestPart, RequestSheet, Rotations, SheetOutline, SheetPreset, Transform } from './types';
-import { areaText, cutLengthText, lengthText, nudgeStep, toMm, unitFromAddress, withUnit } from './units';
-import type { LengthLimits, Unit } from './units';
+import type { Example, Layout, Library, LibraryPart, Mode, NestRequest, NestResult, OffcutMode, Placement, Pricing, Project, QuoteResult, RequestPart, RequestSheet, SheetOutline, SheetPreset, Transform } from './types';
+import { cutLengthText, lengthText, nudgeStep, unitFromAddress, withUnit } from './units';
+import type { Unit } from './units';
+import { REDO_KEYS, UNDO_KEYS, useJob, useUndoKeys } from './use-job';
 import { unzip } from './zip';
-
-const ROTATIONS: { label: string; value: Rotations }[] = [
-  { label: '0/90/180/270°', value: { kind: 'list', degrees: [0, 90, 180, 270] } },
-  { label: '0/180° (grain)', value: { kind: 'list', degrees: [0, 180] } },
-  { label: '90/270° (grain)', value: { kind: 'list', degrees: [90, 270] } },
-  { label: 'Fixed 0°', value: { kind: 'list', degrees: [0] } },
-  { label: 'Every 15°', value: { kind: 'step', degrees: 15 } },
-  { label: 'Free', value: { kind: 'free' } },
-];
-const isGrain = (r: Rotations) => /grain/.test(rotationLabel(r));
-const rotationLabel = (r: Rotations) =>
-  ROTATIONS.find((o) => JSON.stringify(o.value) === JSON.stringify(r))?.label ?? 'Custom';
 
 /** `name` starts the label in inches; presets saved in the browser have none. */
 const SAME_SIZE = 'same';
@@ -53,37 +48,6 @@ function presetText(preset: SheetPreset & { name?: string }, unit: Unit) {
   if (unit === 'mm') return preset.label;
   const size = `${lengthText(preset.w, unit)}×${lengthText(preset.h, unit)} in`;
   return preset.name ? `${preset.name} ${size}` : `Saved ${size} (m${lengthText(preset.margin, unit)})`;
-}
-
-/** Each length box's limits. The inch steps are round numbers near the millimetre ones. */
-const LIMITS = {
-  sheet: { mm: { min: 1 }, in: { min: 0.04, step: 0.01 } },
-  margin: { mm: { min: 0 }, in: { min: 0, step: 0.01 } },
-  spacing: { mm: { min: 0, step: 0.1 }, in: { min: 0, step: 0.005 } },
-  kerf: { mm: { min: 0.05, step: 0.05 }, in: { min: 0.002, step: 0.001 } },
-  leadKerf: { mm: { min: 0.001, max: 1000, step: 0.05 }, in: { min: 0.0001, max: 39.37, step: 0.001 } },
-  leadLength: { mm: { min: 0.5, max: 50, step: 0.1 }, in: { min: 0.02, max: 1.968, step: 0.005 } },
-  gap: { mm: { min: 0, max: 1, step: 0.005 }, in: { min: 0, max: 0.0393, step: 0.0002 } },
-  speed: { mm: { min: 1, step: 100 }, in: { min: 0.04, step: 5 } },
-} satisfies Record<string, LengthLimits>;
-
-const blankSheet = (w = 600, h = 400, m = 5): RequestSheet => ({
-  width_mm: w, height_mm: h, count: null, margins_mm: { left: m, right: m, bottom: m, top: m }, defects_mm: [] });
-
-const emptyRequest = (sheet = blankSheet()): NestRequest => ({ parts: [], sheets: [sheet], spacing_mm: 1, edge_spacing_mm: 1, mode: 'all' });
-
-/** A board that is not on screen, with what a saved project does not keep. */
-type OtherBoard = Board & { choices?: Record<string, ImportSelection>; inventory?: NonNullable<Library['imports']>; kept?: Layout | null };
-
-function download(name: string, data: string | Uint8Array | Blob, type: string) {
-  const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data as BlobPart], { type }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /**
@@ -105,7 +69,11 @@ const engravable = (report: NonNullable<Library['imports']>[number]['report'], c
   ];
 };
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** A message that another sentence can follow. */
+const sentence = (e: unknown) => messageOf(e).replace(/([^.!?])$/, '$1.');
 const num = (e: Event) => Number((e.target as HTMLInputElement).value);
+/** A browser says nothing when the file picked is the one that a box already names. */
+const emptyBox = (e: Event) => { (e.target as HTMLInputElement).value = ''; };
 const cores = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2) - 1));
 const host = webToolHost(navigator.userAgent);
 
@@ -123,48 +91,49 @@ function Pending(props: { sheet: RequestSheet; label: string }) {
   );
 }
 
+/** The job without what these files gave it: parts of a drawing that no longer opens must not be nested. */
+function withoutFiles(job: Job, names: string[]): Job {
+  const { library, request } = job;
+  if (!library) return job;
+  if (library.lightburn) return names.includes(library.lightburn.file) ? { ...job, library: null, request: { ...request, parts: [] } } : job;
+  const theirs = (source: string) => names.some((name) => source.startsWith(`${name}#`));
+  const parts = library.parts.filter((p) => !theirs(p.source));
+  const ids = new Set(parts.map((p) => p.id));
+  return { ...job, request: { ...request, parts: request.parts.filter((p) => ids.has(p.id)) },
+    library: { ...library, parts, sheet_outlines: (library.sheet_outlines ?? []).filter((s) => !theirs(s.source)),
+      warnings: library.warnings.filter((w) => !names.some((name) => w.startsWith(`${name}:`))),
+      imports: (library.imports ?? []).filter((r) => !names.includes(r.file)) } };
+}
+
 export function App() {
-  const [name, setName] = useState(UNTITLED);
-  const [library, setLibrary] = useState<Library | null>(null);
-  const [request, setRequest] = useState<NestRequest>(() => {
+  const { job, now, change: record, close, settle, file, canUndo, canRedo, go } = useJob(() => {
     const bed = parseBedSize(location.search);
-    return emptyRequest(blankSheet(bed?.width_mm, bed?.height_mm));
+    return { ...emptyJob(), request: emptyRequest(blankSheet(bed?.width_mm, bed?.height_mm)), workers: Math.min(4, cores) };
   });
-  const [result, setResult] = useState<NestResult | null>(null);
+  const { name, library, request, locked, cut, choices: importChoices, inventory: importInventory, sheetMessages, board, boards,
+    files: lastFiles, closeGaps, gapLimit, failures, lightburnOutline, seconds, workers, seed, repeatable } = job;
+
+  // From here to the job's changes: what is only on screen, and no part of the job.
   // The address's units (LightBurn's {units}) win at load; otherwise the switch's last choice, then millimetres.
   const [unit, setUnit] = useState<Unit>(() => unitFromAddress(location.search) ?? loadUnit() ?? 'mm');
   const chooseUnit = (next: Unit) => { setUnit(next); saveUnit(next); };
-  const [seconds, setSeconds] = useState(30);
   const [runSeconds, setRunSeconds] = useState(30);
-  const [workers, setWorkers] = useState(Math.min(4, cores));
-  const [seed, setSeed] = useState(0);
-  const [repeatable, setRepeatable] = useState(false);
   const [busy, showBusy] = useState<string | null>(null);
   // A paste can arrive in the same event turn as a file hand-over, before the busy UI renders.
   const busyNow = useRef(false);
-  // Nests still running: an import dropped in during a nest clears busyNow when it ends, and can let a second
-  // nest start before the first one's finally.
-  const nestingNow = useRef(0);
   function setBusy(activity: string | null) {
     busyNow.current = activity !== null;
     showBusy(activity);
   }
-  const [error, setError] = useState<string | null>(null);
+  /** What went wrong last. `left` is the layout that a search without a result left as it was. */
+  const [problem, setProblem] = useState<{ text: string; left?: NestResult | null } | null>(null);
+  const setError = (text: string | null) => setProblem(text ? { text } : null);
+  const error = problem && (problem.left && problem.left === job.result ? `${problem.text} Your layout is as it was before.` : problem.text);
   const [dropping, setDropping] = useState(false);
-  const [lightburnOutline, setLightburnOutline] = useState(true);
-  const [closeGaps, setCloseGaps] = useState(false);
-  const [gapLimit, setGapLimit] = useState(0.05);
-  /** Drawings of the last import that were left out; they stay in sight until repaired or dismissed. */
-  const [failures, setFailures] = useState<ImportFailure[]>([]);
-  const [lastFiles, setLastFiles] = useState<{ name: string; text: string }[]>([]);
-  const [importChoices, setImportChoices] = useState<Record<string, ImportSelection>>({});
-  const [opened, setOpened] = useState(0);
-  /** A job with parts for several boards shows one of them; the others wait here, with what is only in this tab. */
-  const [board, setBoard] = useState<{ label: string; at: number } | null>(null);
-  const [boards, setBoards] = useState<OtherBoard[]>([]);
-  const [importInventory, setImportInventory] = useState<NonNullable<Library['imports']>>([]);
-  // A message with lengths is a function of the unit, so the switch changes it too.
-  const [sheetMessages, setSheetMessages] = useState<(string | ((unit: Unit) => string))[]>([]);
+  /** Goes up when Undo or Redo changes the drawings at hand: the file box would still name the others. */
+  const [emptied, setEmptied] = useState(0);
+  /** The sheet of an example that is still loading, so that the skeleton already has its shape. */
+  const [coming, setComing] = useState<RequestSheet | null>(null);
   const [progress, setProgress] = useState<{ elapsed: number; best: number | null }>({ elapsed: 0, best: null });
   const [projects, setProjects] = useState<{ name: string; savedAt: string }[]>([]);
   const [examples, setExamples] = useState<Example[]>([]);
@@ -176,39 +145,37 @@ export function App() {
   /** Stop was pressed with a usable layout on screen: keep that layout. */
   const keepShown = useRef(false);
   const errorBox = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (error) errorBox.current?.scrollIntoView({ block: 'nearest' }); }, [error]);
+  useEffect(() => { if (problem) errorBox.current?.scrollIntoView({ block: 'nearest' }); }, [problem]);
   const failureBox = useRef<HTMLDivElement>(null);
   useEffect(() => { if (failures.length) failureBox.current?.scrollIntoView({ block: 'nearest' }); }, [failures]);
   const zipInput = useRef<HTMLInputElement>(null);
-  // Editing a nested layout. Locked parts stay where they are through the next
-  // Nest; `kept` holds them while a changed request has no result yet.
-  const [locked, setLocked] = useState<ReadonlySet<string>>(new Set());
-  const [kept, setKept] = useState<Layout | null>(null);
-  /** Sheets marked as already cut. Their parts are always locked, and Nest adds nothing to them. */
-  const [cut, setCut] = useState<ReadonlySet<string>>(new Set());
   const [selected, setSelected] = useState<string | null>(null);
-  const [undo, setUndo] = useState<Layout[]>([]);
-  const [checking, setChecking] = useState(false);
   const [draft, setDraft] = useState<{ key: string; ok: boolean } | null>(null);
   const [editNote, setEditNote] = useState<string | null>(null);
   const [showHelp, setShowHelp] = useState(false);
-  /** The edited layout whose check is awaited; later edits supersede it. */
-  const awaited = useRef<Layout | null>(null);
   /** Live checks of a dragged part run one at a time, always on its latest position. */
   const drafting = useRef<{ busy: boolean; next: { key: string; transform: Transform } | null; round: number }>({ busy: false, next: null, round: 0 });
+
+  /** The layout on screen. A search or an import leaves the job alone until it has something, so its layout is only out of sight. */
+  const result = busy ? null : job.result;
+  /** Locked parts of a layout that was set aside, as far as the parts list still asks for them. */
+  const kept = useMemo(() => {
+    const fits = job.kept && fitting(job.kept, request);
+    return fits?.placements.length ? fits : null;
+  }, [job.kept, request]);
 
   useEffect(() => { listProjects().then(setProjects).catch(() => setProjects([])); }, []);
   useEffect(() => {
     fetch('./examples/examples.json').then((r) => r.json()).then(setExamples).catch(() => setExamples([]));
   }, []);
   useEffect(() => {
-    if (!result?.validation.valid || !library || checking) { setQuote(null); return; }
+    if (!result?.validation.valid || !library) { setQuote(null); return; }
     let cancelled = false;
     quoteLayout(library, request, result.layout, pricing)
       .then((q) => { if (!cancelled) setQuote(q); })
       .catch(() => { if (!cancelled) setQuote(null); });
     return () => { cancelled = true; };
-  }, [library, request, result, pricing, checking]);
+  }, [library, request, result, pricing]);
 
   const updatePricing = (patch: Partial<Pricing>) => {
     setPricing((current) => {
@@ -260,16 +227,53 @@ export function App() {
     const name = part(id)?.source.split('#')[1]?.split(':')[0];
     return name && !/^(path|rect|circle|ellipse|polygon|g|use)-?\d*$/.test(name) ? `${name} (${id})` : id;
   };
-  /** Drop the result of a request that changed. Locked parts stay, as the layout the next Nest builds on. */
-  const setAside = () => {
-    if (result && locked.size) setKept(keptLayout(result.layout, locked));
-    setResult(null); setSelected(null); setUndo([]); setEditNote(null); setDraft(null);
-  };
-  /** Drop the result and every lock: another project, or another drawing in place of this one. */
-  const forget = () => {
-    setResult(null); setKept(null); setLocked(new Set()); setCut(new Set()); setSelected(null); setUndo([]); setEditNote(null); setDraft(null);
-  };
-  const update = (change: Partial<NestRequest>) => { setRequest((r) => ({ ...r, ...change })); setAside(); };
+
+  // ---- Changes to the job: each is one step that Undo takes back ----
+
+  /** Every change goes through here. `by` joins several into one step; typing in a box needs none (history.ts). */
+  function change(to: (job: Job) => Job, by?: object) {
+    // It spoke of the layout as it was.
+    setEditNote(null);
+    record(to, by);
+  }
+  const set = (part: Partial<Job>) => change((j) => ({ ...j, ...part }));
+  const setImportChoices = (to: (current: Job['choices']) => Job['choices']) => change((j) => ({ ...j, choices: to(j.choices) }));
+  /** Whether New or Open has not put another job in place of the one of now: work that takes a while is not for that one. */
+  const stay = () => { const { id } = now(); return () => now().id === id; };
+
+  function dropDraft() {
+    drafting.current.next = null;
+    drafting.current.round++;
+    setDraft(null);
+  }
+
+  /** Undo, when `back`, or Redo. */
+  function travel(back: boolean) {
+    // A search or an import that is running is the step to come: it can be stopped, not undone.
+    if (busyNow.current) return;
+    const from = go(back);
+    if (!from) return;
+    dropDraft();
+    setError(null);
+    setEditNote(marksTakenBack(from, now()));
+    if (from.files !== now().files) setEmptied((n) => n + 1);
+  }
+  useUndoKeys(travel);
+  // After the last step its button is disabled. If it kept the focus, some browsers would send no keys to the page.
+  useEffect(() => {
+    const at = document.activeElement;
+    if (at instanceof HTMLButtonElement && at.disabled) at.blur();
+  }, [canUndo, canRedo]);
+
+  /** Another job in place of this one: a saved project, or an empty one. A search for this one ends with it. */
+  function open(project?: Project) {
+    keepShown.current = false;
+    portfolio.current?.stop();
+    setError(null); setSelected(null); dropDraft();
+    change((j) => openJob(j, project));
+  }
+
+  const update = (part: Partial<NestRequest>) => change((j) => ({ ...j, request: { ...j.request, ...part } }));
   /** "As many as fit" for the one design on the one sheet size: Fill the sheets, Count 1, and a quantity above what
    * the sheet can hold, which is the count search's request (docs/SCORING.md). */
   const asManyAsFit = () => {
@@ -279,66 +283,44 @@ export function App() {
     const quantity = fillQuantity(lp, s, request.common_line ? 0 : request.spacing_mm);
     update({ mode: 'fill_area', parts: [{ ...p, quantity }], sheets: [{ ...s, count: 1 }] });
   };
-  const updatePart = (i: number, change: Partial<RequestPart>) =>
-    update({ parts: request.parts.map((p, j) => (j === i ? { ...p, ...change } : p)) });
-  const updateSheet = (i: number, change: Partial<RequestSheet>) =>
-    update({ sheets: request.sheets.map((s, j) => (j === i ? { ...s, ...change } : s)) });
-
-  function discardFailedImport(files: { name: string }[]) {
-    if (library?.lightburn) {
-      if (files.some(f => f.name === library.lightburn!.file)) {
-        setLibrary(null); update({ parts: [] });
-      }
-      return;
-    }
-    // Keep unrelated files, but never nest stale parts after a failed re-import.
-    const retained = (library?.parts ?? []).filter((p) => !files.some((f) => p.source.startsWith(`${f.name}#`)));
-    const ids = new Set(retained.map((p) => p.id));
-    if (library) setLibrary({ ...library, parts: retained,
-      sheet_outlines: (library.sheet_outlines ?? []).filter((s) => !files.some((f) => s.source.startsWith(`${f.name}#`))),
-      warnings: library.warnings.filter((w) => !files.some((f) => w.startsWith(`${f.name}:`))),
-      imports: (library.imports ?? []).filter((r) => !files.some((f) => f.name === r.file)) });
-    update({ parts: request.parts.filter((p) => ids.has(p.id)) });
-  }
+  const updatePart = (i: number, part: Partial<RequestPart>) => change((j) => (
+    { ...j, request: { ...j.request, parts: j.request.parts.map((p, k) => (k === i ? { ...p, ...part } : p)) } }));
+  const updateSheet = (i: number, sheet: Partial<RequestSheet>) => change((j) => (
+    { ...j, request: { ...j.request, sheets: j.request.sheets.map((s, k) => (k === i ? { ...s, ...sheet } : s)) } }));
 
   async function onFiles(list: FileList | File[] | null) {
     if (!list?.length) return;
-    setError(null); setBusy('Importing…');
-    setAside(); setLastFiles([]); setImportChoices({}); setImportInventory([]);
-    try {
-      const files: { name: string; text: string }[] = [];
-      const unread: ImportFailure[] = [];
-      for (const file of list) {
-        try { files.push(await readDrawingFile(file)); } catch (e) { unread.push({ file: file.name, message: messageOf(e) }); }
-      }
-      setLastFiles(files);
-      if (!files.some(f => /\.lbrn2?$/i.test(f.name))) {
-        // A file that cannot be listed cannot be imported either, which says why.
-        const listed = await Promise.all(files.map((f) => inspectFiles([f]).catch(() => [])));
-        setImportInventory(listed.flat());
-      }
-      await importDrawings(files, {}, undefined, unread);
-    } catch (e) {
-      discardFailedImport([...list]);
-      setError(`${messageOf(e)}. No parts from this import were kept.`); setBusy(null);
+    if (busyNow.current) { setError('Wait for this to finish, or stop it, before opening another drawing.'); return; }
+    const isLightburn = (file: { name: string }) => /\.lbrn2?$/i.test(file.name);
+    if (now().library?.lightburn && ![...list].some(isLightburn)) {
+      setError('Choose New before importing SVG/DXF parts into a separate project.');
+      return;
     }
+    const here = stay();
+    setError(null); setBusy('Importing…');
+    const files: { name: string; text: string }[] = [];
+    const unread: ImportFailure[] = [];
+    for (const file of [...list]) {
+      try { files.push(await readDrawingFile(file)); } catch (e) { unread.push({ file: file.name, message: messageOf(e) }); }
+    }
+    // A file that cannot be listed cannot be imported either, which says why.
+    const inventory = files.some(isLightburn) ? []
+      : (await Promise.all(files.map((f) => inspectFiles([f]).catch(() => [])))).flat();
+    if (here()) await importDrawings({ files, choices: {}, inventory }, unread);
+    else setBusy(null);
   }
 
   // The document listener stays mounted while the importer and its project state change.
   const pasteImport = useRef(onFiles);
   pasteImport.current = onFiles;
-  // SVG/DXF parts cannot join an open LightBurn project; say so before the import clears the layout.
-  const lightburnOpen = useRef(false);
-  lightburnOpen.current = !!library?.lightburn;
   useEffect(() => {
     function paste(event: ClipboardEvent) {
       const target = event.target instanceof Element ? event.target : document.activeElement;
-      if (busyNow.current || nestingNow.current > 0 || !event.clipboardData || target?.closest('input, textarea')
+      if (busyNow.current || !event.clipboardData || target?.closest('input, textarea')
         || (target instanceof HTMLElement && target.isContentEditable)) return;
       const files = pastedDrawings(event.clipboardData);
       if (!files.length) return;
       event.preventDefault();
-      if (lightburnOpen.current) { setError('Choose New before importing SVG/DXF parts into a separate project.'); return; }
       void pasteImport.current(files);
     }
     document.addEventListener('paste', paste);
@@ -355,13 +337,7 @@ export function App() {
       setDropping(false);
       if (!holdsFiles(event)) return;
       event.preventDefault();
-      if (busyNow.current || nestingNow.current > 0) { setError('Wait for this to finish, or stop it, before dropping another drawing.'); return; }
-      const files = event.dataTransfer!.files;
-      if (lightburnOpen.current && ![...files].some((f) => /\.lbrn2?$/i.test(f.name))) {
-        setError('Choose New before importing SVG/DXF parts into a separate project.');
-        return;
-      }
-      void pasteImport.current(files);
+      void pasteImport.current(event.dataTransfer!.files);
     };
     document.addEventListener('dragover', over);
     document.addEventListener('dragleave', leave);
@@ -373,39 +349,36 @@ export function App() {
     };
   }, []);
 
-  async function importDrawings(files: { name: string; text: string }[], choices = importChoices, gaps = closeGaps ? gapLimit : undefined,
+  /** Import the drawings at hand, as one step with `along`: what changes with them. `unreadable` are files that gave no text. */
+  async function importDrawings(along: Partial<Pick<Job, 'files' | 'choices' | 'inventory' | 'closeGaps' | 'gapLimit'>> = {}, unreadable?: ImportFailure[]) {
+    const { files, choices, closeGaps, gapLimit, failures, library, board } = { ...now(), ...along };
     // Files that could not even be read stay listed when the others are imported again.
-    unread = failures.filter((f) => !files.some((g) => g.name === f.file))) {
-    setError(null); setFailures([]);
-    setAside();
+    const unread = unreadable ?? failures.filter((f) => !files.some((g) => g.name === f.file));
+    const here = stay();
+    const finish = (to: (job: Job) => Job) => { if (here()) change((j) => to({ ...j, ...along, failures: [] })); };
+    setError(null);
     setBusy('Importing…');
     try {
       const projectFiles = files.filter(f => /\.lbrn2?$/i.test(f.name));
       if (projectFiles.length) {
         if (files.length !== 1) throw new Error('Open one LightBurn project at a time.');
         const next = await importFiles(files);
-        setBoard(null); setBoards([]);
-        setLibrary(next); setImportInventory([]); setCloseGaps(false); setLightburnOutline(true);
-        setName(files[0].name.replace(/\.lbrn2?$/i, ''));
-        update({ parts: next.parts.map(p => ({ id: p.id, quantity: 1, rotations: ROTATIONS[0].value, allow_mirror: false, priority: 1 })) });
+        finish((j) => ({ ...j, board: null, boards: [], library: next, inventory: [], closeGaps: false, lightburnOutline: true,
+          name: files[0].name.replace(/\.lbrn2?$/i, ''),
+          request: { ...j.request, parts: next.parts.map(p => ({ id: p.id, quantity: 1, rotations: ROTATIONS[0].value, allow_mirror: false, priority: 1 })) } }));
         return;
       }
-      if (library?.lightburn) throw new Error('Choose New before importing SVG/DXF parts into a separate project.');
       // Part ids are `<file stem>-<n>`: importing a file again replaces its parts.
       const imported: Library[] = [];
       const failed = [...unread];
       for (const file of files) {
-        try { imported.push(await importFiles([file], 0, gaps, choices[file.name])); } catch (e) { failed.push({ file: file.name, message: messageOf(e) }); }
+        try { imported.push(await importFiles([file], 0, closeGaps ? gapLimit : undefined, choices[file.name])); } catch (e) { failed.push({ file: file.name, message: messageOf(e) }); }
       }
-      setFailures(failed);
       const named = [...files.map((f) => f.name), ...unread.map((f) => f.file)];
-      if (!imported.length) { discardFailedImport(named.map((name) => ({ name }))); return; }
+      if (!imported.length) { finish((j) => ({ ...withoutFiles(j, named), failures: failed })); return; }
       const merged: Library = { version: 1, tolerance: imported[0].tolerance,
         sheet_outlines: imported.flatMap((r) => r.sheet_outlines ?? []),
         parts: imported.flatMap((r) => r.parts), warnings: imported.flatMap((r) => r.warnings), imports: imported.flatMap((r) => r.imports ?? []) };
-      // The layers of a file that failed stay listed, since leaving one out may be the repair.
-      setImportInventory((current) => files.flatMap((f) => merged.imports!.find((r) => r.file === f.name) ?? current.find((r) => r.file === f.name) ?? []));
-      const retained = (library?.parts ?? []).filter((p) => !named.some((f) => p.source.startsWith(`${f}#`)));
       // The same drawing again brings back this board's parts only.
       if (board) {
         const again = (p: LibraryPart) => !library?.imports?.some(({ file }) => p.source.startsWith(`${file}#`)) || layerOf(p) === board.label;
@@ -414,31 +387,28 @@ export function App() {
       // Mirror images were added in the app, so the drawing does not bring them back.
       for (const original of [...merged.parts]) {
         const copy = mirroredId(original.id);
-        if (!request.parts.some((p) => p.id === copy) || merged.parts.some((p) => p.id === copy)) continue;
+        if (!now().request.parts.some((p) => p.id === copy) || merged.parts.some((p) => p.id === copy)) continue;
         try { merged.parts.splice(merged.parts.indexOf(original) + 1, 0, await mirrorPart(original)); }
         catch (e) { merged.warnings.unshift(`${original.source.split('#')[0]}: ${messageOf(e)}`); }
       }
-      const parts = [...retained, ...merged.parts];
-      const retainedIds = new Set(retained.map((p) => p.id));
-      const next: Library = { version: 1, tolerance: merged.tolerance, parts,
-        sheet_outlines: [...(library?.sheet_outlines ?? []).filter((s) => !named.some((f) => s.source.startsWith(`${f}#`))), ...(merged.sheet_outlines ?? [])],
-        warnings: [...(library?.warnings ?? []).filter((w) => !named.some((f) => w.startsWith(`${f}:`))), ...merged.warnings],
-        imports: [...(library?.imports ?? []).filter((r) => !named.includes(r.file)), ...(merged.imports ?? [])] };
-      setLibrary(next);
-      update({
-        parts: [
-          ...request.parts.filter((p) => retainedIds.has(p.id)),
+      finish((j) => {
+        const { library: others, request: rest } = withoutFiles(j, named);
+        return { ...j, failures: failed,
+          // The layers of a file that failed stay listed, since leaving one out may be the repair.
+          inventory: files.flatMap((f) => merged.imports!.find((r) => r.file === f.name) ?? j.inventory.find((r) => r.file === f.name) ?? []),
+          library: { version: 1, tolerance: merged.tolerance, parts: [...(others?.parts ?? []), ...merged.parts],
+            sheet_outlines: [...(others?.sheet_outlines ?? []), ...(merged.sheet_outlines ?? [])],
+            warnings: [...(others?.warnings ?? []), ...merged.warnings], imports: [...(others?.imports ?? []), ...(merged.imports ?? [])] },
           // The same drawing again keeps what was typed for its parts; engraving cannot be mirrored.
-          ...merged.parts.map((p) => {
-            const known = request.parts.find((q) => q.id === p.id);
+          request: { ...rest, parts: [...rest.parts, ...merged.parts.map((p) => {
+            const known = j.request.parts.find((q) => q.id === p.id);
             return known ? { ...known, allow_mirror: known.allow_mirror && !p.artwork?.elements?.length }
               : { id: p.id, quantity: 1, rotations: ROTATIONS[0].value, allow_mirror: false, priority: 1 };
-          }),
-        ],
+          })] } };
       });
     } catch (e) {
-      discardFailedImport(files);
-      setError(`${messageOf(e)}. No parts from this import were kept. Correct the drawing or options and apply again.`);
+      finish((j) => withoutFiles(j, files.map((f) => f.name)));
+      if (here()) setError(`${sentence(e)} No parts from this import were kept. Correct the drawing or options and apply again.`);
     } finally {
       setBusy(null);
     }
@@ -447,53 +417,59 @@ export function App() {
   /** Add the right side to a left one, as many as there are of it. */
   async function addMirrored(id: string) {
     const original = part(id);
-    if (!library || !original) return;
-    setError(null); setAside(); setBusy('Mirroring…');
+    if (!original) return;
+    const here = stay();
+    setError(null); setBusy('Mirroring…');
     try {
       const copy = await mirrorPart(original);
-      setLibrary({ ...library, parts: library.parts.flatMap((p) => (p.id === id ? [p, copy] : p.id === copy.id ? [] : [p])) });
-      update({ parts: request.parts.flatMap((p) => (p.id === id ? [p, { ...p, id: copy.id }] : [p])) });
+      if (here()) change((j) => (j.library ? { ...j,
+        library: { ...j.library, parts: j.library.parts.flatMap((p) => (p.id === id ? [p, copy] : p.id === copy.id ? [] : [p])) },
+        request: { ...j.request, parts: j.request.parts.flatMap((p) => (p.id === id ? [p, { ...p, id: copy.id }] : [p])) } } : j));
     } catch (e) {
-      setError(messageOf(e));
+      if (here()) setError(messageOf(e));
     } finally {
       setBusy(null);
     }
   }
 
-  function useSheetOutline(i: number, outline: SheetOutline) {
-    updateSheet(i, { width_mm: outline.width_mm, height_mm: outline.height_mm,
-      outline_mm: outline.outline_mm, outline_tolerance_mm: outline.tolerance_mm, from_import: undefined });
-    setSheetMessages([(u) => `Sheet size ${i + 1}: ${outline.source}, ${lengthText(outline.width_mm, u)} × ${withUnit(outline.height_mm, u)}. Moved to the sheet origin.`]);
+  function useSheetOutline(i: number, outline: SheetOutline, sheetMessages: SheetMessage[] = [
+    { sheet: i + 1, source: outline.source, width_mm: outline.width_mm, height_mm: outline.height_mm }]) {
+    change((j) => ({ ...j, sheetMessages, request: { ...j.request, sheets: j.request.sheets.map((s, k) => (k === i ? { ...s,
+      width_mm: outline.width_mm, height_mm: outline.height_mm, outline_mm: outline.outline_mm, outline_tolerance_mm: outline.tolerance_mm,
+      from_import: undefined } : s)) } }));
   }
 
   /** Prefer a drawing's SHEET boundary over the cuts placed inside it. */
   async function onRemnant(i: number, list: FileList | null) {
     if (!list?.length) return;
-    setError(null); setAside(); setBusy('Importing sheet outline…');
+    const [file] = list;
+    const here = stay();
+    setError(null); setBusy('Importing sheet outline…');
     try {
-      const result = await importSheet(await readDrawingFile(list[0]), closeGaps ? gapLimit : undefined,
-        { dxfUnitMm: importChoices[list[0].name]?.dxfUnitMm, svgUnitMm: importChoices[list[0].name]?.svgUnitMm });
-      if (result.outlines.length !== 1) throw new Error(`${list[0].name} contains ${result.outlines.length} separate sheet outlines. Import it as a drawing and choose its sheet outline by name, or save the desired outline in a separate file.`);
-      useSheetOutline(i, result.outlines[0]);
-      setSheetMessages([`Sheet size ${i + 1}: ${result.outlines[0].source}, moved to the sheet origin.`, ...result.warnings]);
+      const result = await importSheet(await readDrawingFile(file), closeGaps ? gapLimit : undefined,
+        { dxfUnitMm: importChoices[file.name]?.dxfUnitMm, svgUnitMm: importChoices[file.name]?.svgUnitMm });
+      if (result.outlines.length !== 1) throw new Error(`${file.name} contains ${result.outlines.length} separate sheet outlines. Import it as a drawing and choose its sheet outline by name, or save the desired outline in a separate file.`);
+      const [outline] = result.outlines;
+      if (here()) useSheetOutline(i, outline, [`Sheet size ${i + 1}: ${outline.source}, moved to the sheet origin.`, ...result.warnings]);
     } catch (e) {
-      setError(`${messageOf(e)}. Sheet size ${i + 1} was not changed.`);
+      if (here()) setError(`${sentence(e)} Sheet size ${i + 1} was not changed.`);
     } finally { setBusy(null); }
   }
 
-  async function run(lib: Library | null = library, req: NestRequest = request, budget = seconds, fresh = false) {
+  /** Search for a layout. The job stays as it is until there is one, which is one step; or a part of the step `by` made. */
+  async function run(by?: object) {
+    const asked = now();
+    const { library: lib, request: req, seconds: budget, workers, seed, repeatable } = asked;
     if (!lib) return;
+    const here = stay();
+    if (!by) close();
     // Locked parts stay where they are; the search places the other copies around them.
-    const before = fresh ? null : result;
-    const base = fresh ? null : before && locked.size ? keptLayout(before.layout, locked) : kept;
+    const base = asked.result && asked.locked.size ? keptLayout(asked.result.layout, asked.locked) : asked.kept;
     const keep = base ? fitting(base, req) : null;
-    const done = keep?.sheets.filter((s) => cut.has(s.id)).map((s) => s.id) ?? [];
-    const asked: NestRequest = keep?.placements.length ? { ...req, keep, ...(done.length ? { cut_sheets: done } : {}) } : req;
-    setError(null);
-    setEditNote(null);
-    setResult(null); setSelected(null); setUndo([]); setDraft(null);
-    setKept(asked.keep ?? null);
-    setBusy('Nesting…'); nestingNow.current += 1;
+    const done = keep?.sheets.filter((s) => asked.cut.has(s.id)).map((s) => s.id) ?? [];
+    const task: NestRequest = keep?.placements.length ? { ...req, keep, ...(done.length ? { cut_sheets: done } : {}) } : req;
+    setError(null); setEditNote(null); setSelected(null); dropDraft();
+    setBusy('Nesting…');
     const started = performance.now();
     let best: number | null = null;
     // The best layout any worker has shown so far, drawn at most four times a second.
@@ -507,47 +483,46 @@ export function App() {
     portfolio.current = new Portfolio();
     keepShown.current = false;
     try {
-      const r: NestResult = await portfolio.current.run(lib, asked, { seconds: budget, seed, workers: workersFor(lib, req, workers), repeatable, live: 0.5 },
+      const r: NestResult = await portfolio.current.run(lib, task, { seconds: budget, seed, workers: workersFor(lib, req, workers), repeatable, live: 0.5 },
         (_w, _t, material, layout) => {
           // A fuller sheet uses more material, and a preview around locked parts or on a sheet to use first can lack
           // copies: there the figure is the shown layout's.
-          const ofShown = asked.mode !== 'all' || !!asked.keep || asked.sheets.some((s) => s.use_first);
+          const ofShown = task.mode !== 'all' || !!task.keep || task.sheets.some((s) => s.use_first);
           if (!ofShown && (best === null || material < best)) best = material;
-          if (layout && (!shown || replacesShown({ layout, material }, shown, lib, asked))) {
-            shown = { layout, material, missing: missingCopies(layout, asked) };
+          if (layout && (!shown || replacesShown({ layout, material }, shown, lib, task))) {
+            shown = { layout, material, missing: missingCopies(layout, task) };
             if (ofShown) best = material;
           }
         }).catch(async (e) => {
           // Stopped for the layout on screen, or the search failed after showing one: keep it.
           if (!shown || (String(e).includes('cancelled') && !keepShown.current)) throw e;
           // Drawn before the search's own final check, so the validator reads it first, as for an edited layout.
-          const report = await validate(lib, asked, shown.layout);
+          const report = await validate(lib, task, shown.layout);
           if (!report.valid) throw e;
           return { layout: shown.layout, validation: report, seed, seconds: (performance.now() - started) / 1000, repeatable: false,
             parts_in_holes: 0, common_line: report.common_line ?? null, lead_in: report.lead_in ?? null };
         });
+      if (!here()) return;
       // Locked placements stay the objects the app holds: reading numbers back
       // from the engine can change a coordinate in its last binary digit.
-      const own = new Map((asked.keep?.placements ?? []).map((p) => [placementKey(p), p]));
+      const own = new Map((task.keep?.placements ?? []).map((p) => [placementKey(p), p]));
       if (own.size) r.layout = { ...r.layout, placements: r.layout.placements.map((p) => own.get(placementKey(p)) ?? p) };
-      // The layout before this run already holds the same parts around the same locks.
-      if (asked.keep && before?.validation.valid && betterResult(before, r, req.mode)) {
-        setResult(before);
+      const nested = (j: Job): Job => ({ ...j, result: r, edited: false, kept: null, locked: new Set(own.keys()), cut: new Set(done) });
+      const before = now();
+      if (!asksTheSame(before, asked)) {
+        file(asked, nested);
+        setError('The parts or settings changed during the search. Undo leads back to the layout it found; Nest searches for the job as it is now.');
+      } else if (task.keep && before.result?.validation.valid && betterResult(before.result, r, req.mode)) {
+        // The layout before this run already holds the same parts around the same locks.
         setEditNote('The search found no better layout around the locked parts, so the layout is unchanged.'
           + (r.unsupported ? ` ${searchNote(r.unsupported, r.algorithm)}` : ''));
-      } else setResult(r);
-      setKept(null);
-      setLocked(new Set((asked.keep?.placements ?? []).map(placementKey)));
-      setCut(new Set(done));
+      } else change(nested, by);
     } catch (e) {
-      if (String(e).includes('cancelled')) setError('Cancelled.');
-      else setError(messageOf(e));
-      // A layout with locks is not lost to a failed search.
-      if (asked.keep && before) { setResult(before); setKept(null); }
+      if (!here()) return;
+      setProblem({ text: String(e).includes('cancelled') ? 'Cancelled.' : sentence(e), left: now().result });
     } finally {
       clearInterval(tick);
       portfolio.current = null;
-      nestingNow.current -= 1;
       setBusy(null);
       setLive(null);
       setProgress({ elapsed: 0, best: null });
@@ -559,183 +534,109 @@ export function App() {
   const usable = !!live && !live.missing;
   function stop() { keepShown.current = usable; portfolio.current?.stop(); }
 
-  /** A bundled example drawing (web/public/examples, see its LICENSES.txt), nested at once. */
+  /** A bundled example drawing (web/public/examples, see its LICENSES.txt), nested at once. Both are one step. */
   async function tryExample(example: Example) {
-    setError(null); setFailures([]);
     const [w, h] = example.sheet;
     const sheet = blankSheet(w, h);
     sheet.margins_mm = { left: example.margin, right: example.margin, bottom: example.margin, top: example.margin };
-    // The example's sheet first, so the loading skeleton already has its shape.
-    setRequest(emptyRequest(sheet));
+    const here = stay();
+    const by = {};
+    setError(null); setComing(sheet);
     setBusy('Importing…');
     try {
       const text = await (await fetch(`./examples/${example.file}`)).text();
       const lib = await importFiles([{ name: example.file, text }]);
       const element = (p: LibraryPart) => p.source.split('#')[1]?.split(':')[0] ?? '';
-      const req: NestRequest = {
-        ...emptyRequest(sheet),
-        parts: lib.parts.map((p) => ({ id: p.id, quantity: example.quantities[element(p)] ?? example.default_quantity ?? 1,
-          rotations: example.overrides?.[element(p)] ?? example.rotations, allow_mirror: false, priority: 1 })),
-        spacing_mm: example.spacing, edge_spacing_mm: example.edge,
-      };
-      setName(`Example: ${example.title}`);
-      setLibrary(lib);
-      setRequest(req);
-      forget();
-      setBusy(null);
-      setSeconds(example.seconds);
-      await run(lib, req, example.seconds, true);
+      if (!here()) return;
+      setSelected(null);
+      change((j) => ({ ...openJob(j), name: `Example: ${example.title}`, library: lib, seconds: example.seconds,
+        request: { ...emptyRequest(sheet), spacing_mm: example.spacing, edge_spacing_mm: example.edge,
+          parts: lib.parts.map((p) => ({ id: p.id, quantity: example.quantities[element(p)] ?? example.default_quantity ?? 1,
+            rotations: example.overrides?.[element(p)] ?? example.rotations, allow_mirror: false, priority: 1 })) } }), by);
+      await run(by);
     } catch (e) {
-      setError(messageOf(e));
+      if (here()) setError(messageOf(e));
+    } finally {
+      setComing(null);
       setBusy(null);
     }
   }
 
-  const project = (): Project => ({ lightburnOutline, version: 1, name, library, request, result,
-    ...(result && locked.size ? { locked: [...locked] } : {}),
-    ...(result && cut.size ? { cutSheets: [...cut] } : {}), savedAt: new Date().toISOString(),
-    ...(board ? { board: board.label, boards: boards.map(({ choices: _, inventory: _i, kept: _k, ...b }) => b) } : {}) });
+  // ---- An edited layout is checked by the validator before it can be downloaded ----
 
-  /** The board on screen, to put it with the others. */
-  const thisBoard = (): OtherBoard => ({ ...board!, library, request, result, locked: [...locked], cutSheets: [...cut],
-    choices: importChoices, inventory: importInventory, kept });
-  function showBoard(b: OtherBoard, others: OtherBoard[]) {
-    setOpened((n) => n + 1);
-    setBoard({ label: b.label, at: b.at }); setBoards(others);
-    setImportChoices(b.choices ?? {}); setImportInventory(b.inventory ?? []);
-    setSheetMessages([]); setFailures([]); setError(null);
-    setLibrary(b.library); setRequest(b.request);
-    forget();
-    setResult(b.result); setKept(b.kept ?? null);
-    setCut(new Set(b.cutSheets ?? [])); setLocked(new Set(b.locked ?? []));
-  }
-  function switchBoard(to: OtherBoard) {
-    const first = request.sheets[0];
-    // What was typed for the first board mostly holds for the next: its size, margin and spacing, but not its defects.
-    const next = to.fresh ? { ...to, fresh: undefined, request: { ...request, parts: to.request.parts,
-      sheets: first ? [blankSheet(first.width_mm, first.height_mm, first.margins_mm.left)] : to.request.sheets } } : to;
-    showBoard(next, [...boards.filter((o) => o !== to), thisBoard()]);
-  }
-  function split() {
-    const [first, ...others] = splitBoards(library!, request)
-      .map((b) => ({ ...b, choices: importChoices, inventory: importInventory }));
-    showBoard(first, others);
-  }
-  function join() {
-    const all = joinBoards(thisBoard(), boards);
-    setBoard(null); setBoards([]); setLibrary(all.library); setRequest(all.request); forget();
-  }
-
-  function open(p: Project) {
-    const others = p.boards ?? [];
-    setBoards(others);
-    setBoard(p.board !== undefined && others.length
-      ? { label: p.board, at: [...others.keys(), others.length].find((at) => !others.some((b) => b.at === at)) ?? 0 } : null);
-    // What was typed or picked for the last project, such as a file name, goes with it.
-    setOpened((n) => n + 1);
-    setLightburnOutline(p.lightburnOutline ?? true);
-    setLastFiles([]); setFailures([]);
-    setImportChoices({}); setImportInventory([]);
-    setSheetMessages([]);
-    setCloseGaps(false);
-    setGapLimit(0.05);
-    setName(p.name);
-    setLibrary(p.library);
-    setRequest(p.request);
-    forget();
-    setResult(p.result);
-    const done = new Set(p.result ? p.cutSheets ?? [] : []);
-    setCut(done);
-    setLocked(new Set(p.result ? [...p.locked ?? [], ...keysOn(p.result.layout, done)] : []));
-    setError(null);
-  }
-
-  /** Check an edited layout with the validator; the newest edit wins. */
-  function check(layout: Layout) {
-    if (!library) return;
-    awaited.current = layout;
-    setChecking(true);
-    validate(library, request, layout).then((report) => {
-      if (awaited.current !== layout) return;
-      awaited.current = null;
-      setChecking(false);
-      setResult((r) => (r && r.layout === layout ? { ...r, validation: report, common_line: report.common_line ?? null,
-        lead_in: report.lead_in ?? null, placement_anchor: null } : r));
-    }).catch((e) => {
-      if (awaited.current !== layout) return;
-      awaited.current = null;
-      setChecking(false);
-      setError(messageOf(e));
+  const pending = !!result?.validation.pending;
+  /** The layout for which no answer came. */
+  const [unanswered, setUnanswered] = useState<Layout | null>(null);
+  const checking = pending && unanswered !== result?.layout;
+  const inCheck = useRef(false);
+  /** One check at a time, always of the layout on screen. Its answer goes to every step that has this layout. */
+  function check() {
+    const { library, request, result } = now();
+    if (inCheck.current || !library || !result?.validation.pending) return;
+    const { layout } = result;
+    const ask = () => validate(library, request, layout);
+    inCheck.current = true;
+    setUnanswered(null);
+    // An engine that stopped is replaced, so the second try is worth it.
+    ask().catch(ask).then((report) => settle(layout, report), (e) => { setUnanswered(layout); setError(messageOf(e)); }).finally(() => {
+      inCheck.current = false;
+      if (now().result?.layout !== layout) check();
     });
   }
+  useEffect(check, [job.result]);
 
-  /** Replace the layout by an edited one, remembering the old one for Undo. */
-  function edit(layout: Layout) {
-    if (!result) return;
-    drafting.current.next = null;
-    drafting.current.round++;
-    setDraft(null);
-    setEditNote(null);
-    setUndo((u) => [...u.slice(-49), result.layout]);
-    setResult({ ...result, layout });
-    check(layout);
-  }
-
-  function undoEdit() {
-    const last = undo[undo.length - 1];
-    if (!last || !result) return;
-    setUndo(undo.slice(0, -1));
-    setResult({ ...result, layout: last });
-    check(last);
-  }
+  // ---- Changes by hand ----
 
   const placed = (key: string | null) => result?.layout.placements.find((p) => placementKey(p) === key);
   const wanted = (id: string) => request.parts.find((p) => p.id === id);
-  function change(key: string, next: (p: Placement) => Transform | null) {
+  function edit(layout: Layout, by?: object) {
+    dropDraft();
+    change((j) => withEdit(j, layout), by);
+  }
+  function move(key: string, next: (p: Placement) => Transform | null, by?: object) {
     const p = placed(key);
     if (!p || !result || locked.has(key)) return;
     const transform = next(p);
-    if (transform) edit(withTransform(result.layout, key, transform));
+    if (transform && !same(transform, p.transform)) edit(withTransform(result.layout, key, transform), by);
   }
-  const nudge = (key: string, dx: number, dy: number) => change(key, (p) => (
-    { ...p.transform, translation: [p.transform.translation[0] + dx, p.transform.translation[1] + dy] }));
-  const turn = (key: string, direction: 1 | -1, fine = false) => change(key, (p) => {
+  const nudge = (key: string, dx: number, dy: number, by?: object) => move(key, (p) => (
+    { ...p.transform, translation: [p.transform.translation[0] + dx, p.transform.translation[1] + dy] }), by);
+  const turn = (key: string, direction: 1 | -1, fine = false, by?: object) => move(key, (p) => {
     const angle = nextRotation(wanted(p.part_id)?.rotations ?? { kind: 'list', degrees: [0] }, p.transform.rotation_radians, direction, fine);
     return library && angle !== p.transform.rotation_radians ? reoriented(library, p, angle, p.transform.mirrored) : null;
-  });
-  const flip = (key: string) => change(key, (p) => (
+  }, by);
+  const flip = (key: string) => move(key, (p) => (
     library && wanted(p.part_id)?.allow_mirror ? reoriented(library, p, p.transform.rotation_radians, !p.transform.mirrored) : null));
   const isCut = (key: string | null) => cut.has(placed(key)?.sheet_id ?? '');
   const toggleLock = (key: string) => {
     if (isCut(key)) return;
-    setLocked((s) => {
-      const next = new Set(s);
-      if (!next.delete(key)) next.add(key);
-      return next;
-    });
+    const next = new Set(locked);
+    if (!next.delete(key)) next.add(key);
+    set({ locked: next });
   };
   /** Mark a sheet as cut, or take the mark back; its parts stay locked either way. */
   function toggleCut(sheet: string) {
     if (!result) return;
     const next = new Set(cut);
     if (!next.delete(sheet)) next.add(sheet);
-    setCut(next);
-    setLocked(new Set([...locked, ...keysOn(result.layout, next)]));
-    // Undo could move a part that is cut by now.
-    setUndo([]);
+    set({ cut: next, locked: new Set([...locked, ...keysOn(result.layout, next)]) });
   }
   const moveToSheet = (key: string, sheet: string) => {
     if (!result || locked.has(key)) return;
     edit(usedSheets({ ...result.layout, placements: result.layout.placements.map((p) => (placementKey(p) === key ? { ...p, sheet_id: sheet } : p)) }));
   };
 
+  /** What a held key does is one step: every key press that is not a repeat begins another. */
+  const held = useRef<object>({});
   function partKey(key: string, event: KeyboardEvent) {
     if (event.ctrlKey || event.metaKey) return;
+    if (!event.repeat) held.current = {};
+    const by = held.current;
     const step = nudgeStep(unit, event);
     const moves: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
     const k = event.key.toLowerCase();
-    if (moves[event.key]) nudge(key, ...moves[event.key]);
-    else if (k === 'r') turn(key, event.shiftKey ? -1 : 1, event.altKey);
+    if (moves[event.key]) nudge(key, ...moves[event.key], by);
+    else if (k === 'r') turn(key, event.shiftKey ? -1 : 1, event.altKey, by);
     else if (k === 'm') flip(key);
     else if (k === 'l') toggleLock(key);
     else if (k === 'escape') setSelected(null);
@@ -764,7 +665,7 @@ export function App() {
   }
 
   async function saveZip() {
-    download(`${fileStem(name, 'nestbolt')}.zip`, await exportArchive(project(), true), 'application/zip');
+    download(`${fileStem(name, 'nestbolt')}.zip`, await exportArchive(projectOf(job), true), 'application/zip');
   }
 
   async function openZip(list: FileList | null) {
@@ -783,17 +684,17 @@ export function App() {
 
   const metrics = result?.validation.metrics;
   // Not while an edited layout is being checked: the line speaks for a checked layout only.
-  const fillLine = result && !checking ? fillCountLine({ algorithm: result.algorithm, valid: result.validation.valid,
+  const fillLine = result && !pending ? fillCountLine({ algorithm: result.algorithm, valid: result.validation.valid,
     placed: result.layout.placements.length, requested: metrics?.requested_parts ?? Infinity,
     sheets: metrics?.sheets_used ?? result.layout.sheets.length }) : null;
   const bad = useMemo(() => (result && !result.validation.valid ? violating(result.layout, result.validation.violations) : new Set<string>()), [result]);
   const chosen = placed(selected);
   const issues = useMemo(() => (result && !result.validation.valid ? problems(result.validation.violations, result.layout, label) : []), [result, library]);
   const sheetEdit: SheetEdit | undefined = result ? { selected, locked, bad, draft, onSelect: setSelected,
-    onMove: (key, transform) => change(key, () => transform), onDraft: checkDraft, onKey: partKey } : undefined;
+    onMove: (key, transform) => move(key, () => transform), onDraft: checkDraft, onKey: partKey } : undefined;
   /** Exports wait for a layout that the validator has passed. */
-  const blocked = checking || !result?.validation.valid;
-  const keeping = result ? locked.size : kept?.placements.length ?? 0;
+  const blocked = !result?.validation.valid;
+  const keeping = job.result ? locked.size : kept?.placements.length ?? 0;
   const fillBlocker = fillCountBlocker(request, keeping > 0);
   /** The count search's request: it never reads Quick initial layout, so the app does not offer it. */
   const countSearch = request.mode === 'fill_area' && !fillBlocker && request.sheets[0]?.count === 1;
@@ -823,15 +724,14 @@ export function App() {
   function settleUnit(files: string[], mm: number, apply: boolean) {
     const choices = { ...importChoices };
     for (const file of files) choices[file] = withSvgOrDxfUnit(file, choices[file], mm);
-    setImportChoices(choices);
-    if (apply) void importDrawings(lastFiles, choices);
+    if (apply) void importDrawings({ choices });
+    else set({ choices });
   }
   /** Keep layers that are not cut, such as pockets and drilling, on their parts. */
   function keepLayers(file: string, names: string[]) {
     const choices = { ...importChoices, [file]: { ...importChoices[file],
       engraveLayers: [...new Set([...(importChoices[file]?.engraveLayers ?? []), ...names])] } };
-    setImportChoices(choices);
-    void importDrawings(lastFiles, choices);
+    void importDrawings({ choices });
   }
   function engraveMarks() {
     const choices = { ...importChoices };
@@ -839,8 +739,7 @@ export function App() {
       choices[file] = { ...choices[file], engraveLayers: [...new Set([...(choices[file]?.engraveLayers ?? []),
         ...(texts ? ['text'] : []), ...(lines ? ['open'] : [])])] };
     }
-    setImportChoices(choices);
-    void importDrawings(lastFiles, choices);
+    void importDrawings({ choices });
   }
   /** Open the layer choices only when a file needs one: no units in it, or nothing taken from it. */
   const needsChoices = (file: string, report: NonNullable<Library['imports']>[number]['report']) =>
@@ -854,15 +753,21 @@ export function App() {
   const allPresets = [...customPresets, ...PRESETS];
   /** In inch mode, a message from the engine that gives a length in millimetres. */
   const inMm = (text: string | null | undefined) => unit === 'in' && !!text && /\d\s*mm\b/.test(text);
+  /** Boxes that keep what was typed or picked by themselves, such as a file's name, belong to one job and board. */
+  const opened = `${job.id} ${board?.label ?? ''}`;
   const engineNote = () => <p class="hint engine-units">Lengths in the engine’s messages are in millimetres (1 in = 25.4 mm).</p>;
 
   return (
     <div class="app">
       <header>
         <h1>Nestbolt</h1>
-        <input class="name" aria-label="Project name" value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
+        <input class="name" aria-label="Project name" value={name} onInput={(e) => set({ name: (e.target as HTMLInputElement).value })} />
+        <div class="steps" role="group" aria-label="Undo and redo">
+          <button type="button" disabled={!!busy || !canUndo} title={`Take back the last change (${UNDO_KEYS})`} onClick={() => travel(true)}>Undo</button>
+          <button type="button" disabled={!!busy || !canRedo} title={`Put back what Undo took away (${REDO_KEYS})`} onClick={() => travel(false)}>Redo</button>
+        </div>
         <button onClick={guarded(async () => {
-          await saveProject(project()).catch((e) => { throw new Error(`This browser could not save the project (${messageOf(e)}). Use Project ZIP to keep it.`); });
+          await saveProject(projectOf(job)).catch((e) => { throw new Error(`This browser could not save the project (${messageOf(e)}). Use Project ZIP to keep it.`); });
           setProjects(await listProjects());
         })}>Save</button>
         <select aria-label="Open saved project" value="" onChange={async (e) => {
@@ -876,8 +781,8 @@ export function App() {
         <button onClick={guarded(async () => { await deleteProject(name); setProjects(await listProjects()); })} disabled={!projects.some((p) => p.name === name)}>Delete</button>
         <button onClick={guarded(saveZip)}>Project ZIP</button>
         <button onClick={() => zipInput.current?.click()}>Open ZIP</button>
-        <input ref={zipInput} type="file" accept=".zip" hidden onChange={(e) => openZip((e.target as HTMLInputElement).files)} />
-        <button onClick={() => open({ version: 1, name: UNTITLED, library: null, request: emptyRequest(), result: null, savedAt: '' })}>New</button>
+        <input ref={zipInput} type="file" accept=".zip" hidden onClick={emptyBox} onChange={(e) => openZip((e.target as HTMLInputElement).files)} />
+        <button onClick={() => open()}>New</button>
       </header>
       <p class="privacy">Free, open-source nesting for laser, CNC and other sheet cutting. Everything runs in this browser; files are never uploaded.</p>
       <main>
@@ -887,7 +792,7 @@ export function App() {
             {host && !library?.lightburn ? <p class="hint">In {host.product}, use <strong>Send Design to Web Tool</strong> to put your selection in Parts.
               After nesting, use the sheet’s <strong>SVG</strong> button to return it to your open project (enable <strong>Keep the file's coordinates</strong> to keep the sheet positions).</p> : null}
             <label class={`drop${dropping ? ' dropping' : ''}`}>
-              <input key={opened} type="file" accept=".svg,.dxf,.lbrn,.lbrn2" multiple onChange={(e) => onFiles((e.target as HTMLInputElement).files)} />
+              <input key={`${opened} ${emptied}`} type="file" accept=".svg,.dxf,.lbrn,.lbrn2" multiple onClick={emptyBox} onChange={(e) => onFiles((e.target as HTMLInputElement).files)} />
               <span>Import SVG, DXF or LightBurn, or drop files anywhere</span>
             </label>
             {!library && examples.length ? (
@@ -902,13 +807,13 @@ export function App() {
               </div>
             ) : null}
             {board ? <div class="boards" role="group" aria-label="Boards">
-              {[{ ...board, result }, ...boards].sort((a, b) => a.at - b.at).map((b) => {
+              {[{ ...board, result: job.result }, ...boards].sort((a, b) => a.at - b.at).map((b) => {
                 const n = b.result?.validation.valid ? usedSheets(b.result.layout).sheets.length : 0;
                 return <button key={b.label} type="button" aria-pressed={b.label === board.label} disabled={!!busy || checking}
-                  onClick={() => { const next = boards.find((o) => o.label === b.label); if (next) switchBoard(next); }}>
+                  onClick={() => { const next = boards.find((o) => o.label === b.label); if (next) { setError(null); change((j) => switchBoard(j, next)); } }}>
                   {b.label}<small>{n ? `${n} ${n === 1 ? 'sheet' : 'sheets'}` : 'not nested yet'}</small></button>;
               })}
-              <p class="hint">Each board has its own parts, sheets, settings and result. <button type="button" class="link" disabled={!!busy || checking} onClick={join}>Put all parts together again</button></p>
+              <p class="hint">Each board has its own parts, sheets, settings and result. <button type="button" class="link" disabled={!!busy || checking} onClick={() => { setError(null); change(join); }}>Put all parts together again</button></p>
             </div> : null}
             {library?.lightburn ? <details open class="import-channels">
               <summary>LightBurn layers — preserved</summary>
@@ -917,7 +822,7 @@ export function App() {
                 <tbody>{library.lightburn.layers.map(l => <tr key={`${l.image}-${l.index}`}>
                   <td>{l.image ? 'Image' : 'Layer'} {l.index}{l.name ? `: ${l.name}` : ''}</td><td>{l.mode || (l.image ? 'Image' : '—')}</td><td>{l.output ? 'On' : 'Off'}</td><td>{lengthText(l.kerf_mm, unit)}</td>
                 </tr>)}</tbody></table>
-              <label><input type="checkbox" checked={lightburnOutline} onChange={e => setLightburnOutline((e.target as HTMLInputElement).checked)} />Include sheet outline on T1</label>
+              <label><input type="checkbox" checked={lightburnOutline} onChange={e => set({ lightburnOutline: (e.target as HTMLInputElement).checked })} />Include sheet outline on T1</label>
             </details> : null}
             {sizeQuestions(sizes).map(({ ask: s, files }) => <div key={s.file} class="guessed-size" role="group" aria-label={`Size of ${s.file}`}>
               <p>{files.length > 1 ? `${files.length} drawings do not say ${s.svg ? 'how big they are' : 'their units'}. ` : `${s.file} does not say ${s.svg ? 'how big it is' : 'its units'}. `}
@@ -945,52 +850,23 @@ export function App() {
             </div> : null}
             {!board && layers.length ? <div class="split" role="group" aria-label="Boards">
               <p>The parts are drawn on {layers.length} layers: {layers.map((l) => `${l.layer} (${l.parts})`).join(', ')}. Are they different boards, such as 18 mm and 6 mm?</p>
-              <button type="button" disabled={!!busy} onClick={split}>Nest each layer on its own sheets</button>
+              <button type="button" disabled={!!busy} onClick={() => { setError(null); change(split); }}>Nest each layer on its own sheets</button>
               {leftOut.length || marks.length ? <small class="hint"> Keep pockets and engraving first.</small> : null}
             </div> : null}
             {importMessages.length ? <ul class="warnings">{importMessages.slice(0, 5).map((w) => <li>{w}</li>)}</ul> : null}
             {library?.warnings.some((w) => inMm(w)) ? engineNote() : null}
             {importMessages.length > 5 ? <details><summary>Show all import messages ({importMessages.length})</summary>
               <ul class="warnings">{importMessages.map((w) => <li>{w}</li>)}</ul></details> : null}
-            {request.parts.length ? <table class="parts">
-              <thead><tr><th></th><th>Part</th><th>Qty</th><th>Rotation</th><th title="Lets the nest turn a part over. Only for parts whose two faces are alike; for a right side to a left one, use ⇋.">Mirror</th>{request.mode === 'fill_priority' ? <th>Priority</th> : null}<th></th></tr></thead>
-              <tbody>
-                {request.parts.map((p, i) => {
-                  const lp = part(p.id);
-                  return (
-                    <tr key={p.id}>
-                      <td>{lp ? <PartThumb polygons={partGeometry(lp)} color={colors.get(p.id) ?? '#888'} part={lp} /> : null}</td>
-                      <td title={lp?.source}>{label(p.id)}<small>{lp ? `${sizeText(lp)} · ${areaText(lp.area_mm2, unit)}` : ''}</small>
-                        {lp && fitsNoSheet(lp, p, request.sheets) ? <small class="too-large">{tooLarge}</small> : null}</td>
-                      <td><NumberInput min={1} max={10000} value={p.quantity} aria-label={`Quantity of ${p.id}`}
-                        toValue={(t) => Math.max(1, Math.round(Number(t)))} onValue={(v) => updatePart(i, { quantity: v })} /></td>
-                      <td><select aria-label={`Rotations of ${p.id}`} value={rotationLabel(p.rotations)}
-                        onChange={(e) => updatePart(i, { rotations: ROTATIONS.find((o) => o.label === (e.target as HTMLSelectElement).value)!.value })}>
-                        {ROTATIONS.map((o) => <option key={o.label}>{o.label}</option>)}
-                      </select></td>
-                      <td><input type="checkbox" checked={p.allow_mirror} aria-label={`Allow mirroring ${p.id}`}
-                        onChange={(e) => updatePart(i, { allow_mirror: (e.target as HTMLInputElement).checked })} /></td>
-                      {request.mode === 'fill_priority' ? <td><NumberInput min={0} value={p.priority} aria-label={`Priority of ${p.id}`}
-                        toValue={(t) => Number(t)} onValue={(v) => updatePart(i, { priority: v })} /></td> : null}
-                      <td class="row-actions">
-                        {lp && !library?.lightburn && !p.id.endsWith('-mirrored') && !request.parts.some((q) => q.id === mirroredId(p.id))
-                          ? <button class="icon" disabled={!!busy} aria-label={`Add the mirror image of ${p.id}`}
-                              title="Add its mirror image as another part, such as the right side to a left one" onClick={() => addMirrored(p.id)}>⇋</button> : null}
-                        <button class="icon" aria-label={`Remove ${p.id}`} onClick={() => update({ parts: request.parts.filter((_, j) => j !== i) })}>×</button></td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table> : null}
-            {request.parts.some((p) => isGrain(p.rotations)) ? <p class="hint">Grain: turn each part so that its grain runs the way it does on your sheets, as you enter them. 0/180° keeps a part as it is drawn; 90/270° turns it a quarter.</p> : null}
+            <PartsTable request={request} library={library} unit={unit} busy={busy} colors={colors} tooLarge={tooLarge} part={part} label={label} sizeText={sizeText}
+              update={update} updatePart={updatePart} addMirrored={addMirrored} />
             {busy === 'Importing…' && !request.parts.length
               ? <div class="parts-loading" aria-hidden="true">{[0, 1, 2].map((k) => <div key={k} class="skeleton line" />)}</div>
               : null}
             {!library?.lightburn ? <div class="import-options">
               <label><input type="checkbox" checked={closeGaps} disabled={!!busy}
-                onChange={(e) => setCloseGaps((e.target as HTMLInputElement).checked)} /> Close larger gaps</label>
+                onChange={(e) => set({ closeGaps: (e.target as HTMLInputElement).checked })} /> Close larger gaps</label>
               {closeGaps ? <label>Close gaps up to ({unit})<LengthInput limits={LIMITS.gap} unit={unit}
-                mm={gapLimit} disabled={!!busy} onMm={setGapLimit} aria-describedby={unit === 'in' ? 'gap-limit-mm' : undefined} /></label> : null}
+                mm={gapLimit} disabled={!!busy} onMm={(v) => set({ gapLimit: v })} aria-describedby={unit === 'in' ? 'gap-limit-mm' : undefined} /></label> : null}
               {closeGaps && unit === 'in' ? <small class="hint" id="gap-limit-mm">= {withUnit(gapLimit, 'mm')}</small> : null}
               <p class="hint">Gaps up to {withUnit(0.005, unit)} join automatically. Larger repairs are listed with their positions.</p>
               {importInventory.map(({ file, report }) => <details open={needsChoices(file, report)} key={file} class="import-channels">
@@ -1055,7 +931,7 @@ export function App() {
                 </fieldset> : null}
                 <button disabled={!!busy} onClick={() => setImportChoices((current) => ({ ...current, [file]: { dxfUnitMm: current[file]?.dxfUnitMm, svgUnitMm: current[file]?.svgUnitMm } }))}>Use automatic selection for {file}</button>
               </details>)}
-              {lastFiles.length ? <button disabled={!!busy} onClick={() => importDrawings(lastFiles)}>Apply import options</button> : null}
+              {lastFiles.length ? <button disabled={!!busy} onClick={() => importDrawings()}>Apply import options</button> : null}
             </div> : null}
           </section>
           <section aria-labelledby="sheets-title">
@@ -1067,69 +943,12 @@ export function App() {
                 </label>)}
               </div>
             </div>
-            {sheetMessages.length ? <ul class="sheet-messages">{sheetMessages.map((message) => <li>{typeof message === 'string' ? message : message(unit)}</li>)}</ul> : null}
+            {sheetMessages.length ? <ul class="sheet-messages">{sheetMessages.map((m) => <li>{typeof m === 'string' ? m
+              : `Sheet size ${m.sheet}: ${m.source}, ${lengthText(m.width_mm, unit)} × ${withUnit(m.height_mm, unit)}. Moved to the sheet origin.`}</li>)}</ul> : null}
             {sheetMessages.some((m) => typeof m === 'string' && inMm(m)) ? engineNote() : null}
             {request.sheets.map((s, i) => (
-              <fieldset key={`${opened} ${i}`} class="sheet-row">
-                <legend>Sheet size {i + 1}</legend>
-                <label>Width <LengthInput limits={LIMITS.sheet} unit={unit} mm={s.width_mm} onMm={(v) => updateSheet(i, { width_mm: v })} /> {unit}</label>
-                <label>Height <LengthInput limits={LIMITS.sheet} unit={unit} mm={s.height_mm} onMm={(v) => updateSheet(i, { height_mm: v })} /> {unit}</label>
-                {turned.includes(i) ? <div class="turned-sheet" role="note">Another sheet {s.width_mm > s.height_mm ? 'stands upright and this one lies flat' : 'lies flat and this one stands upright'}. If the grain runs along the long side of both, parts would be cut across it here.{' '}
-                  {s.outline_mm?.length || s.defects_mm.length ? 'Enter this sheet the other way round.'
-                    : <button type="button" disabled={!!busy} onClick={() => updateSheet(i, { width_mm: s.height_mm, height_mm: s.width_mm })}>Turn it to {lengthText(s.height_mm, unit)} × {withUnit(s.width_mm, unit)}</button>}</div> : null}
-                <label>Count <NumberInput min={1} placeholder="∞" value={s.count ?? null}
-                  toValue={(t) => t ? Math.max(1, Number(t)) : null} onValue={(v) => updateSheet(i, { count: v, ...(v ? {} : { use_first: undefined }) })} /></label>
-                {request.sheets.length > 1 || s.use_first ? <label title="Fill these sheets before the others, for example to use up a leftover. Without it, the search uses the least material overall.">
-                  <input type="checkbox" checked={!!s.use_first} disabled={!!busy} aria-label={`Use sheet size ${i + 1} first`}
-                    onChange={(e) => updateSheet(i, (e.target as HTMLInputElement).checked ? { use_first: true, count: s.count ?? 1 } : { use_first: undefined })} /> Use first</label> : null}
-                <label>Margin <LengthInput limits={LIMITS.margin} unit={unit} mm={s.margins_mm.left}
-                  onMm={(m) => updateSheet(i, { margins_mm: { left: m, right: m, top: m, bottom: m } })} /> {unit}</label>
-                {!s.outline_mm?.length && s.margins_mm.left > 0 && request.edge_spacing_mm > 0
-                  ? <span class="hint">Parts stay {withUnit(s.margins_mm.left + request.edge_spacing_mm, unit)} from the sheet edge: this margin plus Edge spacing.</span> : null}
-                {s.outline_mm?.length && s.margins_mm.left > request.edge_spacing_mm
-                  ? <span class="hint">Margin counts from the rectangle around this outline. Edge spacing keeps parts off the outline itself.</span> : null}
-                {s.outline_mm?.length ? (
-                  <span class="remnant">Remnant outline
-                    <button class="icon" aria-label={`Use the full rectangle for sheet size ${i + 1}`}
-                      onClick={() => updateSheet(i, { outline_mm: [], outline_tolerance_mm: 0, from_import: undefined })}>×</button></span>
-                ) : (
-                  <label class="remnant">Remnant outline <input type="file" accept=".svg,.dxf" aria-label={`Remnant outline for sheet size ${i + 1}`}
-                    disabled={!!busy} onChange={(e) => onRemnant(i, (e.target as HTMLInputElement).files)} /></label>
-                )}
-                {library?.sheet_outlines?.length ? <label>Imported sheet outline
-                  <select aria-label={`Imported sheet outline for sheet size ${i + 1}`} value="" disabled={!!busy}
-                    onChange={(e) => {
-                      const outline = library.sheet_outlines?.find((s) => s.id === (e.target as HTMLSelectElement).value);
-                      if (outline) useSheetOutline(i, outline);
-                    }}>
-                    <option value="">Choose an outline…</option>
-                    {library.sheet_outlines.map((o) => <option value={o.id}>{o.id} — {lengthText(o.width_mm, unit)} × {lengthText(o.height_mm, unit)} {unit}</option>)}
-                  </select></label> : null}
-                <details>
-                  <summary>Defects ({s.defects_mm.length})</summary>
-                  {s.defects_mm.map((d, k) => {
-                    const xs = d.outer.map((p) => p[0]); const ys = d.outer.map((p) => p[1]);
-                    const at = (mm: number) => lengthText(mm, unit);
-                    return <div key={k} class="defect-row">{`${at(Math.min(...xs))}, ${at(Math.min(...ys))} → ${at(Math.max(...xs))}, ${at(Math.max(...ys))} ${unit}`}
-                      <button class="icon" aria-label="Remove defect" onClick={() => updateSheet(i, { defects_mm: s.defects_mm.filter((_, j) => j !== k) })}>×</button></div>;
-                  })}
-                  <p class="hint">Parts keep off a defect. Measure it from the bottom left corner of the sheet, as the preview shows it.</p>
-                  <form key={unit} class="defect-form" onSubmit={(e) => {
-                    e.preventDefault();
-                    const f = new FormData(e.target as HTMLFormElement);
-                    const [x, y, w, h] = ['x', 'y', 'w', 'h'].map((k) => Number(f.get(k)));
-                    // Each corner is converted from the typed unit, so 1 + 2 in is exactly 76.2 mm.
-                    const c = (v: number) => toMm(v, unit);
-                    if (w > 0 && h > 0) updateSheet(i, { defects_mm: [...s.defects_mm, { outer: [[c(x), c(y)], [c(x + w), c(y)], [c(x + w), c(y + h)], [c(x), c(y + h)]], holes: [] }] });
-                  }}>
-                    {([['x', 'x, from left', 'From left'], ['y', 'y, from bottom', 'From bottom'], ['w', 'w, wide', 'Wide'], ['h', 'h, high', 'High']] as const).map(([k, title, text]) => <label key={k}>
-                      {text} <input name={k} type="number" step="any" aria-label={`Defect ${title}`} /> {unit}</label>)}
-                    <button type="submit">Add defect</button>
-                  </form>
-                </details>
-                <button type="button" disabled={!!busy} onClick={() => saveSheetAsPreset(s)} title="Save this sheet size in your browser">Save preset</button>
-                {request.sheets.length > 1 ? <button class="icon" aria-label={`Remove sheet size ${i + 1}`} onClick={() => update({ sheets: request.sheets.filter((_, j) => j !== i) })}>×</button> : null}
-              </fieldset>
+              <SheetSettings key={`${opened} ${i}`} s={s} i={i} request={request} library={library} unit={unit} busy={busy} turned={turned}
+                update={update} updateSheet={updateSheet} useSheetOutline={useSheetOutline} onRemnant={onRemnant} saveSheetAsPreset={saveSheetAsPreset} />
             ))}
             <select aria-label="Add a sheet size" value="" onChange={(e) => {
               const chosen = (e.target as HTMLSelectElement).value;
@@ -1154,7 +973,7 @@ export function App() {
                 <option value="fill_area">Fill the sheets (most area)</option>
                 <option value="fill_priority">Fill by priority</option>
               </select></label>
-              <label>Time <NumberInput min={1} max={300} value={seconds} toValue={(t) => Math.min(300, Math.max(1, Number(t)))} onValue={setSeconds} /> s</label>
+              <label>Time <NumberInput min={1} max={300} value={seconds} toValue={(t) => Math.min(300, Math.max(1, Number(t)))} onValue={(v) => set({ seconds: v })} /> s</label>
             </div>
             {request.parts.length === 1 ? <p class="fill-count-action">
               <button type="button" aria-describedby="fill-count-hint" disabled={!!busy || !!fillBlocker} onClick={asManyAsFit}>As many as fit</button>
@@ -1202,9 +1021,9 @@ export function App() {
               <label class="check"><input type="checkbox" checked={!!request.quick_start} onChange={(e) => update({ quick_start: (e.target as HTMLInputElement).checked || undefined })} /> Quick initial layout</label>
               <p class="hint">Start with a simple arrangement, then improve it. May use more material.</p>
               <div class="grid">
-                <label title="Complex drawings and large quantities use fewer workers to limit memory">Workers <NumberInput min={1} max={cores} value={workers} toValue={(t) => Math.min(cores, Math.max(1, Number(t)))} onValue={setWorkers} /></label>
-                <label>Seed <NumberInput min={0} value={seed} toValue={(t) => Math.max(0, Math.round(Number(t)))} onValue={setSeed} /></label>
-                <label class="check"><input type="checkbox" checked={repeatable} onChange={(e) => setRepeatable((e.target as HTMLInputElement).checked)} /> Repeatable</label>
+                <label title="Complex drawings and large quantities use fewer workers to limit memory">Workers <NumberInput min={1} max={cores} value={workers} toValue={(t) => Math.min(cores, Math.max(1, Number(t)))} onValue={(v) => set({ workers: v })} /></label>
+                <label>Seed <NumberInput min={0} value={seed} toValue={(t) => Math.max(0, Math.round(Number(t)))} onValue={(v) => set({ seed: v })} /></label>
+                <label class="check"><input type="checkbox" checked={repeatable} onChange={(e) => set({ repeatable: (e.target as HTMLInputElement).checked })} /> Repeatable</label>
               </div>
               {actualWorkers < workers ? <p class="hint">This drawing will use {actualWorkers} {actualWorkers === 1 ? 'worker' : 'workers'} to limit memory.</p> : null}
             </details>
@@ -1220,22 +1039,19 @@ export function App() {
               {failures.map((f) => <div key={f.file} class="error"><strong>{f.file} was not opened.</strong> {plainReason(f, unit)}
                 <details><summary>Details</summary>{f.message}{inMm(f.message) ? engineNote() : null}</details></div>)}
               <div class="choices">
-                {gapForAll(failures) && lastFiles.length ? <button type="button" disabled={!!busy} onClick={() => {
-                  const limit = gapForAll(failures)!;
-                  setCloseGaps(true); setGapLimit(limit);
-                  void importDrawings(lastFiles, importChoices, limit);
-                }}>Close gaps up to {withUnit(gapForAll(failures)!, unit)} and import again</button> : null}
-                {request.parts.length ? <button type="button" onClick={() => setFailures([])}>Leave {failures.length > 1 ? 'them' : 'it'} out</button> : null}
+                {gapForAll(failures) && lastFiles.length ? <button type="button" disabled={!!busy}
+                  onClick={() => importDrawings({ closeGaps: true, gapLimit: gapForAll(failures)! })}>Close gaps up to {withUnit(gapForAll(failures)!, unit)} and import again</button> : null}
+                {request.parts.length ? <button type="button" onClick={() => set({ failures: [] })}>Leave {failures.length > 1 ? 'them' : 'it'} out</button> : null}
               </div>
             </div> : null}
             {error ? <div class="error-box" ref={errorBox}>
               <p class="error" role="alert">{error}</p>
               {inMm(error) ? engineNote() : null}
               {!request.quick_start && !countSearch && /allow more time|within \d+/i.test(error) ? (
-                <button type="button" onClick={() => {
-                  const next = { ...request, quick_start: true };
-                  setRequest(next);
-                  run(library, next, seconds);
+                <button type="button" disabled={!!busy} onClick={() => {
+                  const by = {};
+                  change((j) => ({ ...j, request: { ...j.request, quick_start: true } }), by);
+                  void run(by);
                 }}>Retry with Quick initial layout</button>
               ) : null}
             </div> : null}
@@ -1257,9 +1073,8 @@ export function App() {
           <div class="results-head">
             <h2 id="results-title">Result</h2>
             {result && library ? <div class="edit-actions" role="group" aria-label="Edit layout">
-              <button type="button" disabled={locked.size === result.layout.placements.length} onClick={() => setLocked(new Set(result.layout.placements.map(placementKey)))}>Lock all</button>
-              <button type="button" disabled={locked.size === keysOn(result.layout, cut).length} onClick={() => setLocked(new Set(keysOn(result.layout, cut)))}>Unlock all</button>
-              <button type="button" disabled={!undo.length} onClick={undoEdit}>Undo</button>
+              <button type="button" disabled={locked.size === result.layout.placements.length} onClick={() => set({ locked: new Set(result.layout.placements.map(placementKey)) })}>Lock all</button>
+              <button type="button" disabled={locked.size === keysOn(result.layout, cut).length} onClick={() => set({ locked: new Set(keysOn(result.layout, cut)) })}>Unlock all</button>
               {chosen && selected ? <>
                 <span class="selected-name">{label(chosen.part_id)} #{chosen.copy_index + 1}</span>
                 <button type="button" aria-pressed={locked.has(selected)} disabled={isCut(selected)} onClick={() => toggleLock(selected)}>{locked.has(selected) ? 'Unlock' : 'Lock'}</button>
@@ -1274,14 +1089,15 @@ export function App() {
               <button type="button" aria-expanded={showHelp} aria-controls="edit-help" onClick={() => setShowHelp(!showHelp)}>Help</button>
               <span class={`edit-status${!checking && !result.validation.valid ? ' invalid' : ''}`} role="status">
                 {checking ? 'Checking the edited layout…'
+                  : pending ? 'This layout could not be checked, so it cannot be downloaded. Move a part to check it again, or press Undo.'
                   : !result.validation.valid ? `This layout has ${issues.length} problem${issues.length === 1 ? '' : 's'}. Move the marked parts or press Undo; downloads wait for a valid layout.`
-                  : undo.length ? 'Edited layout: valid.'
+                  : job.edited ? 'Edited layout: valid.'
                   : locked.size ? `${locked.size} of ${result.layout.placements.length} parts locked.` : ''}
               </span>
             </div> : null}
           </div>
           {busy && !(busy === 'Nesting…' && live) ? (
-            <Pending sheet={request.sheets[0]} label={busy !== 'Nesting…'
+            <Pending sheet={coming ?? request.sheets[0]} label={busy !== 'Nesting…'
               ? (busy === 'Importing…' ? 'Reading the drawing…' : busy)
               : progress.elapsed < 1 ? 'Starting the search…' : `Finding a first layout… ${progress.elapsed.toFixed(0)} s`} />
           ) : null}
@@ -1317,7 +1133,7 @@ export function App() {
               <p class="hint">{kept.placements.length} locked part{kept.placements.length === 1 ? ' is' : 's are'} kept in place. Press Nest to place the remaining parts around {kept.placements.length === 1 ? 'it' : 'them'}.</p>
               {kept.sheets.every((s) => cut.has(s.id)) ? null : <div class="edit-actions"><button type="button" onClick={() => {
                 const done = keptLayout(kept, new Set(keysOn(kept, cut)));
-                setKept(done.placements.length ? done : null); setLocked(new Set(keysOn(kept, cut)));
+                set({ kept: done.placements.length ? done : null, locked: new Set(keysOn(kept, cut)) });
               }}>Unlock all</button></div>}
               <div class="sheets">
                 {kept.sheets.map((s) => (
@@ -1336,7 +1152,7 @@ export function App() {
                 <div title="Material used, in whole sheets: 1.25 is one sheet and a quarter of another"><dt>Material</dt><dd>{metrics ? metrics.normalized_material.toFixed(3) : '–'}</dd></div>
                 <div><dt>Utilisation</dt><dd>{metrics ? `${(metrics.utilization * 100).toFixed(1)}%` : '–'}</dd></div>
                 <div><dt>Placed</dt><dd>{metrics ? `${metrics.placed_parts}/${metrics.requested_parts}` : result.layout.placements.length}</dd></div>
-                <div><dt>Check</dt><dd>{checking ? 'checking…' : result.validation.valid ? 'valid' : 'invalid'}</dd></div>
+                <div><dt>Check</dt><dd>{checking ? 'checking…' : pending ? 'not checked' : result.validation.valid ? 'valid' : 'invalid'}</dd></div>
                 {result.parts_in_holes ? <div><dt>In holes</dt><dd>{result.parts_in_holes}</dd></div> : null}
               </dl>
               {fillLine ? <p class="fill-count-result" role="status">{fillLine}</p> : null}
@@ -1356,7 +1172,7 @@ export function App() {
                 <p class="hint">LEADIN is a red review layer. Assign separate cut settings to contours with different angles or shortened lengths before enabling LightBurn’s own leads.</p>
               </div> : null}
               <div class="result-bar">
-                <button disabled={blocked} onClick={guarded(async () => download(named('sheets.zip'), await exportArchive(project(), false), 'application/zip'))}>{cut.size ? 'Download sheets not cut yet (ZIP)' : 'Download all sheets (ZIP)'}</button>
+                <button disabled={blocked} onClick={guarded(async () => download(named('sheets.zip'), await exportArchive(projectOf(job), false), 'application/zip'))}>{cut.size ? 'Download sheets not cut yet (ZIP)' : 'Download all sheets (ZIP)'}</button>
                 {quote ? <details class="quote-report">
                   <summary>
                     Cut summary &amp; quote — {cutLengthText(quote.quote.net_cut_length_mm, unit)} cut · {quote.quote.total_pierces} pierces
@@ -1395,41 +1211,15 @@ export function App() {
                 </details> : null}
               </div>
               {showHelp || editNote || (!checking && !result.validation.valid) ? <div class="edit-bar">
-                {showHelp ? <p class="hint" id="edit-help">Click a part to select it, then drag it or use the arrow keys to move it, R to rotate and L to lock. Locked parts stay where they are when you press Nest again. To add parts to this layout, lock all, change the parts list and press Nest. If a sheet is already cut, tick <strong>Already cut</strong> under it: nothing is added to it, and the ZIP leaves it out.</p> : null}
+                {showHelp ? <p class="hint" id="edit-help">Click a part to select it, then drag it or use the arrow keys to move it, R to rotate and L to lock. Locked parts stay where they are when you press Nest again. To add parts to this layout, lock all, change the parts list and press Nest. If a sheet is already cut, tick <strong>Already cut</strong> under it: nothing is added to it, and the ZIP leaves it out. Undo takes back any change to the job, not only to this layout, and Redo puts it back.</p> : null}
                 {!checking && !result.validation.valid ? <ul class="violations">
                   {issues.slice(0, 5).map((text) => <li key={text}>{text}</li>)}
                   {issues.length > 5 ? <li>and {issues.length - 5} more</li> : null}
                 </ul> : null}
                 {editNote ? <p class="hint" role="status">{editNote}</p> : null}
               </div> : null}
-              <div class="sheets" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undoEdit(); } }}>
-                {result.layout.sheets.map((s) => (
-                  <figure key={s.id}>
-                    <SheetPreview library={library} request={request} layout={result.layout} sheet={s.id} unit={unit} leads={result.lead_in ?? undefined} edit={sheetEdit} />
-                    <figcaption>
-                      {s.id}
-                      <label class="check" title="Nest adds nothing to this sheet and leaves its parts where they are"><input type="checkbox" aria-label={`${s.id} is already cut`}
-                        checked={cut.has(s.id)} disabled={blocked && !cut.has(s.id)} onChange={() => toggleCut(s.id)} /> Already cut</label>
-                      {(() => {
-                        const u = sheetUsage(library, request, result.layout, s.id, result.lead_in ?? undefined);
-                        return u && u.offcut > 0.01 * u.height
-                          ? <>
-                              <span class="usage" title="Clear material above the placed parts">offcut {lengthText(u.width, unit, 0)} × {withUnit(u.offcut, unit, 0)}</span>
-                              <button type="button" disabled={blocked} title="Download reusable straight-cut offcut on the SHEET layer" onClick={guarded(() => downloadOffcut(s.id, 'rectangular', 'svg'))}>Offcut SVG</button>
-                              <button type="button" disabled={blocked} title="Download reusable straight-cut offcut DXF on the SHEET layer" onClick={guarded(() => downloadOffcut(s.id, 'rectangular', 'dxf'))}>Offcut DXF</button>
-                            </>
-                          : null;
-                      })()}
-                      <button type="button" disabled={blocked} title="Download exact true-shape leftover remnant on the SHEET layer" onClick={guarded(() => downloadOffcut(s.id, 'exact', 'svg'))}>Remnant SVG</button>
-                      {library.lightburn && !cut.has(s.id) ? <button disabled={blocked} onClick={guarded(async () => download(exportFilename(library, result.layout, s.id, 'lbrn2'), await exportSheet(library, request, result.layout, s.id, 'lbrn2', lightburnOutline), 'application/xml'))}>LightBurn</button> : null}
-                      {(!library.lightburn || lead) && !cut.has(s.id) ? <>
-                        <button disabled={blocked} onClick={guarded(async () => download(cutName(s.id, 'svg'), await exportSheet(library, request, result.layout, s.id, 'svg'), 'image/svg+xml'))}>{library.lightburn ? 'Cutting SVG' : 'SVG'}</button>
-                        <button disabled={blocked} onClick={guarded(async () => download(cutName(s.id, 'dxf'), await exportSheet(library, request, result.layout, s.id, 'dxf'), 'application/dxf'))}>{library.lightburn ? 'Cutting DXF' : 'DXF'}</button>
-                      </> : null}
-                    </figcaption>
-                  </figure>
-                ))}
-              </div>
+              <ResultSheets library={library} request={request} result={result} unit={unit} sheetEdit={sheetEdit} cut={cut} blocked={blocked}
+                lightburnOutline={lightburnOutline} guarded={guarded} cutName={cutName} downloadOffcut={downloadOffcut} toggleCut={toggleCut} />
             </>
           ) : null}
         </section>

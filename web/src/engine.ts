@@ -4,11 +4,19 @@ import { betterResult } from './scoring';
 type Progress = (t: number, material: number, layout?: Layout) => void;
 type Pending = { resolve: (v: string) => void; reject: (e: Error) => void; progress?: Progress };
 
+/** What happened to an engine that answers no more. */
+type Broken = { broken: 'did not load' | 'stopped'; message?: string };
+/** A file of the engine is missing for good once the website was updated under an open page: only a reload helps then. */
+const engineError = ({ broken, message }: Broken) => new Error(`The nesting engine ${broken}${message ? ` (${message})` : ''}. `
+  + (broken === 'stopped' ? 'Try again.' : 'Check your connection and try again, or save the project and reload the page.'));
+
 /** A Web Worker running the WebAssembly engine, addressed by request ids. */
 class EngineWorker {
   private worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
   private pending = new Map<number, Pending>();
   private next = 0;
+  /** It did not load, or it stopped: no call will be answered any more. */
+  broken = false;
   /** Linear memory of this worker's engine after its last finished request. */
   memory = 0;
 
@@ -24,13 +32,19 @@ class EngineWorker {
         this.pending.delete(id);
         this.memory = event.data.memory ?? this.memory;
         if (type === 'done') p.resolve(event.data.value);
-        else p.reject(new Error(event.data.message));
+        else p.reject(event.data.broken ? engineError(event.data) : new Error(event.data.message));
+        if (event.data.broken) this.fail(event.data);
       }
     };
-    this.worker.onerror = (event) => {
-      for (const p of this.pending.values()) p.reject(new Error(event.message || 'engine worker failed'));
-      this.pending.clear();
-    };
+    // Without a message, the worker's own script did not load.
+    this.worker.onerror = ({ message }) => this.fail({ broken: message ? 'stopped' : 'did not load', message });
+  }
+
+  private fail(why: Broken) {
+    this.broken = true;
+    this.worker.terminate();
+    for (const p of this.pending.values()) p.reject(engineError(why));
+    this.pending.clear();
   }
 
   call(type: string, args: unknown, progress?: Progress): Promise<string> {
@@ -49,7 +63,8 @@ class EngineWorker {
 }
 
 let utility: EngineWorker | null = null;
-const tool = () => (utility ??= new EngineWorker());
+/** The engine for everything but searches: the same one until it breaks, and then a new one. */
+const tool = () => (utility && !utility.broken ? utility : (utility = new EngineWorker()));
 
 export async function importFiles(files: { name: string; text: string }[], tolerance = 0, closeGapsMm?: number, selection: ImportSelection = {}): Promise<Library> {
   return JSON.parse(await tool().call('import', { files, tolerance, closeGapsMm, ...selection }));

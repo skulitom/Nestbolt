@@ -1,6 +1,6 @@
-import { suggestedGap } from './fit';
-import { lengthText, withUnit } from './units';
-import type { Unit } from './units';
+import { suggestedGap } from './fit.js';
+import { lengthText, withUnit } from './units.js';
+import type { Unit } from './units.js';
 
 /** A drawing that was not imported, with the engine's message. */
 export interface ImportFailure { file: string; message: string }

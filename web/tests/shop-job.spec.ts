@@ -140,9 +140,10 @@ test('one drawing for two boards is nested on sheets of their own', async ({ pag
   expect(zip.suggestedFilename()).toBe('Lund-6MM_CUT-sheets.zip');
   expect(zipEntry(await zip.path(), 'sheets/Lund-6MM_CUT-sheet-0.dxf')).toContain('LWPOLYLINE');
 
-  // The same drawing again brings back this board's parts only.
+  // The same drawing again brings back this board's parts only, and nothing changed for its layout.
   await open();
-  await expect(boards.getByRole('button', { name: /^6MM_CUT/ })).toContainText('not nested yet');
+  await expect(page.locator('.summary')).toContainText('1/1');
+  await expect(boards.getByRole('button', { name: /^6MM_CUT/ })).toContainText('1 sheet');
   await expect(rows).toHaveCount(1);
 
   // Both boards are in one saved project, with their results.

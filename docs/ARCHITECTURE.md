@@ -172,6 +172,21 @@ sufficient, conditions. Grain, spacing, holes, defects, stock mix and oversized 
 can make a job infeasible despite enough total area. Avoid representing an estimate
 as a successful layout.
 
+## The job in the browser app
+
+`web/src/job.ts` lists what a job is, in two interfaces: `BoardState`, what each board has of its own, and `Job`. The
+history, the boards and saved projects follow from them, so whatever a person changes belongs there and not in a
+`useState` of `app.tsx`. A new field is part of every Undo step at once, and `projectOf` does not compile until the field
+is saved or left out by name.
+
+- `app.tsx` changes the job only through `change(job => next)`. One call is one step (`history.ts` keeps the last 100);
+  calls with the same `by` object, and the keys typed in one visit to a box, are one step together. Values are
+  replaced, never changed in place, because the steps refer to them.
+- A layout stays only as long as the request and the drawings are the ones it was made for. `withLayout` sets it aside
+  after any other change, and brings an earlier one back when the job asks for the same again.
+- A layout changed by hand counts as invalid until the validator has answered, and its answer goes to every step that
+  has this layout.
+
 ## MCP and distribution
 
 The current rmcp server negotiates a real stdio connection and identifies itself
