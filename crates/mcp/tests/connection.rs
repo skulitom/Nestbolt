@@ -899,7 +899,7 @@ async fn kept_placements_stay_while_more_parts_are_nested_over_stdio() {
         assert!(cut["summary"].as_str().unwrap().contains("Earlier cut files of the other sheets are out of date"), "{cut}");
         assert!(cut["files_note"].as_str().unwrap().contains("layer CUT"), "{cut}");
         let edges = call("nest", json!({"library_path":library,"request":request(1),"out_dir":"edges","time_budget_s":1,"sheet_outline":true})).await.unwrap().structured_content.unwrap();
-        assert!(edges["files_note"].is_null(), "{edges}");
+        assert!(!edges["files_note"].as_str().unwrap().contains("bounding box"), "{edges}");
         // The quote says what is left of the work.
         let quote = |path: &str| call("quote_layout", json!({"layout_path":path}));
         let left = quote("cut/layout.json").await.unwrap().structured_content.unwrap();

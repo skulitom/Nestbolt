@@ -155,6 +155,7 @@ fn nested(files: &[(String, String)], options: &Options) -> String {
         &curves,
         nestbolt_core::export::Options {
             sheet_outline: false,
+            ..Default::default()
         },
     )
     .unwrap()

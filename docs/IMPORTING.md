@@ -482,6 +482,12 @@ SHEET, and DEFECT for a sheet's damaged areas (newer than v0.5.0), are only draw
 have to join its edges, and a full circle is one `CIRCLE`. Outlines with splines or elliptical arcs are still written
 piece by piece, with ends that meet.
 
+*Newer than v0.5.0.* Some older cutting software cannot read splines or ellipses. For it, DXF files can have circular
+arcs and lines in their place, within 0.01 mm of the drawing: tick **Only lines and arcs in the DXF files** in the
+browser app, add `--dxf-arcs` to `nestbolt nest` or `nestbolt export`, or set `"dxf_arcs": true` in the request.
+Drawn lines and circular arcs stay exact, SVG files keep the drawn curves, and gaps between parts can shrink by up to
+0.02 mm.
+
 DXF export is now AutoCAD 2007 (`AC1021`), in millimetres. Entities use BYLAYER
 colour; each layer records both its exact RGB and an ACI fallback. SVG uses the
 same RGB strokes. True-size closed part outlines remain on CUT, except that an

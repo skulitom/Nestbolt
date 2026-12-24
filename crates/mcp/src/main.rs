@@ -84,14 +84,12 @@ struct NestParams {
     request: Ask,
     /// Search budget in seconds, 1 to 300 (default 10).
     time_budget_s: Option<f64>,
-    /// Real-time limit in seconds, from time_budget_s to 600, so a slower computer can
-    /// finish the same repeatable work.
+    /// Real-time limit in seconds, up to 600, for a slower computer to finish the same work.
     time_limit_s: Option<f64>,
     /// Random seed (default 0). The same inputs, budget, seed and threads repeat exactly.
     seed: Option<u64>,
     /// Searches run at the same time, each with its own seed; the best layout is kept
-    /// (default: half of the computer's threads, at most 4; 1 gives the same layout on
-    /// computers with fewer).
+    /// (default: half the threads, at most 4; 1 gives the same layout on any computer).
     threads: Option<u32>,
     /// New output directory; by default `nestbolt/runs/` and the request's name, or the time without one.
     out_dir: Option<String>,
@@ -160,12 +158,14 @@ struct ExportParams {
     library_path: Option<String>,
     /// Only with library_path. Leave both out to use the run's own.
     request: Option<SameAsk>,
-    /// New output directory; preserving .lbrn2 for LightBurn, SVG/DXF otherwise.
+    /// New output directory.
     out_dir: String,
-    /// Optional svg, dxf or lbrn2; omit to use the source format default.
+    /// svg, dxf or lbrn2 (default: SVG and DXF, or LBRN2 for LightBurn).
     format: Option<String>,
-    /// Draw sheet boundaries (default true for LightBurn, false for SVG/DXF).
+    /// As for nest; default true for LightBurn.
     sheet_outline: Option<bool>,
+    /// As in a request, for this export.
+    dxf_arcs: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -606,9 +606,10 @@ impl Nestbolt {
         (|| -> Result<CallToolResult> {
             let Finished {
                 library,
-                request,
+                mut request,
                 layout,
             } = self.finished(&p.layout_path, p.library_path.as_deref(), p.request)?;
+            request.dxf_arcs = p.dxf_arcs.unwrap_or(request.dxf_arcs);
             let (job, _) = request.job(&library)?;
             let report = nestbolt_validator::job::validate(&job, &layout)?;
             ensure!(
@@ -632,9 +633,8 @@ impl Nestbolt {
 
     #[tool(
         annotations(read_only_hint = true, open_world_hint = false),
-        description = "A fast lower bound on sheets for planning and quotes: net part area \
-        divided by usable sheet area. Necessary, not sufficient: real layouts can need more \
-        sheets. Also flags parts that fit no sheet in any allowed rotation."
+        description = "A fast lower bound on sheets: net part area divided by usable sheet area. Real layouts \
+        can need more. Also flags parts that fit no sheet in any allowed rotation."
     )]
     async fn estimate_sheets(
         &self,
@@ -935,6 +935,7 @@ impl Nestbolt {
             serde_json::to_string_pretty(&report)?.as_bytes(),
         )?;
         let cut_note = request.cut_sheets_note();
+        let curves = !request.dxf_arcs && library.has_free_curves(&request);
         let run = Run {
             version: 1,
             library_path: self.rel(&self.inside(&p.library_path)?),
@@ -975,11 +976,18 @@ impl Nestbolt {
         reply["out_dir"] = json!(self.rel(&dir));
         reply["layout_path"] = json!(self.rel(&dir.join("layout.json")));
         reply["preview_path"] = json!(self.rel(&picture_path));
-        if p.sheet_outline != Some(true) && files.iter().any(|f| f.ends_with(".dxf")) {
-            reply["files_note"] = json!(
-                "0,0 in the DXF files is the sheet's lower left corner and the outlines are on layer CUT. Software that \
-                 places a file by its bounding box would shift the parts: tell the user, or set sheet_outline"
-            );
+        if files.iter().any(|f| f.ends_with(".dxf")) {
+            let mut note = "0,0 in the DXF files is the sheet's lower left corner and the outlines are on layer CUT."
+                .to_owned();
+            if p.sheet_outline != Some(true) {
+                note += " Software that places a file by its bounding box would shift the parts: tell the user, or set \
+                         sheet_outline.";
+            }
+            if curves {
+                note += " They have splines or ellipses, as drawn. For software that cannot read those: export_layout \
+                         with dxf_arcs.";
+            }
+            reply["files_note"] = json!(note);
         }
         reply["files"] = json!(files);
         if !repeatable {

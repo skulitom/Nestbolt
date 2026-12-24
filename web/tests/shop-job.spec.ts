@@ -173,3 +173,24 @@ test('one drawing for two boards is nested on sheets of their own', async ({ pag
   await expect(rows).toHaveCount(3);
   await expect(page.getByLabel('Quantity of cabinet-1')).toHaveValue('2');
 });
+
+test('a job with splines offers DXF files in lines and arcs only', async ({ page }) => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="60mm" viewBox="0 0 100 60">
+    <path d="M5 30 C5 5 40 0 50 20 S95 10 95 30 S60 55 50 45 S5 55 5 30 Z" fill="none" stroke="#000"/></svg>`;
+  await page.goto('/');
+  await page.locator('.drop input').setInputFiles({ name: 'leaf.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg) });
+  await page.locator('table.parts tbody tr').first().waitFor();
+  await page.getByLabel('Time').fill('1');
+  await page.getByRole('button', { name: 'Nest', exact: true }).click();
+  await expect(page.locator('.summary').getByText('1/1')).toBeVisible({ timeout: 60_000 });
+  const files = async () => {
+    const got = page.waitForEvent('download');
+    await page.getByRole('button', { name: /^Download .*ZIP/ }).click();
+    return zipEntry(await (await got).path(), /sheet-0\.dxf$/).split('ENTITIES').at(-1)!;
+  };
+  expect(await files()).toContain('SPLINE');
+  await page.getByLabel('Only lines and arcs in the DXF files').check();
+  const plain = await files();
+  expect(plain).not.toContain('SPLINE');
+  expect(plain).toContain('LWPOLYLINE');
+});

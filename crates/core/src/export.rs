@@ -47,11 +47,14 @@ impl Outline {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Options {
     /// Draw the sheet boundary in its own group or layer, SHEET, and its damaged
     /// areas on DEFECT.
     pub sheet_outline: bool,
+    /// Write splines and elliptical arcs in DXF files as circular arcs and
+    /// lines, within 0.01 mm.
+    pub dxf_arcs: bool,
 }
 
 /// Locally verified LightBurn 2.1.01 operation colours (docs/LBRN2.md).
@@ -649,7 +652,10 @@ fn xml_escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
+#[derive(Default)]
 struct Dxf {
+    /// Only lines and circular arcs: see `Options::dxf_arcs`.
+    arcs: bool,
     text: String,
     handle: u32,
 }
@@ -899,8 +905,9 @@ pub fn dxf_with_review_paths(
     let defect_layer = !defects.is_empty() && !engraving_layers.contains_key("defect");
     let layer_count = LAYER_RECORDS + engraving_layers.len() + usize::from(defect_layer);
     let mut w = Dxf {
-        text: String::new(),
+        arcs: options.dxf_arcs,
         handle: 0x100,
+        ..Default::default()
     };
     for layer in Layer::ALL {
         w.layer(layer.name(), layer.aci(), layer.rgb());
@@ -1030,8 +1037,8 @@ pub fn remnant_svg(
 pub fn remnant_dxf(polygons: &[nestbolt_validator::Polygon]) -> Result<String> {
     ensure!(!polygons.is_empty(), "remnant needs at least one polygon");
     let mut w = Dxf {
-        text: String::new(),
         handle: 0x100,
+        ..Default::default()
     };
     for layer in Layer::ALL {
         w.layer(layer.name(), layer.aci(), layer.rgb());
@@ -1088,7 +1095,7 @@ mod tests {
                 .chain(&original.holes)
                 .map(|c| c.transformed(&transform))
                 .collect();
-            let mut w = Dxf { text: "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n".into(), handle: 0x100 };
+            let mut w = Dxf { text: "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n".into(), handle: 0x100, arcs: false };
             for contour in &contours {
                 let mut from = contour.start;
                 for segment in &contour.segments {
@@ -1140,8 +1147,8 @@ mod tests {
             ],
         };
         let mut w = Dxf {
-            text: String::new(),
             handle: 0x100,
+            ..Default::default()
         };
         for contour in [closed([3.3, 3.3]), closed([3.3, 1.65])] {
             let mut from = contour.start;
@@ -1168,8 +1175,8 @@ mod tests {
         assert!(entities[3].1.windows(2).all(|p| p[0] != p[1]), "{}", w.text);
 
         let mut w = Dxf {
-            text: String::new(),
             handle: 0x100,
+            ..Default::default()
         };
         w.segment("CUT", [0.0, 0.0], &Segment::Line { to: [1e-6, 0.0] });
         assert!(w.text.starts_with("0\nLINE\n"), "{}", w.text);
@@ -1191,6 +1198,7 @@ mod tests {
         };
         let opts = Options {
             sheet_outline: true,
+            ..Default::default()
         };
         let svg = svg_with_review_paths(&job, &layout, "sheet-0", &curves, opts, &review).unwrap();
         let dxf = dxf_with_review_paths(&job, &layout, "sheet-0", &curves, opts, &review).unwrap();
@@ -1247,6 +1255,7 @@ mod tests {
         let (job, layout, curves) = placed_job();
         let options = Options {
             sheet_outline: true,
+            ..Default::default()
         };
         let dxf = dxf(&job, &layout, "sheet-0", &curves, options).unwrap();
         let lines: Vec<_> = dxf.lines().collect();
@@ -1401,6 +1410,7 @@ mod tests {
             &curves,
             Options {
                 sheet_outline: false,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -1411,6 +1421,7 @@ mod tests {
             &curves,
             Options {
                 sheet_outline: false,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -1469,6 +1480,7 @@ mod tests {
         }
         let options = Options {
             sheet_outline: false,
+            ..Default::default()
         };
         let svg =
             svg_with_review_paths(&job, &layout, "sheet-0", &curves, options, &review).unwrap();

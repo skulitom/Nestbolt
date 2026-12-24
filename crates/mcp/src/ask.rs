@@ -87,14 +87,14 @@ impl JsonSchema for Ask {
                             "width_mm": {"type": "number"},
                             "height_mm": {"type": "number"},
                             "count": {"type": "integer", "minimum": 0, "description": "Sheets of this size available, those already cut or kept included; leave out for unlimited."},
-                            "use_first": {"type": "boolean", "default": false, "description": "Fill these before the other sheets, such as a leftover to use up; needs count. Otherwise the least material overall decides, whatever the order."},
+                            "use_first": {"type": "boolean", "default": false, "description": "Fill these first, such as a leftover to use up; needs count. Otherwise the least material decides, whatever the order."},
                             "margins_mm": {
                                 "description": "Border to keep clear: one number, or an object with left, right, bottom and top. On an irregular sheet it counts from the rectangle around the outline: use edge_spacing_mm to keep clear of the outline itself.",
                                 "anyOf": [{"type": "number"}, {"type": "object"}]
                             },
                             "from_import": {"type": "string", "description": "A sheet_outlines id from import_parts, in place of width and height."},
                             "id": {"type": "string", "description": "Your name for this size."},
-                            "defects_mm": {"type": "array", "items": {"type": "object"}, "description": "Areas to keep clear, by edge_spacing_mm too: polygons {\"outer\": [[x, y], ...]}, origin at the sheet's bottom left. List one damaged sheet as its own entry: count 1, an id, use_first."},
+                            "defects_mm": {"type": "array", "items": {"type": "object"}, "description": "Areas to keep clear (by edge_spacing_mm too): polygons {\"outer\": [[x, y], ...]}, origin at the sheet's bottom left. List one damaged sheet as its own entry: count 1, an id, use_first."},
                             "outline_mm": {"type": "array", "items": {"type": "object"}, "description": "An irregular sheet's outline, as polygons like defects_mm."},
                             "outline_tolerance_mm": {"type": "number", "default": 0}
                         }
@@ -115,7 +115,7 @@ impl JsonSchema for Ask {
                         "kerf_mm": {"type": "number"},
                         "tool_paths": {"type": "boolean"},
                         "search_bonus": {"type": "boolean", "description": "Look for more shared edges."},
-                        "allow_part_in_hole": {"type": "boolean", "description": "Let small parts go inside holes in mode all, as they may without common_line."}
+                        "allow_part_in_hole": {"type": "boolean", "description": "Let small parts go inside holes in mode all, as without common_line."}
                     }
                 },
                 "lead_in": {
@@ -131,8 +131,9 @@ impl JsonSchema for Ask {
                         "hole_angle_degrees": {"type": "number", "default": 90}
                     }
                 },
-                "keep": {"type": "object", "description": "Placements that must stay: an earlier layout.json with only the sheets and placements to keep. Other copies may be added to those sheets. To keep all of a layout, or the sheets already cut, use keep_layout_path instead."},
-                "cut_sheets": {"type": "array", "items": {"type": "string"}, "description": "Sheet ids in keep that are already cut: nothing is added to them. Set by the cut_sheets argument beside keep_layout_path."}
+                "keep": {"type": "object", "description": "Placements that must stay: an earlier layout.json cut down to them and their sheets, which other copies may join. For a whole layout or cut sheets, use keep_layout_path."},
+                "cut_sheets": {"type": "array", "items": {"type": "string"}, "description": "Sheet ids in keep that are already cut: nothing is added to them. Set by the cut_sheets argument beside keep_layout_path."},
+                "dxf_arcs": {"type": "boolean", "default": false, "description": "DXF splines and ellipses as circular arcs (within 0.01 mm), for software that cannot read them."}
             }
         })
     }

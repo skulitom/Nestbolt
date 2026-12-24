@@ -192,6 +192,27 @@ impl Library {
             .collect()
     }
 
+    /// Whether a requested part has a spline or an elliptical arc in its outline
+    /// or engraving, which some cutting software cannot read from a DXF.
+    pub fn has_free_curves(&self, request: &Request) -> bool {
+        use crate::import::engraving::{Mark, mark};
+        let free = |c: &Contour| !c.segments.iter().all(crate::curves::Segment::is_plain);
+        let used = |p: &&LibraryPart| {
+            request.parts.is_empty() || request.parts.iter().any(|r| r.id == p.id)
+        };
+        self.parts.iter().filter(used).any(|p| {
+            let marks = p.artwork.iter().flat_map(|a| &a.elements);
+            free(&p.outer)
+                || p.holes.iter().any(free)
+                || marks
+                    .filter_map(|e| mark(e).ok().flatten())
+                    .any(|e| match e.mark {
+                        Mark::Lines(lines) => lines.iter().any(free),
+                        Mark::Text { .. } => false,
+                    })
+        })
+    }
+
     /// The drawings of the requested parts whose size is a guess: SVGs without
     /// a real page size and small DXFs without units, read at the default scale.
     pub fn guessed_sizes(&self, request: &Request) -> Vec<String> {
@@ -807,6 +828,11 @@ pub struct Request {
     /// refuse this field as unknown.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cut_sheets: Vec<String>,
+    /// Write splines and elliptical arcs in DXF files as circular arcs and lines,
+    /// within 0.01 mm of the drawing, for software that cannot read them. SVG files
+    /// keep the drawn curves. Releases up to v0.5.0 refuse this field as unknown.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dxf_arcs: bool,
 }
 
 fn default_mode() -> Mode {

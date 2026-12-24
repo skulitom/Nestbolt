@@ -1,6 +1,7 @@
 import { partGeometry } from './types';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fitting, keptLayout, keysOn, nextRotation, placementKey, problems, reoriented, usedSheets, violating, withTransform } from './edit';
+import { forFiles, hasFreeCurves } from './curves';
 import { exportArchive, exportFilename, exportOffcut, exportSheet, extractOffcuts, importFiles, importSheet, inspectFiles, mirroredId, mirrorPart, quoteLayout, readDrawingFile, validate, Portfolio } from './engine';
 import { SheetCanvas } from './canvas';
 import { ILLUSTRATOR_MM, PIXEL_MM, guessedSize, isUnitMessage, sizeQuestions, unitChosen, withSvgOrDxfUnit } from './drawing-size';
@@ -159,6 +160,8 @@ export function App() {
   const [lastFiles, setLastFiles] = useState<{ name: string; text: string }[]>([]);
   const [importChoices, setImportChoices] = useState<Record<string, ImportSelection>>({});
   const [sheetMarks, setSheetMarks] = useState(false);
+  const [dxfArcs, setDxfArcs] = useState(false);
+  const curved = useMemo(() => !!library && !library.lightburn && hasFreeCurves(library, request), [library, request]);
   const [opened, setOpened] = useState(0);
   /** A job with parts for several boards shows one of them; the others wait here, with what is only in this tab. */
   const [board, setBoard] = useState<{ label: string; at: number } | null>(null);
@@ -596,7 +599,7 @@ export function App() {
 
   const project = (): Project => ({ lightburnOutline, version: 1, name, library, request, result,
     ...(result && locked.size ? { locked: [...locked] } : {}),
-    ...(result && cut.size ? { cutSheets: [...cut] } : {}), savedAt: new Date().toISOString(), ...(sheetMarks ? { sheetMarks } : {}),
+    ...(result && cut.size ? { cutSheets: [...cut] } : {}), savedAt: new Date().toISOString(), ...(sheetMarks ? { sheetMarks } : {}), ...(dxfArcs ? { dxfArcs } : {}),
     ...(board ? { board: board.label, boards: boards.map(({ choices: _, inventory: _i, kept: _k, ...b }) => b) } : {}) });
 
   /** The board on screen, to put it with the others. */
@@ -636,7 +639,7 @@ export function App() {
       ? { label: p.board, at: [...others.keys(), others.length].find((at) => !others.some((b) => b.at === at)) ?? 0 } : null);
     // What was typed or picked for the last project, such as a file name, goes with it.
     setOpened((n) => n + 1);
-    setLightburnOutline(p.lightburnOutline ?? true); setSheetMarks(p.sheetMarks ?? false);
+    setLightburnOutline(p.lightburnOutline ?? true); setSheetMarks(p.sheetMarks ?? false); setDxfArcs(p.dxfArcs ?? false);
     setLastFiles([]); setFailures([]);
     setImportChoices({}); setImportInventory([]);
     setSheetMessages([]);
@@ -1399,6 +1402,8 @@ export function App() {
               </div>
               {!library?.lightburn ? <label class="check sheet-marks"><input type="checkbox" checked={sheetMarks} onChange={(e) => setSheetMarks((e.target as HTMLInputElement).checked)} />
                 <span>Draw the sheet{request.sheets.some((s) => s.defects_mm.length) ? ' and its defects' : ''} in the files too <small class="hint">on layer{request.sheets.some((s) => s.defects_mm.length) ? 's SHEET and DEFECT' : ' SHEET'}, to line up by. Don’t cut {request.sheets.some((s) => s.defects_mm.length) ? 'them' : 'it'}.</small></span></label> : null}
+              {curved ? <label class="check sheet-marks"><input type="checkbox" checked={dxfArcs} onChange={(e) => setDxfArcs((e.target as HTMLInputElement).checked)} />
+                <span>Only lines and arcs in the DXF files <small class="hint">within 0.01 mm of the drawing, for software that can’t read splines or ellipses.</small></span></label> : null}
               {showHelp || editNote || (!checking && !result.validation.valid) ? <div class="edit-bar">
                 {showHelp ? <p class="hint" id="edit-help">Click a part to select it, then drag it or use the arrow keys to move it, R to rotate and L to lock. Locked parts stay where they are when you press Nest again. To add parts to this layout, lock all, change the parts list and press Nest. If a sheet is already cut, tick <strong>Already cut</strong> under it: nothing is added to it, and the ZIP leaves it out.</p> : null}
                 {!checking && !result.validation.valid ? <ul class="violations">
@@ -1429,7 +1434,7 @@ export function App() {
                       {library.lightburn && !cut.has(s.id) ? <button disabled={blocked} onClick={guarded(async () => download(exportFilename(library, result.layout, s.id, 'lbrn2'), await exportSheet(library, request, result.layout, s.id, 'lbrn2', lightburnOutline), 'application/xml'))}>LightBurn</button> : null}
                       {(!library.lightburn || lead) && !cut.has(s.id) ? <>
                         <button disabled={blocked} onClick={guarded(async () => download(cutName(s.id, 'svg'), await exportSheet(library, request, result.layout, s.id, 'svg', sheetMarks), 'image/svg+xml'))}>{library.lightburn ? 'Cutting SVG' : 'SVG'}</button>
-                        <button disabled={blocked} onClick={guarded(async () => download(cutName(s.id, 'dxf'), await exportSheet(library, request, result.layout, s.id, 'dxf', sheetMarks), 'application/dxf'))}>{library.lightburn ? 'Cutting DXF' : 'DXF'}</button>
+                        <button disabled={blocked} onClick={guarded(async () => download(cutName(s.id, 'dxf'), await exportSheet(library, forFiles(request, dxfArcs), result.layout, s.id, 'dxf', sheetMarks), 'application/dxf'))}>{library.lightburn ? 'Cutting DXF' : 'DXF'}</button>
                       </> : null}
                     </figcaption>
                   </figure>

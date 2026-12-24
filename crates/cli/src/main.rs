@@ -64,6 +64,10 @@ enum Command {
         threads: Option<u32>,
         #[arg(long, default_value_t = 0)]
         seed: u64,
+        /// Write splines and ellipses in the DXF files as circular arcs and lines, within
+        /// 0.01 mm, for software that cannot read them.
+        #[arg(long)]
+        dxf_arcs: bool,
         /// Draw sheet boundaries in exports (in their own group/layer).
         #[arg(long, num_args = 0..=1, default_missing_value = "true")]
         sheet_outline: Option<bool>,
@@ -122,6 +126,10 @@ enum Command {
     Export {
         #[command(flatten)]
         run: Run,
+        /// Write splines and ellipses in the DXF files as circular arcs and lines, within
+        /// 0.01 mm, for software that cannot read them.
+        #[arg(long)]
+        dxf_arcs: bool,
         #[arg(long, value_hint = ValueHint::DirPath)]
         out_dir: PathBuf,
         #[arg(long, num_args = 0..=1, default_missing_value = "true")]
@@ -452,6 +460,7 @@ fn main() -> Result<()> {
             seconds,
             threads,
             seed,
+            dxf_arcs,
             sheet_outline,
             repeatable,
             quick_start,
@@ -474,6 +483,7 @@ fn main() -> Result<()> {
             let fills = source.fills();
             let (library, library_text, mut request, name) = source.open()?;
             request.quick_start |= quick_start;
+            request.dxf_arcs |= dxf_arcs;
             if let Some(keep) = keep {
                 ensure!(
                     request.keep.is_none(),
@@ -632,9 +642,11 @@ fn main() -> Result<()> {
         Command::Export {
             run,
             out_dir,
+            dxf_arcs,
             sheet_outline,
         } => {
-            let (library, request, layout) = run.open()?;
+            let (library, mut request, layout) = run.open()?;
+            request.dxf_arcs |= dxf_arcs;
             let (job, _) = request.job(&library)?;
             let report = nestbolt_validator::job::validate(&job, &layout)?;
             ensure!(

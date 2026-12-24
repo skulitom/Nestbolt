@@ -449,6 +449,10 @@
       },
       "type": "array"
     },
+    "dxf_arcs": {
+      "description": "Write splines and elliptical arcs in DXF files as circular arcs and lines,\nwithin 0.01 mm of the drawing, for software that cannot read them. SVG files\nkeep the drawn curves. Releases up to v0.5.0 refuse this field as unknown.",
+      "type": "boolean"
+    },
     "edge_spacing_mm": {
       "default": 0.0,
       "description": "Minimum gap between parts and the sheet edge or a defect.",

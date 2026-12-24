@@ -186,3 +186,51 @@ fn etched_text_has_no_splines_or_ellipses() {
     assert!(!entities.contains("\nSPLINE\n"));
     assert!(entities.matches("\nLWPOLYLINE\n").count() > 6);
 }
+
+#[test]
+fn a_dxf_can_have_only_lines_and_arcs() {
+    // A guitar-like outline in splines, with an elliptical hole.
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100">
+<path d="M10 50 C10 10 60 0 90 25 S160 10 180 50 S120 90 90 75 S10 90 10 50 Z" fill="none" stroke="#000"/>
+<ellipse cx="50" cy="48" rx="20" ry="9" fill="none" stroke="#000"/></svg>"##;
+    let library = Library::import(&[("shop.svg".into(), svg.into())], &Options::default()).unwrap();
+    let mut request = nestbolt_core::project::read_request(serde_json::json!({
+        "parts": [{"id": "shop-1", "quantity": 1, "rotations": {"kind": "list", "degrees": [30]}}],
+        "sheets": [{"width_mm": 600, "height_mm": 600}]
+    }))
+    .unwrap();
+    assert!(library.has_free_curves(&request));
+    let stock = request.job(&library).unwrap().0.stocks[0].id.clone();
+    let layout = serde_json::from_value(serde_json::json!({"version": 1, "units": "mm",
+        "sheets": [{"id": "sheet-0", "stock_id": stock}],
+        "placements": [{"part_id": "shop-1", "copy_index": 0, "sheet_id": "sheet-0",
+            "transform": {"translation": [200.0, 200.0], "rotation_radians": 30f64.to_radians(), "mirrored": false}}]}))
+    .unwrap();
+    let export = |request: &_, format| {
+        library
+            .export_sheet(request, &layout, "sheet-0", format, None)
+            .unwrap()
+    };
+    let (drawn, svg) = (export(&request, "dxf"), export(&request, "svg"));
+    request.dxf_arcs = true;
+    let plain = export(&request, "dxf");
+    assert_eq!(export(&request, "svg"), svg);
+    for kind in ["\nSPLINE\n", "\nELLIPSE\n"] {
+        assert!(drawn.split("\nENTITIES\n").nth(1).unwrap().contains(kind));
+        assert!(!plain.split("\nENTITIES\n").nth(1).unwrap().contains(kind));
+    }
+    // One closed polyline for the outline and one for the hole.
+    assert_eq!(plain.matches("\nLWPOLYLINE\n").count(), 2);
+    let area = |dxf: String| {
+        let options = Options {
+            tolerance: 0.001,
+            ..Default::default()
+        };
+        let back = Library::import(&[("back.dxf".into(), dxf)], &options).unwrap();
+        assert_eq!((back.parts.len(), back.parts[0].holes.len()), (1, 1));
+        assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+        back.parts[0].area_mm2
+    };
+    let (a, b) = (area(drawn), area(plain));
+    assert!((a - b).abs() < 2.0, "{a} {b}");
+}

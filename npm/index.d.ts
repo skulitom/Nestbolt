@@ -177,6 +177,8 @@ export interface NestRequest {
   keep?: Layout | null;
   /** Ids of sheets in `keep` that are already cut: nothing is added to them. */
   cut_sheets?: string[];
+  /** Splines and elliptical arcs in DXF files as circular arcs and lines, within 0.01 mm. */
+  dxf_arcs?: boolean;
 }
 export type PlacementAnchor = 'none' | 'bottom-left' | 'bottom-right';
 /** The translation applied to one layout sheet by a placement anchor, or why it stayed. */

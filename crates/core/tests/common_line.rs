@@ -223,6 +223,7 @@ fn compensated_pair_preserves_cut_size_and_exports_one_shared_path() {
         };
         let options = export::Options {
             sheet_outline: true,
+            ..Default::default()
         };
         let svg = export::svg_with_review_paths(
             &job,
@@ -566,6 +567,7 @@ fn tool_paths_cut_a_shared_edge_once_on_the_drawn_line() {
         };
         let options = export::Options {
             sheet_outline: false,
+            ..Default::default()
         };
         let svg = export::svg_with_review_paths(
             &job,

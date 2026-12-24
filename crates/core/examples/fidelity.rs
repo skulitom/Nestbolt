@@ -145,6 +145,7 @@ fn measure(task: &Task) -> Result<serde_json::Value> {
     let request = Request {
         keep: None,
         cut_sheets: vec![],
+        dxf_arcs: false,
         quick_start: false,
         placement_anchor: Default::default(),
         lead_in: None,
@@ -244,6 +245,7 @@ fn measure(task: &Task) -> Result<serde_json::Value> {
         }
         let options = ExportOptions {
             sheet_outline: false,
+            ..Default::default()
         };
         let exports = [
             (

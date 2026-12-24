@@ -8,7 +8,7 @@
 use anyhow::{Result, ensure};
 
 use super::{Contour, Dxf, PI, Segment, num, same_as_written};
-use crate::curves::Point;
+use crate::curves::{Point, arcs};
 use crate::import::engraving::whole;
 
 type Cubic = [Point; 4];
@@ -93,9 +93,19 @@ fn cubics(from: Point, segment: &Segment) -> Result<Vec<Cubic>> {
 }
 
 impl Dxf {
+    /// The path as this file writes it: as drawn, or in lines and circular arcs.
+    fn readable<'a>(&self, path: &'a Contour) -> std::borrow::Cow<'a, Contour> {
+        if self.arcs {
+            std::borrow::Cow::Owned(arcs::lines_and_arcs(path, arcs::WITHIN_MM))
+        } else {
+            std::borrow::Cow::Borrowed(path)
+        }
+    }
+
     /// A path as one polyline if it is all lines and circular arcs, or one
     /// circle; otherwise, and for a single line or arc, segment by segment.
     pub(super) fn path(&mut self, layer: &str, path: &Contour, closed: bool) -> Result<()> {
+        let path = &*self.readable(path);
         let mut from = path.start;
         let mut written = 0;
         for segment in &path.segments {
@@ -123,13 +133,7 @@ impl Dxf {
     }
 
     fn polyline(&mut self, layer: &str, contour: &Contour, closed: bool) -> Result<bool> {
-        if !contour.segments.iter().all(|s| match s {
-            Segment::Line { .. } => true,
-            Segment::Arc { radii, .. } => {
-                (radii[0] - radii[1]).abs() <= 1e-9 * radii[0].max(radii[1])
-            }
-            _ => false,
-        }) {
+        if !contour.segments.iter().all(Segment::is_plain) {
             return Ok(false);
         }
         let mut vertices = vec![];
@@ -186,6 +190,7 @@ impl Dxf {
     }
 
     pub(super) fn ordered_contour(&mut self, layer: &str, contour: &Contour) -> Result<()> {
+        let contour = &*self.readable(contour);
         if self.polyline(layer, contour, true)? {
             return Ok(());
         }
@@ -286,10 +291,7 @@ mod tests {
     }
 
     fn written(path: &Contour, closed: bool) -> (Vec<String>, String) {
-        let mut w = Dxf {
-            text: String::new(),
-            handle: 0,
-        };
+        let mut w = Dxf::default();
         w.path("CUT", path, closed).unwrap();
         let lines: Vec<_> = w.text.lines().collect();
         let kinds = lines.as_chunks::<2>().0.iter().filter(|p| p[0] == "0");
@@ -400,7 +402,7 @@ mod tests {
                 translation: [30.0, -70.0], rotation_radians: angle, mirrored: mirror,
             }));
             let restarted = original.restarted(0,t).unwrap();
-            let mut writer = Dxf { text: String::new(), handle: 0 };
+            let mut writer = Dxf::default();
             writer.ordered_contour("CUT", &restarted).unwrap();
             prop_assert!(writer.text.starts_with("0\nLWPOLYLINE\n"));
             let codes: Vec<_> = writer.text.lines().collect();

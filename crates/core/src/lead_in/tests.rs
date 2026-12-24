@@ -85,6 +85,7 @@ fn planned_search_validates_original_parts_every_allowance_and_exported_starts()
             &HashMap::new(),
             crate::export::Options {
                 sheet_outline: true,
+                ..Default::default()
             },
             &review,
         )
@@ -97,6 +98,7 @@ fn planned_search_validates_original_parts_every_allowance_and_exported_starts()
             &HashMap::new(),
             crate::export::Options {
                 sheet_outline: true,
+                ..Default::default()
             },
             &review,
         )

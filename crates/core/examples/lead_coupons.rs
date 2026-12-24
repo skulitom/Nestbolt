@@ -88,6 +88,7 @@ fn main() -> Result<()> {
         let review = plan.review(layout, sheet_id)?;
         let export_options = export::Options {
             sheet_outline: true,
+            ..Default::default()
         };
         let mut expected = vec![];
         for placement in &layout.placements {

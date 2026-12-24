@@ -12,7 +12,7 @@ export interface LibraryPart {
   bounds_mm: [number, number, number, number];
   holes: unknown[];
   /** SVG parts: contour colours and the elements that move with the part in SVG exports. */
-  artwork?: { contour_colors: string[]; elements?: { svg: string; layer?: string; transform: [number, number, number, number, number, number] }[] };
+  artwork?: { contour_colors: string[]; elements?: { svg: string; layer?: string; lettering?: boolean; transform: [number, number, number, number, number, number] }[] };
 }
 export interface SheetOutline { id: string; source: string; width_mm: number; height_mm: number; origin_mm: Point; outline_mm: Polygon[]; tolerance_mm: number }
 export interface SheetImport { outlines: SheetOutline[]; warnings: string[]; imports: { file: string; report: ImportReport }[] }
@@ -97,6 +97,8 @@ export interface NestRequest {
   lead_in?: LeadOptions;
   edge_spacing_mm: number;
   mode: Mode;
+  /** Splines and ellipses in DXF files as circular arcs, within 0.01 mm. Set for exports only. */
+  dxf_arcs?: boolean;
   /** Placements that stay where they are; the remaining copies are nested around them. */
   keep?: Layout;
   /** Ids of sheets in `keep` that are already cut: nothing is added to them. */
@@ -160,6 +162,8 @@ export interface Project { lightburnOutline?: boolean;
   savedAt: string;
   /** Files show the sheet and its damaged areas, on layers SHEET and DEFECT. */
   sheetMarks?: boolean;
+  /** DXF files have circular arcs in place of splines and ellipses. */
+  dxfArcs?: boolean;
   /** With parts for several boards: the label of the one above, and the others. */
   board?: string;
   boards?: Board[];

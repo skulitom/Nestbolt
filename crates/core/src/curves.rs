@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 
 mod starts;
 
+pub(crate) mod arcs;
+
 pub type Point = [f64; 2];
 
 /// One boundary segment, always in millimetres or the job's declared units.
@@ -192,6 +194,34 @@ impl Segment {
         match self {
             Segment::Line { to } | Segment::Quad { to, .. } | Segment::Cubic { to, .. } => *to,
             Segment::Arc { .. } => self.arc_point(1.0),
+        }
+    }
+
+    /// A line or a circular arc, which all cutting software reads.
+    pub(crate) fn is_plain(&self) -> bool {
+        match self {
+            Segment::Line { .. } => true,
+            Segment::Arc { radii, .. } => {
+                (radii[0] - radii[1]).abs() <= 1e-9 * radii[0].max(radii[1])
+            }
+            _ => false,
+        }
+    }
+
+    /// The point at `t`, from 0 to 1, of a segment that starts at `from`.
+    pub(crate) fn at(&self, from: Point, t: f64) -> Point {
+        let mix = |a: Point, b: Point| [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+        match self {
+            Segment::Line { to } => mix(from, *to),
+            Segment::Quad { control, to } => mix(mix(from, *control), mix(*control, *to)),
+            Segment::Cubic {
+                controls: [b, c],
+                to,
+            } => {
+                let middle = mix(*b, *c);
+                mix(mix(mix(from, *b), middle), mix(middle, mix(*c, *to)))
+            }
+            Segment::Arc { .. } => self.arc_point(t),
         }
     }
 
