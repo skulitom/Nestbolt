@@ -135,6 +135,52 @@
       ],
       "type": "object"
     },
+    "EngravingLayer": {
+      "description": "One engraving layer of the DXF files.",
+      "properties": {
+        "color": {
+          "description": "The layer's colour, `#rrggbb`.",
+          "type": "string"
+        },
+        "copies": {
+          "description": "Copies of parts with engraving on it.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "layer": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "layer",
+        "color",
+        "copies"
+      ],
+      "type": "object"
+    },
+    "EngravingReport": {
+      "description": "What the DXF files of a layout engrave.",
+      "properties": {
+        "layers": {
+          "items": {
+            "$ref": "#/$defs/EngravingLayer"
+          },
+          "type": "array"
+        },
+        "svg_only_copies": {
+          "description": "Copies with text, lines or images that only the SVG files have, since\n`engrave_layers` names neither their layer nor their colour.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "layers",
+        "svg_only_copies"
+      ],
+      "type": "object"
+    },
     "Flag": {
       "properties": {
         "contour_index": {
@@ -899,6 +945,17 @@
     "elapsed_s": {
       "format": "double",
       "type": "number"
+    },
+    "engraving": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EngravingReport"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Engraving layers of the DXF files, and what those files leave out."
     },
     "files": {
       "description": "Exported sheets, relative to the report's directory.",

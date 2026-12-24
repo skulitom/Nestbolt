@@ -97,7 +97,7 @@ test('an engraving layer has one use, and its lines and text stay with the part'
   await page.locator('.drop input[type=file]').setInputFiles({ name: 'plate.dxf', mimeType: 'application/dxf',
     buffer: readFileSync(new URL('../../crates/core/tests/fixtures/engraved-plate.dxf', import.meta.url)) });
   await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
-  await expect(page.locator('.warnings').last()).toContainText('import its layer as an engraving layer');
+  await expect(page.locator('.warnings').last()).toContainText('for engraving if it is engraved');
   await page.getByText('Layers and colours — plate.dxf').click();
   await expect(page.getByLabel('Engraving layer CUT in plate.dxf', { exact: true })).toHaveCount(0);
   const etch = page.getByLabel('Engraving layer ETCH in plate.dxf', { exact: true });
@@ -116,6 +116,26 @@ test('an engraving layer has one use, and its lines and text stay with the part'
   expect(project.library!.parts).toHaveLength(1);
   expect(project.library!.parts[0].holes).toHaveLength(0);
   expect(JSON.stringify(project.library).match(/"layer":"ETCH"/g)?.length).toBeGreaterThanOrEqual(14);
+});
+
+test('a drawing without layers is engraved by colour, and all of its text by one tick', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.drop input[type=file]').setInputFiles({ name: 'tag.svg', mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="70mm" height="30mm" viewBox="0 0 70 30"><rect x="1" y="1" width="68" height="28" fill="none" stroke="#000"/><path d="M10 24H60" stroke="#f00"/><text x="16" y="19" font-size="9">No. 12</text></svg>') });
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
+  await expect(page.locator('.warnings').last()).toContainText('1 text element(s) will be missing from DXF exports');
+  await page.getByText(/^Layers and colours — tag\.svg/).click();
+  await page.getByLabel('Engraving colour #ff0000 in tag.svg', { exact: true }).check();
+  const text = page.getByLabel('Engrave all text in tag.svg', { exact: true });
+  await text.check();
+  await page.getByRole('button', { name: 'Apply import options' }).click();
+  await expect(page.locator('.warnings').last()).toContainText('2 of them on engraving layers in DXF exports too');
+  await expect(page.locator('.warnings').last()).not.toContainText('missing from DXF exports');
+  await expect(text).toBeChecked();
+  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
+  const project = new TextDecoder().decode(unzip(readFileSync(await archive.path())).get('project.json'));
+  expect(project).toMatch(/"layer": ?"ENGRAVE-TEXT"/);
+  expect(project).toMatch(/"layer": ?"ENGRAVE-FF0000"/);
 });
 
 test('a sheet marked Use first gets a count and is filled before the others', async ({ page }) => {

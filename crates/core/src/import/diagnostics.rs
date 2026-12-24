@@ -118,6 +118,11 @@ pub enum ImportEntry {
         character: String,
         count: usize,
     },
+    /// SVG text kept as text on its part: in SVG exports only, and laser
+    /// software can leave it out of those.
+    SvgText {
+        count: usize,
+    },
     /// SVG elements kept with parts for SVG export, and elements that exports
     /// leave out: outside every part outline, or images linked to a file.
     Artwork {

@@ -295,6 +295,11 @@ impl Style {
         out
     }
 
+    /// A carried property as the drawing wrote it.
+    pub fn property(&self, key: &str) -> Option<&str> {
+        self.carried.get(key).map(String::as_str)
+    }
+
     pub fn color(&self) -> String {
         let paint = if self.stroke != "none" {
             &self.stroke

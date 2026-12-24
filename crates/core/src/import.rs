@@ -58,8 +58,10 @@ pub struct Options {
     /// Stock-outline layers to offer separately in a part library. None detects
     /// the SHEET layer; an empty list disables stock-outline discovery.
     pub sheet_layers: Option<Vec<String>>,
-    /// Layers of lines and text to engrave: never cut, moved with the part they
-    /// lie on, and written to a layer of the same name in DXF exports.
+    /// Layers of lines and text to engrave, or their colours (`#0000ff`,
+    /// `aci:5`): never cut, moved with the part they lie on, and written to a
+    /// layer of the same name in DXF exports, `ENGRAVE-0000FF` for a colour.
+    /// `text` names all text, on `ENGRAVE-TEXT`, whatever its layer and colour.
     pub engrave_layers: Option<Vec<String>>,
     /// Keep text on engraving layers as text, for the laser software to set in a
     /// font of its own. Otherwise it is drawn as single lines, which every
@@ -1346,8 +1348,22 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         });
         let has_geometry = !matches!(&pieces, Ok(pieces) if pieces.is_empty());
         if has_geometry || matches!(name, "text" | "image" | "foreignObject") {
+            let mut item = (!inspect_only).then(|| {
+                let total = ctm.as_ref().ok().map(|c| c.then(page.transform));
+                artwork::Item::new(node, &style, &rules, &page, total, user_pieces)
+            });
+            // Engraved text becomes lines, which every laser program reads alike.
+            let lettered = name == "text"
+                && !style.hidden
+                && !options.live_text
+                && engraving::engraved(options, &style.layer, &style.color(), name).is_some()
+                && item
+                    .as_mut()
+                    .is_none_or(|item| item.draw_text(node, &style, &rules, &page));
             let ignored = if style.hidden {
                 Some((SkipReason::Hidden, "hidden SVG entity"))
+            } else if lettered {
+                None
             } else if matches!(name, "text" | "image" | "foreignObject") {
                 Some((
                     SkipReason::NotCutGeometry,
@@ -1358,17 +1374,7 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
             } else {
                 None
             };
-            if !inspect_only {
-                let total = ctm.as_ref().ok().map(|c| c.then(page.transform));
-                items.push(artwork::Item::new(
-                    node,
-                    &style,
-                    &rules,
-                    &page,
-                    total,
-                    user_pieces,
-                ));
-            }
+            items.extend(item);
             drawing.entities.push(DrawingEntity {
                 layer: style.layer.clone(),
                 color: style.color(),
@@ -1881,7 +1887,7 @@ fn dxf_style(
     // itself.
     let layer_off = e.get(62).is_some_and(|c| c < 0.0)
         && !selection::listed_layer(options, &layer)
-        && !engraving::engraved(options, &layer);
+        && engraving::engraved(options, &layer, "", "").is_none();
     DxfStyle {
         layer,
         color,
@@ -1939,7 +1945,7 @@ fn dxf_pieces(
         let texts = (matches!(e.kind, "TEXT" | "MTEXT")
             && !style.hidden
             && !style.paper_space
-            && engraving::engraved(options, &style.layer))
+            && engraving::engraved(options, &style.layer, &style.color, e.kind).is_some())
         .then(|| engraving::texts(e, &transform, stretch));
         let ignored = if style.paper_space {
             Some((
@@ -1968,7 +1974,7 @@ fn dxf_pieces(
         ) {
             Some((
                 SkipReason::NotCutGeometry,
-                "not a cut outline, and left out of the exported files; import its layer as an engraving layer if it is engraved, or explode/convert it to closed paths in the source drawing if it must be cut",
+                "not a cut outline, and left out of the exported files; name its layer, its colour or \"text\" for engraving if it is engraved, or explode/convert it to closed paths in the source drawing if it must be cut",
             ))
         } else {
             None
@@ -2263,7 +2269,7 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         let hidden = (e.get(62).is_some_and(|c| c < 0.0)
             || e.get(70).is_some_and(|f| f as u32 & 1 != 0))
             && !selection::listed_layer(options, &name)
-            && !engraving::engraved(options, &name);
+            && engraving::engraved(options, &name, "", "").is_none();
         layers.insert(
             name.to_lowercase(),
             DxfStyle {

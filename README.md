@@ -255,9 +255,9 @@ target/release/nestbolt import examples/parts.svg --output library.json
 target/release/nestbolt nest --library library.json --request examples/nest-request.json --out-dir run --seconds 30
 ```
 
-Engraved text and marks in a DXF drawing are left out of the exported files, with a warning, unless you
-name their layers: `--engrave-layers ENGRAVE` on `nest` or `import` (newer than v0.5.0) moves them with their part and
-keeps them on that layer. Text is drawn as single lines, since
+Engraved text and marks are left out of the exported DXF files, with a warning, unless you name their layer:
+`--engrave-layers ENGRAVE` on `nest` or `import` (newer than v0.5.0) moves them with their part and
+keeps them on that layer. For a drawing without layers, name a colour, `'#0000ff'`, or `text` for all text. Text is drawn as single lines, since
 some laser programs leave live text out; `--live-text` keeps it as text. See [engraving in DXF files](docs/IMPORTING.md#engraving-in-dxf-files).
 
 For drawings with larger gaps, `import --close-gaps 0.05` explicitly repairs up

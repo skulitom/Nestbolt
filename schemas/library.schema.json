@@ -566,6 +566,25 @@
           "type": "object"
         },
         {
+          "description": "SVG text kept as text on its part: in SVG exports only, and laser\nsoftware can leave it out of those.",
+          "properties": {
+            "count": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "svg_text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "count"
+          ],
+          "type": "object"
+        },
+        {
           "description": "SVG elements kept with parts for SVG export, and elements that exports\nleave out: outside every part outline, or images linked to a file.",
           "properties": {
             "kept": {

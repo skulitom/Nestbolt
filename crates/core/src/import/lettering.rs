@@ -216,10 +216,12 @@ pub(super) fn line(text: &str) -> Result<(String, f64), char> {
     Ok((out, end))
 }
 
-/// The same path data starting `x` further to the right.
-pub(super) fn shifted(path: &str, x: f64) -> String {
+/// The same path data moved by `x` and `y`.
+pub(super) fn shifted(path: &str, x: f64, y: f64) -> String {
     let mut out = String::new();
-    moved(path, x, 0.0, &mut out);
+    if !path.is_empty() {
+        moved(path, x, y, &mut out);
+    }
     out
 }
 

@@ -339,25 +339,33 @@ nestbolt import bracket.dxf --engrave-layers ENGRAVE --output library.json
 ```
 
 MCP's `import_parts` and the npm package call this `engrave_layers`; in the browser it is
-**Engraving layers** under a file's "Layers and colours". Lines, curves and text on
-a named layer are never cut. They move and turn with the part they lie on, by the rule above, and are
+**Engraving** under a file's "Layers and colours". A name can be:
+
+| Name | What is engraved | Layer in the DXF |
+| --- | --- | --- |
+| `ENGRAVE` | everything on that layer | `ENGRAVE` |
+| `'#0000ff'` or `aci:5` | everything in that colour, for a drawing without layers | `ENGRAVE-0000FF`, `ENGRAVE-ACI5` |
+| `text` | all text, even in the colour of the cuts | `ENGRAVE-TEXT` |
+
+Lines, curves and text named this way are never cut. They move and turn with the part they lie on, by the rule above, and are
 written to a layer of the same name in DXF exports, before the cuts, and to the
 `ARTWORK` group in SVG exports. Each engraving layer gets a colour of its own that no cut has,
 so check that your laser software marks that layer or colour and does not cut it.
 Things to know:
 
-- From a DXF, single-line `TEXT` and plain `MTEXT` are drawn as single lines, with their
-  position, height, angle, slant, width factor and alignment. Laser programs read these lines alike, while
+- Text is drawn as single lines, with its position, height, angle and alignment: `TEXT` and plain
+  `MTEXT` from a DXF, `<text>` from an SVG. Laser programs read these lines alike, while
   some leave live text out and others set it in a font of their own. The letters are Nestbolt's plain
-  ones, whatever font the drawing names; explode text to paths there if its look matters.
+  ones, whatever font the drawing names; convert text to paths there if its look matters.
 - To keep the text itself, for editing in the laser software, add `--live-text` (`live_text` in MCP and
-  the npm package). Text with a character that Nestbolt cannot draw, such as Chinese or Japanese, stays
-  text too, and the import warns about it.
+  the npm package). An SVG's text then stays out of DXF exports. Text that Nestbolt cannot draw, with
+  Chinese or Japanese characters, or an SVG line of mixed sizes, stays text too, and the import warns about it.
 - Underlined, stacked, resized or wrapped text, attributes, dimensions and hatches are left out, and
   the import warns about each. Engraving outside every part, or across an outline, is left out and counted.
 - Text belongs to the part that holds its starting (or centre, or right-hand) point. Keep all of it
   inside the outline: lettering can come out wider or narrower than in the drawing.
-- From an SVG, paths on a named layer reach the DXF. SVG text stays in SVG exports only.
+- Text, lines and images that you do not name stay in the SVG exports and are missing from the DXF
+  ones. The import warns about text, and the summary of a nest counts the parts concerned.
 - Contents of drawing layer `0` are written to `ENGRAVE`. A layer called `CUT`, `COMMON`, `LEADIN` or
   `SHEET` cannot be engraved, since exports write cuts and sheets there.
 - A part with engraving is never mirrored. `quote` does not count engraving time.

@@ -38,9 +38,9 @@ export interface ImportOptions {
   layers?: string[] | null;
   colors?: string[] | null;
   sheet_layers?: string[] | null;
-  /** Layers of lines and text to engrave: never cut, and kept in SVG and DXF exports. */
+  /** Layers of lines and text to engrave, or colours such as "#0000ff", or "text" for all text: never cut, and kept in SVG and DXF exports. */
   engrave_layers?: string[] | null;
-  /** Keep DXF text on engraving layers as text. By default it is drawn as single lines, which every laser program reads alike. */
+  /** Keep engraved text as text; an SVG's then stays out of DXF exports. By default it is drawn as single lines, which every laser program reads alike. */
   live_text?: boolean;
 }
 

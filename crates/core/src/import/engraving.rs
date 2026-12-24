@@ -1,17 +1,18 @@
 //! Engraving layers (`Options::engrave_layers`): lines and text on the named
-//! layers are never cut. They move with the part they lie on into SVG exports,
+//! layers, or in the named colours, are never cut. They move with the part they lie on into SVG exports,
 //! as other artwork does, and into DXF exports on a layer of the same name.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Result, ensure};
 
-use super::artwork::{ArtworkElement, DRAWN_STROKE_MM, PartArtwork, escape};
+use super::artwork::{ArtworkElement, DRAWN_STROKE_MM, PartArtwork, escape, hex_color};
+use super::selection::color_key;
 use super::{Affine, Entity, Options, Origin, Point, lettering, svg_path};
 use crate::curves::Contour;
 use crate::export::num;
 
 /// Capital height per font size: DXF gives the first, SVG the second. Arial's.
-const CAPITALS: f64 = 0.716;
+pub(super) const CAPITALS: f64 = 0.716;
 /// How far letters reach below the baseline, per capital height.
 const DESCENT: f64 = 0.29;
 /// Baseline distance of DXF paragraph text, per capital height.
@@ -30,12 +31,48 @@ const PALETTE: [(&str, u8); 8] = [
 ];
 const UNREPEATABLE: &str = "formatted, stacked or wrapped text, which exports cannot repeat: it is left out of them; use plain text with its own line breaks, or explode it to paths";
 
-/// Whether `Options::engrave_layers` names this layer, ignoring case.
-pub(super) fn engraved(options: &Options, name: &str) -> bool {
-    options
-        .engrave_layers
-        .as_ref()
-        .is_some_and(|v| v.iter().any(|s| s.to_lowercase() == name.to_lowercase()))
+/// The colour an entry of `Options::engrave_layers` names: `#rrggbb` or `aci:<n>`.
+pub(crate) fn named_color(entry: &str) -> Option<String> {
+    let entry = entry.to_ascii_lowercase();
+    (entry.starts_with('#') || entry.starts_with("aci:"))
+        .then(|| color_key(&entry))
+        .filter(|key| hex_color(key).is_some())
+}
+
+/// The layer that DXF exports write engraving of a colour on.
+fn color_layer(key: &str) -> String {
+    let name = key.replace(['#', ':'], "").to_uppercase();
+    format!("ENGRAVE-{name}")
+}
+
+/// Whether an entry names this colour key; `#0000ff` names `aci:5` too.
+pub(crate) fn names_color(entry: &str, color: &str) -> bool {
+    named_color(entry).is_some_and(|key| {
+        key == color || (key.starts_with('#') && hex_color(color).as_ref() == Some(&key))
+    })
+}
+
+/// The entry of `Options::engrave_layers` for all text, and the layer that DXF
+/// exports write such text on.
+pub(crate) const TEXT: &str = "text";
+const TEXT_LAYER: &str = "ENGRAVE-TEXT";
+
+/// The engraving layer of an entity, if `Options::engrave_layers` names its
+/// layer, ignoring case, or its colour, or all text and it is text.
+pub(super) fn engraved(options: &Options, layer: &str, color: &str, kind: &str) -> Option<String> {
+    let entries = || options.engrave_layers.iter().flatten();
+    if entries().any(|s| s.to_lowercase() == layer.to_lowercase()) {
+        return Some(layer.to_owned());
+    }
+    entries()
+        .find(|s| names_color(s, color))
+        .and_then(|s| named_color(s))
+        .map(|key| color_layer(&key))
+        .or_else(|| {
+            (matches!(kind, "text" | "TEXT" | "MTEXT")
+                && entries().any(|s| s.eq_ignore_ascii_case(TEXT)))
+            .then(|| TEXT_LAYER.to_owned())
+        })
 }
 
 fn check_layer(name: &str) -> Result<(), String> {
@@ -61,6 +98,13 @@ fn check_layer(name: &str) -> Result<(), String> {
 
 pub(super) fn check_options(options: &Options) -> Result<()> {
     for name in options.engrave_layers.iter().flatten() {
+        if let Some(key) = named_color(name) {
+            ensure!(
+                !options.colors.iter().flatten().any(|c| color_key(c) == key),
+                "colour {name:?} is both an engraving and a cut colour; choose one"
+            );
+            continue;
+        }
         if let Err(why) = check_layer(name) {
             anyhow::bail!("invalid engraving layer: {why}");
         }
@@ -114,7 +158,11 @@ pub(super) fn color(options: &Options, layer: &str, cut: &BTreeSet<String>) -> &
         .engrave_layers
         .iter()
         .flatten()
-        .position(|s| s.to_lowercase() == layer.to_lowercase())
+        .position(|s| {
+            s.to_lowercase() == layer.to_lowercase()
+                || named_color(s).is_some_and(|key| color_layer(&key) == layer)
+                || (s.eq_ignore_ascii_case(TEXT) && layer == TEXT_LAYER)
+        })
         .unwrap_or(0);
     let mut free: Vec<_> = PALETTE
         .iter()
@@ -136,6 +184,61 @@ fn palette_color(element: &ArtworkElement) -> Option<&'static str> {
     let paint = |key| node.attribute(key).filter(|v| *v != "none");
     let color = paint("stroke").or(paint("fill"))?;
     PALETTE.iter().find(|(c, _)| *c == color).map(|(c, _)| *c)
+}
+
+/// `own`, a colour the drawing gave to its text, unless laser software could
+/// take it for a cut; then the layer's palette colour.
+pub(super) fn text_color(
+    options: &Options,
+    layer: &str,
+    own: &str,
+    cut: &BTreeSet<String>,
+) -> String {
+    match hex_color(own) {
+        Some(own) if clearance(&own, cut) >= APART => own,
+        _ => color(options, layer, cut).to_owned(),
+    }
+}
+
+/// The colours of the engraving layers in DXF exports, by lowercase layer name,
+/// with their DXF colour numbers. Elements from a DXF bring a palette colour;
+/// the layers of an SVG take those that are left.
+pub(crate) fn layer_colors<'a>(
+    artworks: impl Iterator<Item = &'a PartArtwork>,
+) -> BTreeMap<String, (&'static str, u8)> {
+    let mut own = BTreeMap::<String, Option<&'static str>>::new();
+    for element in artworks.flat_map(|a| &a.elements) {
+        let Some(layer) = &element.layer else {
+            continue;
+        };
+        let color = own.entry(dxf_layer(layer).to_lowercase()).or_default();
+        // The lowest one, whatever order the parts come in.
+        *color = match (*color, palette_color(element)) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+    }
+    let used: BTreeSet<_> = own.values().flatten().copied().collect();
+    let mut free: Vec<_> = PALETTE.iter().filter(|(c, _)| !used.contains(c)).collect();
+    if free.is_empty() {
+        free = PALETTE.iter().collect();
+    }
+    let mut free = free.into_iter().cycle();
+    own.into_iter()
+        .map(|(layer, color)| {
+            let entry = PALETTE
+                .iter()
+                .find(|(c, _)| Some(*c) == color)
+                .or_else(|| free.next())
+                .expect("the palette has colours");
+            (layer, *entry)
+        })
+        .collect()
+}
+
+/// The layer's name in DXF exports: layer 0 of a drawing has the cuts' colour.
+pub(crate) fn dxf_layer(layer: &str) -> &str {
+    if layer == "0" { "ENGRAVE" } else { layer }
 }
 
 /// Each drawing chose its engraving colours without the others. If one meets a
@@ -192,7 +295,7 @@ impl Text {
         };
         let svg = format!(
             "<path d=\"{}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{}\"/>",
-            lettering::shifted(&path, from),
+            lettering::shifted(&path, from, 0.0),
             num((DRAWN_STROKE_MM / scale).max(1e-6)),
         );
         Ok((frame.then(self.transform), svg))
@@ -414,11 +517,9 @@ pub(crate) fn text_shape(height: f64, [along, up]: [Point; 2]) -> (f64, f64, f64
     )
 }
 
-/// The layer and colour an element has in DXF exports, and its shape there.
+/// The layer an element has in DXF exports, and its shape there.
 pub(crate) struct Engraved {
     pub layer: String,
-    pub color: &'static str,
-    pub aci: u8,
     pub mark: Mark,
 }
 
@@ -439,12 +540,6 @@ pub(crate) fn mark(element: &ArtworkElement) -> Result<Option<Engraved>, String>
     }
     let doc = roxmltree::Document::parse(&element.svg).map_err(|_| unusable())?;
     let node = doc.root_element();
-    let paint = |key| node.attribute(key).filter(|v| *v != "none");
-    let color = paint("stroke").or(paint("fill")).unwrap_or("");
-    let &(color, aci) = PALETTE
-        .iter()
-        .find(|(c, _)| *c == color)
-        .unwrap_or(&PALETTE[0]);
     let mark = match node.tag_name().name() {
         "path" => {
             let source = Origin::dxf(layer, "path");
@@ -490,14 +585,7 @@ pub(crate) fn mark(element: &ArtworkElement) -> Result<Option<Engraved>, String>
         _ => return Err(unusable().into()),
     };
     Ok(Some(Engraved {
-        // Layer 0 of a drawing has the cuts' colour.
-        layer: if layer == "0" {
-            "ENGRAVE".into()
-        } else {
-            layer.clone()
-        },
-        color,
-        aci,
+        layer: dxf_layer(layer).to_owned(),
         mark,
     }))
 }

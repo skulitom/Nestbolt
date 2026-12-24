@@ -143,6 +143,54 @@ impl Library {
         layout.placements.iter().any(|p| engraved(&p.part_id))
     }
 
+    /// What a layout engraves in its DXF files, and what those leave out.
+    pub fn engraving(&self, layout: &nestbolt_validator::job::Layout) -> Option<EngravingReport> {
+        use crate::import::engraving::{dxf_layer, layer_colors};
+        if self.lightburn.is_some() {
+            return None;
+        }
+        let colors = layer_colors(self.parts.iter().filter_map(|p| p.artwork.as_ref()));
+        let mut layers = std::collections::BTreeMap::<String, EngravingLayer>::new();
+        let mut svg_only_copies = 0;
+        for part in &self.parts {
+            let elements = part.artwork.iter().flat_map(|a| &a.elements);
+            let copies = (layout.placements.iter())
+                .filter(|p| p.part_id == part.id)
+                .count() as u32;
+            if copies == 0 {
+                continue;
+            }
+            let mut own = std::collections::BTreeSet::new();
+            let mut left_out = false;
+            for element in elements {
+                match &element.layer {
+                    None => left_out = true,
+                    Some(layer) => {
+                        let layer = dxf_layer(layer);
+                        let key = layer.to_lowercase();
+                        if own.insert(key.clone()) {
+                            let color = colors[&key].0.to_owned();
+                            let layer = layer.to_owned();
+                            layers
+                                .entry(key)
+                                .or_insert(EngravingLayer {
+                                    layer,
+                                    color,
+                                    copies: 0,
+                                })
+                                .copies += copies;
+                        }
+                    }
+                }
+            }
+            svg_only_copies += if left_out { copies } else { 0 };
+        }
+        (!layers.is_empty() || svg_only_copies > 0).then(|| EngravingReport {
+            layers: layers.into_values().collect(),
+            svg_only_copies,
+        })
+    }
+
     /// Import SVG and DXF files; part ids are `<file stem>-<n>`.
     pub fn import(files: &[(String, String)], options: &ImportOptions) -> Result<Self> {
         Self::read(files, options, true)
@@ -255,11 +303,16 @@ impl Library {
         crate::import::engraving::separate(options, &mut artworks);
         // A layer of one file need not be in the others, but a misspelt one is in none.
         let layers = || imports.iter().flat_map(|f| &f.report.layers);
+        let colors = || imports.iter().flat_map(|f| &f.report.colors);
         for name in options.engrave_layers.iter().flatten() {
+            use crate::import::engraving::{TEXT, names_color};
             ensure!(
-                layers().any(|l| l.name.to_lowercase() == name.to_lowercase()),
-                "unknown engraving layer {name:?}; choose from: {}",
+                layers().any(|l| l.name.to_lowercase() == name.to_lowercase())
+                    || colors().any(|c| names_color(name, &c.name))
+                    || name.eq_ignore_ascii_case(TEXT),
+                "unknown engraving layer or colour {name:?}; choose from: {}",
                 layers()
+                    .chain(colors())
                     .map(|l| l.name.as_str())
                     .collect::<std::collections::BTreeSet<_>>()
                     .into_iter()
@@ -339,6 +392,48 @@ impl LibraryPart {
     }
 }
 
+/// What the DXF files of a layout engrave.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+pub struct EngravingReport {
+    pub layers: Vec<EngravingLayer>,
+    /// Copies with text, lines or images that only the SVG files have, since
+    /// `engrave_layers` names neither their layer nor their colour.
+    pub svg_only_copies: u32,
+}
+
+/// One engraving layer of the DXF files.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+pub struct EngravingLayer {
+    pub layer: String,
+    /// The layer's colour, `#rrggbb`.
+    pub color: String,
+    /// Copies of parts with engraving on it.
+    pub copies: u32,
+}
+
+impl EngravingReport {
+    /// The report in words, for a summary.
+    pub fn note(&self) -> String {
+        let mut out = String::new();
+        if !self.layers.is_empty() {
+            let layers: Vec<_> = (self.layers.iter())
+                .map(|l| format!("{} ({}) on {} part(s)", l.layer, l.color, l.copies))
+                .collect();
+            out = format!(
+                " Engraved, not cut, in the DXF files: {}.",
+                layers.join(", ")
+            );
+        }
+        if self.svg_only_copies > 0 {
+            out.push_str(&format!(
+                " {} part(s) have text, lines or images that are missing from the DXF files: to engrave them, import again with their layer or colour, or \"text\" for all text, in engrave_layers.",
+                self.svg_only_copies
+            ));
+        }
+        out
+    }
+}
+
 /// The `report.json` written beside `job.json` and `layout.json` by the CLI and
 /// the MCP server's `nest`.
 #[derive(Debug, Serialize, JsonSchema)]
@@ -370,6 +465,9 @@ pub struct NestReport {
     /// Applied translations in layout sheet order, when a placement anchor was requested.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub placement_anchor: Option<Vec<AnchorMove>>,
+    /// Engraving layers of the DXF files, and what those files leave out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engraving: Option<EngravingReport>,
 }
 
 impl NestReport {
@@ -390,6 +488,7 @@ impl NestReport {
             common_line: None,
             lead_in: None,
             placement_anchor: None,
+            engraving: None,
         }
     }
 }

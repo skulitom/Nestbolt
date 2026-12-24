@@ -266,7 +266,7 @@ fn exports_have_no_engraving_unless_its_layer_is_named() {
         library
             .warnings
             .iter()
-            .any(|w| w.contains("import its layer as an engraving layer"))
+            .any(|w| w.contains("for engraving if it is engraved"))
     );
     let (request, layout, _) = placed(&library, 0.0);
     let dxf = library
@@ -309,7 +309,9 @@ fn text_that_exports_would_change_is_reported() {
 fn engraving_layers_that_cannot_work_are_refused() {
     let reason = |options: &Options| format!("{:#}", read(PLATE, options).unwrap_err());
     let unknown = reason(&etched(&["ETHC"]));
-    assert!(unknown.contains("unknown engraving layer \"ETHC\"") && unknown.contains("ETCH"));
+    assert!(
+        unknown.contains("unknown engraving layer or colour \"ETHC\"") && unknown.contains("ETCH")
+    );
     assert!(reason(&etched(&["CUT"])).contains("exports write cuts"));
     assert!(reason(&etched(&["a\nb"])).contains("cannot be a DXF layer name"));
     let both = Options {
@@ -363,4 +365,209 @@ fn an_svg_score_reaches_the_dxf_and_layer_0_gets_its_own_name() {
         .unwrap();
     assert_eq!(elements(&library).len(), 14);
     assert!(dxf.matches("\nENGRAVE\n").count() > 14);
+}
+
+/// A tag with a blue label, a red score, and black text beside its black cut.
+const TAG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="70mm" height="30mm" viewBox="0 0 70 30">
+<rect x="1" y="1" width="68" height="28" fill="none" stroke="#000"/>
+<text x="16" y="19" font-family="Arial" font-size="9" fill="#00f">No. 12</text>
+<path d="M10 24 H60" fill="none" stroke="#f00"/>
+<text x="35" y="8" font-size="4" text-anchor="middle">LEFT</text></svg>"##;
+
+fn tag(names: &[&str]) -> Options {
+    Options {
+        live_text: false,
+        ..etched(names)
+    }
+}
+
+/// The entities on each layer of a DXF export but CUT, and the layers' colours.
+fn sheet(library: &Library) -> std::collections::BTreeMap<String, usize> {
+    let (request, layout, _) = placed(library, 0.0);
+    let dxf = library
+        .export_sheet(&request, &layout, "sheet-0", "dxf", None)
+        .unwrap();
+    let lines: Vec<_> = dxf.lines().map(str::trim).collect();
+    let from = lines.iter().position(|l| *l == "ENTITIES").unwrap();
+    let mut found = std::collections::BTreeMap::new();
+    for pair in lines[from + 1..].chunks(2) {
+        if pair[0] == "8" && pair[1] != "CUT" && !pair[1].is_empty() {
+            *found.entry(pair[1].to_owned()).or_default() += 1;
+        }
+    }
+    found
+}
+
+fn read_tag(names: &[&str]) -> anyhow::Result<Library> {
+    Library::import(&[("plate.svg".into(), TAG.into())], &tag(names))
+}
+
+#[test]
+fn an_svg_is_engraved_by_colour_and_its_text_reaches_the_dxf() {
+    // Nothing named: the DXF has only the cut, and import and layout say so.
+    let plain = Library::import(&[("plate.svg".into(), TAG.into())], &Options::default()).unwrap();
+    assert!(sheet(&plain).is_empty());
+    assert!(
+        plain
+            .warnings
+            .iter()
+            .any(|w| w.contains("2 text element(s) will be missing from DXF exports"))
+    );
+    let (_, layout, _) = placed(&plain, 0.0);
+    let report = plain.engraving(&layout).unwrap();
+    assert_eq!((report.layers.len(), report.svg_only_copies), (0, 1));
+    assert!(report.note().contains("missing from the DXF files"));
+
+    // Two colours: two layers, in two colours, and each keeps its own in SVG.
+    let library = read_tag(&["#0000FF", "#f00"]).unwrap();
+    let found = sheet(&library);
+    assert_eq!(found["ENGRAVE-FF0000"], 1);
+    assert!(found["ENGRAVE-0000FF"] > 5);
+    assert_eq!(found.len(), 2);
+    let report = library.engraving(&layout).unwrap();
+    assert_ne!(report.layers[0].color, report.layers[1].color);
+    assert_eq!(report.svg_only_copies, 1, "the black text");
+    let label = elements(&library)
+        .iter()
+        .find(|e| e.layer.as_deref() == Some("ENGRAVE-0000FF"))
+        .unwrap();
+    assert!(label.svg.starts_with("<path") && label.svg.contains("stroke=\"#0000ff\""));
+
+    // Text in the cut's own colour gets another one, or a laser would cut it.
+    let library = read_tag(&["text"]).unwrap();
+    assert_eq!(library.parts.len(), 1);
+    assert_eq!(library.parts[0].holes.len(), 0);
+    let texts: Vec<_> = elements(&library)
+        .iter()
+        .filter(|e| e.layer.as_deref() == Some("ENGRAVE-TEXT"))
+        .collect();
+    assert_eq!(texts.len(), 2);
+    assert!(
+        texts.iter().all(|e| !e.svg.contains("#000000")),
+        "{texts:?}"
+    );
+
+    // What cannot work says what would.
+    let refused = |names: &[&str]| format!("{:#}", read_tag(names).unwrap_err());
+    assert!(refused(&["0"]).contains("name the engraving's colour instead"));
+    assert!(refused(&["#00ff01"]).contains("choose from: #000000, #0000ff, #ff0000, 0"));
+    let both = Options {
+        colors: Some(vec!["#0000ff".into()]),
+        ..tag(&["#00f"])
+    };
+    let both = Library::import(&[("plate.svg".into(), TAG.into())], &both).unwrap_err();
+    assert!(format!("{both:#}").contains("both an engraving and a cut colour"));
+}
+
+#[test]
+fn a_dxf_is_engraved_by_colour_number_and_by_text() {
+    let library = read(&marked_plate(7), &tag(&["text"])).unwrap();
+    assert!(sheet(&library).keys().eq(["ENGRAVE-TEXT"]));
+    let plate = PLATE.replace("\r\n", "\n");
+    let blue = plate.replace("TEXT\n8\nNOTES\n", "TEXT\n8\nNOTES\n62\n5\n");
+    assert_ne!(blue, plate);
+    for name in ["aci:5", "#0000ff"] {
+        let library = read(&blue, &tag(&[name])).unwrap();
+        assert_eq!(sheet(&library).len(), 1, "{name}");
+    }
+}
+
+/// Where the lines of an SVG text start in user units, and their letters' size.
+fn lines_of(text: &str) -> Option<([f64; 4], f64)> {
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="200mm" viewBox="0 0 200 200">
+<rect width="200" height="200" fill="none" stroke="#000"/>{text}</svg>"##
+    );
+    let library = Library::import(&[("plate.svg".into(), svg)], &tag(&["text"])).unwrap();
+    let [element] = elements(&library) else {
+        panic!("one text: {:?}", library.warnings)
+    };
+    let path = element.svg.strip_prefix("<path d=\"")?.split('"').next()?;
+    element.layer.as_ref()?;
+    // Letters of straight lines only, so every number is a coordinate.
+    let numbers: Vec<f64> = path.split(' ').filter_map(|t| t.parse().ok()).collect();
+    let [a, _, _, _, e, f] = element.transform;
+    let size = a.abs();
+    let x = numbers.iter().step_by(2).map(|x| x * size + e);
+    let y = numbers.iter().skip(1).step_by(2).map(|y| f - y * size);
+    let low = |v: &mut dyn Iterator<Item = f64>| v.fold(f64::MAX, f64::min);
+    let high = |v: &mut dyn Iterator<Item = f64>| v.fold(f64::MIN, f64::max);
+    Some((
+        [
+            low(&mut x.clone()),
+            low(&mut y.clone()),
+            high(&mut x.clone()),
+            high(&mut y.clone()),
+        ],
+        size * 10.0,
+    ))
+}
+
+#[test]
+fn svg_text_is_drawn_where_a_browser_would_put_it() {
+    let near = |text: &str, x: [Option<f64>; 2], top: f64, bottom: f64| {
+        let ([x0, y0, x1, y1], _) = lines_of(text).unwrap_or_else(|| panic!("not drawn: {text}"));
+        // Down from the page's top; a capital is 0.716 of the font size.
+        let (top_at, bottom_at) = (-y1, -y0);
+        assert!((top_at - top).abs() < 1e-3, "{text}: top {top_at}");
+        assert!(
+            (bottom_at - bottom).abs() < 1e-3,
+            "{text}: bottom {bottom_at}"
+        );
+        for (at, want) in [x0, x1].into_iter().zip(x) {
+            assert!(want.is_none_or(|w| (at - w).abs() < 1e-3), "{text}: {at}");
+        }
+    };
+    let up = |size: f64| 0.716 * size;
+    near(
+        r#"<text x="20" y="50" font-size="10">HE</text>"#,
+        [Some(20.0), None],
+        50.0 - up(10.0),
+        50.0,
+    );
+    // Inkscape: a line per tspan, with sizes in px inside `style`.
+    near(
+        r#"<text xml:space="preserve" style="font-size:10px" x="20" y="50"><tspan x="20" y="50">HE</tspan><tspan x="20" y="65">HE</tspan></text>"#,
+        [Some(20.0), None],
+        50.0 - up(10.0),
+        65.0,
+    );
+    near(
+        r#"<text font-size="10" x="20" y="50">HE<tspan x="20" dy="1.5em">HE</tspan></text>"#,
+        [Some(20.0), None],
+        50.0 - up(10.0),
+        65.0,
+    );
+    near(
+        r#"<text font-size="10" x="90" y="50" text-anchor="end">HE</text>"#,
+        [None, Some(90.0)],
+        50.0 - up(10.0),
+        50.0,
+    );
+    near(
+        r#"<text font-size="10" x="90" y="50" dominant-baseline="middle">HE</text>"#,
+        [Some(90.0), None],
+        50.0 - up(5.0),
+        50.0 + up(5.0),
+    );
+    near(
+        r#"<g transform="translate(5 7) scale(2)"><text font-size="10" x="20" y="50">HE</text></g>"#,
+        [Some(45.0), None],
+        107.0 - up(20.0),
+        107.0,
+    );
+    let ([x0, _, x1, _], _) =
+        lines_of(r#"<text font-size="10" x="90" y="50" text-anchor="middle">HE</text>"#).unwrap();
+    assert!((x0 + x1 - 180.0).abs() < 1e-3, "{x0} to {x1}");
+
+    // Only a font could lay these out: they stay text, and the import says so.
+    for text in [
+        r#"<text font-size="10" x="20" y="50">HE<tspan dy="-3">2</tspan></text>"#,
+        r#"<text font-size="10" x="20" y="50">HE<tspan font-size="5">HE</tspan></text>"#,
+        r#"<text font-size="10" x="20" y="50" rotate="10">HE</text>"#,
+        r#"<text font-size="2em" x="20" y="50">HE</text>"#,
+        r#"<text font-size="10" x="20" y="50">棚</text>"#,
+    ] {
+        assert!(lines_of(text).is_none(), "{text}");
+    }
 }

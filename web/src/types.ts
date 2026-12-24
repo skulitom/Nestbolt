@@ -55,6 +55,8 @@ export type ImportEntry =
   | { kind: 'possible_inches' }
   | { kind: 'svg_slice_not_clipped' }
   | { kind: 'open_artwork'; sources: ImportSource[] }
+  | { kind: 'text_kept'; layer: string; character: string; count: number }
+  | { kind: 'svg_text'; count: number }
   | { kind: 'artwork'; kept: number; parts: number; left_out: number };
 export interface ImportChannel { name: string; entities: number; geometry_entities: number; selected_entities: number }
 export interface ImportSelection { layers?: string[]; colors?: string[]; dxfUnitMm?: number; sheetLayers?: string[]; engraveLayers?: string[] }

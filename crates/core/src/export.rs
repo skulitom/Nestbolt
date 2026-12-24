@@ -16,7 +16,7 @@ use anyhow::{Context, Result, ensure};
 use nestbolt_validator::job::{Job, Layout};
 
 use crate::curves::{Affine, Contour, Segment};
-use crate::import::engraving::{Engraved, Mark, mark};
+use crate::import::engraving::{Engraved, Mark, layer_colors, mark};
 
 /// Exact outlines of one part type: an outer contour and its holes.
 #[derive(Clone, Debug)]
@@ -837,6 +837,8 @@ pub fn dxf_with_review_paths(
     // their lowercase names: DXF ignores case.
     let mut engraved = HashMap::<&str, Vec<Engraved>>::new();
     let mut engraving_layers = std::collections::BTreeMap::<String, (String, (&str, u8))>::new();
+    // From every part, so that a layer has one colour on all sheets.
+    let colors = layer_colors(curves.values().filter_map(|o| o.artwork.as_ref()));
     for p in layout.placements.iter().filter(|p| p.sheet_id == sheet_id) {
         if engraved.contains_key(p.part_id.as_str()) {
             continue;
@@ -852,9 +854,11 @@ pub fn dxf_with_review_paths(
             marks.extend(mark);
         }
         for m in &marks {
+            let key = m.layer.to_lowercase();
+            let color = colors[&key];
             engraving_layers
-                .entry(m.layer.to_lowercase())
-                .or_insert_with(|| (m.layer.clone(), (m.color, m.aci)));
+                .entry(key)
+                .or_insert_with(|| (m.layer.clone(), color));
         }
         engraved.insert(&p.part_id, marks);
     }

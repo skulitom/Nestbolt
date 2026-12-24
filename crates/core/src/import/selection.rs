@@ -148,7 +148,7 @@ impl Exclusion {
 
 impl Drawing {
     pub fn finish(
-        self,
+        mut self,
         options: &Options,
         mut warnings: Diagnostics,
         mut report: ImportReport,
@@ -163,7 +163,8 @@ impl Drawing {
         let named = !explicit
             && self.entities.iter().any(|e| {
                 e.ignored.is_none()
-                    && !engraving::engraved(options, &e.layer)
+                    && engraving::engraved(options, &e.layer, &color_key(&e.color), &e.kind)
+                        .is_none()
                     && !ignored_layer(&e.layer)
                     && e.has_geometry
                     && cut_name(&e.layer)
@@ -190,7 +191,8 @@ impl Drawing {
                 let automatic = |e: &DrawingEntity| {
                     e.ignored.is_none()
                         && !ignored_layer(&e.layer)
-                        && !engraving::engraved(options, &e.layer)
+                        && engraving::engraved(options, &e.layer, &color_key(&e.color), &e.kind)
+                            .is_none()
                         && (!named || cut_name(&e.layer))
                 };
                 let stroked: Vec<Piece> = self
@@ -244,7 +246,8 @@ impl Drawing {
             let geometry = e.has_geometry;
             let color = color_key(&e.color);
             let listed = listed_layer(options, &e.layer);
-            let engraved = engraving::engraved(options, &e.layer);
+            let engraving_layer = engraving::engraved(options, &e.layer, &color, &e.kind);
+            let engraved = engraving_layer.is_some();
             let artwork_kind = matches!(e.kind.as_str(), "text" | "image");
             let ignore = e.ignored.or_else(|| {
                 (ignored_layer(&e.layer)
@@ -266,7 +269,7 @@ impl Drawing {
             let eligible = match ignore {
                 // A stock outline left out of the cuts is not artwork either.
                 None if !selected && sheet_layer(options, &e.layer) => false,
-                None => geometry && e.pieces.is_ok(),
+                None => (geometry || (engraved && artwork_kind)) && e.pieces.is_ok(),
                 Some((SkipReason::FillOnly, _)) => e.pieces.is_ok(),
                 Some((SkipReason::NotCutGeometry, _)) => artwork_kind && !ignored_layer(&e.layer),
                 Some(_) => false,
@@ -281,7 +284,8 @@ impl Drawing {
                     let pieces: Vec<_> = (e.pieces.iter().flatten())
                         .map(|p| (p.start, p.segments.clone()))
                         .collect();
-                    engravings.push((e.layer.clone(), pieces, e.texts));
+                    let layer = engraving_layer.clone().unwrap_or_default();
+                    engravings.push((layer, pieces, e.texts));
                 }
                 let needed = eligible
                     && (!selected || artwork::hex_color(&color).as_deref() != Some("#000000"));
@@ -298,7 +302,7 @@ impl Drawing {
                 selected,
                 eligible,
                 color: color.clone(),
-                layer: engraved.then(|| e.layer.clone()),
+                layer: engraving_layer,
             });
             for item in [channel(&mut layers, &e.layer), channel(&mut colors, &color)] {
                 item.entities += 1;
@@ -376,6 +380,12 @@ impl Drawing {
                 }
             }
             if pieces.is_empty() {
+                let engraved = roles.iter().filter(|r| r.layer.is_some()).count();
+                if engraved > 0 {
+                    warnings.messages.push(format!(
+                        "{engraved} entities are engraving, which is never cut; if the cut outlines are on the same layer, name the engraving's colour instead, or \"text\" for all text"
+                    ));
+                }
                 report.entries = warnings.entries;
                 return Err(ImportFailed {
                     reason: FailureReason::NoCuttingGeometry,
@@ -396,6 +406,22 @@ impl Drawing {
                 self.artwork_rule == ArtworkRule::Svg,
             )?
         };
+        if let Some(items) = &mut self.artwork
+            && items.iter().any(artwork::Item::is_lettering)
+        {
+            let cut: BTreeSet<String> = roles
+                .iter()
+                .filter(|r| r.selected)
+                .filter_map(|r| artwork::hex_color(&r.color))
+                .collect();
+            for (item, role) in items.iter_mut().zip(&roles) {
+                if let (true, Some(layer)) = (item.is_lettering(), &role.layer) {
+                    let old = artwork::hex_color(&role.color).unwrap_or_else(|| "#000000".into());
+                    let new = engraving::text_color(options, layer, &role.color, &cut);
+                    item.repaint(&old, &new);
+                }
+            }
+        }
         if self.artwork_rule == ArtworkRule::Dxf {
             let cut = unmark_cut_colors(&mut roles, &mut drawn);
             let mut live = BTreeMap::<String, (char, usize)>::new();

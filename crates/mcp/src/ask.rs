@@ -56,7 +56,7 @@ impl JsonSchema for Ask {
                 "name": {"type": "string"},
                 "parts": {
                     "type": "array",
-                    "description": "Leave out to place one of every library part.",
+                    "description": "Leave out to place one of every library part (not a sheet outline used in sheets).",
                     "items": {
                         "type": "object",
                         "additionalProperties": false,

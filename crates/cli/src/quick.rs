@@ -37,8 +37,9 @@ pub struct ImportArgs {
     /// Supply the flag without values to disable stock-outline discovery.
     #[arg(long, value_delimiter = ',', num_args = 0..)]
     sheet_layers: Option<Vec<String>>,
-    /// Comma-separated layers of lines and text to engrave: never cut, moved with their
-    /// part, and kept on a layer of the same name in the SVG and DXF exports.
+    /// Comma-separated layers of lines and text to engrave, or colours such as '#0000ff',
+    /// or `text` for all text: never cut, moved with their part, and on a layer of their own
+    /// in the DXF exports.
     #[arg(long, value_delimiter = ',')]
     engrave_layers: Option<Vec<String>>,
     /// Keep text on engraving layers as text, for laser software to set in its own font.

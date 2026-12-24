@@ -599,11 +599,14 @@ fn main() -> Result<()> {
                 .filter_map(|f| std::path::Path::new(f).file_name())
                 .map(|f| f.to_string_lossy().into_owned())
                 .collect();
+            let engraving = library.engraving(&result.layout);
             let mut report = nestbolt_core::project::NestReport::new(result, seconds, names);
             report.searches = searches as u32;
             report.common_line = cutting.common_line;
             report.lead_in = cutting.lead_in;
             report.placement_anchor = cutting.placement_anchor;
+            let summary = summary + &engraving.as_ref().map(|e| e.note()).unwrap_or_default();
+            report.engraving = engraving;
             write_new(
                 &out_dir.join("report.json"),
                 serde_json::to_string_pretty(&report)?.as_bytes(),

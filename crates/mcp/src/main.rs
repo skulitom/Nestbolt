@@ -62,10 +62,11 @@ struct ImportParams {
     colors: Option<Vec<String>>,
     /// Stock-outline layers offered separately from parts (defaults to SHEET).
     sheet_layers: Option<Vec<String>>,
-    /// Layers of lines and text to engrave: never cut, moved with their part, and kept on a
-    /// layer of the same name in DXF exports. Without it DXF text is left out of exports.
+    /// What to engrave instead of cut: layer names, or colours such as "#0000ff" for an SVG
+    /// without layers, or "text" for all text. Its lines and text move with their part and get a layer and colour of
+    /// their own in DXF exports. Anything on a part that isn't named here is missing from the DXF.
     engrave_layers: Option<Vec<String>>,
-    /// Keep DXF text on engrave_layers as text for the laser software's own font (default false:
+    /// Keep engraved text as text (an SVG's then stays out of DXF files) for the laser software's own font (default false:
     /// drawn as single lines, which every program reads alike).
     live_text: Option<bool>,
 }
@@ -517,7 +518,9 @@ impl Nestbolt {
         parts may go inside the holes of larger ones. The same inputs repeat the same layout. \
         Part outlines in the cut files stay as drawn, without kerf compensation: unless the drawing \
         already includes the kerf, tell the user to set it in the laser software (COMMON lines of a \
-        common_line job already have it). The other layout tools need only the returned layout_path."
+        common_line job already have it). The files have no sheet outline: laser software that places a \
+        file by its bounding box shifts it on the sheet, which matters for a leftover or a second pass; \
+        export_layout can draw one. The first sheet is sheet-0. The other layout tools need only the returned layout_path."
     )]
     async fn nest(
         &self,
@@ -885,6 +888,8 @@ impl Nestbolt {
         report.common_line = cutting.common_line;
         report.lead_in = cutting.lead_in;
         report.placement_anchor = cutting.placement_anchor;
+        report.engraving = library.engraving(&layout);
+        let engraving = report.engraving.as_ref().map(|e| e.note());
         Self::write_new(
             &dir.join("report.json"),
             serde_json::to_string_pretty(&report)?.as_bytes(),
@@ -904,7 +909,9 @@ impl Nestbolt {
         Self::write_new(&picture_path, &picture)?;
 
         let mut reply = serde_json::to_value(&report)?;
-        reply["summary"] = json!(outcome(&job, &layout, &report.validation) + &cut_note);
+        reply["summary"] = json!(
+            outcome(&job, &layout, &report.validation) + &cut_note + &engraving.unwrap_or_default()
+        );
         // Which of the engine's searches ran means nothing to a caller; report.json has it.
         if let Some(reply) = reply.as_object_mut() {
             reply.remove("unsupported");
