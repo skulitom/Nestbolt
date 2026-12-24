@@ -63,7 +63,8 @@ struct ImportParams {
     /// Stock-outline layers offered separately from parts (defaults to SHEET).
     sheet_layers: Option<Vec<String>>,
     /// What to engrave instead of cut: layer names, or colours such as "#0000ff" for an SVG
-    /// without layers, or "text" for all text. Its lines and text move with their part and get a layer and colour of
+    /// without layers, "text" for all text, or "open" for open lines lying on a part, even in the colour of
+    /// the cuts. Its lines and text move with their part and get a layer and colour of
     /// their own in DXF exports. Anything on a part that isn't named here is missing from the DXF.
     engrave_layers: Option<Vec<String>>,
     /// Keep engraved text as text (an SVG's then stays out of DXF files) for the laser software's own font (default false:
@@ -92,10 +93,14 @@ struct NestParams {
     /// An earlier run's layout.json: its placements stay where they are and the
     /// request's other copies are nested around them, on the same sheets too. Quantities include the kept copies.
     keep_layout_path: Option<String>,
-    /// Sheets of keep_layout_path that are already cut, such as ["sheet-0"]. Only these
-    /// stay as they are: nothing is added to them, they get no new cut files, and the
+    /// Sheets of keep_layout_path that are already cut or must stay exactly as they are, such as ["sheet-0"]. Only these
+    /// stay as they are: nothing is added to them, they get no new cut files (their earlier files stay good), and the
     /// copies on the other sheets are nested again.
     cut_sheets: Option<Vec<String>>,
+    /// Draw the sheet's edge on a SHEET layer of the cut files, not to be cut (default false for
+    /// SVG/DXF). For laser software that places a file by its bounding box, which else shifts the
+    /// parts on the sheet: it matters for a leftover or a second pass.
+    sheet_outline: Option<bool>,
     /// Also return a picture of the layout (default false). `preview.png` is written either way.
     show_layout: Option<bool>,
 }
@@ -518,9 +523,8 @@ impl Nestbolt {
         parts may go inside the holes of larger ones. The same inputs repeat the same layout. \
         Part outlines in the cut files stay as drawn, without kerf compensation: unless the drawing \
         already includes the kerf, tell the user to set it in the laser software (COMMON lines of a \
-        common_line job already have it). The files have no sheet outline: laser software that places a \
-        file by its bounding box shifts it on the sheet, which matters for a leftover or a second pass; \
-        export_layout can draw one. The first sheet is sheet-0. The other layout tools need only the returned layout_path."
+        common_line job already have it). The first sheet is sheet-0: tell the user \
+        which file is which. The other layout tools need only the returned layout_path."
     )]
     async fn nest(
         &self,
@@ -742,8 +746,11 @@ impl Nestbolt {
             let quote = nestbolt_core::quote::for_request(&request, &library, &layout, &p.pricing)?;
             let markdown = quote.to_markdown();
             let mut reply = json!({"quote": quote, "markdown": markdown});
-            if library.engraves(&layout) {
-                reply["note"] = json!("engraving is not timed or priced; setup_cost can hold it");
+            if let Some(engraving) = library.engraving(&request, &layout)
+                && !engraving.layers.is_empty()
+            {
+                reply["engraving"] = json!(engraving);
+                reply["note"] = json!("engraving is not timed or priced; setup_cost can hold it, from the length_mm under engraving");
             }
             Ok(CallToolResult::structured(reply))
         })()
@@ -877,7 +884,7 @@ impl Nestbolt {
             &dir.join("layout.json"),
             serde_json::to_string_pretty(&layout)?.as_bytes(),
         )?;
-        let files = self.exports(&library, &request, &layout, &dir, (None, None))?;
+        let files = self.exports(&library, &request, &layout, &dir, (None, p.sheet_outline))?;
         let names = files
             .iter()
             .map(|f| f.rsplit('/').next().unwrap_or(f).to_owned())
@@ -888,7 +895,7 @@ impl Nestbolt {
         report.common_line = cutting.common_line;
         report.lead_in = cutting.lead_in;
         report.placement_anchor = cutting.placement_anchor;
-        report.engraving = library.engraving(&layout);
+        report.engraving = library.engraving(&request, &layout);
         let engraving = report.engraving.as_ref().map(|e| e.note());
         Self::write_new(
             &dir.join("report.json"),
@@ -904,7 +911,7 @@ impl Nestbolt {
             &dir.join("run.json"),
             serde_json::to_string_pretty(&run)?.as_bytes(),
         )?;
-        let picture = picture::png(&job, &layout);
+        let picture = picture::png(&job, &layout, |id| library.engraved_lines(id));
         let picture_path = dir.join("preview.png");
         Self::write_new(&picture_path, &picture)?;
 
@@ -916,17 +923,20 @@ impl Nestbolt {
         if let Some(reply) = reply.as_object_mut() {
             reply.remove("unsupported");
         }
-        reply["sheets"] = json!(contents(&layout));
+        reply["sheets"] = json!(contents(&job, &layout));
         reply["validation"] = Self::summary(&report.validation);
         reply["out_dir"] = json!(self.rel(&dir));
         reply["layout_path"] = json!(self.rel(&dir.join("layout.json")));
         reply["preview_path"] = json!(self.rel(&picture_path));
         reply["files"] = json!(files);
         if !repeatable {
-            reply["note"] = json!(
+            // The general search has no work budget to repeat.
+            reply["note"] = json!(if report.unsupported.is_some() {
+                "this job needed the general search, so another run can give a different layout"
+            } else {
                 "the real-time limit was reached before the work budget; a larger \
                 time_budget_s makes the result repeatable"
-            );
+            });
         }
         let mut result = CallToolResult::structured(reply);
         if p.show_layout.unwrap_or(false) {
@@ -938,18 +948,29 @@ impl Nestbolt {
     }
 }
 
-/// How many copies of each part every sheet holds.
-fn contents(layout: &Layout) -> Vec<Value> {
+/// How many copies of each part every sheet holds, and how full it is.
+fn contents(job: &nestbolt_validator::job::Job, layout: &Layout) -> Vec<Value> {
+    use nestbolt_core::curves::polygon_area;
     layout
         .sheets
         .iter()
         .take(LIST_LIMIT)
-        .map(|sheet| {
+        .enumerate()
+        .map(|(i, sheet)| {
+            let mut covered = 0.0;
             let mut parts = std::collections::BTreeMap::<&str, u32>::new();
             for p in layout.placements.iter().filter(|p| p.sheet_id == sheet.id) {
                 *parts.entry(p.part_id.as_str()).or_default() += 1;
+                let part = job.parts.iter().find(|part| part.id == p.part_id);
+                covered += part.map_or(0.0, |part| part.geometry.iter().map(polygon_area).sum());
             }
-            json!({"id": sheet.id, "stock_id": sheet.stock_id, "parts": parts})
+            let stock = job.stocks.iter().find(|s| s.id == sheet.stock_id);
+            let area = stock.map_or(0.0, |s| match s.outline.as_slice() {
+                [] => s.width * s.height,
+                outline => outline.iter().map(polygon_area).sum(),
+            });
+            json!({"id": sheet.id, "number": i + 1, "stock_id": sheet.stock_id, "parts": parts,
+                "used_percent": (covered / area.max(1e-9) * 1000.0).round() / 10.0})
         })
         .collect()
 }

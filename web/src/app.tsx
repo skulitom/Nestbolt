@@ -77,7 +77,7 @@ function download(name: string, data: string | Uint8Array | Blob, type: string) 
 
 /**
  * What can be engraved: layers, but not the ones Nestbolt writes cuts and sheets on, colours where a
- * drawing has several, and all text if there is some.
+ * drawing has several, and all text and all open lines if there are some.
  */
 const engravable = (report: NonNullable<Library['imports']>[number]['report'], chosen: string[] = []) => {
   const layers = (report.layers ?? [])
@@ -85,10 +85,12 @@ const engravable = (report: NonNullable<Library['imports']>[number]['report'], c
   const colors = (report.colors ?? []).filter((c) => /^(#[0-9a-f]{6}|aci:\d+)$/.test(c.name)).map((c) => c.name);
   const text = chosen.includes('text') || (report.entries ?? []).some((e) => e.kind === 'svg_text'
     || (e.kind === 'skipped' && e.reason === 'not_cut_geometry' && ['text', 'TEXT', 'MTEXT'].includes(e.source.entity)));
+  const open = (report.entries ?? []).some((e) => e.kind === 'open_artwork') || chosen.includes('open');
   return [
     ...layers.map((name) => ({ name, kind: 'layer' as const })),
     ...(colors.length > 1 ? colors.map((name) => ({ name, kind: 'colour' as const })) : []),
     ...(text && !layers.includes('text') ? [{ name: 'text', kind: 'text' as const }] : []),
+    ...(open && !layers.includes('open') ? [{ name: 'open', kind: 'open' as const }] : []),
   ];
 };
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -842,7 +844,7 @@ export function App() {
                   <legend>Engraving</legend>
                   <p class="hint">Lines and text on a ticked layer or in a ticked colour are not cut. They move with their part and get a layer of their own in the DXF files. Text is drawn as single lines.</p>
                   {engravable(report, importChoices[file]?.engraveLayers).map(({ name, kind }) => <label key={`${kind} ${name}`}>
-                    <input type="checkbox" disabled={!!busy} aria-label={kind === 'text' ? `Engrave all text in ${file}` : `Engraving ${kind} ${name} in ${file}`}
+                    <input type="checkbox" disabled={!!busy} aria-label={kind === 'text' ? `Engrave all text in ${file}` : kind === 'open' ? `Engrave open lines in ${file}` : `Engraving ${kind} ${name} in ${file}`}
                       checked={importChoices[file]?.engraveLayers?.includes(name) ?? false}
                       onChange={(e) => {
                         const checked = (e.target as HTMLInputElement).checked;
@@ -854,7 +856,7 @@ export function App() {
                             // One layer has one use.
                             ...(checked ? { layers: others(choice?.layers)?.length ? others(choice?.layers) : undefined, colors: others(choice?.colors)?.length ? others(choice?.colors) : undefined, sheetLayers: others(choice?.sheetLayers) } : {}) } };
                         });
-                      }} /> {kind === 'text' ? 'All text' : name}
+                      }} /> {kind === 'text' ? 'All text' : kind === 'open' ? 'Open lines on parts' : name}
                   </label>)}
                 </fieldset> : null}
                 <button disabled={!!busy} onClick={() => setImportChoices((current) => ({ ...current, [file]: { dxfUnitMm: current[file]?.dxfUnitMm } }))}>Use automatic selection for {file}</button>

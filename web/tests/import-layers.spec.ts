@@ -126,6 +126,7 @@ test('a drawing without layers is engraved by colour, and all of its text by one
   await expect(page.locator('.warnings').last()).toContainText('1 text element(s) will be missing from DXF exports');
   await page.getByText(/^Layers and colours — tag\.svg/).click();
   await page.getByLabel('Engraving colour #ff0000 in tag.svg', { exact: true }).check();
+  await expect(page.getByLabel('Engrave open lines in tag.svg', { exact: true })).not.toBeChecked();
   const text = page.getByLabel('Engrave all text in tag.svg', { exact: true });
   await text.check();
   await page.getByRole('button', { name: 'Apply import options' }).click();
@@ -135,7 +136,7 @@ test('a drawing without layers is engraved by colour, and all of its text by one
   const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
   const project = new TextDecoder().decode(unzip(readFileSync(await archive.path())).get('project.json'));
   expect(project).toMatch(/"layer": ?"ENGRAVE-TEXT"/);
-  expect(project).toMatch(/"layer": ?"ENGRAVE-FF0000"/);
+  expect(project).toMatch(/"layer": ?"ENGRAVE-WAS-FF0000"/);
 });
 
 test('a sheet marked Use first gets a count and is filled before the others', async ({ page }) => {

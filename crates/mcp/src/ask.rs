@@ -89,7 +89,7 @@ impl JsonSchema for Ask {
                             "count": {"type": "integer", "minimum": 0, "description": "Sheets of this size available; leave out for unlimited."},
                             "use_first": {"type": "boolean", "default": false, "description": "Fill these before the other sheets, such as a leftover to use up; needs count. Otherwise the least material overall decides, whatever the order."},
                             "margins_mm": {
-                                "description": "Border to keep clear: one number, or an object with left, right, bottom and top.",
+                                "description": "Border to keep clear: one number, or an object with left, right, bottom and top. On an irregular sheet it counts from the rectangle around the outline: use edge_spacing_mm to keep clear of the outline itself.",
                                 "anyOf": [{"type": "number"}, {"type": "object"}]
                             },
                             "from_import": {"type": "string", "description": "A sheet_outlines id from import_parts, in place of width and height."},
@@ -101,12 +101,12 @@ impl JsonSchema for Ask {
                     }
                 },
                 "spacing_mm": {"type": "number", "default": 0, "description": "Minimum gap between parts, kerf included."},
-                "edge_spacing_mm": {"type": "number", "default": 0, "description": "Extra gap between parts and the margins, on top of margins_mm."},
+                "edge_spacing_mm": {"type": "number", "default": 0, "description": "Extra gap between parts and the sheet's edge or outline, on top of margins_mm."},
                 "mode": {"type": "string", "enum": ["all", "fill_area", "fill_priority"], "default": "all",
                     "description": "all: place every copy or fail; small parts may go inside larger parts' holes (under a larger part with free rotation, only small parts with free rotation), which the fill modes do not use. fill_area: place as many as fit on the sheets given (set count). fill_priority: highest total priority first."},
                 "quick_start": {"type": "boolean", "default": false, "description": "Quicker first layout for large jobs; may use more material."},
                 "placement_anchor": {"type": "string", "enum": ["none", "bottom-left", "bottom-right"], "default": "none",
-                    "description": "Move each finished sheet's parts into that corner."},
+                    "description": "Move each finished sheet's parts into that corner. Not with use_first."},
                 "common_line": {
                     "type": "object",
                     "additionalProperties": false,

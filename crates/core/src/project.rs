@@ -143,9 +143,37 @@ impl Library {
         layout.placements.iter().any(|p| engraved(&p.part_id))
     }
 
-    /// What a layout engraves in its DXF files, and what those leave out.
-    pub fn engraving(&self, layout: &nestbolt_validator::job::Layout) -> Option<EngravingReport> {
-        use crate::import::engraving::{dxf_layer, layer_colors};
+    /// The lines a part engraves, as polylines within 0.05 mm, in the part's
+    /// frame (mm, Y up). Live text has none.
+    pub fn engraved_lines(&self, part_id: &str) -> Vec<Vec<[f64; 2]>> {
+        use crate::import::engraving::{Mark, mark};
+        let parts = self.parts.iter().filter(|p| p.id == part_id);
+        parts
+            .flat_map(|p| p.artwork.iter().flat_map(|a| &a.elements))
+            .filter_map(|e| mark(e).ok().flatten())
+            .flat_map(|e| match e.mark {
+                Mark::Lines(lines) => lines,
+                Mark::Text { .. } => vec![],
+            })
+            .filter_map(|line| {
+                let (mut points, mut from) = (vec![line.start], line.start);
+                for segment in &line.segments {
+                    segment.flatten(from, 0.05, &mut points).ok()?;
+                    from = segment.end();
+                }
+                Some(points)
+            })
+            .collect()
+    }
+
+    /// What the DXF files of a layout engrave, and what they leave out. Sheets
+    /// of `request` that are already cut have no files.
+    pub fn engraving(
+        &self,
+        request: &Request,
+        layout: &nestbolt_validator::job::Layout,
+    ) -> Option<EngravingReport> {
+        use crate::import::engraving::{dxf_layer, layer_colors, length};
         if self.lightburn.is_some() {
             return None;
         }
@@ -155,7 +183,7 @@ impl Library {
         for part in &self.parts {
             let elements = part.artwork.iter().flat_map(|a| &a.elements);
             let copies = (layout.placements.iter())
-                .filter(|p| p.part_id == part.id)
+                .filter(|p| p.part_id == part.id && !request.cut_sheets.contains(&p.sheet_id))
                 .count() as u32;
             if copies == 0 {
                 continue;
@@ -168,17 +196,15 @@ impl Library {
                     Some(layer) => {
                         let layer = dxf_layer(layer);
                         let key = layer.to_lowercase();
-                        if own.insert(key.clone()) {
-                            let color = colors[&key].0.to_owned();
-                            let layer = layer.to_owned();
-                            layers
-                                .entry(key)
-                                .or_insert(EngravingLayer {
-                                    layer,
-                                    color,
-                                    copies: 0,
-                                })
-                                .copies += copies;
+                        let entry = layers.entry(key.clone()).or_insert_with(|| EngravingLayer {
+                            layer: layer.to_owned(),
+                            color: colors[&key].0.to_owned(),
+                            copies: 0,
+                            length_mm: 0.0,
+                        });
+                        entry.length_mm += length(element) * f64::from(copies);
+                        if own.insert(key) {
+                            entry.copies += copies;
                         }
                     }
                 }
@@ -305,11 +331,12 @@ impl Library {
         let layers = || imports.iter().flat_map(|f| &f.report.layers);
         let colors = || imports.iter().flat_map(|f| &f.report.colors);
         for name in options.engrave_layers.iter().flatten() {
-            use crate::import::engraving::{TEXT, names_color};
+            use crate::import::engraving::{OPEN, TEXT, names_color};
             ensure!(
                 layers().any(|l| l.name.to_lowercase() == name.to_lowercase())
                     || colors().any(|c| names_color(name, &c.name))
-                    || name.eq_ignore_ascii_case(TEXT),
+                    || name.eq_ignore_ascii_case(TEXT)
+                    || name.eq_ignore_ascii_case(OPEN),
                 "unknown engraving layer or colour {name:?}; choose from: {}",
                 layers()
                     .chain(colors())
@@ -409,6 +436,8 @@ pub struct EngravingLayer {
     pub color: String,
     /// Copies of parts with engraving on it.
     pub copies: u32,
+    /// Length of its lines on all of them, without the moves between.
+    pub length_mm: f64,
 }
 
 impl EngravingReport {
@@ -426,7 +455,7 @@ impl EngravingReport {
         }
         if self.svg_only_copies > 0 {
             out.push_str(&format!(
-                " {} part(s) have text, lines or images that are missing from the DXF files: to engrave them, import again with their layer or colour, or \"text\" for all text, in engrave_layers.",
+                " {} part(s) have text, lines or images that are missing from the DXF files: to engrave them, import again with their layer or colour, or \"text\" for all text and \"open\" for open lines, in engrave_layers.",
                 self.svg_only_copies
             ));
         }

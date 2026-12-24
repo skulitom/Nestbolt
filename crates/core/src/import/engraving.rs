@@ -42,7 +42,8 @@ pub(crate) fn named_color(entry: &str) -> Option<String> {
 /// The layer that DXF exports write engraving of a colour on.
 fn color_layer(key: &str) -> String {
     let name = key.replace(['#', ':'], "").to_uppercase();
-    format!("ENGRAVE-{name}")
+    // Not the colour it gets: exports have shared cuts in blue and leads in red.
+    format!("ENGRAVE-WAS-{name}")
 }
 
 /// Whether an entry names this colour key; `#0000ff` names `aci:5` too.
@@ -56,6 +57,42 @@ pub(crate) fn names_color(entry: &str, color: &str) -> bool {
 /// exports write such text on.
 pub(crate) const TEXT: &str = "text";
 const TEXT_LAYER: &str = "ENGRAVE-TEXT";
+/// The entry for open lines lying on a part, which cannot be cut outlines, even
+/// if they have the layer and colour of the cuts; and their layer.
+pub(crate) const OPEN: &str = "open";
+pub(super) const OPEN_LAYER: &str = "ENGRAVE-OPEN";
+
+pub(super) fn engraves_open(options: &Options) -> bool {
+    let mut entries = options.engrave_layers.iter().flatten();
+    entries.any(|s| s.eq_ignore_ascii_case(OPEN))
+}
+
+/// An SVG element in another colour: its stroke, or its fill if it has none.
+pub(super) fn repaint(svg: &mut String, color: &str) {
+    for key in [" stroke=\"", " fill=\""] {
+        let Some(from) = svg.find(key).map(|i| i + key.len()) else {
+            continue;
+        };
+        let Some(length) = svg[from..].find('"') else {
+            continue;
+        };
+        if &svg[from..from + length] != "none" {
+            svg.replace_range(from..from + length, color);
+            return;
+        }
+    }
+}
+
+/// The length a part engraves, in mm: its lines, not live text.
+pub(crate) fn length(element: &ArtworkElement) -> f64 {
+    match mark(element) {
+        Ok(Some(Engraved {
+            mark: Mark::Lines(lines),
+            ..
+        })) => lines.iter().map(Contour::length).sum(),
+        _ => 0.0,
+    }
+}
 
 /// The engraving layer of an entity, if `Options::engrave_layers` names its
 /// layer, ignoring case, or its colour, or all text and it is text.
@@ -162,6 +199,7 @@ pub(super) fn color(options: &Options, layer: &str, cut: &BTreeSet<String>) -> &
             s.to_lowercase() == layer.to_lowercase()
                 || named_color(s).is_some_and(|key| color_layer(&key) == layer)
                 || (s.eq_ignore_ascii_case(TEXT) && layer == TEXT_LAYER)
+                || (s.eq_ignore_ascii_case(OPEN) && layer == OPEN_LAYER)
         })
         .unwrap_or(0);
     let mut free: Vec<_> = PALETTE
@@ -186,9 +224,9 @@ fn palette_color(element: &ArtworkElement) -> Option<&'static str> {
     PALETTE.iter().find(|(c, _)| *c == color).map(|(c, _)| *c)
 }
 
-/// `own`, a colour the drawing gave to its text, unless laser software could
+/// `own`, a colour the drawing gave to its engraving, unless laser software could
 /// take it for a cut; then the layer's palette colour.
-pub(super) fn text_color(
+pub(super) fn safe_color(
     options: &Options,
     layer: &str,
     own: &str,

@@ -148,7 +148,7 @@ impl Exclusion {
 
 impl Drawing {
     pub fn finish(
-        mut self,
+        self,
         options: &Options,
         mut warnings: Diagnostics,
         mut report: ImportReport,
@@ -288,7 +288,9 @@ impl Drawing {
                     engravings.push((layer, pieces, e.texts));
                 }
                 let needed = eligible
-                    && (!selected || artwork::hex_color(&color).as_deref() != Some("#000000"));
+                    && (!selected
+                        || engraving::engraves_open(options)
+                        || artwork::hex_color(&color).as_deref() != Some("#000000"));
                 let geometry = match &e.pieces {
                     Ok(pieces) if needed => pieces
                         .iter()
@@ -383,7 +385,7 @@ impl Drawing {
                 let engraved = roles.iter().filter(|r| r.layer.is_some()).count();
                 if engraved > 0 {
                     warnings.messages.push(format!(
-                        "{engraved} entities are engraving, which is never cut; if the cut outlines are on the same layer, name the engraving's colour instead, or \"text\" for all text"
+                        "{engraved} entities are engraving, which is never cut; if the cut outlines are on the same layer, name the engraving's colour instead, or \"text\" for all text and \"open\" for open lines. Closed shapes in the colour of the cuts need another colour in the drawing"
                     ));
                 }
                 report.entries = warnings.entries;
@@ -403,25 +405,9 @@ impl Drawing {
                 options,
                 &mut warnings,
                 &mut report,
-                self.artwork_rule == ArtworkRule::Svg,
+                self.artwork_rule == ArtworkRule::Svg || engraving::engraves_open(options),
             )?
         };
-        if let Some(items) = &mut self.artwork
-            && items.iter().any(artwork::Item::is_lettering)
-        {
-            let cut: BTreeSet<String> = roles
-                .iter()
-                .filter(|r| r.selected)
-                .filter_map(|r| artwork::hex_color(&r.color))
-                .collect();
-            for (item, role) in items.iter_mut().zip(&roles) {
-                if let (true, Some(layer)) = (item.is_lettering(), &role.layer) {
-                    let old = artwork::hex_color(&role.color).unwrap_or_else(|| "#000000".into());
-                    let new = engraving::text_color(options, layer, &role.color, &cut);
-                    item.repaint(&old, &new);
-                }
-            }
-        }
         if self.artwork_rule == ArtworkRule::Dxf {
             let cut = unmark_cut_colors(&mut roles, &mut drawn);
             let mut live = BTreeMap::<String, (char, usize)>::new();
@@ -483,7 +469,7 @@ impl Drawing {
                 items,
                 &roles,
                 self.artwork_rule,
-                options.tolerance,
+                options,
                 &mut warnings,
             );
         }

@@ -214,8 +214,7 @@ G7 passed in the [recorded real Claude Code run](../benchmarks/results/g7-claude
 ## Engraving
 
 Text and marks are left out of DXF exports, with an import warning, unless `import_parts` gets
-`"engrave_layers": ["ENGRAVE"]`: layer names, colours such as `"#0000ff"` for an SVG without layers, or
-`"text"` for all text. They are then never cut, move with their part, and are on a layer of their own in
+`"engrave_layers": ["ENGRAVE"]`: layer names, colours such as `"#0000ff"` for an SVG without layers, `"text"` for all text and `"open"` for open lines lying on a part. They are then never cut, move with their part, and are on a layer of their own in
 the DXF files. The reply of `nest` lists these layers with their colours under `engraving`, for the user's laser
 settings, and counts the parts whose marks are missing from the DXF. See
 [what is kept](IMPORTING.md#engraving-in-dxf-files).

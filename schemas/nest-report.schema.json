@@ -150,12 +150,18 @@
         },
         "layer": {
           "type": "string"
+        },
+        "length_mm": {
+          "description": "Length of its lines on all of them, without the moves between.",
+          "format": "double",
+          "type": "number"
         }
       },
       "required": [
         "layer",
         "color",
-        "copies"
+        "copies",
+        "length_mm"
       ],
       "type": "object"
     },

@@ -57,26 +57,32 @@ impl Canvas {
             }
         }
         if outline {
-            for (a, b) in edges() {
-                let steps = (b[0] - a[0]).abs().max((b[1] - a[1]).abs()).ceil().max(1.0);
-                for i in 0..=steps as usize {
-                    let t = i as f64 / steps;
-                    // A sheet's edge lies on a pixel's edge: keep it on one side.
-                    let x = a[0] + t * (b[0] - a[0]) + 1e-6;
-                    let y = a[1] + t * (b[1] - a[1]) + 1e-6;
-                    if x >= 0.0 && y >= 0.0 {
-                        let (x, y) = (x as usize, y as usize);
-                        if x < self.width && y < self.height {
-                            self.pixels[y * self.width + x] = 2;
-                        }
-                    }
+            for (a, b) in edges().collect::<Vec<_>>() {
+                self.line(a, b);
+            }
+        }
+    }
+
+    fn line(&mut self, a: [f64; 2], b: [f64; 2]) {
+        let steps = (b[0] - a[0]).abs().max((b[1] - a[1]).abs()).ceil().max(1.0);
+        for i in 0..=steps as usize {
+            let t = i as f64 / steps;
+            // A sheet's edge lies on a pixel's edge: keep it on one side.
+            let x = a[0] + t * (b[0] - a[0]) + 1e-6;
+            let y = a[1] + t * (b[1] - a[1]) + 1e-6;
+            if x >= 0.0 && y >= 0.0 {
+                let (x, y) = (x as usize, y as usize);
+                if x < self.width && y < self.height {
+                    self.pixels[y * self.width + x] = 2;
                 }
             }
         }
     }
 }
 
-pub fn png(job: &Job, layout: &Layout) -> Vec<u8> {
+/// `engraved` gives the engraved lines of a part in its own frame.
+pub fn png(job: &Job, layout: &Layout, engraved: impl Fn(&str) -> Vec<Vec<[f64; 2]>>) -> Vec<u8> {
+    let engraved: Vec<_> = job.parts.iter().map(|p| engraved(&p.id)).collect();
     let sheets: Vec<_> = layout
         .sheets
         .iter()
@@ -129,6 +135,12 @@ pub fn png(job: &Job, layout: &Layout) -> Vec<u8> {
             let transform = Affine::placement(&placed.transform);
             for g in &job.parts[i].geometry {
                 canvas.fill(&rings(g, &|p| transform.apply(p)), colour, true);
+            }
+            for line in &engraved[i] {
+                let points: Vec<_> = line.iter().map(|&p| dot(transform.apply(p))).collect();
+                for ends in points.windows(2) {
+                    canvas.line(ends[0], ends[1]);
+                }
             }
         }
         left += pixels(stock.width) + GAP;

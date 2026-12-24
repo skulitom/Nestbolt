@@ -344,13 +344,18 @@ MCP's `import_parts` and the npm package call this `engrave_layers`; in the brow
 | Name | What is engraved | Layer in the DXF |
 | --- | --- | --- |
 | `ENGRAVE` | everything on that layer | `ENGRAVE` |
-| `'#0000ff'` or `aci:5` | everything in that colour, for a drawing without layers | `ENGRAVE-0000FF`, `ENGRAVE-ACI5` |
+| `'#0000ff'` or `aci:5` | everything in that colour, for a drawing without layers | `ENGRAVE-WAS-0000FF`, `ENGRAVE-WAS-ACI5` |
 | `text` | all text, even in the colour of the cuts | `ENGRAVE-TEXT` |
+| `open` | open lines lying on a part, even in the colour of the cuts | `ENGRAVE-OPEN` |
+
+Give several with commas: `--engrave-layers text,open`. Closed shapes in the colour and on the layer of the cuts
+are holes: give them another colour in the drawing to engrave them.
 
 Lines, curves and text named this way are never cut. They move and turn with the part they lie on, by the rule above, and are
 written to a layer of the same name in DXF exports, before the cuts, and to the
 `ARTWORK` group in SVG exports. Each engraving layer gets a colour of its own that no cut has,
-so check that your laser software marks that layer or colour and does not cut it.
+so check that your laser software marks that layer or colour and does not cut it. It need not be the colour
+of the drawing: DXF exports have shared cuts in blue and lead-ins in red.
 Things to know:
 
 - Text is drawn as single lines, with its position, height, angle and alignment: `TEXT` and plain

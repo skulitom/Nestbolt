@@ -60,8 +60,9 @@ pub struct Options {
     pub sheet_layers: Option<Vec<String>>,
     /// Layers of lines and text to engrave, or their colours (`#0000ff`,
     /// `aci:5`): never cut, moved with the part they lie on, and written to a
-    /// layer of the same name in DXF exports, `ENGRAVE-0000FF` for a colour.
-    /// `text` names all text, on `ENGRAVE-TEXT`, whatever its layer and colour.
+    /// layer of the same name in DXF exports, `ENGRAVE-WAS-0000FF` for a colour.
+    /// `text` names all text, on `ENGRAVE-TEXT`, whatever its layer and colour,
+    /// and `open` the open lines lying on a part, on `ENGRAVE-OPEN`.
     pub engrave_layers: Option<Vec<String>>,
     /// Keep text on engraving layers as text, for the laser software to set in a
     /// font of its own. Otherwise it is drawn as single lines, which every
@@ -852,10 +853,17 @@ fn assemble(
             ImportEntry::OpenArtwork {
                 sources: kept.clone(),
             },
-            format!(
-                "kept {} open path(s) lying on part outlines as artwork that moves with the part in SVG exports; they are neither cut outlines nor holes. Close them, or enable Close gaps, if they should be cut",
-                kept.len()
-            ),
+            if engraving::engraves_open(options) {
+                format!(
+                    "{} open path(s) lying on part outlines are engraved, not cut. Close them, or enable Close gaps, if they should be cut",
+                    kept.len()
+                )
+            } else {
+                format!(
+                    "kept {} open path(s) lying on part outlines as artwork that moves with the part in SVG exports; they are neither cut outlines nor holes. Name \"open\" for engraving to have them in DXF exports too; close them, or enable Close gaps, if they should be cut",
+                    kept.len()
+                )
+            },
         );
     }
     warnings.messages.extend(part_warnings.messages);

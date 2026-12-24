@@ -15,11 +15,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::bounds_tree::{BoundsTree, Entry};
-use super::engraving::CAPITALS;
+use super::engraving::{self, CAPITALS};
 use super::svg_style::{Rule, Style, safe_value};
 use super::svg_viewport::Page;
 use super::{
-    Affine, Diagnostics, ImportEntry, ImportedPart, NM, Piece, Point, Segment, from_path,
+    Affine, Diagnostics, ImportEntry, ImportedPart, NM, Options, Piece, Point, Segment, from_path,
     lettering, map_segments, signed_area, to_path,
 };
 use crate::curves::{Contour, bounds, contains, contains_reach};
@@ -467,13 +467,6 @@ impl Item {
     pub fn is_lettering(&self) -> bool {
         matches!(self.probe, Probe::Point(_))
             && self.markup.as_ref().is_some_and(|m| m.starts_with("<path"))
-    }
-
-    /// Give drawn text another colour.
-    pub fn repaint(&mut self, old: &str, new: &str) {
-        if let Some(markup) = &mut self.markup {
-            *markup = markup.replacen(&format!("\"{old}\""), &format!("\"{new}\""), 1);
-        }
     }
 
     pub fn has_content(&self) -> bool {
@@ -1124,9 +1117,11 @@ pub(super) fn attach(
     items: &[Item],
     roles: &[Role],
     rule: ArtworkRule,
-    tolerance: f64,
+    options: &Options,
     warnings: &mut Diagnostics,
 ) {
+    let tolerance = options.tolerance;
+    let open = engraving::engraves_open(options);
     let regions = Regions::new(parts, tolerance);
     // With one cut colour, every contour has it.
     let cut_colors: BTreeSet<&str> = roles
@@ -1143,7 +1138,9 @@ pub(super) fn attach(
         .collect();
     let mut elements: Vec<Vec<ArtworkElement>> = vec![vec![]; parts.len()];
     let (mut kept, mut left_out, mut engraved) = (0, 0, 0);
-    let (mut live, mut undrawn) = (0, 0);
+    let (mut live, mut undrawn, mut lettered) = (0, 0, 0);
+    // Engraving elements and the colours the drawing gave them.
+    let mut painted: Vec<(usize, usize, &str)> = vec![];
     for (item, role) in items.iter().zip(roles) {
         if !role.eligible {
             continue;
@@ -1152,7 +1149,8 @@ pub(super) fn attach(
             // A DXF's cuts give only their colours, already known when there
             // is one.
             Probe::Pieces
-                if role.selected && rule == ArtworkRule::Dxf && single_color.is_some() => {}
+                if role.selected && rule == ArtworkRule::Dxf && single_color.is_some() && !open => {
+            }
             Probe::Pieces if role.selected => {
                 let Some(lines) = item.polylines(tolerance) else {
                     continue;
@@ -1165,14 +1163,19 @@ pub(super) fn attach(
                 for (k, points) in lines.iter().enumerate() {
                     if let Some(PartRing { part, ring }) = regions.ring_along(points) {
                         colors[part][ring].get_or_insert_with(|| role.color.clone());
-                    } else if rule == ArtworkRule::Svg
+                    } else if (rule == ArtworkRule::Svg || open)
                         && let Some(part) = regions.owner(std::slice::from_ref(points))
                     {
                         on_part.entry(part).or_default().push(k);
                     }
                 }
                 for (part, pieces) in on_part {
-                    if let Some(element) = item.path(&pieces) {
+                    if let Some(mut element) = item.path(&pieces) {
+                        if open {
+                            element.layer = Some(engraving::OPEN_LAYER.into());
+                            engraved += 1;
+                            painted.push((part, elements[part].len(), role.color.as_str()));
+                        }
                         elements[part].push(element);
                         kept += 1;
                     }
@@ -1186,6 +1189,9 @@ pub(super) fn attach(
                     Some((part, mut element)) => {
                         element.layer.clone_from(&role.layer);
                         engraved += usize::from(role.layer.is_some());
+                        if role.layer.is_some() {
+                            painted.push((part, elements[part].len(), role.color.as_str()));
+                        }
                         elements[part].push(element);
                         kept += 1;
                     }
@@ -1200,6 +1206,10 @@ pub(super) fn attach(
                         if rule == ArtworkRule::Dxf || item.is_lettering() {
                             element.layer.clone_from(&role.layer);
                             engraved += usize::from(role.layer.is_some());
+                            if role.layer.is_some() {
+                                painted.push((part, elements[part].len(), role.color.as_str()));
+                                lettered += usize::from(item.is_lettering());
+                            }
                         } else {
                             live += 1;
                             undrawn += usize::from(role.layer.is_some());
@@ -1220,6 +1230,31 @@ pub(super) fn attach(
                     None => left_out += 1,
                 }
             }
+        }
+    }
+    // Laser software runs one step per colour: engraving in a colour of the
+    // cuts, or close to one, gets another.
+    let cut: BTreeSet<String> = colors
+        .iter()
+        .flatten()
+        .map(|c| {
+            c.as_deref()
+                .and_then(hex_color)
+                .unwrap_or_else(|| "#000000".into())
+        })
+        .collect();
+    for (part, index, own) in painted {
+        let element = &mut elements[part][index];
+        if let Some(layer) = &element.layer
+            && rule == ArtworkRule::Svg
+        {
+            let color = engraving::safe_color(options, layer, own, &cut);
+            if hex_color(own).as_ref() != Some(&color) {
+                engraving::repaint(&mut element.svg, &color);
+            }
+        } else if element.layer.as_deref() == Some(engraving::OPEN_LAYER) {
+            let color = engraving::color(options, engraving::OPEN_LAYER, &cut);
+            engraving::repaint(&mut element.svg, color);
         }
     }
     let mut with_artwork = 0;
@@ -1247,6 +1282,9 @@ pub(super) fn attach(
             message.push_str(&format!(
                 ", {engraved} of them on engraving layers in DXF exports too"
             ));
+            if lettered > 0 {
+                message.push_str("; their text is drawn as plain single lines, not in its font");
+            }
         }
         if kept > engraved {
             message.push_str(&format!(

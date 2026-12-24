@@ -413,23 +413,23 @@ fn an_svg_is_engraved_by_colour_and_its_text_reaches_the_dxf() {
             .iter()
             .any(|w| w.contains("2 text element(s) will be missing from DXF exports"))
     );
-    let (_, layout, _) = placed(&plain, 0.0);
-    let report = plain.engraving(&layout).unwrap();
+    let (request, layout, _) = placed(&plain, 0.0);
+    let report = plain.engraving(&request, &layout).unwrap();
     assert_eq!((report.layers.len(), report.svg_only_copies), (0, 1));
     assert!(report.note().contains("missing from the DXF files"));
 
     // Two colours: two layers, in two colours, and each keeps its own in SVG.
     let library = read_tag(&["#0000FF", "#f00"]).unwrap();
     let found = sheet(&library);
-    assert_eq!(found["ENGRAVE-FF0000"], 1);
-    assert!(found["ENGRAVE-0000FF"] > 5);
+    assert_eq!(found["ENGRAVE-WAS-FF0000"], 1);
+    assert!(found["ENGRAVE-WAS-0000FF"] > 5);
     assert_eq!(found.len(), 2);
-    let report = library.engraving(&layout).unwrap();
+    let report = library.engraving(&request, &layout).unwrap();
     assert_ne!(report.layers[0].color, report.layers[1].color);
     assert_eq!(report.svg_only_copies, 1, "the black text");
     let label = elements(&library)
         .iter()
-        .find(|e| e.layer.as_deref() == Some("ENGRAVE-0000FF"))
+        .find(|e| e.layer.as_deref() == Some("ENGRAVE-WAS-0000FF"))
         .unwrap();
     assert!(label.svg.starts_with("<path") && label.svg.contains("stroke=\"#0000ff\""));
 
@@ -570,4 +570,58 @@ fn svg_text_is_drawn_where_a_browser_would_put_it() {
     ] {
         assert!(lines_of(text).is_none(), "{text}");
     }
+}
+
+/// Everything black, on one layer: only its kind tells engraving from cuts.
+const BLACK: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="40mm" viewBox="0 0 80 40">
+<rect x="1" y="1" width="78" height="38" fill="none" stroke="black"/>
+<circle cx="8" cy="20" r="2" fill="none" stroke="black"/>
+<path d="M20 24H70" style="fill:none;stroke:black"/>
+<text x="20" y="18" font-size="8">No. 3</text></svg>"##;
+
+#[test]
+fn open_lines_in_the_colour_of_the_cuts_can_be_engraved() {
+    let read = |names: &[&str]| {
+        Library::import(&[("plate.svg".into(), BLACK.into())], &tag(names)).unwrap()
+    };
+    let library = read(&["text"]);
+    let hint = "Name \"open\" for engraving";
+    assert!(library.warnings.iter().any(|w| w.contains(hint)));
+
+    let library = read(&["text", "open"]);
+    assert_eq!(library.parts[0].holes.len(), 1);
+    let found = sheet(&library);
+    assert_eq!(found["ENGRAVE-OPEN"], 1);
+    assert!(found["ENGRAVE-TEXT"] > 3);
+    // Neither SVG nor DXF has engraving in the colour of a cut.
+    for element in elements(&library) {
+        assert!(!element.svg.contains("black") && !element.svg.contains("#000000"));
+    }
+    let (request, layout, _) = placed(&library, 0.0);
+    let report = library.engraving(&request, &layout).unwrap();
+    assert_eq!(report.svg_only_copies, 0);
+    assert_eq!(report.layers[0].layer, "ENGRAVE-OPEN");
+    assert!((report.layers[0].length_mm - 50.0).abs() < 1e-9);
+    assert_ne!(report.layers[0].color, report.layers[1].color);
+    assert!(
+        library
+            .warnings
+            .iter()
+            .any(|w| w.contains("not in its font"))
+    );
+    assert!(library.engraved_lines("plate-1").len() > 4);
+
+    // Nothing is reported for a sheet without files.
+    let mut cut = request.clone();
+    cut.keep_cut_sheets(layout.clone(), vec!["sheet-0".into()])
+        .unwrap();
+    assert!(library.engraving(&cut, &layout).is_none());
+
+    // The same from a DXF, whose open lines are otherwise unfinished cuts.
+    let line = "0\nLINE\n8\nCUT\n10\n20\n20\n20\n11\n60\n21\n20\n0\nENDSEC\n0\nEOF";
+    let plate = marked_plate(7).replace("\r\n", "\n");
+    let end = plate.rfind("0\nENDSEC\n0\nEOF").unwrap();
+    let plate = format!("{}{line}\n", &plate[..end]);
+    let library = self::read(&plate, &tag(&["open"])).unwrap();
+    assert_eq!(sheet(&library)["ENGRAVE-OPEN"], 1);
 }
