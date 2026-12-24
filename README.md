@@ -105,6 +105,13 @@ seed 0, sheet turned to landscape): 138 parts, all 39 inserts placed inside fram
 windows, everything packed into 56% of a 2440 × 1220 mm sheet so the rest stays one
 offcut. The best competitor used 62% of the sheet on this job.
 
+**Is it only that Rust is faster than JavaScript?** Speed is part of it: SVGnest and much of
+Deepnest are JavaScript, while Nestbolt and Sparrow are Rust. More time doesn't close the gap,
+though: on the 10 long jobs where Deepnest had the best other result, Nestbolt used 4.7-25.7%
+less material after 30 s than Deepnest after 300 s. This doesn't separate the algorithms from
+the language completely. Also, every tool ran on one core, while Deepnest uses four threads by
+default; we haven't compared the tools with several cores each.
+
 In 30 s Nestbolt matches the competitors' 300 s result on 10 of 11 jobs. The first
 final run (build `484ce8b`) stopped with an error on one job; the fix is in `75cbb32`
 and both runs are published. Every run, including failures, is in
