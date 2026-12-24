@@ -47,3 +47,43 @@ fn duplicate_handles_and_undefined_annotation_layers_are_reported_without_droppi
             .any(|w| w.contains("TEXT") && w.contains("ignored"))
     );
 }
+
+#[cfg(feature = "search")]
+#[test]
+fn a_library_puts_undefined_layers_last_and_in_one_line() {
+    let line =
+        |layer: &str, x: f64| format!("0\nLINE\n8\n{layer}\n10\n{x}\n20\n0\n11\n{x}\n21\n1\n");
+    let library = |extra: String| {
+        let files = [
+            ("a.dxf".to_owned(), drawing(&extra)),
+            ("b.dxf".to_owned(), drawing("")),
+        ];
+        nestbolt_core::project::Library::import(&files, &Options::default()).unwrap()
+    };
+    let several = library(line("BEND", 90.0) + &line("Notes", 91.0) + &line("Notes", 92.0));
+    let last = several.warnings.last().unwrap();
+    assert!(
+        last.starts_with(
+            r#"a.dxf: 2 layers are used but not defined in the drawing: "BEND", "Notes";"#
+        ),
+        "{last}"
+    );
+    let about = |w: &&String| w.contains("defined");
+    assert_eq!(several.warnings.iter().filter(about).count(), 1);
+    assert!(
+        several
+            .warnings
+            .iter()
+            .any(|w| w.contains("ignored 1 LINE on layer \"BEND\""))
+    );
+    // The file's own report still has one entry for each layer.
+    let entries = serde_json::to_string(&several.imports[0].report.entries).unwrap();
+    assert_eq!(entries.matches("undefined_layer").count(), 2);
+    let one = library(line("BEND", 90.0));
+    assert!(
+        one.warnings
+            .last()
+            .unwrap()
+            .contains(r#"undefined layer "BEND""#)
+    );
+}

@@ -81,6 +81,40 @@ pub struct LibraryPart {
     pub artwork: Option<crate::import::PartArtwork>,
 }
 
+/// Split a file's messages into those worth reading one by one and a single
+/// line for all its undefined layers: small DXF writers define none of them.
+fn undefined_layers(
+    warnings: Vec<String>,
+    entries: &[crate::import::ImportEntry],
+) -> (Vec<String>, Option<String>) {
+    use crate::import::ImportEntry::UndefinedLayer;
+    let mut layers = vec![];
+    let (mut own, mut minor) = (vec![], None);
+    for (i, warning) in warnings.into_iter().enumerate() {
+        // Each message has its entry at the same position.
+        if let Some(UndefinedLayer { layer, .. }) = entries.get(i) {
+            layers.push(format!("{layer:?}"));
+            minor = Some(warning);
+        } else {
+            own.push(warning);
+        }
+    }
+    if layers.len() < 2 {
+        return (own, minor);
+    }
+    let more = match layers.len().saturating_sub(8) {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    let line = format!(
+        "{} layers are used but not defined in the drawing: {}{more}; default colour and visibility are assumed. \
+         Define them or re-export to preserve those",
+        layers.len(),
+        layers[..layers.len().min(8)].join(", ")
+    );
+    (own, Some(line))
+}
+
 impl Library {
     /// Import SVG and DXF files; part ids are `<file stem>-<n>`.
     pub fn import(files: &[(String, String)], options: &ImportOptions) -> Result<Self> {
@@ -101,6 +135,8 @@ impl Library {
         }
         let mut parts = vec![];
         let mut warnings = vec![];
+        // Common and rarely important, so these follow every other message.
+        let mut minor = vec![];
         let mut imports = vec![];
         let mut sheet_outlines = vec![];
         for (name, text) in files {
@@ -164,7 +200,9 @@ impl Library {
                     }
                 }
             }
-            warnings.extend(import.warnings.into_iter().map(|w| format!("{name}: {w}")));
+            let (own, undefined) = undefined_layers(import.warnings, &import.report.entries);
+            warnings.extend(own.into_iter().map(|w| format!("{name}: {w}")));
+            minor.extend(undefined.map(|w| format!("{name}: {w}")));
             imports.push(FileImportReport {
                 file: name.clone(),
                 report: import.report,
@@ -206,7 +244,7 @@ impl Library {
             version: 1,
             tolerance: options.tolerance,
             parts,
-            warnings,
+            warnings: [warnings, minor].concat(),
             imports,
             sheet_outlines,
             lightburn: None,
