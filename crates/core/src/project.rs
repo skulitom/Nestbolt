@@ -248,6 +248,11 @@ impl Library {
                 });
             }
         }
+        let mut artworks: Vec<_> = parts
+            .iter_mut()
+            .filter_map(|p| p.artwork.as_mut())
+            .collect();
+        crate::import::engraving::separate(options, &mut artworks);
         // A layer of one file need not be in the others, but a misspelt one is in none.
         let layers = || imports.iter().flat_map(|f| &f.report.layers);
         for name in options.engrave_layers.iter().flatten() {

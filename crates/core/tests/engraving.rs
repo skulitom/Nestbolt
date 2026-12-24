@@ -138,6 +138,71 @@ fn engraving_moves_with_its_part_into_dxf_exports_and_back() {
     assert_eq!(elements(&saved), elements(&library));
 }
 
+/// Colours of the elements on engraving layers, and of the cuts.
+fn colours(library: &Library) -> (Vec<String>, Vec<String>) {
+    let artworks = || library.parts.iter().filter_map(|p| p.artwork.as_ref());
+    let marks = artworks().flat_map(|a| &a.elements).filter_map(|e| {
+        e.layer.as_ref()?;
+        let at = e.svg.find("\"#")? + 1;
+        Some(e.svg[at..at + 7].to_owned())
+    });
+    let cuts = artworks().flat_map(|a| a.contour_colors.clone());
+    (marks.collect(), cuts.collect())
+}
+
+fn marked_plate(cut_colour: i32) -> String {
+    let line = |layer: &str, a: [i32; 2], b: [i32; 2]| {
+        format!(
+            "0\nLINE\n8\n{layer}\n10\n{}\n20\n{}\n11\n{}\n21\n{}\n",
+            a[0], a[1], b[0], b[1]
+        )
+    };
+    let corners = [[0, 0], [90, 0], [90, 40], [0, 40]];
+    let outline: String = (0..4)
+        .map(|i| line("CUT", corners[i], corners[(i + 1) % 4]))
+        .collect();
+    let layer = |name: &str| format!("0\nLAYER\n2\n{name}\n70\n0\n62\n{cut_colour}\n");
+    format!(
+        "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n70\n2\n{}{}0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{outline}{}0\nTEXT\n8\nMARK\n10\n10\n20\n20\n40\n6\n1\nCODE \"#00e000\"\n0\nENDSEC\n0\nEOF\n",
+        layer("CUT"),
+        layer("MARK"),
+        line("MARK", [10, 10], [60, 10]),
+    )
+}
+
+#[test]
+fn engraving_never_shares_a_colour_with_a_cut_or_comes_close_to_one() {
+    // DXF green is #00ff00, which laser software with a fixed palette runs with #00e000.
+    let library = read(&marked_plate(3), &etched(&["MARK"])).unwrap();
+    let (marks, cuts) = colours(&library);
+    assert_eq!(cuts, ["#00ff00"]);
+    assert_eq!(marks, ["#ff00ff"; 2]);
+    // White lines leave the first colour free.
+    let (marks, _) = colours(&read(&marked_plate(7), &etched(&["MARK"])).unwrap());
+    assert_eq!(marks, ["#00e000"; 2]);
+
+    // Another drawing of the job cuts in that colour.
+    let panel = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="40mm" viewBox="0 0 60 40"><path d="M1 1H59V39H1Z" fill="none" stroke="#00e000"/></svg>"##;
+    let files = [
+        ("plate.dxf".to_owned(), marked_plate(7)),
+        ("panel.svg".to_owned(), panel.to_owned()),
+    ];
+    let library = Library::import(&files, &etched(&["MARK"])).unwrap();
+    let (marks, cuts) = colours(&library);
+    assert!(cuts.contains(&"#00e000".to_owned()));
+    assert_eq!(marks, ["#ff00ff"; 2]);
+    // Only the paint changes, and the library still loads.
+    let text = &elements(&library)
+        .iter()
+        .find(|e| e.svg.starts_with("<text"))
+        .unwrap()
+        .svg;
+    assert!(text.contains("#00e000"), "{text}");
+    let saved = serde_json::to_string(&library).unwrap();
+    let again: Library = serde_json::from_str(&saved).unwrap();
+    assert_eq!(elements(&again), elements(&library));
+}
+
 #[test]
 fn exports_have_no_engraving_unless_its_layer_is_named() {
     let options = Options {

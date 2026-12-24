@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use anyhow::{Result, ensure};
 
-use super::artwork::{ArtworkElement, escape};
+use super::artwork::{ArtworkElement, PartArtwork, escape};
 use super::{Affine, Entity, Options, Origin, Point, svg_path};
 use crate::curves::Contour;
 use crate::export::num;
@@ -80,8 +80,35 @@ pub(super) fn check_options(options: &Options) -> Result<()> {
     Ok(())
 }
 
-/// The colour of an engraving layer, never one of the drawing's cut colours:
-/// laser software runs one step per colour and would cut the marks too.
+/// How far apart two `#rrggbb` colours are, or `None` if one is not such a colour.
+fn distance(a: &str, b: &str) -> Option<f64> {
+    let channels = |c: &str| {
+        let hex = c.strip_prefix('#').filter(|h| h.len() == 6)?;
+        let value = u32::from_str_radix(hex, 16).ok()?;
+        Some([16, 8, 0].map(|shift| f64::from(value >> shift & 255)))
+    };
+    let (a, b) = (channels(a)?, channels(b)?);
+    Some(
+        std::iter::zip(a, b)
+            .map(|(x, y)| (x - y).powi(2))
+            .sum::<f64>()
+            .sqrt(),
+    )
+}
+
+/// The distance from a colour to the nearest cut colour.
+fn clearance(color: &str, cut: &BTreeSet<String>) -> f64 {
+    cut.iter()
+        .filter_map(|c| distance(color, c))
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// Laser software with a fixed palette reads a colour as its nearest entry, so
+/// DXF green, #00ff00, runs with #00e000. Marks stay this far from every cut.
+const APART: f64 = 100.0;
+
+/// The colour of an engraving layer, not one of the cut colours nor close to
+/// one: laser software runs one step per colour and would cut the marks too.
 pub(super) fn color(options: &Options, layer: &str, cut: &BTreeSet<String>) -> &'static str {
     let index = options
         .engrave_layers
@@ -89,11 +116,48 @@ pub(super) fn color(options: &Options, layer: &str, cut: &BTreeSet<String>) -> &
         .flatten()
         .position(|s| s.to_lowercase() == layer.to_lowercase())
         .unwrap_or(0);
-    let mut free: Vec<_> = PALETTE.iter().filter(|(c, _)| !cut.contains(*c)).collect();
+    let mut free: Vec<_> = PALETTE
+        .iter()
+        .filter(|(c, _)| clearance(c, cut) >= APART)
+        .collect();
     if free.is_empty() {
+        // Cuts in every direction: take the colours furthest from them.
         free = PALETTE.iter().collect();
+        free.sort_by(|(a, _), (b, _)| clearance(b, cut).total_cmp(&clearance(a, cut)));
     }
     free[index % free.len()].0
+}
+
+/// The palette colour an engraving element has, if it has one.
+fn palette_color(element: &ArtworkElement) -> Option<&'static str> {
+    element.layer.as_ref()?;
+    let doc = roxmltree::Document::parse(&element.svg).ok()?;
+    let node = doc.root_element();
+    let paint = |key| node.attribute(key).filter(|v| *v != "none");
+    let color = paint("stroke").or(paint("fill"))?;
+    PALETTE.iter().find(|(c, _)| *c == color).map(|(c, _)| *c)
+}
+
+/// Each drawing chose its engraving colours without the others. If one meets a
+/// cut colour of another drawing, choose them again against every cut.
+pub(crate) fn separate(options: &Options, artworks: &mut [&mut PartArtwork]) {
+    let cut: BTreeSet<String> = artworks
+        .iter()
+        .flat_map(|a| a.contour_colors.iter().cloned())
+        .collect();
+    let meets = |e: &ArtworkElement| palette_color(e).is_some_and(|c| clearance(c, &cut) < APART);
+    if !artworks.iter().any(|a| a.elements.iter().any(meets)) {
+        return;
+    }
+    for element in artworks.iter_mut().flat_map(|a| &mut a.elements) {
+        let (Some(old), Some(layer)) = (palette_color(element), &element.layer) else {
+            continue;
+        };
+        let new = color(options, layer, &cut);
+        // The paint comes before any text, whose quotes are escaped.
+        let quoted = |c: &str| format!("\"{c}\"");
+        element.svg = element.svg.replacen(&quoted(old), &quoted(new), 1);
+    }
 }
 
 /// One line of DXF text, as an SVG `<text>` in its own frame (mm, Y down).
