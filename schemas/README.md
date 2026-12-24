@@ -22,8 +22,13 @@ independent validator check meaning and geometry.
 - [nest-report.schema.json](nest-report.schema.json): the `report.json` written
   next to `job.json` and `layout.json` by `nestbolt nest` and the `nest` tool:
   seed, budget, whether the run is repeatable, parts placed in holes, exported
-  files (relative to the report) and the independent validation report.
+  files (relative to the report), what the import said about each drawing and the
+  independent validation report.
   When requested, `placement_anchor` lists each sheet's translation in millimetres or the reason it stayed in place.
+- [failure.schema.json](failure.schema.json): what a command that fails prints, and
+  what a tool of the MCP server that fails returns: a code that keeps its meaning, the
+  words for people, and the file or part it is about (newer than v0.5.0). See
+  [exit codes and failures](../docs/EMBEDDING.md#exit-codes-and-failures).
 - [offcut-report.schema.json](offcut-report.schema.json): reusable rectangular or
   true-shape remnants extracted by `nestbolt offcut` and `export_offcut`, with
   normalized `outline_mm` polygons and `origin_mm` sheet offsets.

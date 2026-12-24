@@ -127,7 +127,7 @@ impl Bonus<'_> {
             saved = new_saved;
             let m = checked.metrics.as_ref().unwrap();
             let update = Progress {
-                elapsed_seconds: clock.now(),
+                elapsed_seconds: clock.elapsed(),
                 stage: "common-line-rows",
                 sheets: m.sheets_used,
                 material: m.normalized_material,
@@ -304,7 +304,7 @@ impl Bonus<'_> {
                         cost = new_cost;
                         saved = new_saved;
                         let update = Progress {
-                            elapsed_seconds: clock.now(),
+                            elapsed_seconds: clock.elapsed(),
                             stage: "common-line",
                             sheets: metrics.sheets_used,
                             material: metrics.normalized_material,

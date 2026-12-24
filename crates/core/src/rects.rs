@@ -96,12 +96,13 @@ struct Packer<'a> {
     width: f64,
     operations: u64,
     budget: u64,
+    stopped: &'a dyn Fn() -> bool,
 }
 
 impl Packer<'_> {
     /// MaxRects, each item on the first sheet with room. `forced` restricts an
     /// item to one orientation when that fits anywhere. `None` when an item is
-    /// left over or the budget runs out.
+    /// left over, the budget runs out or the search is stopped.
     fn pack(
         &mut self,
         order: &[usize],
@@ -204,7 +205,7 @@ impl Packer<'_> {
                 }
             }
             self.operations += (split.len() * split.len()) as u64;
-            if self.operations > self.budget {
+            if self.operations > self.budget || (self.stopped)() {
                 return None;
             }
             *rects = split
@@ -244,6 +245,16 @@ fn better(a: (usize, f64), b: (usize, f64)) -> bool {
 /// when the job is outside this model, a part fits no sheet, stock runs out, or
 /// the budget cannot finish even the first layout.
 pub fn pack(job: &Job, seed: u64, budget: u64) -> Option<(Layout, u64)> {
+    pack_until(job, seed, budget, || false)
+}
+
+/// [`pack`], ending early with its best layout so far once `stopped` says so.
+pub(crate) fn pack_until(
+    job: &Job,
+    seed: u64,
+    budget: u64,
+    stopped: impl Fn() -> bool,
+) -> Option<(Layout, u64)> {
     if job.mode != Mode::All || job.stocks.len() != 1 {
         return None;
     }
@@ -297,6 +308,7 @@ pub fn pack(job: &Job, seed: u64, budget: u64) -> Option<(Layout, u64)> {
         width,
         operations: 0,
         budget,
+        stopped: &stopped,
     };
     let mut order: Vec<usize> = (0..n).collect();
     order.sort_by(|&a, &b| {
@@ -315,7 +327,7 @@ pub fn pack(job: &Job, seed: u64, budget: u64) -> Option<(Layout, u64)> {
     let patience = 1000 + 100 * n.min(50);
     let mut rng = Xoshiro256PlusPlus::seed_from_u64(seed);
     let mut forced = unforced.clone();
-    while packer.operations < packer.budget && step >= 0.002 {
+    while packer.operations < packer.budget && step >= 0.002 && !stopped() {
         let (sheets, top) = best.0;
         let heights = if reducing {
             vec![height; sheets - 1]

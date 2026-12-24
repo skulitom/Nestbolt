@@ -146,7 +146,7 @@ pub(super) fn optimize(
         validation,
         history: vec![],
         stats: Stats::default(),
-        accepted_at_seconds: clock.now(),
+        accepted_at_seconds: clock.elapsed(),
         elapsed_seconds: 0.0,
         work: 0.0,
         counts: Default::default(),
@@ -199,7 +199,7 @@ pub(super) fn optimize(
                     model: &model,
                     rng: Xoshiro256PlusPlus::seed_from_u64(seed),
                     clock: clock.clone(),
-                    best: (layout, report, clock.now()),
+                    best: (layout, report, clock.elapsed()),
                     history: vec![],
                     stats: Stats::default(),
                     progress: |_: &Progress, _: &dyn Fn() -> Option<Layout>| {},
@@ -231,7 +231,7 @@ pub(super) fn optimize(
                 if validation.valid {
                     result.layout = search.best.0;
                     result.validation = validation;
-                    result.accepted_at_seconds = clock.now();
+                    result.accepted_at_seconds = clock.elapsed();
                     publish(&mut result, "fill-count", clock, &mut progress);
                     return Ok(true);
                 }
@@ -265,7 +265,7 @@ fn publish(
 ) {
     let metrics = result.validation.metrics.as_ref().expect("checked fill");
     let p = Progress {
-        elapsed_seconds: clock.now(),
+        elapsed_seconds: clock.elapsed(),
         stage,
         sheets: metrics.sheets_used,
         material: metrics.normalized_material,

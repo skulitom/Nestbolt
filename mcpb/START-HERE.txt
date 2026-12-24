@@ -15,16 +15,19 @@ The programs in this folder have no buttons. You type commands in a terminal:
 
 To try the command-line tool:
 
- 1. Put your SVG or DXF drawing in this folder.
- 2. Hold Shift, right-click an empty part of the folder and choose "Open
+ 1. Hold Shift, right-click an empty part of this folder and choose "Open
     PowerShell window here" or "Open in Terminal".
- 3. Type this with your sheet's size in millimetres and your drawing's whole
-    name: with .dxf or .svg, and in quotes if it has spaces. Then press Enter:
+ 2. Type this and press Enter. It puts four copies of each part of a small
+    example on a sheet of 600 by 400 mm, and searches for ten seconds:
 
-    .\nestbolt.exe nest drawing.dxf --sheet 600x400
+    .\nestbolt.exe nest example.svg --sheet 600x400 --quantity 4 --seconds 10
 
-The sheets, as SVG and DXF files, are then in a new folder named after your
-drawing, here drawing-nested.
+ 3. The sheet is in the new folder example-nested, as sheet-0.svg and
+    sheet-0.dxf. Your browser can show the SVG file.
+
+For a drawing of your own, put the SVG or DXF file in this folder. Type its
+whole name in place of example.svg: with .dxf or .svg, and in quotes if it has
+spaces. After --sheet comes the size of your sheet in mm.
 
 This lists every command:
 

@@ -8,11 +8,14 @@ pub(super) type ProgressCallback<'a> =
     dyn FnMut(&crate::sheets::Progress, &dyn Fn() -> Option<Layout>) + 'a;
 
 /// Hold the engine's shared helper threads, used for parts inside holes, to
-/// `threads`. Only the first call in a program counts.
+/// `threads`, or to the computer's own number for 0. Only the first call in a
+/// program counts. They wait for the next search when one ends; their name tells
+/// them from its own threads, which do not.
 #[cfg(not(target_family = "wasm"))]
 pub fn limit_threads(threads: usize) {
     let _ = rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
+        .thread_name(|i| format!("helper-{}", i + 1))
         .build_global();
 }
 
@@ -179,17 +182,23 @@ impl PreparedRequest {
         if searches <= 1 {
             return self.optimize(options, |p, _| progress(p));
         }
+        // Started later by one of the searches, they would bear its name.
+        limit_threads(0);
         let results: Vec<_> = std::thread::scope(|scope| {
             let (tx, rx) = std::sync::mpsc::channel();
             let running: Vec<_> = (0..searches as u64)
                 .map(|i| {
                     let (tx, mut options) = (tx.clone(), options);
                     options.seed = options.seed.wrapping_add(i);
-                    scope.spawn(move || {
+                    let search = move || {
                         self.optimize(options, |p, _| {
                             let _ = tx.send((i, *p));
                         })
-                    })
+                    };
+                    std::thread::Builder::new()
+                        .name(format!("search-{}", i + 1))
+                        .spawn_scoped(scope, search)
+                        .expect("the system starts a thread")
                 })
                 .collect();
             drop(tx);

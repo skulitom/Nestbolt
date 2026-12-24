@@ -12,7 +12,7 @@ use nestbolt_validator::job::{Job, Layout, validate};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::export::Outline;
+use crate::export::{InvalidLayout, Outline};
 
 /// Optional shop pricing and machine-rate parameters for quoting a layout.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
@@ -228,8 +228,10 @@ fn compute_checked(
     pricing.validate()?;
     ensure!(
         report.valid,
-        "cannot quote an invalid layout: {:?}",
-        report.violations
+        InvalidLayout(format!(
+            "cannot quote an invalid layout: {:?}",
+            report.violations
+        ))
     );
     let metrics = report
         .metrics

@@ -227,6 +227,13 @@ archive also contains the licences. The separate Windows MCPB bundle installs th
 Claude Desktop; see
 [agent setup](docs/AGENT_INTERFACE.md).
 
+An archive newer than v0.5.0 has a drawing to try. Open a terminal in its folder and type this
+(on Windows `.\nestbolt.exe` in place of `./nestbolt`):
+
+```sh
+./nestbolt nest example.svg --sheet 600x400 --quantity 4 --seconds 10
+```
+
 To build the development version, install Rust through rustup (the repository
 selects Rust 1.98.1):
 
@@ -251,6 +258,9 @@ parts. Set them with `--margin` and `--spacing`; `--sheet 24x12in` takes inches,
 sizes and quantities to cut rectangles without drawing them, or to order drawn parts (newer than
 v0.5.0): see [parts lists](docs/IMPORTING.md#parts-lists).
 `nestbolt nest --help` lists the rest.
+
+Newer than v0.5.0: Ctrl+C ends a nest early and keeps the best layout so far, and a script learns from the
+exit code and one JSON object what failed; see [exit codes and failures](docs/EMBEDDING.md#exit-codes-and-failures).
 
 For everything else, write a request file. In v0.4.0 and earlier this is the only way:
 
@@ -324,7 +334,8 @@ place. `report.json` lists each sheet's move. Releases through v0.2.0 refuse the
 `nest` tool also takes `keep_layout_path`) leaves those placements where they
 are and nests the remaining copies around them, on their sheets first and then
 on further sheets. Use it to add parts to a sheet that is already nested, or to
-nest again around parts that must not move. A sheet `count` includes the kept
+nest again around parts that must not move. Newer than v0.5.0, the folder of a
+run does in place of its `layout.json`. A sheet `count` includes the kept
 sheets, holes of kept parts stay empty, and `--anchor` is refused. In the
 browser, click a part in the result to select it, drag it or use the arrow keys
 to move it, press R to turn it and L to lock it. Every move is checked by the

@@ -18,10 +18,14 @@ use crate::import::{Import, Options as ImportOptions, import_dxf, import_svg};
 
 mod anchor;
 mod cutting;
+#[cfg(not(target_family = "wasm"))]
+mod draft;
 mod explain;
+mod failure;
 mod list;
 mod outcome;
 mod shorthand;
+mod warnings;
 mod workbook;
 
 pub use list::{
@@ -30,12 +34,16 @@ pub use list::{
 };
 pub use outcome::outcome;
 pub use shorthand::read_request;
+pub use warnings::ImportWarning;
 mod keep;
 mod lightburn;
 pub use anchor::{AnchorMove, AnchorReason, PlacementAnchor};
 #[cfg(not(target_family = "wasm"))]
 pub use cutting::limit_threads;
 pub use cutting::{CuttingReport, PreparedRequest};
+#[cfg(not(target_family = "wasm"))]
+pub use draft::{Draft, Place, discard_drafts};
+pub use failure::{Failed, Failure, FailureCode, read_file, write_new};
 mod sheet;
 pub use lightburn::{ExportFile, LightBurnProject};
 pub use sheet::{SheetImport, SheetOutline};
@@ -398,11 +406,32 @@ impl Library {
                     .join(", ")
             );
         }
-        let mut seen = std::collections::HashSet::new();
-        ensure!(
-            parts.iter().all(|p| seen.insert(p.id.clone())),
-            "two parts have the same id; rename a file if two share a name, and name each part once in mirrored_copies"
-        );
+        let mut seen = HashMap::new();
+        for part in &parts {
+            let Some(first) = seen.insert(part.id.as_str(), part.source.as_str()) else {
+                continue;
+            };
+            let file = |source: &str| {
+                let of = |name: &str| Some(source.strip_prefix(name)?.starts_with('#'));
+                files.iter().position(|(name, _)| of(name) == Some(true))
+            };
+            let [Some(a), Some(b)] = [file(first), file(&part.source)] else {
+                anyhow::bail!("two parts have the id {}", part.id);
+            };
+            let [a, b] = [a, b].map(|at| files[at].0.as_str());
+            ensure!(
+                files.iter().filter(|(name, _)| name == a).count() < 2,
+                "two files are called {a}, and parts are named by their file: rename one of them"
+            );
+            ensure!(
+                a == b,
+                "{a} and {b} would give parts of the same name: rename one of them"
+            );
+            anyhow::bail!(
+                "name each part once in mirrored_copies: {} is there twice",
+                part.id
+            );
+        }
         Ok(Self {
             version: 1,
             tolerance: options.tolerance,
@@ -648,6 +677,10 @@ pub struct NestReport {
     /// only for a deterministic work budget that finished before the real-time
     /// limit.
     pub repeatable: bool,
+    /// The search was stopped by hand, with Ctrl+C: this is the best layout it had
+    /// found by then.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stopped: bool,
     pub work_version: String,
     /// Copies placed inside the holes of other parts.
     pub parts_in_holes: u32,
@@ -668,8 +701,12 @@ pub struct NestReport {
     pub engraving: Option<EngravingReport>,
     /// Drawings that do not say how big they are, read at the default scale:
     /// their parts may have the wrong size.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub guessed_sizes: Vec<String>,
+    /// Everything the import said about the library's drawings and parts list:
+    /// layers left out, scales that are a guess, open lines, rows without a part.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<ImportWarning>,
 }
 
 /// `NestReport::guessed_sizes` in words, for a summary.
@@ -703,6 +740,7 @@ impl NestReport {
             time_budget_s,
             elapsed_s: result.elapsed_seconds,
             repeatable: result.repeatable,
+            stopped: false,
             work_version: crate::clock::WORK_VERSION.to_owned(),
             parts_in_holes: result.riders,
             unsupported: result.unsupported,
@@ -713,6 +751,7 @@ impl NestReport {
             placement_anchor: None,
             engraving: None,
             guessed_sizes: vec![],
+            warnings: vec![],
         }
     }
 }
@@ -966,7 +1005,7 @@ impl Request {
                     })
                     .collect();
                 let more = library.parts.len().saturating_sub(known.len());
-                format!(
+                let message = format!(
                     "unknown part id {:?}; use one returned by import_parts: {}{}",
                     w.id,
                     known.join(", "),
@@ -975,7 +1014,8 @@ impl Request {
                     } else {
                         String::new()
                     }
-                )
+                );
+                Failure::part(FailureCode::Refused, &w.id, message)
             })?;
             ensure!(
                 !w.allow_mirror || p.artwork.as_ref().is_none_or(|a| a.elements.is_empty()),

@@ -1,0 +1,106 @@
+{
+  "$defs": {
+    "Failure": {
+      "description": "Why something failed. As an error of this crate, or as the context of one, it\nsays which of the codes holds.",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/FailureCode"
+        },
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "description": "For people. Its wording can change.",
+          "type": "string"
+        },
+        "part": {
+          "description": "The part's id.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "type": "object"
+    },
+    "FailureCode": {
+      "description": "The kind of a failure. A code keeps its meaning; later releases may add others.",
+      "oneOf": [
+        {
+          "const": "usage",
+          "description": "The command or an option is unknown, missing or has a value it cannot take.",
+          "type": "string"
+        },
+        {
+          "const": "cannot_read",
+          "description": "`file` is not there or cannot be read.",
+          "type": "string"
+        },
+        {
+          "const": "file_refused",
+          "description": "What `file` holds cannot be used: a broken drawing, open outlines, a list\nwith rows that mean nothing.",
+          "type": "string"
+        },
+        {
+          "const": "part_too_large",
+          "description": "`part` is larger than every sheet at the angles it may have.",
+          "type": "string"
+        },
+        {
+          "const": "parts_missing",
+          "description": "No layout with every part was found.",
+          "type": "string"
+        },
+        {
+          "const": "no_layout_in_time",
+          "description": "The time ended before the first complete layout.",
+          "type": "string"
+        },
+        {
+          "const": "layout_refused",
+          "description": "The layout breaks a rule of its job.",
+          "type": "string"
+        },
+        {
+          "const": "already_exists",
+          "description": "`file` is already there, and nothing is ever overwritten.",
+          "type": "string"
+        },
+        {
+          "const": "cannot_write",
+          "description": "`file` cannot be written: a full disk, or a place without permission.",
+          "type": "string"
+        },
+        {
+          "const": "stopped",
+          "description": "Stopped before there was a layout to keep.",
+          "type": "string"
+        },
+        {
+          "const": "refused",
+          "description": "Anything else that is wrong with the settings or the input.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "What a failed command prints where its answer would be, and a failed tool of the\nMCP server returns.",
+  "properties": {
+    "error": {
+      "$ref": "#/$defs/Failure"
+    }
+  },
+  "required": [
+    "error"
+  ],
+  "title": "Failed",
+  "type": "object"
+}

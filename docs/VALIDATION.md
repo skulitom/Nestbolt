@@ -71,6 +71,7 @@ Containment permits only two integer-grid units of boundary
 rounding. Allowed angles tolerate 0.00001 degrees for historical f32 exports.
 Historical empty orientation lists mean fixed orientation; null means free.
 Invalid layouts print a JSON report and return a failing exit status.
+`nestbolt validate parts-nested` checks a finished run by its folder (newer than v0.5.0).
 
 The strip adapter handles the simple-polygon, zero-clearance jobs used for M0.
 The M3 curve fidelity validator is not implemented. Support for checking part-in-part

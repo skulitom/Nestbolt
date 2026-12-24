@@ -16,7 +16,7 @@ use nestbolt_validator::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::export::{remnant_dxf, remnant_svg};
+use crate::export::{InvalidLayout, remnant_dxf, remnant_svg};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -191,8 +191,10 @@ fn extract_checked(
     options.validate()?;
     ensure!(
         check.valid,
-        "cannot extract offcuts from an invalid layout: {:?}",
-        check.violations
+        InvalidLayout(format!(
+            "cannot extract offcuts from an invalid layout: {:?}",
+            check.violations
+        ))
     );
     let parts: BTreeMap<&str, _> = job.parts.iter().map(|p| (p.id.as_str(), p)).collect();
     let stocks: BTreeMap<&str, &Stock> = job.stocks.iter().map(|s| (s.id.as_str(), s)).collect();

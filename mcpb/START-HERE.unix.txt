@@ -1,0 +1,41 @@
+Nestbolt: start here
+====================
+
+Nestbolt arranges parts on sheets for laser, CNC and other cutting.
+
+Do you want an app with buttons? It runs in your browser. There is nothing to
+install, and your files stay on this computer:
+
+    https://skulitom.github.io/Nestbolt/
+
+The programs in this folder have no buttons. You type commands in a terminal:
+
+    nestbolt        the command-line tool
+    nestbolt-mcp    the server for AI agents (MCP); the agent's app starts it
+
+To try the command-line tool:
+
+ 1. Open a terminal. Type cd and a space, drag this folder onto its window and
+    press Enter.
+ 2. Type this and press Enter. It puts four copies of each part of a small
+    example on a sheet of 600 by 400 mm, and searches for ten seconds:
+
+    ./nestbolt nest example.svg --sheet 600x400 --quantity 4 --seconds 10
+
+ 3. The sheet is in the new folder example-nested, as sheet-0.svg and
+    sheet-0.dxf. Your browser can show the SVG file.
+
+A Mac may refuse to open a program that it does not know. If so, open System
+Settings, then Privacy & Security, and choose Open Anyway beside its name.
+
+For a drawing of your own, put the SVG or DXF file in this folder. Type its
+whole name in place of example.svg: with .dxf or .svg, and in quotes if it has
+spaces. After --sheet comes the size of your sheet in mm.
+
+This lists every command:
+
+    ./nestbolt --help
+
+README.md in this folder is the full guide. For help, open an issue:
+
+    https://github.com/skulitom/Nestbolt/issues

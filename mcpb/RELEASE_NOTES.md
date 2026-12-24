@@ -1,3 +1,6 @@
+**The app with a window runs in your browser:** <https://skulitom.github.io/Nestbolt/>. There is nothing to install, and
+your drawings stay on your computer. The downloads below are the command-line tool and the server for AI agents.
+
 This release makes a first nest much shorter to ask for: one command on the command line, four short calls for an
 agent, and a layout on screen sooner in the browser. It also fits as many copies of one design on a sheet as the
 search can find, and its Linux programs start on ordinary Linux systems again. The v1.1 plan is still in progress;
@@ -119,7 +122,7 @@ newer than this release.
 
 Nestbolt nests parts on fixed sheets for laser, CNC, plasma, waterjet and fabric cutting. It has a command-line tool and an MCP server over stdio, and needs no network listener or account at runtime.
 
-The Windows x64 ZIP, Linux x64 tar.gz (glibc 2.28 or newer) and macOS arm64 tar.gz contain `nestbolt`, `nestbolt-mcp`, the README, `llms.txt`, the MIT licence and dependency notices. `nestbolt-windows-x64.mcpb` contains the Windows x64 MCP server for Claude Desktop: Settings > Extensions > Install from file, then choose an existing workspace folder.
+The Windows x64 ZIP, Linux x64 tar.gz (glibc 2.28 or newer) and macOS arm64 tar.gz contain `nestbolt`, `nestbolt-mcp`, `START-HERE.txt` with the first steps, an example drawing, the README, `llms.txt`, the MIT licence and dependency notices. `nestbolt-windows-x64.mcpb` contains the Windows x64 MCP server for Claude Desktop: Settings > Extensions > Install from file, then choose an existing workspace folder.
 
 `nestbolt-<tag>-source.tar.gz` (under 1 MB) holds what a build from source and `cargo test` need: the Cargo workspace and lockfile, `crates/`, `examples/` and the datasets the core tests include. GitHub's own tag archives also leave out the benchmark evidence.
 

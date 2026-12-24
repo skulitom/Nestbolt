@@ -42,7 +42,7 @@ fn job(mode: Mode) -> Job {
     }
 }
 
-fn options() -> crate::sheets::Options {
+fn options() -> crate::sheets::Options<'static> {
     crate::sheets::Options {
         seconds: 0.1,
         time_limit: Some(30.0),

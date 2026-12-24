@@ -41,7 +41,7 @@ proptest! {
     }
 }
 
-fn options(seed: u64) -> Options {
+fn options(seed: u64) -> Options<'static> {
     Options {
         seconds: 2.0,
         seed,

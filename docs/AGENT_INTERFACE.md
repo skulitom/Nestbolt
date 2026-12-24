@@ -30,7 +30,8 @@ export_offcut   {"layout_path": "nestbolt/runs/<run>/layout.json", "out_dir": "o
 - **`layout_path` is enough after `nest`.** Each run folder keeps its library path and request in
   `run.json`, so `validate_layout`, `export_layout`, `export_offcut` and `quote_layout` need neither (the two
   exports still need a new `out_dir`). The library itself is not copied: leave its file where it is.
-  Give `library_path` and `request` for a layout from elsewhere.
+  Give `library_path` and `request` for a layout from elsewhere. The folder of a `nestbolt nest`
+  on the command line needs neither (newer than v0.5.0).
 - **Shorthand.** `margins_mm` takes one number for all four sides, or only the sides that are not
   zero. `rotations` takes a list of degrees, `"free"` or `"none"`. The long forms still work. Other
   unknown or misspelt fields are refused.
@@ -41,7 +42,9 @@ export_offcut   {"layout_path": "nestbolt/runs/<run>/layout.json", "out_dir": "o
   side. The same picture is always saved as `preview.png`.
 - **Refusals** are tool results with `isError`, not protocol errors, so that clients show them to the
   model. Those for an unknown part, a missing drawing or a part too large for the sheet name the
-  ids, files or sizes.
+  ids, files or sizes. For programs, their structured content is
+  `{"error": {"code", "message", "file", "part"}}` (newer than v0.5.0), with the
+  [codes of the command line](EMBEDDING.md#exit-codes-and-failures).
 - **Size.** The whole tool list is about 14 KB; in v0.4.0 it was 64 KB, sent with every request.
 
 v0.4.0 and earlier need `library_path` and `request` in every call and the long forms.
@@ -75,8 +78,8 @@ sheet's translation in millimetres or the reason it stayed in place. Releases
 through v0.2.0 refuse the field.
 
 To add parts to an earlier layout, or to nest again around parts that must not
-move, call `nest` with `"keep_layout_path"` set to that run's `layout.json` and
-a request whose quantities include the kept copies. Those placements stay where
+move, call `nest` with `"keep_layout_path"` set to that run's `layout.json` (or its
+folder, newer than v0.5.0) and a request whose quantities include the kept copies. Those placements stay where
 they are and the remaining copies are placed around them, on the kept sheets
 first and then on further sheets.
 
@@ -118,14 +121,20 @@ artwork](IMPORTING.md#svg-scores-engraves-and-text-move-with-their-part).
 
 The library, request and `report.json` formats are JSON Schemas in
 [schemas/](../schemas/README.md). `report.json` lists exported files relative to
-its own directory; the `nest` reply lists them relative to the workspace.
+its own directory; the `nest` reply lists them relative to the workspace. Both
+repeat in `warnings` what the import said about each drawing (newer than v0.5.0). The
+reply gives the first 20, with `"warnings_truncated": true` when there are more.
 
 ## Rules
 
 - **Workspace.** Every path must lie inside the server's working directory, or
   `NESTBOLT_WORKSPACE` when set. Paths with `..` or outside it are refused.
 - **No overwrites.** Libraries, layouts and exports are always new files; an
-  output directory must be new or empty.
+  output directory must be new or empty. It appears with all of its files, or not at
+  all when the call fails (newer than v0.5.0).
+- **Cancelling.** A cancelled `nest` ends its search, usually within a second, and writes
+  nothing; so does one whose client goes away. The server answers other calls while a nest
+  runs. Up to v0.5.0 a cancelled nest runs to its end and writes its files.
 - **Small replies.** Geometry stays in files; the combined part/stock summary is
   capped at 200 entries, with separate total counts and truncation flags.
 - **Repeatable.** `nest` measures its budget in deterministic work, so the same

@@ -132,7 +132,8 @@ ZIP entry order, timestamps and text line endings are fixed; the same binary and
 Node/zlib version give byte-identical bundles. Existing different outputs need a
 fresh `--out`. Outputs default to `target/dist/`, which Git ignores. Both the
 bundle and the archives carry `LICENSE` and `THIRD_PARTY_NOTICES`; archives also
-carry `README.md` and `llms.txt`, and the Windows ZIP also `START-HERE.txt`.
+carry `README.md` and `llms.txt`, whose links lead to the release's files on GitHub,
+a `START-HERE.txt` for their system, and `example.svg` for the first command in it.
 
 The packaging scripts are adapted from skulitom's MIT-licensed Inkbolt
 distribution scripts. Glama and awesome-mcp-servers submissions are manual.

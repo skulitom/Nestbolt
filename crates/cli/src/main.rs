@@ -1,20 +1,48 @@
 #[cfg(windows)]
 mod explorer;
+mod hello;
+mod interrupt;
 mod quick;
 
 use std::{
+    ffi::OsString,
     fs,
     io::{IsTerminal, Write},
     path::PathBuf,
+    process::ExitCode,
 };
 
 use anyhow::{Context, Result, ensure};
-use clap::{CommandFactory, Parser, Subcommand, ValueEnum, ValueHint};
-use nestbolt_core::{Units, inspect_json};
-use quick::{ImportArgs, OutDir, Run, Source, load_library, load_request, note};
+use clap::{ArgGroup, CommandFactory, Parser, Subcommand, ValueEnum, ValueHint};
+use nestbolt_core::{
+    Units,
+    control::{Stop, was_stopped},
+    inspect_json,
+    project::{Draft, Failed, Failure, FailureCode, Place, read_file, write_new},
+};
+use quick::{ImportArgs, OutDir, Run, Source, note};
+
+/// `nest` ended early by hand, with a layout. 3 is for parts without a place.
+const STOPPED: u8 = 4;
+
+const EXIT_CODES: &str = "Exit codes:
+  0    done
+  1    something is wrong with the input or the settings, or a file cannot be read or written
+  2    the command or an option is unknown or missing
+  3    not every part has a place
+  4    `nest` was stopped with Ctrl+C, and its best layout so far is written
+  130  stopped before there was a layout, or by a second Ctrl+C: nothing is written
+
+With its output going to a file or a program, a command that prints JSON prints
+{\"error\": {\"code\", \"message\", \"file\", \"part\"}} there when it fails.";
 
 #[derive(Parser)]
-#[command(name = "nestbolt", version, about = "Nestbolt fixed-sheet nesting")]
+#[command(
+    name = "nestbolt",
+    version,
+    about = "Nestbolt fixed-sheet nesting",
+    after_help = EXIT_CODES
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -52,14 +80,17 @@ enum Command {
   nestbolt nest lid.dxf base.dxf --sheet 24x12in --spacing 2 --quantity 4 --seconds 30
   nestbolt nest tag.svg --sheet 300x300 --fill
   nestbolt nest bracket.dxf cut-list.xlsx --sheet 1220x2440 --material birch
-  nestbolt nest --library library.json --request request.json --out-dir run")]
+  nestbolt nest --library library.json --request request.json --out-dir run
+
+Ctrl+C ends the search early and writes the best layout found so far, with exit code 4;
+a second Ctrl+C quits at once. `nestbolt --help` lists the exit codes.")]
     Nest {
         #[command(flatten)]
         source: Source,
         /// A new folder for the results [default: the drawing's name and -nested].
         #[arg(long, value_hint = ValueHint::DirPath)]
         out_dir: Option<PathBuf>,
-        /// How long to search.
+        /// How long to search, at most 300.
         #[arg(long, default_value_t = 60.0)]
         seconds: f64,
         /// Searches to run at the same time, each on a processor thread with a seed of its
@@ -82,8 +113,8 @@ enum Command {
         /// Move each plain sheet's layout toward the chosen bottom corner after nesting.
         #[arg(long, value_parser = ["none", "bottom-left", "bottom-right"])]
         anchor: Option<String>,
-        /// Keep the placements of this layout JSON where they are and nest the
-        /// remaining copies around them, on its sheets first.
+        /// Keep the placements of this run, its folder or its layout.json, where they are
+        /// and nest the remaining copies around them, on its sheets first.
         #[arg(long, conflicts_with = "anchor")]
         keep: Option<PathBuf>,
         /// Sheets of the --keep layout that are already cut, such as sheet-0. Only these stay
@@ -302,16 +333,20 @@ enum Command {
         #[arg(long, requires = "refine")]
         contacts: bool,
     },
-    /// Check a polygon job, or a library/request including cutting allowances.
+    /// Check a finished run, a polygon job, or a library/request including cutting allowances.
+    #[command(group = ArgGroup::new("checked").required(true).args(["run", "job", "library"]))]
     Validate {
-        #[arg(long, required_unless_present = "library", conflicts_with = "library")]
+        /// The folder `nest` wrote.
+        #[arg(conflicts_with_all = ["request", "layout"])]
+        run: Option<PathBuf>,
+        #[arg(long, requires = "layout")]
         job: Option<PathBuf>,
-        #[arg(long, requires = "request", conflicts_with = "job")]
+        #[arg(long, requires_all = ["request", "layout"])]
         library: Option<PathBuf>,
-        #[arg(long, requires = "library", conflicts_with = "job")]
+        #[arg(long, requires = "library")]
         request: Option<PathBuf>,
         #[arg(long)]
-        layout: PathBuf,
+        layout: Option<PathBuf>,
     },
     /// Independently check a Sparrow strip layout against its original input.
     ValidateSparrow {
@@ -366,31 +401,19 @@ impl From<InputUnits> for Units {
     }
 }
 
-/// Create a new file; never overwrite a user's existing output.
-fn write_new(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
-    use std::io::Write;
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .with_context(|| format!("cannot create {} (it may already exist)", path.display()))?;
-    file.write_all(bytes)?;
-    Ok(())
-}
-
+/// Write the cut files and return their names.
 fn exports(
     library: &nestbolt_core::project::Library,
     request: &nestbolt_core::project::Request,
     layout: &nestbolt_validator::job::Layout,
-    out_dir: &std::path::Path,
+    out_dir: &Draft,
     sheet_outline: Option<bool>,
 ) -> Result<Vec<String>> {
     let exports = library.export_files(request, layout, None, sheet_outline)?;
     let mut written = vec![];
     for file in exports {
-        let path = out_dir.join(file.name);
-        write_new(&path, file.text.as_bytes())?;
-        written.push(path.display().to_string());
+        out_dir.write(&file.name, file.text.as_bytes())?;
+        written.push(file.name);
     }
     Ok(written)
 }
@@ -416,13 +439,119 @@ fn stock_cost(text: &str) -> Result<(String, f64), String> {
         .ok_or_else(|| "give a stock id and its cost, like leftover=0".into())
 }
 
-fn main() -> Result<()> {
-    #[cfg(windows)]
-    if explorer::started_it() && Cli::try_parse().is_err() {
-        explorer::explain();
-        return Ok(());
+/// A search that was stopped with nothing to keep.
+fn nothing_yet() -> anyhow::Error {
+    let words = "Stopped before there was a complete layout: nothing was written.";
+    Failure::new(FailureCode::Stopped, words).into()
+}
+
+/// A failure that the command's own JSON, already printed, describes better.
+#[derive(Debug)]
+struct SeeReport;
+
+impl std::fmt::Display for SeeReport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("layout failed independent validation; see the JSON report")
     }
-    let Cli { command } = Cli::parse();
+}
+
+impl std::error::Error for SeeReport {}
+
+/// The commands whose answer is JSON, so that a program finds a failure there too. The
+/// measuring commands print what they have even then.
+const ANSWERS: [&str; 7] = [
+    "import",
+    "nest",
+    "export",
+    "offcut",
+    "quote",
+    "validate",
+    "lightburn-send",
+];
+
+/// Say what went wrong: in words on standard error, and as JSON for a program.
+fn failed(failure: &Failure, json: bool) {
+    match failure.code {
+        // Not an error, but what was asked for.
+        FailureCode::Stopped => quick::say(&failure.message),
+        _ => quick::say(&format!("Error: {}", failure.message)),
+    }
+    if json {
+        let error = failure.clone();
+        let _ = quick::print_json(&Failed { error });
+    }
+}
+
+/// What clap makes of a command line it cannot use, and what it means here.
+fn wrong_usage(args: &[OsString], error: &clap::Error, json: bool) -> ExitCode {
+    let files = hello::files(args);
+    if !error.use_stderr() {
+        // --help and --version.
+        let _ = error.print();
+        return ExitCode::SUCCESS;
+    }
+    if args.len() < 2 {
+        quick::say(&hello::hello());
+    } else if files.is_empty() {
+        let _ = error.print();
+        if json {
+            let text = error.render().to_string();
+            // Without the usage and the advice for people after it.
+            let words = text.split("\n\n").next().unwrap_or_default().trim();
+            let words = words.strip_prefix("error: ").unwrap_or(words);
+            let error = Failure::new(FailureCode::Usage, words);
+            let _ = quick::print_json(&Failed { error });
+        }
+    } else if files.len() + 1 < args.len()
+        || !std::io::stdin().is_terminal()
+        || !std::io::stdout().is_terminal()
+    {
+        quick::say(&hello::missing_command(args));
+    } else {
+        // Dropped on the program's icon, or typed without knowing more.
+        match hello::ask(&files, std::io::stdin().lock(), std::io::stderr()) {
+            Ok(Some(nest)) => return start(&nest),
+            Ok(None) => {}
+            Err(error) => {
+                failed(&Failure::of(&error), json);
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    ExitCode::from(2)
+}
+
+fn main() -> ExitCode {
+    let args: Vec<_> = std::env::args_os().collect();
+    #[cfg(windows)]
+    if explorer::started_it() {
+        return explorer::main(&args);
+    }
+    start(&args)
+}
+
+fn start(args: &[OsString]) -> ExitCode {
+    let json = args.get(1).is_some_and(|c| ANSWERS.iter().any(|a| c == a))
+        && !std::io::stdout().is_terminal();
+    let command = match Cli::try_parse_from(args) {
+        Ok(cli) => cli.command,
+        Err(error) => return wrong_usage(args, &error, json),
+    };
+    let json = json && !matches!(&command, Command::Quote { format, .. } if format != "json");
+    match run(command) {
+        Ok(code) => code,
+        Err(error) => {
+            let failure = Failure::of(&error);
+            failed(&failure, json && !error.is::<SeeReport>());
+            ExitCode::from(match failure.code {
+                FailureCode::Stopped => interrupt::QUIT,
+                _ => 1,
+            })
+        }
+    }
+}
+
+fn run(command: Command) -> Result<ExitCode> {
     match command {
         Command::Import {
             inputs,
@@ -439,17 +568,12 @@ fn main() -> Result<()> {
                     "bounds_mm": p.bounds_mm, "holes": p.hole_count()})
                 })
                 .collect();
-            println!(
-                "{}",
-                serde_json::to_string_pretty(
-                    &serde_json::json!({"library": output, "parts": summary,
+            quick::print_json(&serde_json::json!({"library": output, "parts": summary,
                     "warnings": quick::import_messages(&library),"imports":library.imports,
                     "lightburn": library.lightburn.as_ref().map(|p| p.summary()),
                     "sheet_outlines": library.sheet_outlines.iter().map(|s| serde_json::json!({
                         "id":s.id,"source":s.source,"width_mm":s.width_mm,"height_mm":s.height_mm,
-                        "origin_mm":s.origin_mm,"tolerance_mm":s.tolerance_mm})).collect::<Vec<_>>()})
-                )?
-            );
+                        "origin_mm":s.origin_mm,"tolerance_mm":s.tolerance_mm})).collect::<Vec<_>>()}))?;
         }
         Command::Nest {
             source,
@@ -484,10 +608,11 @@ fn main() -> Result<()> {
                     request.keep.is_none(),
                     "--keep and the request's keep field both name placements to keep; use one"
                 );
-                let layout = serde_json::from_slice(
-                    &fs::read(&keep).with_context(|| format!("cannot read {}", keep.display()))?,
-                )
-                .context("invalid --keep layout JSON")?;
+                let keep = match keep.is_dir() {
+                    true => keep.join("layout.json"),
+                    false => keep,
+                };
+                let layout = quick::load_json(&keep, "invalid --keep layout JSON")?;
                 if cut_sheets.is_empty() {
                     request.keep = Some(layout);
                 } else {
@@ -530,7 +655,6 @@ fn main() -> Result<()> {
             let prepared = request.prepare(&library)?;
             let job = &prepared.job;
             let folder = OutDir::new(out_dir, &name, library_path.as_deref())?;
-            let out_dir = &folder.path;
             let searches = match threads {
                 Some(n) => {
                     nestbolt_core::project::limit_threads(n as usize);
@@ -539,6 +663,16 @@ fn main() -> Result<()> {
                 None if repeatable => 1,
                 None => prepared.default_searches(),
             };
+            let stop = Stop::default();
+            // Where the system cannot tell of it, Ctrl+C ends the program as ever.
+            let hint = match interrupt::watch(&stop) {
+                Ok(()) => " Ctrl+C ends it early and keeps the best layout so far.",
+                Err(_) => "",
+            };
+            if std::io::stderr().is_terminal() {
+                quick::say(&format!("Searching for {seconds} s.{hint}"));
+            }
+            let started = std::time::Instant::now();
             let (result, cutting) = prepared
                 .optimize_best(
                     nestbolt_core::sheets::Options {
@@ -550,6 +684,7 @@ fn main() -> Result<()> {
                             nestbolt_core::clock::Timing::Wall
                         },
                         time_limit,
+                        stop: Some(&stop),
                         ..Default::default()
                     },
                     searches,
@@ -565,17 +700,26 @@ fn main() -> Result<()> {
                         })
                     },
                 )
-                .inspect_err(|_| folder.abandon())?;
+                .map_err(|error| match was_stopped(&error) {
+                    true => nothing_yet(),
+                    false => error,
+                })?;
+            // Pressed from here on, it is too late to change anything.
+            let stopped = stop.is_stopped();
+            let searched = started.elapsed().as_secs_f64();
+            if stopped && result.layout.placements.is_empty() {
+                return Err(nothing_yet());
+            }
             if fills && result.layout.placements.is_empty() {
-                folder.abandon();
                 let id = &job.parts[0].id;
                 let part = library.parts.iter().find(|p| p.id == *id);
                 let [x0, y0, x1, y1] = part.context("the part to fill with")?.bounds_mm;
-                anyhow::bail!(
+                let message = format!(
                     "not one copy of {id} fits on the sheet inside its margins; it is {:.1} × {:.1} mm",
                     x1 - x0,
                     y1 - y0
                 );
+                return Err(Failure::part(FailureCode::PartTooLarge, id, message).into());
             }
             ensure!(
                 result.validation.valid,
@@ -583,27 +727,20 @@ fn main() -> Result<()> {
             );
             let summary = nestbolt_core::project::outcome(job, &result.layout, &result.validation)
                 + &request.cut_sheets_note();
+            let out_dir = folder.place.draft()?;
             if !folder.has_library {
-                write_new(&out_dir.join("library.json"), library_text.as_bytes())?;
+                out_dir.write("library.json", library_text.as_bytes())?;
             }
-            write_new(
-                &out_dir.join("job.json"),
-                serde_json::to_string_pretty(&job)?.as_bytes(),
-            )?;
-            write_new(
-                &out_dir.join("request.json"),
+            out_dir.write("job.json", serde_json::to_string_pretty(&job)?.as_bytes())?;
+            out_dir.write(
+                "request.json",
                 serde_json::to_string_pretty(&request)?.as_bytes(),
             )?;
-            write_new(
-                &out_dir.join("layout.json"),
+            out_dir.write(
+                "layout.json",
                 serde_json::to_string_pretty(&result.layout)?.as_bytes(),
             )?;
-            let files = exports(&library, &request, &result.layout, out_dir, sheet_outline)?;
-            let names = files
-                .iter()
-                .filter_map(|f| std::path::Path::new(f).file_name())
-                .map(|f| f.to_string_lossy().into_owned())
-                .collect();
+            let names = exports(&library, &request, &result.layout, &out_dir, sheet_outline)?;
             let engraving = library.engraving(&request, &result.layout);
             let mut report = nestbolt_core::project::NestReport::new(result, seconds, names);
             report.searches = searches as u32;
@@ -611,17 +748,25 @@ fn main() -> Result<()> {
             report.lead_in = cutting.lead_in;
             report.placement_anchor = cutting.placement_anchor;
             report.guessed_sizes = library.guessed_sizes(&request);
-            let summary = summary
+            report.warnings = library.import_warnings("--svg-user-unit-mm", "--dxf-unit-mm");
+            report.stopped = stopped;
+            let early = match stopped {
+                true => format!("Stopped after {searched:.0} of {seconds} s. "),
+                false => String::new(),
+            };
+            let summary = early
+                + &summary
                 + &nestbolt_core::project::guessed_sizes_note(&report.guessed_sizes)
                 + &engraving.as_ref().map(|e| e.note()).unwrap_or_default();
             report.engraving = engraving;
-            write_new(
-                &out_dir.join("report.json"),
+            out_dir.write(
+                "report.json",
                 serde_json::to_string_pretty(&report)?.as_bytes(),
             )?;
+            let out_dir = folder.place.publish(out_dir)?;
             // The report is for programs; a person reads the summary.
             if !std::io::stdout().is_terminal() {
-                println!("{}", serde_json::to_string_pretty(&report)?);
+                quick::print_json(&report)?;
             }
             note(
                 &serde_json::json!({"stage": "done", "out_dir": out_dir, "summary": summary}),
@@ -633,6 +778,9 @@ fn main() -> Result<()> {
                     )
                 },
             );
+            if stopped {
+                return Ok(ExitCode::from(STOPPED));
+            }
         }
         Command::Export {
             run,
@@ -644,15 +792,19 @@ fn main() -> Result<()> {
             let report = nestbolt_validator::job::validate(&job, &layout)?;
             ensure!(
                 report.valid,
-                "the layout does not satisfy the request: {:?}",
-                report.violations
+                Failure::new(
+                    FailureCode::LayoutRefused,
+                    format!(
+                        "the layout does not satisfy the request: {:?}",
+                        report.violations
+                    )
+                )
             );
-            fs::create_dir_all(&out_dir)?;
-            let files = exports(&library, &request, &layout, &out_dir, sheet_outline)?;
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&serde_json::json!({"files": files}))?
-            );
+            let place = Place::at(out_dir);
+            let draft = place.draft()?;
+            let files = exports(&library, &request, &layout, &draft, sheet_outline)?;
+            let files = quick::paths(&place.publish(draft)?, &files);
+            quick::print_json(&serde_json::json!({"files": files}))?;
         }
         Command::Offcut {
             run,
@@ -685,31 +837,30 @@ fn main() -> Result<()> {
                 (None, Some(run)) => run.join("offcuts"),
                 (None, None) => anyhow::bail!("--out-dir is needed without a run folder"),
             };
-            fs::create_dir_all(&out_dir)?;
+            let place = Place::at(out_dir);
+            let draft = place.draft()?;
             let mut files = Vec::new();
             for remnant in &report.remnants {
                 if format == "both" || format == "svg" {
-                    let path = out_dir.join(format!("{}.svg", remnant.id));
-                    write_new(&path, remnant.to_svg()?.as_bytes())?;
-                    files.push(path.display().to_string());
+                    let name = format!("{}.svg", remnant.id);
+                    draft.write(&name, remnant.to_svg()?.as_bytes())?;
+                    files.push(name);
                 }
                 if format == "both" || format == "dxf" {
-                    let path = out_dir.join(format!("{}.dxf", remnant.id));
-                    write_new(&path, remnant.to_dxf()?.as_bytes())?;
-                    files.push(path.display().to_string());
+                    let name = format!("{}.dxf", remnant.id);
+                    draft.write(&name, remnant.to_dxf()?.as_bytes())?;
+                    files.push(name);
                 }
             }
-            write_new(
-                &out_dir.join("offcut-report.json"),
+            draft.write(
+                "offcut-report.json",
                 serde_json::to_string_pretty(&report)?.as_bytes(),
             )?;
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&serde_json::json!({
-                    "report": report,
-                    "files": files,
-                }))?
-            );
+            let files = quick::paths(&place.publish(draft)?, &files);
+            quick::print_json(&serde_json::json!({
+                "report": report,
+                "files": files,
+            }))?;
         }
         Command::Quote {
             run,
@@ -775,9 +926,9 @@ fn main() -> Result<()> {
             };
             let quote = nestbolt_core::quote::for_request(&request, &library, &layout, &pricing)?;
             match format.as_str() {
-                "csv" => print!("{}", quote.to_csv()),
-                "markdown" => print!("{}", quote.to_markdown()),
-                _ => println!("{}", serde_json::to_string_pretty(&quote)?),
+                "csv" => quick::print(&quote.to_csv())?,
+                "markdown" => quick::print(&quote.to_markdown())?,
+                _ => quick::print_json(&quote)?,
             }
         }
         Command::LightburnSend {
@@ -804,15 +955,14 @@ fn main() -> Result<()> {
                     .file_name()
                     .and_then(|n| n.to_str())
                     .context("invalid file name")?;
-                let bytes =
-                    fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
+                let bytes = read_file(&path, path.display())?;
                 let send_mode = match mode {
                     CliLightburnMode::Upload => nestbolt_core::lightburn_api::SendMode::Upload,
                     CliLightburnMode::Open => nestbolt_core::lightburn_api::SendMode::Open,
                 };
                 nestbolt_core::lightburn_api::send_file(&options, &token, send_mode, name, &bytes)?
             };
-            println!("{}", serde_json::to_string_pretty(&response)?);
+            quick::print_json(&response)?;
         }
         Command::Strip {
             job,
@@ -1041,38 +1191,33 @@ fn main() -> Result<()> {
             file.write_all(serde_json::to_string_pretty(&result.layout)?.as_bytes())?;
         }
         Command::Validate {
+            run,
             job,
             library,
             request,
             layout,
         } => {
-            if let Some(library) = library {
-                let library = load_library(&library)?;
-                let request = load_request(&request.context("--library requires --request")?)?;
-                let layout = serde_json::from_slice(&fs::read(layout)?)?;
+            let valid = if let (Some(job), Some(layout)) = (&job, &layout) {
+                let job = quick::load_json(job, "invalid benchmark job JSON")?;
+                let layout = quick::load_json(layout, "invalid benchmark layout JSON")?;
+                let report = nestbolt_validator::job::validate(&job, &layout)?;
+                quick::print_json(&report)?;
+                report.valid
+            } else {
+                let run = Run {
+                    run,
+                    library,
+                    request,
+                    layout,
+                };
+                let (library, request, layout) = run.open()?;
                 let report = request.cutting_report(&library, &layout)?;
-                println!("{}", serde_json::to_string_pretty(&report)?);
-                ensure!(
-                    report.validation.valid,
-                    "layout failed independent validation; see the JSON report"
-                );
-                return Ok(());
+                quick::print_json(&report)?;
+                report.validation.valid
+            };
+            if !valid {
+                return Err(SeeReport.into());
             }
-            let job = job.context("provide --job or --library and --request")?;
-            let source = fs::read_to_string(&job)
-                .with_context(|| format!("cannot read {}", job.display()))?;
-            let result = fs::read_to_string(&layout)
-                .with_context(|| format!("cannot read {}", layout.display()))?;
-            let job = serde_json::from_str::<nestbolt_validator::job::Job>(&source)
-                .context("invalid benchmark job JSON")?;
-            let layout = serde_json::from_str::<nestbolt_validator::job::Layout>(&result)
-                .context("invalid benchmark layout JSON")?;
-            let report = nestbolt_validator::job::validate(&job, &layout)?;
-            println!("{}", serde_json::to_string_pretty(&report)?);
-            ensure!(
-                report.valid,
-                "layout failed independent validation; see the JSON report"
-            );
         }
         Command::ValidateSparrow {
             input,
@@ -1111,5 +1256,5 @@ fn main() -> Result<()> {
                 .context("cannot write the completion script")?;
         }
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }

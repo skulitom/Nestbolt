@@ -408,7 +408,7 @@ mod tests {
         serde_json::from_value(value).unwrap()
     }
 
-    fn options(seed: u64) -> Options {
+    fn options(seed: u64) -> Options<'static> {
         Options {
             timing: Timing::Work,
             seconds: 0.5,

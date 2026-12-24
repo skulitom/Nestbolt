@@ -204,6 +204,25 @@
       ],
       "type": "object"
     },
+    "ImportWarning": {
+      "description": "Something the import said about a drawing or a parts list.",
+      "properties": {
+        "file": {
+          "description": "The drawing or the parts list it is about.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "type": "object"
+    },
     "LayoutPlan": {
       "properties": {
         "expected_contours": {
@@ -1019,6 +1038,10 @@
       "minimum": 0,
       "type": "integer"
     },
+    "stopped": {
+      "description": "The search was stopped by hand, with Ctrl+C: this is the best layout it had\nfound by then.",
+      "type": "boolean"
+    },
     "time_budget_s": {
       "format": "double",
       "type": "number"
@@ -1038,6 +1061,13 @@
       "minimum": 0,
       "type": "integer"
     },
+    "warnings": {
+      "description": "Everything the import said about the library's drawings and parts list:\nlayers left out, scales that are a guess, open lines, rows without a part.",
+      "items": {
+        "$ref": "#/$defs/ImportWarning"
+      },
+      "type": "array"
+    },
     "work_version": {
       "type": "string"
     }
@@ -1053,8 +1083,7 @@
     "work_version",
     "parts_in_holes",
     "files",
-    "validation",
-    "guessed_sizes"
+    "validation"
   ],
   "title": "NestReport",
   "type": "object"

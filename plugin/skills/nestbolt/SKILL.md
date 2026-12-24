@@ -71,7 +71,8 @@ Nestbolt never overwrites a file: outputs go to new files and new or empty folde
    LBRN2 for a LightBurn library, a preview feature) into a new folder. `validate_layout` and
    `quote_layout` write no file: save their reply if the user wants it. Without `out_dir`, `nest` makes a new folder
    under `nestbolt/runs/` and names it in the reply. With v0.4.0 or earlier, give `out_dir` when you nest more than
-   once in a row: there the folder name is only the second and the seed.
+   once in a row: there the folder name is only the second and the seed. Pass on every doubt in the reply's `warnings`
+   (servers newer than v0.5.0; before, only `import_parts` gives them), such as a layer left out or a guessed size.
 
 From v0.5.0, `nest` saves `run.json` beside `layout.json`, with the request and the library's path but not the library:
 leave the library file where `import_parts` wrote it. For such a run, give `validate_layout` and `quote_layout` just
@@ -79,12 +80,14 @@ leave the library file where `import_parts` wrote it. For such a run, give `vali
 `"margins_mm": 5` and `"rotations": [0, 180]`, and `"show_layout": true` in `nest` returns a picture. With v0.4.0 or
 earlier, repeat `library_path` and the exact `request` in those calls and use the long forms above. Give both, too, for a
 folder without `run.json`: a v0.4.0 run, or a folder of the `nestbolt` command below (its `library.json` as `library_path`,
-the contents of its `request.json` as `request`).
+the contents of its `request.json` as `request`; servers newer than v0.5.0 find these two by themselves).
 
 Without the MCP tools but with a shell, the `nestbolt` command does the same in one step from v0.5.0:
 `nestbolt nest parts.svg --sheet 600x400 --spacing 2 --quantity 4`, then `nestbolt quote parts-nested`.
 It searches for up to 60 s unless `--seconds` says otherwise. A second run writes `parts-nested-2`: give `nestbolt quote`
-the folder named in the last line on standard error.
+the folder named in the last line on standard error. Newer than v0.5.0: Ctrl+C ends the search and keeps the best layout,
+and a command that fails prints `{"error": {"code", "message", "file", "part"}}` on standard output, with
+[exit codes](https://github.com/skulitom/Nestbolt/blob/main/docs/EMBEDDING.md#exit-codes-and-failures) of their own.
 
 The request accepts `"quick_start": true` (off by default): it tries a conservative first layout
 before improving it, and may change material use. The request schema refuses unknown fields. v0.1.0

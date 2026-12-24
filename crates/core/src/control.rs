@@ -1,8 +1,32 @@
 //! Cooperative interruption shared by native and browser search. A collision
 //! quota is deterministic; an external cancellation/deadline is not a work quota.
-use std::{error::Error, fmt};
+use std::{
+    error::Error,
+    fmt,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 use serde::Serialize;
+
+/// Ends a running search from outside it: Ctrl+C, or a client that cancels.
+/// Clones share one switch, and it stays on. The search ends at its next
+/// checkpoint, well within a second for ordinary jobs, with the best complete
+/// layout it has, or with [`StopReason::Cancelled`] when it has none.
+#[derive(Clone, Debug, Default)]
+pub struct Stop(Arc<AtomicBool>);
+
+impl Stop {
+    pub fn stop(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -17,10 +41,21 @@ pub struct Interrupted(pub StopReason);
 
 impl fmt::Display for Interrupted {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "search interrupted: {:?}", self.0)
+        match self.0 {
+            StopReason::Cancelled => write!(f, "stopped before every part had a place"),
+            reason => write!(f, "search interrupted: {reason:?}"),
+        }
     }
 }
 impl Error for Interrupted {}
+
+/// Whether a search failed only because its [`Stop`] was raised before it had a
+/// complete layout: nothing is wrong with the job, and there is nothing to save.
+pub fn was_stopped(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<Interrupted>()
+        .is_some_and(|e| e.0 == StopReason::Cancelled)
+}
 
 enum Probe<'a> {
     Plain(&'a mut dyn FnMut() -> Option<StopReason>),

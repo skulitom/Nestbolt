@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { readFile, writeFile, mkdir, mkdtemp, rm, access, link } from 'node:fs/promises';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { archive, DOCUMENTS, smoke, START_HERE } from './archive.mjs';
+import { archive, DOCUMENTS, EXAMPLE, linked, smoke, START_HERE } from './archive.mjs';
 import { root, cargoVersion, assembleMcpb, buildMcpb, registryEntry, BUNDLE_NAME, SERVER, VERSION, json, mergeTools } from './build.mjs';
 import { releasePolicy } from './release.mjs';
 import { readZip, writeZip, sha256 } from './zip.mjs';
@@ -30,7 +30,8 @@ before(async () => {
   await writeJSON(path.join(base, 'server.json'), metadata);
   await writeFile(path.join(base, 'Cargo.toml'), cargo(version));
   for (const name of DOCUMENTS) await writeFile(path.join(base, name), `Fixture ${name}\r\n`);
-  await writeFile(path.join(base, 'mcpb', START_HERE), await readFile(path.join(root, 'mcpb', START_HERE)));
+  await mkdir(path.join(base, 'examples'));
+  for (const name of ['mcpb/START-HERE.txt', 'mcpb/START-HERE.unix.txt', 'examples/parts.svg']) await writeFile(path.join(base, name), await readFile(path.join(root, name)));
   binary = path.join(base, 'stand-in.exe');
   await writeFile(binary, Buffer.from([77, 90, 0, 13, 10, 255]));
   build = await buildFixture({ base, binary, out: path.join(temp, 'first') });
@@ -193,18 +194,29 @@ test('native archives are deterministic and carry both binaries, docs and licens
         at += 512 + Math.ceil(size / 512) * 512;
       }
     }
-    assert.deepEqual([...entries.keys()].sort(), [...DOCUMENTS, ...(isWindows ? [START_HERE] : []), `nestbolt${suffix}`, `nestbolt-mcp${suffix}`].sort());
+    assert.deepEqual([...entries.keys()].sort(), [...DOCUMENTS, START_HERE, EXAMPLE, `nestbolt${suffix}`, `nestbolt-mcp${suffix}`].sort());
     assert.deepEqual(entries.get(`nestbolt${suffix}`), await readFile(binary));
     assert.deepEqual(entries.get(`nestbolt-mcp${suffix}`), await readFile(server));
     assert.equal(entries.get('README.md').toString(), 'Fixture README.md\n');
-    if (isWindows) {
-      const start = entries.get(START_HERE).toString();
-      assert.match(start, /^ {4}https:\/\/skulitom\.github\.io\/Nestbolt\/$/m);
-      // It describes the programs and the guide that lie beside it, and no others.
-      const named = new Set(start.match(/\b[\w-]+\.(?:exe|md|txt)\b/g));
-      assert.deepEqual([...named].sort(), ['README.md', 'nestbolt-mcp.exe', 'nestbolt.exe']);
-      for (const name of named) assert.ok(entries.has(name), name);
-    }
+    const start = entries.get(START_HERE).toString();
+    assert.match(start, /^ {4}https:\/\/skulitom\.github\.io\/Nestbolt\/$/m);
+    assert.ok(start.includes(`\n    ${isWindows ? '.\\' : './'}nestbolt${suffix} nest ${EXAMPLE} --sheet 600x400`));
+    // It describes the programs, the drawing and the guide that lie beside it, and no others.
+    const named = new Set(start.match(/\b[\w-]+\.(?:exe|md|txt|svg|dxf)\b/g));
+    assert.deepEqual([...named].sort(), ['README.md', EXAMPLE, ...(isWindows ? ['nestbolt-mcp.exe', 'nestbolt.exe'] : []), 'sheet-0.dxf', 'sheet-0.svg']);
+    for (const name of named) assert.ok(entries.has(name) || name.startsWith('sheet-0'), name);
+  }
+});
+
+test('links of the packed documents lead to a file beside them or to the release', async () => {
+  const beside = new Set(['LICENSE', 'llms.txt']);
+  const text = '[a](LICENSE) [b](llms.txt#c) [d\ne](docs/A.md#f) ![g](docs/h.png) [i](#j) [k](https://example.com/l)';
+  assert.equal(linked(text, beside, version), `[a](LICENSE) [b](llms.txt#c) [d\ne](https://github.com/skulitom/Nestbolt/blob/v${version}/docs/A.md#f) `
+    + `![g](https://raw.githubusercontent.com/skulitom/Nestbolt/v${version}/docs/h.png) [i](#j) [k](https://example.com/l)`);
+  for (const name of ['README.md', 'llms.txt']) {
+    const packed = linked(await readFile(path.join(root, name), 'utf8'), new Set(DOCUMENTS), version);
+    const local = [...packed.matchAll(/\]\(([^)\s]+)\)/g)].map(match => match[1].split('#')[0]).filter(target => target && !/^https?:/.test(target));
+    for (const target of local) assert.ok(DOCUMENTS.includes(target), `${name}: ${target}`);
   }
 });
 

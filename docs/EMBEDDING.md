@@ -25,7 +25,7 @@ nestbolt nest --library lib.json --request nest-request.json --out-dir out --sec
 The second command writes `job.json`, `request.json`, `layout.json`, `report.json` (from v0.5.0 also
 `library.json`) and one SVG and DXF for each sheet into `out`, and fails if the result does not pass the independent check. In `report.json`, `validation.valid` is `true`, with
 32 parts placed on 1 sheet in this run. A run that fails exits with a code
-other than 0; `nest` also prints JSON progress lines to stderr when it succeeds, so go by the exit code. Existing files are never overwritten: if one of its files is
+other than 0; `nest` also prints JSON progress lines to stderr when it succeeds, so go by the [exit code](#exit-codes-and-failures). Existing files are never overwritten: if one of its files is
 already in `out`, the run stops with an error (before v0.5.0 it could leave files it had already written), so give it a new folder. The request format is in [schemas/](../schemas/README.md).
 
 From v0.5.0, one command does both steps:
@@ -46,6 +46,41 @@ rotation only small parts with free rotation do. The search puts no part in a ho
 of parts given to `--keep`, and none in a common-line job unless `--common-line-part-in-hole`
 (`"allow_part_in_hole": true` in the request) is given. `parts_in_holes` in `report.json` counts them. With `--keep` that
 number can be too low, except in a common-line job, where it counts every part in a hole, kept ones included.
+
+### Exit codes and failures
+
+These hold on `main` after v0.5.0; until then every failure but wrong usage is 1. `nestbolt --help` lists the codes too.
+
+| Exit code | What happened |
+| --- | --- |
+| 0 | Done. |
+| 1 | Something is wrong with the input or the settings, or a file cannot be read or written. |
+| 2 | The command or an option is unknown or missing. |
+| 3 | Not every part has a place. |
+| 4 | `nest` was stopped with Ctrl+C, and its best layout so far is written. |
+| 130 | Stopped before there was a layout, or by a second Ctrl+C: nothing is written. |
+
+When its standard output is a file or a pipe, a command that prints JSON (`import`, `nest`, `export`, `offcut`, `quote`,
+`validate` and `lightburn-send`) prints one object there when it fails. The same words go to stderr.
+
+```json
+{"error": {"code": "file_refused", "message": "cannot import lid.dxf: …", "file": "orders/lid.dxf"}}
+```
+
+`code` keeps its meaning; the wording of `message` can change. `file` is a file or folder as the command line names it, and
+`part` a part's id; each is there only when the failure is about one. The [schema](../schemas/failure.schema.json) lists
+the codes: `usage`, `cannot_read`, `file_refused`, `part_too_large`, `parts_missing`, `no_layout_in_time`, `layout_refused`,
+`already_exists`, `cannot_write`, `stopped`, and `refused` for anything else. Later releases may add more. For a layout that
+breaks a rule, `validate` prints its report, with `"valid": false`, and no `error`.
+
+- **Stopping a run.** The first Ctrl+C ends the search, usually within a second, and writes the best complete layout, checked
+  and exported like any other. `report.json` then says `"stopped": true`, with the time in `elapsed_s`. A second Ctrl+C quits at
+  once. `SIGTERM`, as containers and service managers send it, does the same as Ctrl+C.
+- **A run folder is complete or not there.** `nest` makes it when all of its files are written, so nothing is left of a run
+  that failed. In a folder that was there before, `report.json` comes last. If the program itself is killed while it writes,
+  a folder named `.nestbolt-unfinished-…` can stay beside it or in it; it can be deleted.
+- **Doubts about a drawing** are in `report.json` as well: `warnings` repeats all that the import said, such as a layer it left
+  out or a size it had to guess, each with the `file` it is about.
 
 ### On a server or in a container
 

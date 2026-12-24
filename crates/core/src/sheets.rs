@@ -33,7 +33,7 @@ use crate::clock::{Clock, Deadline, Timing, Work};
 use crate::construct::{
     Options as ConstructOptions, conversion_guard, engine_separation, proxy_points,
 };
-use crate::control::{Control, StopReason};
+use crate::control::{Control, Interrupted, Stop, StopReason};
 use crate::optimize::Fit;
 
 mod fill_count;
@@ -41,7 +41,7 @@ mod native;
 mod vstrip;
 
 #[derive(Clone, Copy, Debug)]
-pub struct Options {
+pub struct Options<'a> {
     /// Total wall-clock budget, including the warm start and final checks. A
     /// search on the clock runs past it only for a first layout, as
     /// `first_layout_seconds` allows.
@@ -70,9 +70,13 @@ pub struct Options {
     /// then ends a little late, not without a layout. 0 holds the search to its
     /// budget; repeatable runs ignore it.
     pub first_layout_seconds: f64,
+    /// Ends the search early when raised. The result is then the best complete
+    /// layout so far, and never repeatable; with none yet the search fails with
+    /// [`StopReason::Cancelled`].
+    pub stop: Option<&'a Stop>,
 }
 
-impl Default for Options {
+impl Default for Options<'_> {
     fn default() -> Self {
         Self {
             seconds: 60.0,
@@ -85,6 +89,7 @@ impl Default for Options {
             time_limit: None,
             first_look: false,
             first_layout_seconds: 5.0,
+            stop: None,
         }
     }
 }
@@ -567,7 +572,7 @@ impl<F: FnMut(&Progress, &dyn Fn() -> Option<Layout>)> Search<'_, '_, F> {
         if !better(metrics, self.metrics()) {
             return Ok(false);
         }
-        let elapsed = self.clock.now();
+        let elapsed = self.clock.elapsed();
         let progress = Progress {
             elapsed_seconds: elapsed,
             stage,
@@ -696,7 +701,7 @@ fn first_look(
         &look.validation.metrics,
     ) {
         let shown = Progress {
-            elapsed_seconds: clock.now(),
+            elapsed_seconds: clock.elapsed(),
             stage: "look",
             sheets: metrics.sheets_used,
             material: metrics.normalized_material,
@@ -745,7 +750,7 @@ fn optimize_with_areas_switched(
 ) -> Result<SheetResult> {
     ensure!(
         options.seconds > 0.0 && options.seconds <= 300.0,
-        "sheet budget must be in (0, 300] seconds"
+        "the search time has to be more than 0 and at most 300 seconds"
     );
     ensure!(options.window >= 1, "the window needs at least one sheet");
     let limit = match options.timing {
@@ -757,7 +762,7 @@ fn optimize_with_areas_switched(
         "the time limit must be between the budget and 3600 seconds"
     );
     let started = Instant::now();
-    let clock = Clock::new(options.timing, limit);
+    let clock = Clock::stoppable(options.timing, limit, options.stop);
     // A work budget aims to finish within the real limit on the reference machine.
     let budget = match options.timing {
         Timing::Wall => options.seconds,
@@ -845,6 +850,10 @@ fn optimize_with_areas_switched(
             && let Some(id) = grouped.host_id(job, &unfit.part)
         {
             unfit.part = id.to_owned();
+        }
+        // More time was not what it lacked.
+        if clock.stopped() && (error.is::<Interrupted>() || error.is::<Incomplete>()) {
+            return Interrupted(StopReason::Cancelled).into();
         }
         error
     })?;
@@ -1007,7 +1016,7 @@ fn optimize_job(
     // Packed bounding rectangles suit near-rectangular parts; keep them if better.
     let operations = (budget * RECT_SHARE * RECT_OPERATIONS_PER_SECOND) as u64;
     if let Some((layout, used)) = (!delegated && !rectangle_started)
-        .then(|| crate::rects::pack(job, options.seed, operations))
+        .then(|| crate::rects::pack_until(job, options.seed, operations, || clock.stopped()))
         .flatten()
     {
         clock.charge(Work::RectOperation, used as f64);
@@ -1080,7 +1089,7 @@ fn optimize_job(
                         }
                     }
                     let warm_metrics = warm.validation.metrics.clone().expect("valid warm start");
-                    let elapsed = clock.now();
+                    let elapsed = clock.elapsed();
                     return Ok(SheetResult {
                         algorithm: "nestbolt-sheet-separator-v1",
                         seed: options.seed,
@@ -1120,7 +1129,7 @@ fn optimize_job(
             .as_ref()
             .expect("valid warm start")
             .normalized_material;
-    let elapsed = clock.now();
+    let elapsed = clock.elapsed();
     let first = Progress {
         elapsed_seconds: elapsed,
         stage: "warm",
@@ -1207,7 +1216,7 @@ fn optimize_job(
         history,
         stats,
         accepted_at_seconds: best.2,
-        elapsed_seconds: clock.now(),
+        elapsed_seconds: clock.elapsed(),
         work: 0.0,
         counts: Default::default(),
         repeatable: false,
@@ -1360,7 +1369,8 @@ fn rectangle_warm_start(
         "invalid source job"
     );
     let operations = (budget * RECT_SHARE * RECT_OPERATIONS_PER_SECOND) as u64;
-    let Some((layout, used)) = crate::rects::pack(job, seed, operations) else {
+    let packed = crate::rects::pack_until(job, seed, operations, || clock.stopped());
+    let Some((layout, used)) = packed else {
         return Ok(None);
     };
     clock.charge(Work::RectOperation, used as f64);

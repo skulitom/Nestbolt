@@ -25,6 +25,9 @@ fn least_area(part: &Part) -> f64 {
 }
 
 pub(super) fn failure(job: &Job, error: anyhow::Error) -> anyhow::Error {
+    if crate::control::was_stopped(&error) {
+        return error;
+    }
     let largest = job
         .stocks
         .iter()
@@ -44,7 +47,7 @@ pub(super) fn failure(job: &Job, error: anyhow::Error) -> anyhow::Error {
             .flat_map(|g| g.outer.iter().copied())
             .collect();
         let b = crate::curves::bounds(&points);
-        return anyhow::anyhow!(
+        let message = format!(
             "{error:#}. {} is {:.1} × {:.1} mm; the largest sheet has {:.1} × {:.1} mm inside its margins",
             part.id,
             b[2] - b[0],
@@ -52,6 +55,7 @@ pub(super) fn failure(job: &Job, error: anyhow::Error) -> anyhow::Error {
             largest[0],
             largest[1]
         );
+        return Failure::part(FailureCode::PartTooLarge, &part.id, message).into();
     }
     let needed: f64 = job
         .parts
@@ -67,7 +71,7 @@ pub(super) fn failure(job: &Job, error: anyhow::Error) -> anyhow::Error {
         && let Some((given, sheets)) = given
         && needed > given
     {
-        return anyhow::anyhow!(
+        let message = format!(
             "the parts cannot fit: they cover {needed:.0} mm² and the {sheets} sheet{} given {} {given:.0} mm² \
              inside the margins, so more time will not help. At least {:.0} sheets of the largest size are needed; \
              add sheets or ask for fewer parts",
@@ -75,6 +79,7 @@ pub(super) fn failure(job: &Job, error: anyhow::Error) -> anyhow::Error {
             if sheets == 1 { "has" } else { "have" },
             (needed / area(largest)).ceil()
         );
+        return Failure::new(FailureCode::PartsMissing, message).into();
     }
     if let Some(incomplete) = error.downcast_ref::<crate::sheets::Incomplete>()
         && !incomplete.placed.is_empty()
@@ -89,9 +94,9 @@ pub(super) fn failure(job: &Job, error: anyhow::Error) -> anyhow::Error {
             }
             _ => String::new(),
         };
-        return anyhow::anyhow!(
-            "{error:#}. The best layout found holds {placed} of {total} parts{rate}"
-        );
+        let message =
+            format!("{error:#}. The best layout found holds {placed} of {total} parts{rate}");
+        return Failure::new(FailureCode::PartsMissing, message).into();
     }
     error
 }

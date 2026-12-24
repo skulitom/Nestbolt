@@ -10,6 +10,8 @@ use std::time::Duration;
 use jagua_rs::Instant;
 use serde::Serialize;
 
+use crate::control::Stop;
+
 pub const WORK_VERSION: &str = "nestbolt-work-v6";
 
 /// Kinds of deterministic work, with reference seconds per unit (AMD Ryzen 9
@@ -78,6 +80,7 @@ struct Inner {
     /// Real-time limit, in seconds since start.
     hard: f64,
     hit_hard: Cell<bool>,
+    stop: Option<Stop>,
 }
 
 /// Raw work counts behind the clock, for calibration and reports.
@@ -99,12 +102,18 @@ pub struct Clock(Rc<Inner>);
 
 impl Clock {
     pub fn new(timing: Timing, hard_limit_seconds: f64) -> Self {
+        Self::stoppable(timing, hard_limit_seconds, None)
+    }
+
+    /// A clock that `stop` ends: from then on it is past every deadline.
+    pub fn stoppable(timing: Timing, hard_limit_seconds: f64, stop: Option<&Stop>) -> Self {
         Self(Rc::new(Inner {
             start: Instant::now(),
             timing,
             counts: Cell::new([0.0; 9]),
             hard: hard_limit_seconds,
             hit_hard: Cell::new(false),
+            stop: stop.cloned(),
         }))
     }
 
@@ -127,8 +136,14 @@ impl Clock {
             .sum()
     }
 
-    /// Seconds since start: real, or charged work in reference seconds.
+    /// Seconds since start: real, or charged work in reference seconds. Infinite
+    /// once the search is stopped or a repeatable one reaches its real-time limit,
+    /// so that every deadline has passed. [`elapsed`](Self::elapsed) stays finite.
     pub fn now(&self) -> f64 {
+        if self.stopped() {
+            self.0.hit_hard.set(true);
+            return f64::INFINITY;
+        }
         match self.0.timing {
             Timing::Wall => self.real(),
             Timing::Work => {
@@ -140,6 +155,21 @@ impl Clock {
                 }
             }
         }
+    }
+
+    /// [`now`](Self::now) for a report: the time that was used, also after the end.
+    pub fn elapsed(&self) -> f64 {
+        let now = self.now();
+        match self.0.timing {
+            _ if now.is_finite() => now,
+            Timing::Wall => self.real(),
+            Timing::Work => self.work(),
+        }
+    }
+
+    /// True once the search was told to stop.
+    pub fn stopped(&self) -> bool {
+        self.0.stop.as_ref().is_some_and(Stop::is_stopped)
     }
 
     /// Record deterministic work.
@@ -190,7 +220,8 @@ impl Clock {
         self.charge(Work::ValidatedVertex, total as f64);
     }
 
-    /// True once work mode stopped at the real-time limit.
+    /// True once work mode ended at the real-time limit, or the search was stopped:
+    /// the work done then depends on this run.
     pub fn hit_hard_limit(&self) -> bool {
         self.0.hit_hard.get()
     }
@@ -214,7 +245,9 @@ pub struct Deadline {
 
 impl Deadline {
     pub fn passed(&self) -> bool {
-        self.clock.now() >= self.at
+        let now = self.clock.now();
+        // A share of the time left after the end is not a number, and has passed too.
+        now >= self.at || now.is_infinite()
     }
 }
 

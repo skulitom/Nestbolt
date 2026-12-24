@@ -41,7 +41,7 @@ async fn standalone_lightburn_open_lines_nest_and_export_over_stdio() {
         let saved: Value = serde_json::from_slice(&std::fs::read(workspace.join(library.as_str().unwrap())).unwrap()).unwrap();
         assert_eq!(saved["lightburn"]["xml"], source);
         let request = json!({"sheets":[{"width_mm":100,"height_mm":80}],"spacing_mm":1,"edge_spacing_mm":1});
-        let nested = call("nest", json!({"library_path":library,"request":request,"out_dir":"nested","time_budget_s":1})).await.unwrap().structured_content.unwrap();
+        let nested = call("nest", json!({"library_path":library,"request":request,"out_dir":"nested","time_budget_s":1,"time_limit_s":60})).await.unwrap().structured_content.unwrap();
         assert_eq!(nested["validation"]["valid"], true);
         assert_eq!(nested["validation"]["metrics"]["placed_parts"], 4);
         let checked = call("validate_layout", json!({"library_path":library,"request":request,"layout_path":"nested/layout.json"})).await.unwrap().structured_content.unwrap();
@@ -295,7 +295,7 @@ async fn common_line_parameter_controls_spacing_and_export_report() {
             "sheets":[{"width_mm":90,"height_mm":70,"count":1}], "spacing_mm":1, "edge_spacing_mm":1,
             "common_line":{"kerf_mm":0.2,"search_bonus":true,"allow_part_in_hole":true}});
         let nested = call("nest", json!({"library_path":parts["library_path"],"request":holes,
-            "out_dir":"with-inserts","time_budget_s":3})).await.unwrap().structured_content.unwrap();
+            "out_dir":"with-inserts","time_budget_s":3,"time_limit_s":60})).await.unwrap().structured_content.unwrap();
         assert_eq!(nested["validation"]["valid"],true);
         assert_eq!(nested["parts_in_holes"],2);
         let exported = call("export_layout", json!({"library_path":parts["library_path"],"request":holes,
@@ -1103,4 +1103,126 @@ async fn a_parts_list_sets_quantities_and_adds_rectangles_over_stdio() {
     .await
     .unwrap();
     std::fs::remove_dir_all(&workspace).unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn refusals_have_a_code_and_the_report_repeats_what_the_import_said() {
+    let workspace = std::env::temp_dir().join(format!("nestbolt-mcp-codes-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&workspace);
+    std::fs::create_dir_all(&workspace).unwrap();
+    // No units, and a note beside the outline.
+    let corners = [(0, 0), (100, 0), (100, 80), (0, 80)];
+    let corners = corners.map(|(x, y)| format!("10\n{x}\n20\n{y}\n")).concat();
+    let plate = format!(
+        "0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n8\nPLATE\n90\n4\n70\n1\n{corners}\
+         0\nTEXT\n8\nNOTES\n10\n5\n20\n5\n40\n3\n1\n2 mm steel\n0\nENDSEC\n0\nEOF\n"
+    );
+    std::fs::write(workspace.join("plate.dxf"), plate).unwrap();
+    std::fs::write(workspace.join("broken.svg"), "<svg").unwrap();
+    std::fs::write(
+        workspace.join("order.csv"),
+        "name,quantity\nplate,3\nlid,1\n",
+    )
+    .unwrap();
+    timeout(Duration::from_secs(90), async {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nestbolt-mcp"));
+        command.env("NESTBOLT_WORKSPACE", &workspace);
+        let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
+        let call = |name: &'static str, value: Value| { let client = &client; async move {
+            client.call_tool(CallToolRequestParams::new(name).with_arguments(args(value))).await.unwrap()
+        }};
+        let failed = |reply: rmcp::model::CallToolResult| {
+            assert_eq!(reply.is_error, Some(true), "{reply:?}");
+            let error = reply.structured_content.unwrap()["error"].clone();
+            assert_eq!(error["message"], reply.content[0].as_text().unwrap().text);
+            [&error["code"], &error["file"], &error["part"]].map(|v| v.as_str().unwrap_or("").to_owned())
+        };
+        let broken = call("import_parts", json!({"paths": ["plate.dxf", "broken.svg"]})).await;
+        assert_eq!(failed(broken), ["file_refused", "broken.svg", ""]);
+        let missing = call("import_parts", json!({"paths": ["plat.dxf"]})).await;
+        assert_eq!(failed(missing), ["cannot_read", "plat.dxf", ""]);
+        let rows = call("import_parts", json!({"paths": ["plate.dxf", "order.csv"]})).await;
+        assert_eq!(failed(rows), ["file_refused", "order.csv", ""]);
+        let imported = call("import_parts", json!({"paths": ["plate.dxf", "order.csv"], "skip_rows": true})).await;
+        let imported = imported.structured_content.unwrap();
+        let nest = |width: u32| call("nest", json!({"library_path": imported["library_path"], "out_dir": "run",
+            "request": {"sheets": [{"width_mm": width, "height_mm": 400}]}, "time_budget_s": 1, "time_limit_s": 30}));
+        assert_eq!(failed(nest(70).await), ["part_too_large", "", "plate-1"]);
+        assert!(!workspace.join("run").exists());
+
+        let nested = nest(600).await.structured_content.unwrap();
+        let report: Value = serde_json::from_slice(&std::fs::read(workspace.join("run/report.json")).unwrap()).unwrap();
+        let said = report["warnings"].as_array().unwrap();
+        for (file, words) in [("plate.dxf", "no drawing units"), ("plate.dxf", "NOTES"), ("order.csv", "LEFT OUT line 3")] {
+            let found = said.iter().any(|w| w["file"] == file && w["message"].as_str().unwrap().contains(words));
+            assert!(found, "{file}, {words}: {said:?}");
+        }
+        assert_eq!(nested["warnings"], report["warnings"]);
+        assert_eq!(failed(nest(600).await), ["already_exists", "run", ""]);
+        // A file where the folder should be, which nothing may replace.
+        let onto_file = call("export_layout", json!({"layout_path": "run", "out_dir": "order.csv"})).await;
+        let [code, file, _] = failed(onto_file);
+        assert!(code == "already_exists" && file.ends_with("order.csv"), "{code}, {file}");
+        client.cancel().await.unwrap();
+    })
+    .await
+    .expect("MCP session timed out");
+    let _ = std::fs::remove_dir_all(&workspace);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_run_of_the_command_line_needs_only_its_folder() {
+    let workspace = std::env::temp_dir().join(format!("nestbolt-mcp-run-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&workspace);
+    std::fs::create_dir_all(&workspace).unwrap();
+    let example = include_bytes!("../../../examples/parts.svg");
+    std::fs::write(workspace.join("parts.svg"), example).unwrap();
+    timeout(Duration::from_secs(90), async {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nestbolt-mcp"));
+        command.env("NESTBOLT_WORKSPACE", &workspace);
+        let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
+        let call = |name: &'static str, value: Value| {
+            let client = &client;
+            async move {
+                client
+                    .call_tool(CallToolRequestParams::new(name).with_arguments(args(value)))
+                    .await
+                    .unwrap()
+            }
+        };
+        let imported = call(
+            "import_parts",
+            json!({"paths": ["parts.svg"], "library_path": "library.json"}),
+        )
+        .await;
+        assert_ne!(imported.is_error, Some(true), "{imported:?}");
+        let request = json!({"parts": [{"id": "parts-1", "quantity": 2}],
+            "sheets": [{"width_mm": 600, "height_mm": 400}]});
+        let nested = call(
+            "nest",
+            json!({"library_path": "library.json", "request": request, "out_dir": "run",
+            "time_budget_s": 1, "time_limit_s": 30}),
+        )
+        .await;
+        assert_ne!(nested.is_error, Some(true), "{nested:?}");
+        // The command line keeps copies of the library and the request, and no run.json.
+        let run = workspace.join("run");
+        std::fs::remove_file(run.join("run.json")).unwrap();
+        let alone = refusal(Ok::<_, ()>(
+            call("validate_layout", json!({"layout_path": "run"})).await,
+        ));
+        assert!(alone.contains("give library_path and request"), "{alone}");
+        std::fs::rename(workspace.join("library.json"), run.join("library.json")).unwrap();
+        std::fs::write(run.join("request.json"), request.to_string()).unwrap();
+        for path in ["run", "run/layout.json"] {
+            let checked = call("validate_layout", json!({"layout_path": path})).await;
+            assert_eq!(checked.structured_content.unwrap()["valid"], true, "{path}");
+        }
+        let quoted = call("quote_layout", json!({"layout_path": "run"})).await;
+        assert!(quoted.structured_content.unwrap()["quote"].is_object());
+        client.cancel().await.unwrap();
+    })
+    .await
+    .expect("MCP session timed out");
+    let _ = std::fs::remove_dir_all(&workspace);
 }

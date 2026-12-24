@@ -7,10 +7,15 @@
 use super::*;
 use jagua_rs::probs::spp::entities::SPSolution;
 use sparrow::util::{
-    listener::{ReportType, SolutionListener},
+    listener::{ReportType, SeparationProgress, SolutionListener},
     terminator::Terminator,
 };
-use std::{cell::Cell, rc::Rc, time::Duration};
+use std::{
+    cell::Cell,
+    panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
+    rc::Rc,
+    time::Duration,
+};
 
 /// Sparrow's phase timeouts within one overall deadline on our clock, plus an
 /// early stop at `checkpoint` while no strip it found fits the sheet.
@@ -51,6 +56,11 @@ struct Listener<'s, 'a, 'm, F> {
 /// Seconds between independent checks of Sparrow's improvements.
 const INTERVAL: f64 = 2.0;
 
+/// Carries a stop out of Sparrow. Its separator asks the terminator only between
+/// strikes, which can be a hundred steps apart, but it reports every step. With
+/// several hundred parts on the sheet, one step can still take seconds.
+struct Stopped;
+
 impl<F: FnMut(&Progress, &dyn Fn() -> Option<Layout>)> Listener<'_, '_, '_, F> {
     fn flush(&mut self) {
         let Some(solution) = self.pending.take() else {
@@ -87,6 +97,13 @@ impl<F: FnMut(&Progress, &dyn Fn() -> Option<Layout>)> SolutionListener
             self.flush();
         }
     }
+
+    fn report_separation_progress(&mut self, _: SeparationProgress) {
+        if self.search.clock.stopped() {
+            // Not a panic: nothing is printed, and `sparrow_single` catches it.
+            resume_unwind(Box::new(Stopped));
+        }
+    }
 }
 
 impl<F: FnMut(&Progress, &dyn Fn() -> Option<Layout>)> Search<'_, '_, F> {
@@ -114,25 +131,33 @@ impl<F: FnMut(&Progress, &dyn Fn() -> Option<Layout>)> Search<'_, '_, F> {
             fits: fits.clone(),
             error: None,
         };
-        let outcome = sparrow::optimizer::optimize(
-            instance,
-            Xoshiro256PlusPlus::seed_from_u64(seed),
-            &mut listener,
-            &mut Phased {
-                clock,
-                global,
-                phase: global,
-                checkpoint,
-                fits: fits.clone(),
-            },
-            &cfg.expl_cfg,
-            &cfg.cmpr_cfg,
-            None,
-        );
+        let outcome = catch_unwind(AssertUnwindSafe(|| {
+            sparrow::optimizer::optimize(
+                instance,
+                Xoshiro256PlusPlus::seed_from_u64(seed),
+                &mut listener,
+                &mut Phased {
+                    clock,
+                    global,
+                    phase: global,
+                    checkpoint,
+                    fits: fits.clone(),
+                },
+                &cfg.expl_cfg,
+                &cfg.cmpr_cfg,
+                None,
+            )
+            .map(|_| ())
+        }));
         listener.flush();
         if let Some(error) = listener.error {
             return Err(error);
         }
-        outcome.map(|_| fits.get())
+        match outcome {
+            Ok(outcome) => outcome.map(|()| fits.get()),
+            // The search is over, whether or not a strip fits.
+            Err(payload) if payload.is::<Stopped>() => Ok(true),
+            Err(payload) => resume_unwind(payload),
+        }
     }
 }

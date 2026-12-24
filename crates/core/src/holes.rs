@@ -268,7 +268,7 @@ pub fn group(job: &Job, clock: &Clock, until: f64, seed: u64) -> Result<Grouped>
         // or busy machine a short budget could otherwise end the pre-pass before
         // any rider, and a sheet that fits only the filled host has no layout.
         let mut first = true;
-        while remaining[host] > 0 && (first || clock.now() < until) {
+        while remaining[host] > 0 && !clock.stopped() && (first || clock.now() < until) {
             let forced = std::mem::replace(&mut first, false);
             // Another copy of the same host takes the last checked pattern
             // again while its riders last: same group, no new search.
@@ -327,7 +327,8 @@ pub fn group(job: &Job, clock: &Clock, until: f64, seed: u64) -> Result<Grouped>
                             > riders.iter().filter(|r| r.part == rider).count() as u32
                                 + u32::from(rider == host)
                     };
-                    while available(&riders) && (forced || clock.now() < until) {
+                    while available(&riders) && !clock.stopped() && (forced || clock.now() < until)
+                    {
                         let (sample, evals) = search_placement(
                             &layout,
                             &item,

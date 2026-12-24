@@ -2,17 +2,18 @@
 //! run folder that later commands need nothing but.
 use std::{
     fs,
-    io::IsTerminal,
+    io::{ErrorKind, IsTerminal, Write},
     path::{Path, PathBuf},
 };
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use clap::Args;
 use nestbolt_core::project::{
-    Library, LibraryPart, ListOptions, ListRefused, Request, decode_list, is_list,
-    quantity_in_name, read_request,
+    Failure, FailureCode, Library, LibraryPart, ListOptions, ListRefused, Place, Request,
+    decode_list, is_list, quantity_in_name, read_file, read_request,
 };
 use nestbolt_validator::job::Layout;
+use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
 /// How drawings are read, for `import` and for `nest` with drawings.
@@ -135,57 +136,93 @@ impl ImportArgs {
         let files = drawings
             .iter()
             .map(|p| {
-                let name = p
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .context("input file name")?
-                    .to_owned();
-                let bytes = fs::read(p).with_context(|| format!("cannot read {}", p.display()))?;
-                let text = nestbolt_core::import::decode_drawing(&name, &bytes)
-                    .with_context(|| format!("cannot decode {}", p.display()))?;
-                Ok((name, text))
+                let name = file_name(p)?;
+                let text = nestbolt_core::import::decode_drawing(name, &read(p)?)
+                    .with_context(|| format!("cannot decode {}", p.display()))
+                    .map_err(|error| refused(p, &error, ""))?;
+                Ok((name.to_owned(), text))
             })
             .collect::<Result<Vec<_>>>()?;
         let mut library = Library::import(&files, &options).map_err(|error| {
+            let mut failure = Failure::of_import(error, &files);
+            // As it was given: a script knows its files by their paths.
+            let at = |file| files.iter().position(|(name, _)| name == file);
+            if let Some(at) = failure.file.as_ref().and_then(at) {
+                failure.file = Some(drawings[at].display().to_string());
+            }
             // The message names the browser's setting; here it is an option.
-            let text = format!("{error:#}");
-            let gap = text
-                .split("enable Close gaps up to ")
+            let gap = (failure.message.split("enable Close gaps up to "))
                 .skip(1)
                 .filter_map(|rest| rest.split(' ').next()?.parse().ok())
                 .fold(0.0, f64::max);
             if gap > 0.0 {
-                anyhow::anyhow!("{text}\nTo close them, add --close-gaps {gap}")
-            } else {
-                error
+                failure.message += &format!("\nTo close them, add --close-gaps {gap}");
             }
+            failure
         })?;
         if let Some(path) = list {
-            let name = path.file_name().and_then(|n| n.to_str());
-            let name = name.context("the parts list's file name")?;
-            let bytes =
-                fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
+            let name = file_name(path)?;
+            let bytes = read(path)?;
             let options = ListOptions {
                 unit_mm: self.list_unit_mm.unwrap_or(1.0),
                 material: self.material,
                 sets: self.sets.unwrap_or(1),
             };
             let text = decode_list(&bytes, self.list_sheet.as_deref())
-                .with_context(|| format!("cannot read {name}"))?;
+                .with_context(|| format!("cannot read {name}"))
+                .map_err(|error| refused(path, &error, ""))?;
             library
                 .set_list(name, &text, &options, self.skip_rows)
-                .map_err(|error| match error.downcast_ref() {
-                    Some(ListRefused::Rows(text)) => {
-                        anyhow::anyhow!("{text}\nTo nest the others without them, add --skip-rows")
-                    }
-                    Some(ListRefused::Materials(text)) => anyhow::anyhow!(
-                        "{text}\nNest one material at a time, chosen with --material"
-                    ),
-                    _ => error,
+                .map_err(|error| {
+                    let next = match error.downcast_ref() {
+                        Some(ListRefused::Rows(_)) => {
+                            "\nTo nest the others without them, add --skip-rows"
+                        }
+                        Some(ListRefused::Materials(_)) => {
+                            "\nNest one material at a time, chosen with --material"
+                        }
+                        _ => "",
+                    };
+                    refused(path, &error, next)
                 })?;
         }
         Ok(library)
     }
+}
+
+/// A file as it was given.
+fn read(path: &Path) -> Result<Vec<u8>> {
+    read_file(path, path.display())
+}
+
+/// What `path` holds cannot be used: why, and what to do `next`.
+fn refused(path: &Path, error: &anyhow::Error, next: &str) -> Failure {
+    let message = format!("{error:#}{next}");
+    Failure::file(FailureCode::FileRefused, path.display(), message)
+}
+
+/// The name of a file to nest. A folder in its place is a common mistake.
+fn file_name(path: &Path) -> Result<&str> {
+    let shown = path.display();
+    let name = path.file_name().and_then(|n| n.to_str());
+    let message = match name {
+        _ if path.is_dir() => format!("{shown} is a folder: give the drawings in it instead"),
+        Some(name) => return Ok(name),
+        None => format!("cannot read the name of {shown}: rename the file"),
+    };
+    Err(Failure::file(FailureCode::CannotRead, shown, message).into())
+}
+
+/// The JSON file `path`; `wrong` is said of one that holds something else.
+pub fn load_json<T: DeserializeOwned>(path: &Path, wrong: &str) -> Result<T> {
+    serde_json::from_slice(&read(path)?)
+        .with_context(|| Failure::file(FailureCode::FileRefused, path.display(), wrong))
+}
+
+/// Where the files of `folder` are, for a program.
+pub fn paths(folder: &Path, names: &[String]) -> Vec<String> {
+    let path = |name| folder.join(name).display().to_string();
+    names.iter().map(path).collect()
 }
 
 /// What to nest: drawings or a library, with flags or a request.
@@ -244,7 +281,7 @@ pub struct Source {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct SheetSize {
+pub struct SheetSize {
     width: f64,
     height: f64,
     count: Option<u32>,
@@ -267,7 +304,7 @@ fn length(text: &str) -> Result<f64, String> {
         .ok_or_else(|| format!("{text:?} is not a length such as 5, 5mm or 0.25in"))
 }
 
-fn sheet(text: &str) -> Result<SheetSize, String> {
+pub fn sheet(text: &str) -> Result<SheetSize, String> {
     let wrong = || format!("{text:?} is not a sheet size such as 600x400, 24x12in or 600x400x3");
     let lower = text.trim().to_ascii_lowercase().replace('×', "x");
     let fields: Vec<_> = lower.split('x').map(str::trim).collect();
@@ -401,14 +438,15 @@ fn find(library: &Library, id: &str) -> Result<usize> {
     let named: Vec<_> = (0..library.parts.len())
         .filter(|&i| drawn_name(&library.parts[i]) == Some(id))
         .collect();
-    match named[..] {
-        [index] => Ok(index),
-        [] => bail!("no part is called {id:?}; {}", names(library)),
-        _ => bail!(
+    let message = match named[..] {
+        [index] => return Ok(index),
+        [] => format!("no part is called {id:?}; {}", names(library)),
+        _ => format!(
             "several parts are called {id:?}, so use an id; {}",
             names(library)
         ),
-    }
+    };
+    Err(Failure::part(FailureCode::Refused, id, message).into())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -552,13 +590,13 @@ pub struct Run {
         required_unless_present_all = ["library", "request", "layout"],
         conflicts_with_all = ["library", "request", "layout"]
     )]
-    run: Option<PathBuf>,
+    pub run: Option<PathBuf>,
     #[arg(long, requires_all = ["request", "layout"])]
-    library: Option<PathBuf>,
+    pub library: Option<PathBuf>,
     #[arg(long, requires_all = ["library", "layout"])]
-    request: Option<PathBuf>,
+    pub request: Option<PathBuf>,
     #[arg(long, requires_all = ["library", "request"])]
-    layout: Option<PathBuf>,
+    pub layout: Option<PathBuf>,
 }
 
 impl Run {
@@ -569,11 +607,13 @@ impl Run {
     pub fn open(&self) -> Result<(Library, Request, Layout)> {
         if let Some(run) = &self.run {
             for name in ["library.json", "request.json", "layout.json"] {
-                ensure!(
-                    run.join(name).is_file(),
-                    "{} has no {name}: name a folder that `nestbolt nest` wrote, or give --library, --request and --layout",
-                    run.display()
-                );
+                if !run.join(name).is_file() {
+                    let shown = run.display();
+                    let message = format!(
+                        "{shown} has no {name}: name a folder that `nestbolt nest` wrote, or give --library, --request and --layout"
+                    );
+                    return Err(Failure::file(FailureCode::CannotRead, shown, message).into());
+                }
             }
         }
         let path = |given: &Option<PathBuf>, name: &str| match &self.run {
@@ -584,65 +624,75 @@ impl Run {
         Ok((
             load_library(&path(&self.library, "library.json")?)?,
             load_request(&path(&self.request, "request.json")?)?,
-            serde_json::from_slice(
-                &fs::read(&layout).with_context(|| format!("cannot read {}", layout.display()))?,
-            )
-            .with_context(|| format!("{} is not a layout", layout.display()))?,
+            load_json(&layout, &format!("{} is not a layout", layout.display()))?,
         ))
     }
 }
 
-pub fn load_library(path: &Path) -> Result<Library> {
-    let name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .context("input file name")?;
-    let bytes = fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
+fn load_library(path: &Path) -> Result<Library> {
+    let name = file_name(path)?;
     let lower = name.to_ascii_lowercase();
     if lower.ends_with(".lbrn2") || lower.ends_with(".lbrn") {
-        let text = nestbolt_core::import::decode_drawing(name, &bytes)?;
-        return Library::import(&[(name.into(), text)], &Default::default());
+        return nestbolt_core::import::decode_drawing(name, &read(path)?)
+            .and_then(|text| Library::import(&[(name.into(), text)], &Default::default()))
+            .map_err(|error| refused(path, &error, "").into());
     }
-    ensure!(
-        !(lower.ends_with(".svg") || lower.ends_with(".dxf")),
-        "{name} is a drawing, not a library: nest it directly with `nestbolt nest {name} --sheet 600x400`, or run `nestbolt import` first"
-    );
-    serde_json::from_slice(&bytes)
-        .context("invalid part library JSON; provide a library or LightBurn project")
+    if lower.ends_with(".svg") || lower.ends_with(".dxf") {
+        let message = format!(
+            "{name} is a drawing, not a library: nest it directly with `nestbolt nest {name} --sheet 600x400`, or run `nestbolt import` first"
+        );
+        return Err(Failure::file(FailureCode::FileRefused, path.display(), message).into());
+    }
+    load_json(
+        path,
+        "invalid part library JSON; provide a library or LightBurn project",
+    )
 }
 
-pub fn load_request(path: &Path) -> Result<Request> {
-    let bytes =
-        fs::read(path).with_context(|| format!("cannot read the request {}", path.display()))?;
+fn load_request(path: &Path) -> Result<Request> {
+    let bytes = read_file(path, format!("the request {}", path.display())).map_err(|error| {
+        let mut failure = Failure::of(&error);
+        failure.file = Some(path.display().to_string());
+        failure
+    })?;
     serde_json::from_slice::<Value>(&bytes)
         .and_then(read_request)
-        .context("invalid nest request JSON")
+        .with_context(|| {
+            let wrong = "invalid nest request JSON";
+            Failure::file(FailureCode::FileRefused, path.display(), wrong)
+        })
 }
 
 /// Where a run goes. Files already there are found before the search, not after it.
 pub struct OutDir {
-    pub path: PathBuf,
+    pub place: Place,
     /// A library already in the folder, when it is the one being nested.
     pub has_library: bool,
-    created: bool,
 }
 
 impl OutDir {
     pub fn new(given: Option<PathBuf>, name: &str, library: Option<&Path>) -> Result<Self> {
-        let path = given.unwrap_or_else(|| {
-            (1..)
-                .map(|n| match n {
-                    1 => PathBuf::from(format!("{name}-nested")),
-                    n => PathBuf::from(format!("{name}-nested-{n}")),
-                })
-                .find(|p| !p.exists())
-                .expect("an unused name")
-        });
+        let place = match given {
+            Some(folder) => Place::at(folder),
+            None => Place::new_at(format!("{name}-nested").into()),
+        };
+        let path = place.folder();
         let has_library = library
             .and_then(|l| {
                 Some(l.canonicalize().ok()? == path.join("library.json").canonicalize().ok()?)
             })
             .unwrap_or(false);
+        let taken = |file: &str, what: &str| {
+            let message = format!(
+                "{} already holds {what}, and files are never overwritten: choose another --out-dir",
+                path.display()
+            );
+            Failure::file(
+                FailureCode::AlreadyExists,
+                path.join(file).display(),
+                message,
+            )
+        };
         for file in [
             "job.json",
             "request.json",
@@ -650,47 +700,51 @@ impl OutDir {
             "report.json",
             "library.json",
         ] {
-            ensure!(
-                !path.join(file).exists() || (has_library && file == "library.json"),
-                "{} already holds a {file}, and files are never overwritten: choose another --out-dir",
-                path.display()
-            );
+            if path.join(file).exists() && !(has_library && file == "library.json") {
+                return Err(taken(file, &format!("a {file}")).into());
+            }
         }
-        let created = !path.exists();
         // Also a sheet file, which `export` can leave without the rest.
         for entry in fs::read_dir(&path).into_iter().flatten().flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            ensure!(
-                !name.starts_with("sheet-"),
-                "{} already holds {name}, and files are never overwritten: choose another --out-dir",
-                path.display()
-            );
+            if name.starts_with("sheet-") {
+                return Err(taken(&name, &name).into());
+            }
         }
-        fs::create_dir_all(&path)
-            .with_context(|| format!("cannot create the folder {}", path.display()))?;
-        Ok(Self {
-            path,
-            has_library,
-            created,
-        })
+        // Whether anything can be written there is better known now than after the search.
+        place.draft()?;
+        Ok(Self { place, has_library })
     }
+}
 
-    /// Leave nothing behind after a search without a result.
-    pub fn abandon(&self) {
-        if self.created {
-            // Removes an empty folder only.
-            let _ = fs::remove_dir(&self.path);
+/// Print the answer of a command. A reader that has gone is no failure of the work: Ctrl+C
+/// ends every program of a pipe but this one.
+pub fn print(answer: &str) -> Result<()> {
+    let mut out = std::io::stdout();
+    match out.write_all(answer.as_bytes()).and_then(|()| out.flush()) {
+        Err(error) if error.kind() != ErrorKind::BrokenPipe => {
+            Err(error).context("cannot write to standard output")
         }
+        _ => Ok(()),
     }
+}
+
+/// The same with an answer in JSON.
+pub fn print_json(answer: &impl Serialize) -> Result<()> {
+    print(&(serde_json::to_string_pretty(answer)? + "\n"))
 }
 
 /// One line on standard error: words in a terminal, JSON for a program.
 pub fn note(value: &Value, words: impl FnOnce() -> String) {
-    if std::io::stderr().is_terminal() {
-        eprintln!("{}", words());
-    } else {
-        eprintln!("{value}");
-    }
+    say(&match std::io::stderr().is_terminal() {
+        true => words(),
+        false => value.to_string(),
+    });
+}
+
+/// Words on standard error. Nobody may be there any more, which must not end the work.
+pub fn say(words: &str) {
+    let _ = writeln!(std::io::stderr(), "{words}");
 }
 
 #[cfg(test)]

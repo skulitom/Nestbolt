@@ -18,6 +18,18 @@ use nestbolt_validator::job::{Job, Layout};
 use crate::curves::{Affine, Contour, Segment};
 use crate::import::engraving::{Engraved, Mark, layer_colors, mark};
 
+/// Why nothing is made of a layout that breaks a rule of its job.
+#[derive(Debug)]
+pub struct InvalidLayout(pub String);
+
+impl std::fmt::Display for InvalidLayout {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for InvalidLayout {}
+
 /// Exact outlines of one part type: an outer contour and its holes.
 #[derive(Clone, Debug)]
 pub struct Outline {

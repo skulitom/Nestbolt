@@ -1,9 +1,16 @@
 //! A double-click on nestbolt.exe, or a drawing dropped on it: the console window
 //! would close with the program, before anyone could read what it said.
 
-use std::{io::IsTerminal, path::PathBuf, process::Command};
+use std::{
+    ffi::OsString,
+    io::IsTerminal,
+    path::PathBuf,
+    process::{Command, ExitCode},
+};
 
-const APP: &str = "https://skulitom.github.io/Nestbolt/";
+use clap::Parser;
+
+use crate::hello::{APP, files};
 
 /// Whether Windows Explorer started this program in a window of its own.
 pub fn started_it() -> bool {
@@ -12,8 +19,24 @@ pub fn started_it() -> bool {
         && std::io::stdout().is_terminal()
 }
 
-/// Say what this program is, and keep its window open until Enter or the close button.
-pub fn explain() {
+/// Nest what was dropped on the icon, or say what this program is, and keep its window
+/// open. A shortcut with a whole command in it runs as it does in a terminal.
+pub fn main(args: &[OsString]) -> ExitCode {
+    if !files(args).is_empty() {
+        let code = crate::start(args);
+        println!("\nPress Enter to close this window.");
+        let _ = std::io::stdin().read_line(&mut String::new());
+        return code;
+    }
+    if crate::Cli::try_parse_from(args).is_ok() {
+        return crate::start(args);
+    }
+    explain();
+    ExitCode::SUCCESS
+}
+
+/// Say what this program is, until Enter or the close button.
+fn explain() {
     println!(
         "Nestbolt arranges parts on sheets for laser, CNC and other cutting.\n\n\
          This file is its command-line tool: you type commands in a terminal, so there is\n\

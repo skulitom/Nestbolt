@@ -154,7 +154,7 @@ fn part_area(part: &Part) -> f64 {
 /// The searches of one request, which share its budget and progress callback.
 struct Run<'a, 'p> {
     prepared: &'a PreparedRequest,
-    options: Options,
+    options: Options<'a>,
     progress: &'a mut ProgressCallback<'p>,
     /// Search seconds used by earlier searches.
     spent: f64,
@@ -698,7 +698,7 @@ mod tests {
         serde_json::from_value(value).unwrap()
     }
 
-    fn options(seed: u64) -> Options {
+    fn options(seed: u64) -> Options<'static> {
         Options {
             timing: Timing::Work,
             seconds: 0.5,

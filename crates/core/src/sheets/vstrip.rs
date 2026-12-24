@@ -486,6 +486,9 @@ impl<F: FnMut(&Progress, &dyn Fn() -> Option<Layout>)> Search<'_, '_, F> {
         let samples = (1000 / (shape.sheets - 1)).max(200);
         let mut moved = 0;
         for key in keys {
+            if self.clock.stopped() {
+                break;
+            }
             let placed = sep.layout.remove_item(key);
             let item = placed.item().clone();
             let mut best: Option<(DTransformation, SampleEval)> = None;

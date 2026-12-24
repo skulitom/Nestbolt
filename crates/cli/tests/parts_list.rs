@@ -30,6 +30,8 @@ fn folder() -> PathBuf {
 }
 
 fn nestbolt(dir: &Path, args: &str) -> Output {
+    // A budget of work, not of time: a busy computer only takes longer over the same layout.
+    let args = args.replace("--seconds 1", "--repeatable --seconds 1 --time-limit 60");
     Command::new(env!("CARGO_BIN_EXE_nestbolt"))
         .args(args.split_whitespace())
         .current_dir(dir)

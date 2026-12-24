@@ -15,8 +15,15 @@ export const TARGETS = {
   'aarch64-apple-darwin': { platform: 'darwin', arch: 'arm64', suffix: '', extension: 'tar.gz' }
 };
 export const DOCUMENTS = ['LICENSE', 'README.md', 'THIRD_PARTY_NOTICES', 'llms.txt'];
-// For someone who unpacks the Windows ZIP and expects a program with a window.
+// For someone who unpacks the archive and expects a program with a window, and the
+// drawing for the first command in it.
 export const START_HERE = 'START-HERE.txt';
+export const EXAMPLE = 'example.svg';
+
+/** A document as it lies in an archive: a link to a file that is not beside it leads to the release on GitHub. */
+export const linked = (text, beside, version) => text.replace(/(!?)\[([^\]]*)\]\((?!https?:|mailto:|#)([^)\s]+)\)/g, (link, image, words, target) =>
+  beside.has(target.split('#')[0]) ? link
+    : `${image}[${words}](https://${image ? 'raw.githubusercontent.com/skulitom/Nestbolt' : 'github.com/skulitom/Nestbolt/blob'}/v${version}/${target})`);
 
 // Short root-level names fit the ustar name field; preserve the executable bits.
 export function writeTarGz(files, executables) {
@@ -63,8 +70,10 @@ export async function archive({ target, cli, server, base = root, out = path.joi
   }
   const names = [`nestbolt${spec.suffix}`, `nestbolt-mcp${spec.suffix}`];
   const files = new Map([[names[0], await readFile(cli)], [names[1], await readFile(server)]]);
-  for (const name of DOCUMENTS) files.set(name, await textFile(path.join(base, name)));
-  if (spec.platform === 'win32') files.set(START_HERE, await textFile(path.join(base, 'mcpb', START_HERE)));
+  files.set(START_HERE, await textFile(path.join(base, 'mcpb', spec.platform === 'win32' ? START_HERE : 'START-HERE.unix.txt')));
+  files.set(EXAMPLE, await textFile(path.join(base, 'examples/parts.svg')));
+  const beside = new Set([...files.keys(), ...DOCUMENTS]);
+  for (const name of DOCUMENTS) files.set(name, Buffer.from(linked((await textFile(path.join(base, name))).toString(), beside, version)));
   const bytes = spec.extension === 'zip' ? writeZip(files) : writeTarGz(files, new Set(names));
   const file = path.resolve(out, `nestbolt-v${version}-${target}.${spec.extension}`);
   await writeUnchangedOrNew(file, bytes);

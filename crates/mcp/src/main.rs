@@ -2,38 +2,52 @@
 //!
 //! Every path is confined to the workspace (the server's working directory, or
 //! `NESTBOLT_WORKSPACE`). Heavy geometry lives in files; replies stay small.
-//! Outputs are written to new files only, never over existing ones. `nest` uses
-//! the repeatable work budget: the same library, request, budget and seed give
-//! the same layout, and every result passes the independent checker. Each run
-//! folder also holds `run.json`, its library path and request, so the tools
-//! that work on a finished layout need only its path.
+//! Outputs are written to new files only, never over existing ones, and a folder
+//! of them is complete or not there. `nest` uses the repeatable work budget: the
+//! same library, request, budget and seed give the same layout, and every result
+//! passes the independent checker. Each run folder also holds `run.json`, its
+//! library path and request, so the tools that work on a finished layout need only
+//! its path. A nest works beside the connection, which answers other requests
+//! meanwhile, and ends when its request is cancelled or the client leaves.
 mod ask;
 mod picture;
 
 use std::{
     io::IsTerminal,
     path::{Path, PathBuf},
+    pin::Pin,
+    sync::Arc,
+    task::{Poll, ready},
+    time::Duration,
 };
 
 use anyhow::{Context, Result, ensure};
 use ask::{Ask, SameAsk};
-use nestbolt_core::project::{
-    Library, ListOptions, ListRefused, ListText, Request, decode_list, is_list, outcome,
+use nestbolt_core::{
+    control::Stop,
+    project::{
+        Draft, Failed, Failure, FailureCode, Library, ListOptions, ListRefused, ListText, Place,
+        Request, decode_list, discard_drafts, is_list, outcome, read_file, read_request, write_new,
+    },
 };
 use nestbolt_validator::job::Layout;
 use rmcp::{
-    ErrorData, Peer, RoleServer, ServerHandler, ServiceExt,
+    ErrorData, RoleServer, ServerHandler, ServiceExt,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
     model::{
-        CallToolResult, ContentBlock, Implementation, ProgressNotificationParam, RequestMetaObject,
+        CallToolResult, ContentBlock, Implementation, ProgressNotificationParam,
         ServerCapabilities, ServerConfig,
     },
     schemars::{self, JsonSchema},
+    service::RequestContext,
     tool, tool_handler, tool_router,
-    transport::stdio,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tokio::{
+    io::{AsyncRead, ReadBuf, Stdin},
+    sync::watch,
+};
 
 /// Every tool's schema goes into the model's context, so it says nothing twice:
 /// an optional parameter is one that is not required, and need not say that it may
@@ -72,7 +86,7 @@ fn tools() -> ToolRouter<Nestbolt> {
         let mut schema = Value::Object((*route.attr.input_schema).clone());
         compact(&mut schema);
         if let Value::Object(schema) = schema {
-            route.attr.input_schema = std::sync::Arc::new(schema);
+            route.attr.input_schema = Arc::new(schema);
         }
     }
     router
@@ -85,6 +99,8 @@ const LIST_LIMIT: usize = 200;
 struct Nestbolt {
     root: PathBuf,
     tool_router: ToolRouter<Self>,
+    /// Turns true when the client is gone.
+    left: Arc<watch::Sender<bool>>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -252,11 +268,13 @@ struct Finished {
 }
 
 /// A refusal is a tool result, not a protocol error, so that every client shows
-/// the message to the model, which can then correct the call.
+/// the message to the model, which can then correct the call. Beside it, for
+/// programs, stands what the command line prints: a code, and the file or part.
 fn refused(error: anyhow::Error) -> Result<CallToolResult, ErrorData> {
-    Ok(CallToolResult::error(vec![ContentBlock::text(format!(
-        "{error:#}"
-    ))]))
+    let failure = Failure::of(&error);
+    let mut reply = CallToolResult::error(vec![ContentBlock::text(failure.message.clone())]);
+    reply.structured_content = Some(json!(Failed { error: failure }));
+    Ok(reply)
 }
 
 /// Thousandths of a millimetre: summaries do not need a float's last digits.
@@ -264,11 +282,33 @@ fn short(value: f64) -> f64 {
     (value * 1000.0).round() / 1000.0
 }
 
+/// Standard input, which says when the client closes it.
+struct Input {
+    stdin: Stdin,
+    left: Arc<watch::Sender<bool>>,
+}
+
+impl AsyncRead for Input {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        let before = buf.filled().len();
+        let read = ready!(Pin::new(&mut self.stdin).poll_read(cx, buf));
+        if read.is_err() || buf.filled().len() == before {
+            self.left.send_replace(true);
+        }
+        Poll::Ready(read)
+    }
+}
+
 impl Nestbolt {
     fn new(root: PathBuf) -> Self {
         Self {
             root,
             tool_router: tools(),
+            left: Arc::new(watch::Sender::new(false)),
         }
     }
 
@@ -305,16 +345,53 @@ impl Nestbolt {
     }
 
     fn library(&self, path: &str) -> Result<Library> {
-        let path = self.inside(path)?;
-        serde_json::from_slice(
-            &std::fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?,
-        )
-        .with_context(|| {
-            format!(
-                "{} is not a Nestbolt part library; create one with import_parts",
-                path.display()
-            )
+        let full = self.inside(path)?;
+        let shown = full.display();
+        serde_json::from_slice(&read_file(&full, &shown)?).with_context(|| {
+            let message =
+                format!("{shown} is not a Nestbolt part library; create one with import_parts");
+            Failure::file(FailureCode::FileRefused, path, message)
         })
+    }
+
+    /// The layout at `path`, or in that folder, and its file.
+    fn layout(&self, path: &str) -> Result<(PathBuf, Layout)> {
+        let mut file = self.inside(path)?;
+        if file.is_dir() {
+            file = file.join("layout.json");
+        }
+        let layout =
+            serde_json::from_slice(&read_file(&file, file.display())?).with_context(|| {
+                Failure::file(FailureCode::FileRefused, path, "invalid layout JSON")
+            })?;
+        Ok((file, layout))
+    }
+
+    /// What the layout in `file` was made from: `run.json` says it, or the copies that
+    /// the command line keeps beside a layout.
+    fn made_from(file: &Path, path: &str) -> Result<Run> {
+        let beside = |name: &str| file.with_file_name(name);
+        let invalid = |name: &str| {
+            let message = format!("invalid {name} beside {path}");
+            Failure::file(FailureCode::FileRefused, path, message)
+        };
+        let library = beside("library.json");
+        if let Ok(saved) = std::fs::read(beside("run.json")) {
+            serde_json::from_slice(&saved).with_context(|| invalid("run.json"))
+        } else if let Ok(saved) = std::fs::read(beside("request.json"))
+            && library.is_file()
+        {
+            let request = serde_json::from_slice(&saved).and_then(read_request);
+            Ok(Run {
+                version: 1,
+                library_path: library.display().to_string(),
+                request: request.with_context(|| invalid("request.json"))?,
+            })
+        } else {
+            let message =
+                format!("{path} has no run.json beside it; give library_path and request");
+            Err(Failure::file(FailureCode::CannotRead, path, message).into())
+        }
     }
 
     /// The layout at `path` (or in that folder) with its library and request:
@@ -325,21 +402,11 @@ impl Nestbolt {
         library: Option<&str>,
         request: Option<SameAsk>,
     ) -> Result<Finished> {
-        let mut file = self.inside(path)?;
-        if file.is_dir() {
-            file = file.join("layout.json");
-        }
-        let layout = serde_json::from_slice(
-            &std::fs::read(&file).with_context(|| format!("cannot read {}", file.display()))?,
-        )
-        .context("invalid layout JSON")?;
+        let (file, layout) = self.layout(path)?;
         let (library, request) = match (library, request) {
             (Some(library), Some(request)) => (library.to_owned(), request.0),
             (library, request) => {
-                let saved = std::fs::read(file.with_file_name("run.json")).with_context(|| {
-                    format!("{path} has no run.json beside it; give library_path and request")
-                })?;
-                let run: Run = serde_json::from_slice(&saved).context("invalid run.json")?;
+                let run = Self::made_from(&file, path)?;
                 (
                     library.map_or(run.library_path, str::to_owned),
                     request.map_or(run.request, |r| r.0),
@@ -389,29 +456,30 @@ impl Nestbolt {
         format!("{folder} has {}{more}", names.join(", "))
     }
 
-    fn new_dir(&self, requested: Option<&str>, name: &str) -> Result<PathBuf> {
-        let dir = match requested {
-            Some(d) => self
-                .inside(&format!("{}/x", d.trim_end_matches(['/', '\\'])))?
-                .parent()
-                .expect("joined")
-                .to_path_buf(),
+    /// The folder for a tool's files, checked now and made when they are ready.
+    fn place(&self, requested: Option<&str>, name: &str) -> Result<Place> {
+        let place = match requested {
+            Some(d) => {
+                let inside = self.inside(&format!("{}/x", d.trim_end_matches(['/', '\\'])))?;
+                let dir = inside.parent().expect("joined").to_path_buf();
+                if std::fs::read_dir(&dir).is_ok_and(|mut files| files.next().is_some()) {
+                    let message = format!(
+                        "{} already exists and is not empty; choose a new out_dir",
+                        dir.display()
+                    );
+                    return Err(Failure::file(FailureCode::AlreadyExists, d, message).into());
+                }
+                Place::at(dir)
+            }
             None => {
                 let runs = self.root.join("nestbolt").join("runs");
-                std::iter::once(name.to_owned())
-                    .chain((2..).map(|i| format!("{name}-{i}")))
-                    .map(|n| runs.join(n))
-                    .find(|d| !d.exists())
-                    .expect("a free name")
+                std::fs::create_dir_all(&runs)?;
+                Place::new_at(runs.join(name))
             }
         };
-        ensure!(
-            !dir.exists() || std::fs::read_dir(&dir)?.next().is_none(),
-            "{} already exists and is not empty; choose a new out_dir",
-            dir.display()
-        );
-        std::fs::create_dir_all(&dir)?;
-        Ok(dir)
+        // Better to know before a long search that nothing can be written there.
+        drop(place.draft()?);
+        Ok(place)
     }
 
     fn rel(&self, path: &Path) -> String {
@@ -420,20 +488,6 @@ impl Nestbolt {
             .display()
             .to_string()
             .replace('\\', "/")
-    }
-
-    fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
-        use std::io::Write;
-        std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path)
-            .with_context(|| match path.exists() {
-                true => format!("{} already exists", path.display()),
-                false => format!("cannot create {}", path.display()),
-            })?
-            .write_all(bytes)?;
-        Ok(())
     }
 
     fn summary(report: &nestbolt_validator::job::Report) -> Value {
@@ -445,22 +499,26 @@ impl Nestbolt {
         })
     }
 
+    /// Write the cut files and return their names.
     fn exports(
-        &self,
         library: &Library,
         request: &Request,
         layout: &nestbolt_validator::job::Layout,
-        dir: &Path,
+        dir: &Draft,
         options: (Option<&str>, Option<bool>),
     ) -> Result<Vec<String>> {
         let exports = library.export_files(request, layout, options.0, options.1)?;
         let mut files = vec![];
         for file in exports {
-            let path = dir.join(file.name);
-            Self::write_new(&path, file.text.as_bytes())?;
-            files.push(self.rel(&path));
+            dir.write(&file.name, file.text.as_bytes())?;
+            files.push(file.name);
         }
         Ok(files)
+    }
+
+    /// The files of a folder as paths in the workspace.
+    fn paths(&self, dir: &Path, names: &[String]) -> Vec<String> {
+        names.iter().map(|n| self.rel(&dir.join(n))).collect()
     }
 }
 
@@ -532,24 +590,29 @@ impl Nestbolt {
                     .and_then(|n| n.to_str())
                     .context("file name")?
                     .to_owned();
-                ensure!(
-                    full.is_file(),
-                    "there is no file {path}; {}",
-                    self.drawings_near(&full)
-                );
-                let bytes = std::fs::read(&full).with_context(|| format!("cannot read {path}"))?;
+                if !full.is_file() {
+                    let near = self.drawings_near(&full);
+                    let message = format!("there is no file {path}; {near}");
+                    return Err(Failure::file(FailureCode::CannotRead, path, message).into());
+                }
+                let bytes = read_file(&full, path)?;
+                let refused = |what| {
+                    let message = format!("cannot {what} {path}");
+                    Failure::file(FailureCode::FileRefused, path, message)
+                };
                 if is_list(&name) {
                     let text = decode_list(&bytes, p.list_sheet.as_deref())
-                        .with_context(|| format!("cannot read {path}"))?;
+                        .with_context(|| refused("read"))?;
                     lists.push((name, text));
                     continue;
                 }
                 let text = nestbolt_core::import::decode_drawing(&name, &bytes)
-                    .with_context(|| format!("cannot decode {path}"))?;
+                    .with_context(|| refused("decode"))?;
                 files.push((name, text));
             }
             ensure!(lists.len() < 2, "give one parts list for each import");
-            let mut library = Library::import(&files, &options)?;
+            let mut library = Library::import(&files, &options)
+                .map_err(|error| Failure::of_import(error, &files))?;
             if let Some((name, text)) = lists.first() {
                 let options = ListOptions {
                     unit_mm: p.list_unit_mm.unwrap_or(1.0),
@@ -558,14 +621,18 @@ impl Nestbolt {
                 };
                 library
                     .set_list(name, text, &options, p.skip_rows.unwrap_or(false))
-                    .map_err(|error| match error.downcast_ref() {
-                        Some(ListRefused::Rows(text)) => anyhow::anyhow!(
-                            "{text}. Correct them, or leave them out with skip_rows and tell the user"
-                        ),
-                        Some(ListRefused::Materials(text)) => anyhow::anyhow!(
-                            "{text}. Import and nest one material at a time, chosen with material"
-                        ),
-                        _ => error,
+                    .map_err(|error| {
+                        let next = match error.downcast_ref() {
+                            Some(ListRefused::Rows(_)) => {
+                                ". Correct them, or leave them out with skip_rows and tell the user"
+                            }
+                            Some(ListRefused::Materials(_)) => {
+                                ". Import and nest one material at a time, chosen with material"
+                            }
+                            _ => "",
+                        };
+                        let message = format!("{error:#}{next}");
+                        Failure::file(FailureCode::FileRefused, name, message)
                     })?;
             } else {
                 ensure!(
@@ -594,7 +661,7 @@ impl Nestbolt {
             if let Some(folder) = out.parent() {
                 std::fs::create_dir_all(folder)?;
             }
-            Self::write_new(&out, serde_json::to_string(&library)?.as_bytes())?;
+            write_new(&out, serde_json::to_string(&library)?.as_bytes())?;
             // Keep the combined part/stock summary bounded; complete geometry
             // and ids remain in the library file.
             let sheet_limit = library.sheet_outlines.len().min(LIST_LIMIT / 2);
@@ -632,6 +699,7 @@ impl Nestbolt {
                 "warnings": library.warnings.iter().take(50)
                     .map(|w| nestbolt_core::import::with_unit_options(w, "svg_user_unit_mm", "dxf_unit_mm"))
                     .collect::<Vec<_>>(),
+                "warnings_truncated": library.warnings.len() > 50,
                 "imports": library.imports,
                 "lightburn": library.lightburn.as_ref().map(|p| p.summary()),
                 "sheet_outlines": library.sheet_outlines.iter().take(sheet_limit).map(|s| json!({
@@ -661,11 +729,46 @@ impl Nestbolt {
     )]
     async fn nest(
         &self,
-        meta: RequestMetaObject,
-        client: Peer<RoleServer>,
+        context: RequestContext<RoleServer>,
         Parameters(p): Parameters<NestParams>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.nested(meta, client, p).await.or_else(refused)
+        let budget = p.time_budget_s.unwrap_or(10.0);
+        let (server, stop) = (self.clone(), Stop::default());
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(f64, f64)>();
+        let work = tokio::task::spawn_blocking({
+            let stop = stop.clone();
+            move || {
+                server.nested(p, &stop, |at, material| {
+                    let _ = tx.send((at, material));
+                })
+            }
+        });
+        let reply = async {
+            let token = context.meta.get_progress_token();
+            while let Some((at, material)) = rx.recv().await {
+                if let Some(token) = &token {
+                    let _ = context
+                        .peer
+                        .notify_progress(
+                            ProgressNotificationParam::new(token.clone(), at.min(budget))
+                                .with_total(budget)
+                                .with_message(format!("material {material:.4} sheets")),
+                        )
+                        .await;
+                }
+            }
+            work.await.context("search task failed")?
+        };
+        let mut left = self.left.subscribe();
+        tokio::select! {
+            reply = reply => return reply.or_else(refused),
+            () = context.ct.cancelled() => {}
+            _ = left.wait_for(|left| *left) => {}
+        }
+        // Nobody waits for the result. The search ends by itself a moment later.
+        stop.stop();
+        let message = "the nest was stopped, and nothing was written";
+        refused(Failure::new(FailureCode::Stopped, message).into())
     }
 
     #[tool(
@@ -714,16 +817,22 @@ impl Nestbolt {
             let report = nestbolt_validator::job::validate(&job, &layout)?;
             ensure!(
                 report.valid,
-                "the layout does not satisfy the request; run validate_layout for details"
+                Failure::file(
+                    FailureCode::LayoutRefused,
+                    &p.layout_path,
+                    "the layout does not satisfy the request; run validate_layout for details"
+                )
             );
-            let dir = self.new_dir(Some(&p.out_dir), "export")?;
-            let files = self.exports(
+            let place = self.place(Some(&p.out_dir), "export")?;
+            let dir = place.draft()?;
+            let names = Self::exports(
                 &library,
                 &request,
                 &layout,
                 &dir,
                 (p.format.as_deref(), p.sheet_outline),
             )?;
+            let files = self.paths(&place.publish(dir)?, &names);
             Ok(CallToolResult::structured(json!({"files": files,
                 "common_line":request.common_line_reports(&library,&layout)?,
                 "lead_in":request.cutting_report(&library,&layout)?.lead_in})))
@@ -816,21 +925,22 @@ impl Nestbolt {
                 p.sheet_id.as_deref(),
                 options,
             )?;
-            let dir = self.new_dir(Some(&p.out_dir), "offcut")?;
-            let mut files = Vec::new();
+            let place = self.place(Some(&p.out_dir), "offcut")?;
+            let dir = place.draft()?;
+            let mut names = Vec::new();
             for remnant in &report.remnants {
-                let svg_path = dir.join(format!("{}.svg", remnant.id));
-                Self::write_new(&svg_path, remnant.to_svg()?.as_bytes())?;
-                files.push(self.rel(&svg_path));
-                let dxf_path = dir.join(format!("{}.dxf", remnant.id));
-                Self::write_new(&dxf_path, remnant.to_dxf()?.as_bytes())?;
-                files.push(self.rel(&dxf_path));
+                for (kind, text) in [("svg", remnant.to_svg()?), ("dxf", remnant.to_dxf()?)] {
+                    let name = format!("{}.{kind}", remnant.id);
+                    dir.write(&name, text.as_bytes())?;
+                    names.push(name);
+                }
             }
-            let report_path = dir.join("offcut-report.json");
-            Self::write_new(
-                &report_path,
+            dir.write(
+                "offcut-report.json",
                 serde_json::to_string_pretty(&report)?.as_bytes(),
             )?;
+            let dir = place.publish(dir)?;
+            let files = self.paths(&dir, &names);
             let summaries: Vec<Value> = report
                 .remnants
                 .iter()
@@ -853,7 +963,7 @@ impl Nestbolt {
                 "total_area_mm2": report.total_area_mm2,
                 "remnants": summaries,
                 "remnants_truncated": report.remnants.len() > LIST_LIMIT,
-                "report_path": self.rel(&report_path),
+                "report_path": self.rel(&dir.join("offcut-report.json")),
                 "files": files,
             })))
         })()
@@ -892,11 +1002,13 @@ impl Nestbolt {
 }
 
 impl Nestbolt {
-    async fn nested(
+    /// One nest from start to end. `progress` gets the seconds used and the
+    /// material of each better layout. Once `stop` is raised nothing is written.
+    fn nested(
         &self,
-        meta: RequestMetaObject,
-        client: Peer<RoleServer>,
         p: NestParams,
+        stop: &Stop,
+        mut progress: impl FnMut(f64, f64),
     ) -> Result<CallToolResult> {
         let mut request = p.request.0;
         if let Some(path) = &p.keep_layout_path {
@@ -904,11 +1016,7 @@ impl Nestbolt {
                 request.keep.is_none(),
                 "keep_layout_path and request.keep both name placements to keep; use one"
             );
-            let path = self.inside(path)?;
-            let layout = serde_json::from_slice(
-                &std::fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?,
-            )
-            .context("invalid keep layout JSON")?;
+            let (_, layout) = self.layout(path)?;
             match p.cut_sheets {
                 Some(cut) if !cut.is_empty() => request.keep_cut_sheets(layout, cut)?,
                 _ => request.keep = Some(layout),
@@ -940,8 +1048,7 @@ impl Nestbolt {
                 .map_or(0, |d| d.as_secs());
             format!("{now}-seed{seed}")
         });
-        let dir = self.new_dir(p.out_dir.as_deref(), &stamp)?;
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(f64, f64)>();
+        let place = self.place(p.out_dir.as_deref(), &stamp)?;
         ensure!(
             p.threads.is_none_or(|n| (1..=64).contains(&n)),
             "threads must be between 1 and 64"
@@ -949,41 +1056,23 @@ impl Nestbolt {
         let searches = p
             .threads
             .map_or_else(|| prepared.default_searches(), |n| n as usize);
-        let handle = tokio::task::spawn_blocking(move || {
-            prepared.optimize_best(
-                nestbolt_core::sheets::Options {
-                    seconds: budget,
-                    seed,
-                    timing: nestbolt_core::clock::Timing::Work,
-                    time_limit,
-                    ..Default::default()
-                },
-                searches,
-                |progress| {
-                    let _ = tx.send((progress.elapsed_seconds, progress.material));
-                },
-            )
-        });
-        let token = meta.get_progress_token();
-        while let Some((at, material)) = rx.recv().await {
-            if let Some(token) = &token {
-                let _ = client
-                    .notify_progress(
-                        ProgressNotificationParam::new(token.clone(), at.min(budget))
-                            .with_total(budget)
-                            .with_message(format!("material {material:.4} sheets")),
-                    )
-                    .await;
-            }
-        }
-        let searched = handle.await.context("search task failed")?;
+        let searched = prepared.optimize_best(
+            nestbolt_core::sheets::Options {
+                seconds: budget,
+                seed,
+                timing: nestbolt_core::clock::Timing::Work,
+                time_limit,
+                stop: Some(stop),
+                ..Default::default()
+            },
+            searches,
+            |p| progress(p.elapsed_seconds, p.material),
+        );
         let (result, cutting) = match searched {
             Ok(found) => found,
             Err(error) => {
-                // Leaves a folder that holds anything.
-                let _ = std::fs::remove_dir(&dir);
-                let mut message = format!("{error:#}");
-                if message.contains("allow more time") {
+                let mut failure = Failure::of(&error);
+                if failure.message.contains("allow more time") {
                     // Only what this call has not tried.
                     let mut next = vec![];
                     if budget < 300.0 {
@@ -999,30 +1088,29 @@ impl Nestbolt {
                         next.push("\"mode\": \"fill_area\" to place as many copies as fit".into());
                     }
                     if !next.is_empty() {
-                        message += &format!(". For example: {}", next.join(", or "));
+                        failure.message += &format!(". For example: {}", next.join(", or "));
                     }
                 }
-                anyhow::bail!(message);
+                return Err(failure.into());
             }
         };
         ensure!(
             result.validation.valid,
             "the result failed independent validation"
         );
+        let wanted = || {
+            ensure!(!stop.is_stopped(), "stopped, so nothing was written");
+            Ok(())
+        };
+        wanted()?;
         let layout = result.layout.clone();
-        Self::write_new(
-            &dir.join("job.json"),
-            serde_json::to_string_pretty(&job)?.as_bytes(),
-        )?;
-        Self::write_new(
-            &dir.join("layout.json"),
+        let dir = place.draft()?;
+        dir.write("job.json", serde_json::to_string_pretty(&job)?.as_bytes())?;
+        dir.write(
+            "layout.json",
             serde_json::to_string_pretty(&layout)?.as_bytes(),
         )?;
-        let files = self.exports(&library, &request, &layout, &dir, (None, p.sheet_outline))?;
-        let names = files
-            .iter()
-            .map(|f| f.rsplit('/').next().unwrap_or(f).to_owned())
-            .collect();
+        let names = Self::exports(&library, &request, &layout, &dir, (None, p.sheet_outline))?;
         let repeatable = result.repeatable;
         let mut report = nestbolt_core::project::NestReport::new(result, budget, names);
         report.searches = searches as u32;
@@ -1032,8 +1120,9 @@ impl Nestbolt {
         report.engraving = library.engraving(&request, &layout);
         let engraving = report.engraving.as_ref().map(|e| e.note());
         report.guessed_sizes = library.guessed_sizes(&request);
-        Self::write_new(
-            &dir.join("report.json"),
+        report.warnings = library.import_warnings("svg_user_unit_mm", "dxf_unit_mm");
+        dir.write(
+            "report.json",
             serde_json::to_string_pretty(&report)?.as_bytes(),
         )?;
         let cut_note = request.cut_sheets_note();
@@ -1042,13 +1131,11 @@ impl Nestbolt {
             library_path: self.rel(&self.inside(&p.library_path)?),
             request,
         };
-        Self::write_new(
-            &dir.join("run.json"),
-            serde_json::to_string_pretty(&run)?.as_bytes(),
-        )?;
+        dir.write("run.json", serde_json::to_string_pretty(&run)?.as_bytes())?;
         let picture = picture::png(&job, &layout, |id| library.engraved_lines(id));
-        let picture_path = dir.join("preview.png");
-        Self::write_new(&picture_path, &picture)?;
+        dir.write("preview.png", &picture)?;
+        wanted()?;
+        let dir = place.publish(dir)?;
 
         let mut reply = serde_json::to_value(&report)?;
         reply["summary"] = json!(
@@ -1061,12 +1148,17 @@ impl Nestbolt {
         if let Some(reply) = reply.as_object_mut() {
             reply.remove("unsupported");
         }
+        if report.warnings.len() > 20 {
+            // `import_parts` said them already, and report.json has them all.
+            reply["warnings"] = json!(report.warnings[..20]);
+            reply["warnings_truncated"] = json!(true);
+        }
         reply["sheets"] = json!(contents(&job, &layout));
         reply["validation"] = Self::summary(&report.validation);
         reply["out_dir"] = json!(self.rel(&dir));
         reply["layout_path"] = json!(self.rel(&dir.join("layout.json")));
-        reply["preview_path"] = json!(self.rel(&picture_path));
-        reply["files"] = json!(files);
+        reply["preview_path"] = json!(self.rel(&dir.join("preview.png")));
+        reply["files"] = json!(self.paths(&dir, &report.files));
         if !repeatable {
             // The general search has no work budget to repeat.
             reply["note"] = json!(if report.unsupported.is_some() {
@@ -1155,8 +1247,7 @@ Options:
   -h, --help     Print this help
   -V, --version  Print the version";
 
-#[tokio::main(flavor = "current_thread")]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
     // Any other argument is ignored, as it always was: a client's setup may pass one.
     match std::env::args().nth(1).as_deref() {
         Some("-V" | "--version") => {
@@ -1178,7 +1269,22 @@ async fn main() -> Result<()> {
         None => std::env::current_dir()?,
     };
     let root = canonical(&root).context("workspace directory")?;
-    let service = Nestbolt::new(root).serve(stdio()).await?;
-    service.waiting().await?;
-    Ok(())
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let served = runtime.block_on(async {
+        let server = Nestbolt::new(root);
+        let input = Input {
+            stdin: tokio::io::stdin(),
+            left: server.left.clone(),
+        };
+        let service = server.serve((input, tokio::io::stdout())).await?;
+        service.waiting().await?;
+        anyhow::Ok(())
+    });
+    // The client has gone, and a stopped nest ends in a moment. One on a very full
+    // sheet can take a few seconds to notice, which nobody waits for.
+    runtime.shutdown_timeout(Duration::from_secs(1));
+    discard_drafts();
+    served
 }
