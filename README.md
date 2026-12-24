@@ -289,6 +289,9 @@ layer; `nestbolt quote` computes exact curve cut length, pierce count, run time
 and shop cost (JSON, CSV or Markdown); and `nestbolt lightburn-send` sends a
 file to a local LightBurn 2.2+ REST listener (`127.0.0.1:19520`).
 
+DXF files list parts inside a hole first, then holes, then outer contours (newer than v0.5.0), so nothing
+drops before it is cut if your cutting software follows the file. Many programs sort cuts themselves: check there.
+
 `nestbolt nest` runs several searches at the same time, each on one processor thread with its own
 seed, and keeps the best layout: half of the computer's threads, at most four, or as many as
 `--threads <n>` says (newer than v0.5.0, which runs one). The `seed` in `report.json` is the best one's.

@@ -197,6 +197,42 @@ fn remnant_edges(job: &Job, layout: &Layout, sheet_id: &str) -> Vec<Contour> {
         .collect()
 }
 
+/// Put parts that lie inside another part's hole before it, the innermost
+/// first: cutting the hole lets its scrap drop, with anything still uncut in
+/// it. Other parts keep their order.
+fn inner_parts_first(parts: &mut [(String, Vec<Contour>)]) {
+    // Lines and specks have no outline to flatten, and hold nothing.
+    let rings: Vec<Vec<_>> = parts
+        .iter()
+        .map(|(_, contours)| {
+            contours
+                .iter()
+                .filter_map(|c| c.flatten(0.1).ok())
+                .map(|p| (crate::curves::bounds(&p), p))
+                .collect()
+        })
+        .collect();
+    // Placed parts never overlap, so one inside another's contour is in a hole of it.
+    let within = |inner: usize, outer: usize| {
+        let Some((a, points)) = rings[inner].first() else {
+            return false;
+        };
+        inner != outer
+            && rings[outer].iter().any(|(b, ring)| {
+                (b[0] < a[0] && b[1] < a[1] && b[2] > a[2] && b[3] > a[3])
+                    && crate::curves::contains(ring, points[0])
+            })
+    };
+    let holders: Vec<_> = (0..parts.len()).filter(|&i| rings[i].len() > 1).collect();
+    let depths: HashMap<_, _> = (0..parts.len())
+        .map(|i| {
+            let depth = holders.iter().filter(|&&host| within(i, host)).count();
+            (parts[i].0.clone(), depth)
+        })
+        .collect();
+    parts.sort_by_key(|(id, _)| std::cmp::Reverse(depths[id]));
+}
+
 /// Placed contours of one sheet in sheet coordinates (Y up), with the stock.
 pub(crate) fn placed(
     job: &Job,
@@ -796,7 +832,7 @@ pub fn dxf_with_review_paths(
     options: Options,
     review: &ReviewPaths,
 ) -> Result<String> {
-    let (parts, width, height) = placed_with_review(job, layout, sheet_id, curves, review)?;
+    let (mut parts, width, height) = placed_with_review(job, layout, sheet_id, curves, review)?;
     // What each part on this sheet has on engraving layers, and those layers by
     // their lowercase names: DXF ignores case.
     let mut engraved = HashMap::<&str, Vec<Engraved>>::new();
@@ -859,6 +895,7 @@ pub fn dxf_with_review_paths(
             w.engraving(&m.mark, &engraving_layers[&m.layer.to_lowercase()].0, &a);
         }
     }
+    inner_parts_first(&mut parts);
     for (id, contours) in parts {
         // Holes before the outer contour: a part can move once it is cut out.
         // Kept cutting paths have an order of their own.

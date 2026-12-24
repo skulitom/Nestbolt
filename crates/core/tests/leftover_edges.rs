@@ -1,4 +1,5 @@
 //! A leftover's own edges: the distance kept from them, and how exports draw them.
+//! Also the order in which a DXF lists its cuts.
 use nestbolt_core::import::Options;
 use nestbolt_core::project::{Library, Request, outcome};
 use nestbolt_validator::{RigidTransform, Units, job};
@@ -126,4 +127,62 @@ fn exports_draw_the_leftover_as_it_is() {
     let hole = entities.find("\n10\n30\n20\n30\n").unwrap();
     let outer = entities.find("\n10\n20\n20\n20\n").unwrap();
     assert!(hole < outer);
+}
+
+#[test]
+fn a_dxf_cuts_what_lies_in_a_hole_before_the_hole() {
+    let square = |at: f64, size: f64| {
+        let end = at + size;
+        ring("CUT", &[[at, at], [end, at], [end, end], [at, end]])
+    };
+    let frame = |name: &str, size: f64| {
+        let drawn = drawing(&(square(0.0, size) + &square(10.0, size - 20.0)));
+        (format!("{name}.dxf"), drawn)
+    };
+    let files = [frame("big", 100.0), frame("mid", 60.0), frame("tiny", 30.0)];
+    let library = Library::import(&files, &Options::default()).unwrap();
+    let request = nestbolt_core::project::read_request(serde_json::json!({
+        "parts": [{"id": "tiny-1"}, {"id": "big-1", "quantity": 2}, {"id": "mid-1"}],
+        "sheets": [{"width_mm": 300, "height_mm": 120}]
+    }))
+    .unwrap();
+    // Nested frames on the right, a second big one on the left.
+    let placed = [
+        ("big-1", 0, 5.0),
+        ("big-1", 1, 150.0),
+        ("tiny-1", 0, 185.0),
+        ("mid-1", 0, 170.0),
+    ];
+    let mut layout = layout([0.0, 0.0]);
+    layout.sheets[0].stock_id = request.job(&library).unwrap().0.stocks[0].id.clone();
+    layout.placements = placed
+        .iter()
+        .map(|&(id, copy_index, x)| job::Placement {
+            part_id: id.into(),
+            copy_index,
+            sheet_id: "sheet-0".into(),
+            transform: RigidTransform {
+                translation: [x, if x > 100.0 { x - 145.0 } else { x }],
+                ..Default::default()
+            },
+        })
+        .collect();
+    let dxf = library
+        .export_sheet(&request, &layout, "sheet-0", "dxf", None)
+        .unwrap();
+    // The first corner of each square, in the order of the file.
+    let starts: Vec<f64> = dxf
+        .split("\nENTITIES\n")
+        .nth(1)
+        .unwrap()
+        .split("\nLINE\n")
+        .skip(1)
+        .step_by(4)
+        .map(|line| line.split("\n10\n").nth(1).unwrap())
+        .map(|line| line.lines().next().unwrap().parse().unwrap())
+        .collect();
+    assert_eq!(
+        starts,
+        [195.0, 185.0, 180.0, 170.0, 15.0, 5.0, 160.0, 150.0]
+    );
 }
