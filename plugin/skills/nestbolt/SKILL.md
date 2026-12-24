@@ -71,13 +71,17 @@ Nestbolt never overwrites a file: outputs go to new files and new or empty folde
    under `nestbolt/runs/` and names it in the reply. With v0.4.0 or earlier, give `out_dir` when you nest more than
    once in a row: there the folder name is only the second and the seed.
 
-From v0.5.0, servers keep each run's library and request beside its `layout.json`: there, give
-`validate_layout` and `quote_layout` just `layout_path`, and `export_layout` and `export_offcut` that and a new `out_dir`. They also take
-`"margins_mm": 5` and `"rotations": [0, 180]`, and `"show_layout": true` in `nest` returns a picture. With
-v0.4.0 or earlier, repeat `library_path` and the exact `request` in those calls and use the long forms above.
+From v0.5.0, `nest` saves `run.json` beside `layout.json`, with the request and the library's path but not the library:
+leave that file where `import_parts` wrote it. For such a run, give `validate_layout` and `quote_layout` just `layout_path`,
+and `export_layout` and `export_offcut` that and a new `out_dir`. These servers also take `"margins_mm": 5` and
+`"rotations": [0, 180]`, and `"show_layout": true` in `nest` returns a picture. With v0.4.0 or earlier, repeat `library_path`
+and the exact `request` in those calls and use the long forms above. Repeat both, too, for a folder without `run.json`: a
+v0.4.0 run, or one of the `nestbolt` command below, whose folder has its own `library.json` and `request.json`.
 
 Without the MCP tools but with a shell, the `nestbolt` command does the same in one step from v0.5.0:
 `nestbolt nest parts.svg --sheet 600x400 --spacing 2 --quantity 4`, then `nestbolt quote parts-nested`.
+It searches for 60 s unless `--seconds` says otherwise. A second run writes `parts-nested-2`, so quote the
+`out_dir` that its last line names.
 
 The request accepts `"quick_start": true` (off by default): it tries a conservative first layout
 before improving it, and may change material use. The request schema refuses unknown fields. v0.1.0
