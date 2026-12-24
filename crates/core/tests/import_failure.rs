@@ -127,8 +127,8 @@ fn nothing_to_cut_on_the_chosen_layer_reports_why() {
     let (message, failed) = failure(import_dxf(&dxf(&["CUT", "NOTES"], entities), &options));
     // The TEXT warning holds "; " itself.
     let text = "ignored 1 TEXT on layer \"NOTES\": not a cut outline, and left out of \
-                the exported files, engraving included; explode/convert it to closed paths in the \
-                source drawing if it must be cut";
+                the exported files; import its layer as an engraving layer if it is engraved, or \
+                explode/convert it to closed paths in the source drawing if it must be cut";
     let excluded = "ignored 1 geometry on layer \"CUT\", colour aci:7: excluded by cut selection";
     assert_eq!(
         message,

@@ -55,6 +55,10 @@ pub struct ArtworkElement {
     /// SVG `matrix(a b c d e f)` from the element's user units to the part
     /// frame in mm, Y up.
     pub transform: [f64; 6],
+    /// Layer that DXF exports write the element on, from
+    /// `Options::engrave_layers`. An element without one is in SVG exports only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<String>,
 }
 
 impl PartArtwork {
@@ -74,6 +78,7 @@ impl PartArtwork {
                 .map(|e| StoredElement {
                     svg: e.svg.clone(),
                     transform: e.transform,
+                    layer: e.layer.clone(),
                 })
                 .collect(),
         }
@@ -95,6 +100,8 @@ pub(crate) struct StoredArtwork {
 struct StoredElement {
     svg: String,
     transform: [f64; 6],
+    #[serde(default)]
+    layer: Option<String>,
 }
 
 impl StoredArtwork {
@@ -129,10 +136,14 @@ impl StoredArtwork {
                 }
                 let svg =
                     clean(&e.svg).map_err(|why| format!("artwork element {}: {why}", i + 1))?;
-                Ok(ArtworkElement {
+                let element = ArtworkElement {
                     svg,
                     transform: e.transform,
-                })
+                    layer: e.layer,
+                };
+                super::engraving::mark(&element)
+                    .map_err(|why| format!("artwork element {}: {why}", i + 1))?;
+                Ok(element)
             })
             .collect::<Result<_, _>>()?;
         Ok(PartArtwork {
@@ -353,6 +364,8 @@ pub(super) struct Role {
     /// Visible artwork that may follow a part.
     pub eligible: bool,
     pub color: String,
+    /// The engraving layer the entity is on.
+    pub layer: Option<String>,
 }
 
 impl Item {
@@ -414,9 +427,21 @@ impl Item {
         }
     }
 
-    /// Whether the item has geometry to place.
-    pub fn has_pieces(&self) -> bool {
-        !self.pieces.is_empty()
+    /// A line of DXF text, kept as text.
+    pub fn text(text: &super::engraving::Text, color: &str) -> Self {
+        Self {
+            transform: Some(text.transform),
+            attributes: String::new(),
+            pieces: vec![],
+            markup: Some(text.svg(color)),
+            probe: Probe::Point(text.start()),
+            fill_only: false,
+        }
+    }
+
+    /// Whether the item has something to place.
+    pub fn has_content(&self) -> bool {
+        !self.pieces.is_empty() || self.markup.is_some()
     }
 
     /// The element as a library stores it: written again by `clean`, so a
@@ -426,6 +451,7 @@ impl Item {
         Some(ArtworkElement {
             svg: clean(&svg).ok()?,
             transform: [a.m[0][0], a.m[1][0], a.m[0][1], a.m[1][1], a.t[0], a.t[1]],
+            layer: None,
         })
     }
 
@@ -930,7 +956,7 @@ pub(super) fn attach(
         .map(|p| vec![single_color.clone(); 1 + p.holes.len()])
         .collect();
     let mut elements: Vec<Vec<ArtworkElement>> = vec![vec![]; parts.len()];
-    let (mut kept, mut left_out) = (0, 0);
+    let (mut kept, mut left_out, mut engraved) = (0, 0, 0);
     for (item, role) in items.iter().zip(roles) {
         if !role.eligible {
             continue;
@@ -970,7 +996,9 @@ pub(super) fn attach(
                 let part = (!lines.is_empty()).then(|| regions.owner(&lines)).flatten();
                 let all: Vec<usize> = (0..item.pieces.len()).collect();
                 match part.and_then(|part| Some((part, item.path(&all)?))) {
-                    Some((part, element)) => {
+                    Some((part, mut element)) => {
+                        element.layer.clone_from(&role.layer);
+                        engraved += usize::from(role.layer.is_some());
                         elements[part].push(element);
                         kept += 1;
                     }
@@ -980,7 +1008,12 @@ pub(super) fn attach(
             Probe::Point(p) => {
                 let part = regions.point_holder(*p);
                 match part.zip(item.markup.clone().and_then(|m| item.element(m))) {
-                    Some((part, element)) => {
+                    Some((part, mut element)) => {
+                        // A DXF text cannot hold an SVG text's own layout.
+                        if rule == ArtworkRule::Dxf {
+                            element.layer.clone_from(&role.layer);
+                            engraved += usize::from(role.layer.is_some());
+                        }
                         elements[part].push(element);
                         kept += 1;
                     }
@@ -1020,6 +1053,11 @@ pub(super) fn attach(
         let mut message = format!(
             "{kept} drawing element(s) on {with_artwork} part(s) move with their part in SVG exports"
         );
+        if engraved > 0 {
+            message.push_str(&format!(
+                ", {engraved} of them on engraving layers in DXF exports too"
+            ));
+        }
         if left_out > 0 {
             message.push_str(&format!(
                 "; {left_out} element(s) outside every part outline, or images linked rather than embedded, are left out of exports"

@@ -4,6 +4,13 @@
       "additionalProperties": false,
       "description": "One sanitised source element. Geometry is written as a `<path>` in the\nelement's own user units; text keeps its characters and `<tspan>` layout;\nimages keep only embedded `data:image/...` content. Every presentation\nproperty the element inherited is resolved onto it. Scripts, event\nhandlers, links, external references, `foreignObject` and `url(...)`\npaint are never kept.",
       "properties": {
+        "layer": {
+          "description": "Layer that DXF exports write the element on, from\n`Options::engrave_layers`. An element without one is in SVG exports only.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "svg": {
           "type": "string"
         },

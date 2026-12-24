@@ -330,6 +330,35 @@ selected colour still fails a DXF import as an open contour. Libraries written
 before this field still load. Releases up to v0.2.0 refuse a library that has it
 as an unknown field; re-import the drawing with that release if needed.
 
+### Engraving in DXF files
+
+*Newer than v0.5.0.* DXF exports hold only cuts unless you name the engraving layers:
+
+```sh
+nestbolt import bracket.dxf --engrave-layers ENGRAVE --output library.json
+```
+
+MCP's `import_parts` and the npm package call this `engrave_layers`; in the browser it is
+**Engraving layers** under a file's "Layers and colours". Lines, curves and text on
+a named layer are never cut. They move and turn with the part they lie on, by the rule above, and are
+written to a layer of the same name in DXF exports, before the cuts, and to the
+`ARTWORK` group in SVG exports. Each engraving layer gets a colour of its own that no cut has,
+so check that your laser software marks that layer or colour and does not cut it.
+Things to know:
+
+- From a DXF, single-line `TEXT` and plain `MTEXT` stay text, with their
+  position, height, angle, slant, width factor and alignment. The font does not come along: the
+  program that opens the export uses its own, so letter widths can differ. Explode text
+  to paths if its look matters, or if your laser software does not read DXF text.
+- Underlined, stacked, resized or wrapped text, attributes, dimensions and hatches are left out, and
+  the import warns about each. Engraving outside every part, or across an outline, is left out and counted.
+- Text belongs to the part that holds its starting (or centre, or right-hand) point. Keep all of it
+  inside the outline: its full width is unknown without the font.
+- From an SVG, paths on a named layer reach the DXF. SVG text stays in SVG exports only.
+- Contents of drawing layer `0` are written to `ENGRAVE`. A layer called `CUT`, `COMMON`, `LEADIN` or
+  `SHEET` cannot be engraved, since exports write cuts and sheets there.
+- A part with engraving is never mirrored. `quote` does not count engraving time.
+
 ### SVG export of parts with artwork
 
 An SVG export writes each placement of a part with artwork as one group. The
@@ -369,7 +398,7 @@ contours stay on CUT, where those workflows expect them, and each placement's
 group, with id `<part>#<copy>-artwork`, holds only its artwork. With common-line
 tool paths (v0.4.0 and later), the shared stretches of
 those contours are on COMMON. DXF exports
-write the cut contours on CUT and no artwork; use the DXF when a single black
+write the cut contours on CUT, and artwork only from [engraving layers](#engraving-in-dxf-files); use the DXF when a single black
 cut layer is wanted.
 
 ## Export colours and LightBurn
@@ -494,7 +523,7 @@ nestbolt export --library drawing.lbrn2 --request request.json --layout nested/l
 keeps the source XML, and nesting/validation re-derive geometry from it rather
 than trusting editable cached preview polygons. Files from different projects
 cannot be combined because their layer settings may conflict. SVG/DXF layer,
-colour, gap and sheet-layer overrides must be cleared for LightBurn imports.
+colour, gap, sheet and engraving layer overrides must be cleared for LightBurn imports.
 The editable export is a LightBurn project. Enabling lead-in allowances also
 writes separate SVG/DXF cutting files with the selected contour starts and
 the LEADIN review paths. See [lead setup](LEAD_INS.md).

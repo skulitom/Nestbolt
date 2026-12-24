@@ -24,6 +24,7 @@ self.onmessage = async (event: MessageEvent) => {
           ...(args.colors !== undefined ? { colors: args.colors } : {}),
           ...(args.dxfUnitMm !== undefined ? { dxf_unit: args.dxfUnitMm } : {}),
           ...(args.sheetLayers !== undefined ? { sheet_layers: args.sheetLayers } : {}),
+          ...(args.engraveLayers?.length ? { engrave_layers: args.engraveLayers } : {}),
         });
         value = type === 'import_sheet' ? import_sheet(args.file.name, args.file.text, options)
           : import_files_with_options(JSON.stringify(args.files), options);

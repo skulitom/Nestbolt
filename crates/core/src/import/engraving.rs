@@ -1,0 +1,429 @@
+//! Engraving layers (`Options::engrave_layers`): lines and text on the named
+//! layers are never cut. They move with the part they lie on into SVG exports,
+//! as other artwork does, and into DXF exports on a layer of the same name.
+use std::collections::BTreeSet;
+
+use anyhow::{Result, ensure};
+
+use super::artwork::{ArtworkElement, escape};
+use super::{Affine, Entity, Options, Origin, Point, svg_path};
+use crate::curves::Contour;
+use crate::export::num;
+
+/// Capital height per font size: DXF gives the first, SVG the second. Arial's.
+const CAPITALS: f64 = 0.716;
+/// How far letters reach below the baseline, per capital height.
+const DESCENT: f64 = 0.29;
+/// Baseline distance of DXF paragraph text, per capital height.
+const LINE: f64 = 5.0 / 3.0;
+/// Colours of engraving layers, with their DXF colour numbers. None is a colour
+/// that exports give to CUT, COMMON, LEADIN or SHEET.
+const PALETTE: [(&str, u8); 8] = [
+    ("#00e000", 3),
+    ("#ff00ff", 6),
+    ("#00e0e0", 4),
+    ("#d0d000", 2),
+    ("#a000a0", 210),
+    ("#00a000", 94),
+    ("#00a0a0", 134),
+    ("#a0a000", 54),
+];
+const UNREPEATABLE: &str = "formatted, stacked or wrapped text, which exports cannot repeat: it is left out of them; use plain text with its own line breaks, or explode it to paths";
+
+/// Whether `Options::engrave_layers` names this layer, ignoring case.
+pub(super) fn engraved(options: &Options, name: &str) -> bool {
+    options
+        .engrave_layers
+        .as_ref()
+        .is_some_and(|v| v.iter().any(|s| s.to_lowercase() == name.to_lowercase()))
+}
+
+fn check_layer(name: &str) -> Result<(), String> {
+    if name.is_empty()
+        || name.chars().count() > 255
+        || name != name.trim()
+        || name
+            .chars()
+            .any(|c| c.is_control() || "<>/\\\":;?*|=,'`".contains(c))
+    {
+        return Err(format!("{name:?} cannot be a DXF layer name"));
+    }
+    if ["CUT", "COMMON", "LEADIN", "SHEET"]
+        .iter()
+        .any(|s| s.eq_ignore_ascii_case(name))
+    {
+        return Err(format!(
+            "exports write cuts or sheets on layer {name:?}; rename the engraving layer"
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn check_options(options: &Options) -> Result<()> {
+    for name in options.engrave_layers.iter().flatten() {
+        if let Err(why) = check_layer(name) {
+            anyhow::bail!("invalid engraving layer: {why}");
+        }
+        for (other, kind) in [
+            (&options.layers, "cut"),
+            (&options.sheet_layers, "sheet outline"),
+        ] {
+            ensure!(
+                !other
+                    .iter()
+                    .flatten()
+                    .any(|l| l.to_lowercase() == name.to_lowercase()),
+                "layer {name:?} is both an engraving and a {kind} layer; choose one"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// The colour of an engraving layer, never one of the drawing's cut colours:
+/// laser software runs one step per colour and would cut the marks too.
+pub(super) fn color(options: &Options, layer: &str, cut: &BTreeSet<String>) -> &'static str {
+    let index = options
+        .engrave_layers
+        .iter()
+        .flatten()
+        .position(|s| s.to_lowercase() == layer.to_lowercase())
+        .unwrap_or(0);
+    let mut free: Vec<_> = PALETTE.iter().filter(|(c, _)| !cut.contains(*c)).collect();
+    if free.is_empty() {
+        free = PALETTE.iter().collect();
+    }
+    free[index % free.len()].0
+}
+
+/// One line of DXF text, as an SVG `<text>` in its own frame (mm, Y down).
+pub(super) struct Text {
+    line: String,
+    /// Capital height in mm.
+    height: f64,
+    anchor: &'static str,
+    /// Baseline below the frame's origin, in mm.
+    baseline: f64,
+    /// That frame to the part's (mm, Y up).
+    pub transform: Affine,
+}
+
+impl Text {
+    pub fn start(&self) -> Point {
+        self.transform.apply([0.0, self.baseline])
+    }
+    pub fn svg(&self, color: &str) -> String {
+        format!(
+            "<text x=\"0\" y=\"{}\" fill=\"{color}\" stroke=\"none\" font-family=\"Arial\" font-size=\"{}\" text-anchor=\"{}\">{}</text>",
+            num(self.baseline),
+            num(self.height / CAPITALS),
+            self.anchor,
+            escape(&self.line)
+        )
+    }
+}
+
+/// The lines of a TEXT or MTEXT entity, or why exports cannot repeat it.
+/// `transform` takes entity units to mm, enlarging them `stretch` times.
+pub(super) fn texts(
+    e: &Entity,
+    transform: &Affine,
+    stretch: f64,
+) -> Result<Vec<Text>, &'static str> {
+    let paragraph = e.kind == "MTEXT";
+    let height = e.get(40).unwrap_or(0.0);
+    if !(height.is_finite() && height > 0.0) {
+        return Err(UNREPEATABLE);
+    }
+    // A paragraph longer than one record loses the spaces at its joints.
+    let raw = e.text(1).filter(|_| !paragraph || e.text(3).is_none());
+    let lines = raw
+        .and_then(|raw| characters(raw, paragraph))
+        .ok_or(UNREPEATABLE)?;
+    let code = |n: i32| e.get(n).unwrap_or(0.0) as i64;
+    let mut at = [e.get(10).unwrap_or(0.0), e.get(20).unwrap_or(0.0)];
+    let mut rotation = e.get(50).unwrap_or(0.0).to_radians();
+    let mut m = [[1.0, 0.0], [0.0, -1.0]];
+    let (across, first);
+    if paragraph {
+        // Attachment 1 to 9, by rows from the top left.
+        let place = (code(71).clamp(1, 9) - 1) as usize;
+        across = place % 3;
+        let step = LINE * e.get(44).filter(|s| *s > 0.0).unwrap_or(1.0);
+        let block = 1.0 + (lines.len() - 1) as f64 * step;
+        first = 1.0
+            - match place / 3 {
+                0 => 0.0,
+                1 => block / 2.0,
+                _ => block + DESCENT,
+            };
+        if let (Some(x), Some(y)) = (e.get(11), e.get(21)) {
+            rotation = y.atan2(x);
+        }
+        // The source program breaks a line at the box's width, by its own font.
+        let width = e.get(41).unwrap_or(0.0);
+        let longest = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
+        if width > 0.0
+            && longest as f64 * 0.7 * height > width
+            && lines.iter().any(|l| l.contains(' '))
+        {
+            return Err(UNREPEATABLE);
+        }
+    } else {
+        let (horizontal, vertical) = (code(72), code(73));
+        across = match horizontal {
+            1 | 4 => 1,
+            2 => 2,
+            _ => 0,
+        };
+        first = match vertical {
+            _ if horizontal == 4 => 0.5,
+            1 => -DESCENT,
+            2 => 0.5,
+            3 => 1.0,
+            _ => 0.0,
+        };
+        // Any alignment but left on the baseline, aligned and fitted hangs
+        // from the second point.
+        if matches!(horizontal, 1 | 2 | 4) || (horizontal == 0 && vertical != 0) {
+            at = [e.get(11).unwrap_or(at[0]), e.get(21).unwrap_or(at[1])];
+        }
+        let width = e.get(41).filter(|w| *w > 0.0).unwrap_or(1.0);
+        let lean = e.get(51).unwrap_or(0.0).to_radians().tan();
+        let sign = |bit: i64| if code(71) & bit != 0 { -1.0 } else { 1.0 };
+        m = [[sign(2) * width, -sign(2) * lean], [0.0, -sign(4)]];
+    }
+    let (sin, cos) = rotation.sin_cos();
+    let frame = Affine {
+        m: m.map(|row| row.map(|v| v / stretch)),
+        t: [0.0, 0.0],
+    }
+    .then(Affine {
+        m: [[cos, -sin], [sin, cos]],
+        t: at,
+    })
+    .then(if paragraph { Affine::IDENTITY } else { e.ocs() })
+    .then(*transform);
+    if frame.determinant() == 0.0
+        || !frame
+            .m
+            .iter()
+            .flatten()
+            .chain(&frame.t)
+            .all(|v| v.is_finite())
+    {
+        return Err(UNREPEATABLE);
+    }
+    let height = height * stretch;
+    let step = LINE * e.get(44).filter(|s| paragraph && *s > 0.0).unwrap_or(1.0);
+    Ok(lines
+        .into_iter()
+        .enumerate()
+        .filter(|(_, line)| !line.trim().is_empty())
+        .map(|(i, line)| Text {
+            line,
+            height,
+            anchor: ["start", "middle", "end"][across],
+            baseline: height * (first + i as f64 * step),
+            transform: frame,
+        })
+        .collect())
+}
+
+/// DXF text as plain lines; None when its formatting changes how it looks.
+fn characters(raw: &str, paragraph: bool) -> Option<Vec<String>> {
+    let mut lines = vec![String::new()];
+    let mut rest = raw;
+    while let Some(c) = rest.chars().next() {
+        let line = lines.last_mut()?;
+        rest = &rest[c.len_utf8()..];
+        match c {
+            '%' if rest.starts_with('%') => {
+                let after = &rest[1..];
+                let code = after.chars().next()?;
+                let mut used = code.len_utf8();
+                match code.to_ascii_lowercase() {
+                    'd' => line.push('°'),
+                    'p' => line.push('±'),
+                    'c' => line.push('⌀'),
+                    '%' => line.push('%'),
+                    '0'..='9' => {
+                        used = 3;
+                        let c = char::from(after.get(..3)?.parse::<u8>().ok()?);
+                        if c.is_control() {
+                            return None;
+                        }
+                        line.push(c);
+                    }
+                    // Underline, overline and strikethrough.
+                    _ => return None,
+                }
+                rest = &after[used..];
+            }
+            '^' => {
+                // A control character: "^ " is the caret itself.
+                let code = rest.chars().next()?;
+                rest = &rest[code.len_utf8()..];
+                match code {
+                    ' ' => line.push('^'),
+                    'I' => line.push(' '),
+                    _ => return None,
+                }
+            }
+            '\\' if rest.starts_with("U+") => {
+                let hex = rest.get(2..6)?;
+                line.push(char::from_u32(u32::from_str_radix(hex, 16).ok()?)?);
+                rest = &rest[6..];
+            }
+            '\\' if paragraph => {
+                let code = rest.chars().next()?;
+                rest = &rest[code.len_utf8()..];
+                match code {
+                    'P' => lines.push(String::new()),
+                    '~' => line.push(' '),
+                    '\\' | '{' | '}' => line.push(code),
+                    // Font, colour and paragraph settings end with a semicolon.
+                    'f' | 'F' | 'C' | 'c' | 'p' => rest = &rest[rest.find(';')? + 1..],
+                    _ => return None,
+                }
+            }
+            '{' | '}' if paragraph => {}
+            c if c.is_control() => {}
+            c => line.push(c),
+        }
+    }
+    Some(lines)
+}
+
+/// A kept element as a DXF draws it, in the part's frame (mm, Y up).
+pub(crate) enum Mark {
+    Lines(Vec<Contour>),
+    Text {
+        line: String,
+        at: Point,
+        height: f64,
+        /// 0 left, 1 centre, 2 right.
+        across: u8,
+        /// Along the text and up its letters, per mm of its own frame.
+        axes: [Point; 2],
+    },
+}
+
+/// How a DXF writes text: its height, rotation, width factor and slant (angles
+/// in degrees), and whether it runs backward.
+pub(crate) fn text_shape(height: f64, [along, up]: [Point; 2]) -> (f64, f64, f64, f64, bool) {
+    let det = along[0] * up[1] - along[1] * up[0];
+    let length = along[0].hypot(along[1]);
+    let tall = det.abs() / length;
+    let lean = (along[0] * up[0] + along[1] * up[1]) / length / tall;
+    let side = det.signum();
+    (
+        height * tall,
+        (side * along[1])
+            .atan2(side * along[0])
+            .to_degrees()
+            .rem_euclid(360.0),
+        length / tall,
+        lean.atan().to_degrees(),
+        side < 0.0,
+    )
+}
+
+/// The layer and colour an element has in DXF exports, and its shape there.
+pub(crate) struct Engraved {
+    pub layer: String,
+    pub color: &'static str,
+    pub aci: u8,
+    pub mark: Mark,
+}
+
+/// How DXF exports write an element, or None when it stays out of them.
+pub(crate) fn mark(element: &ArtworkElement) -> Result<Option<Engraved>, String> {
+    let Some(layer) = &element.layer else {
+        return Ok(None);
+    };
+    check_layer(layer)?;
+    let unusable = || "an element on an engraving layer must be a path or one plain line of text";
+    let [a, b, c, d, e, f] = element.transform;
+    let transform = Affine {
+        m: [[a, c], [b, d]],
+        t: [e, f],
+    };
+    if transform.determinant() == 0.0 {
+        return Err(unusable().into());
+    }
+    let doc = roxmltree::Document::parse(&element.svg).map_err(|_| unusable())?;
+    let node = doc.root_element();
+    let paint = |key| node.attribute(key).filter(|v| *v != "none");
+    let color = paint("stroke").or(paint("fill")).unwrap_or("");
+    let &(color, aci) = PALETTE
+        .iter()
+        .find(|(c, _)| *c == color)
+        .unwrap_or(&PALETTE[0]);
+    let mark = match node.tag_name().name() {
+        "path" => {
+            let source = Origin::dxf(layer, "path");
+            let pieces = svg_path(node.attribute("d").ok_or_else(unusable)?, &source)
+                .map_err(|_| unusable())?;
+            Mark::Lines(
+                pieces
+                    .into_iter()
+                    .map(|p| {
+                        Contour {
+                            start: p.start,
+                            segments: p.segments,
+                        }
+                        .transformed(&transform)
+                    })
+                    .collect(),
+            )
+        }
+        "text" if node.children().all(|n| n.is_text()) => {
+            let number = |key, default: Option<f64>| {
+                node.attribute(key)
+                    .map_or(default, |v| v.parse().ok())
+                    .filter(|v: &f64| v.is_finite())
+                    .ok_or_else(unusable)
+            };
+            let size = number("font-size", None)?;
+            if size <= 0.0 {
+                return Err(unusable().into());
+            }
+            let m = transform.m;
+            Mark::Text {
+                line: node.text().unwrap_or("").to_owned(),
+                at: transform.apply([number("x", Some(0.0))?, number("y", Some(0.0))?]),
+                height: size * CAPITALS,
+                across: match node.attribute("text-anchor") {
+                    Some("middle") => 1,
+                    Some("end") => 2,
+                    _ => 0,
+                },
+                axes: [[m[0][0], m[1][0]], [-m[0][1], -m[1][1]]],
+            }
+        }
+        _ => return Err(unusable().into()),
+    };
+    Ok(Some(Engraved {
+        // Layer 0 of a drawing has the cuts' colour.
+        layer: if layer == "0" {
+            "ENGRAVE".into()
+        } else {
+            layer.clone()
+        },
+        color,
+        aci,
+        mark,
+    }))
+}
+
+/// Characters as a DXF TEXT writes them. A line break in a library's text would
+/// end the record and start another.
+pub(crate) fn dxf_characters(line: &str) -> String {
+    line.replace(
+        |c: char| c.is_control() || "\u{2028}\u{2029}".contains(c),
+        " ",
+    )
+    .replace("%%", "%%%%%%")
+    .replace('^', "^ ")
+}

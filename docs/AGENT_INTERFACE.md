@@ -200,6 +200,14 @@ G7 passed in the [recorded real Claude Code run](../benchmarks/results/g7-claude
 [v0.5.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.5.0) was released on 2026-12-22, and its [registry publication](https://github.com/skulitom/Nestbolt/actions/runs/51146855602) succeeded the same day after the download test. [v0.4.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0) was released on 2026-12-17, and its [registry publication](https://github.com/skulitom/Nestbolt/actions/runs/49945030390) succeeded the same day after the download test. [v0.3.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0) was released on 2026-12-11, with native archives, a source archive, notices, checksums and the Windows MCPB, and its [registry publication](https://github.com/skulitom/Nestbolt/actions/runs/48682709703) succeeded the same day. [v0.2.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0) was released on 2026-11-28, and its [registry publication](https://github.com/skulitom/Nestbolt/actions/runs/46159112353) succeeded the same day. [v0.1.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.1.0) (2026-10-14) and the [v0.2.0-alpha.1 preview](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0-alpha.1) (2026-10-16, with its [release checks](RELEASE_READINESS.md)) remain available. [Status](STATUS.md) distinguishes completed gates from outstanding requirements. Registry publication remains a separate action after each stable release.
 
 
+## Engraving
+
+DXF text and marks are left out of exports, with an import warning, unless `import_parts` gets
+`"engrave_layers": ["ENGRAVE"]`. They are then never cut, move with their part, and are on that layer in
+the SVG and DXF files. If a drawing has such a layer, name it or tell the user the marks will be missing. See
+[what is kept](IMPORTING.md#engraving-in-dxf-files).
+
+
 ## Imported sheet boundaries
 
 `import_parts` discovers the `SHEET` layer independently of cut selection.

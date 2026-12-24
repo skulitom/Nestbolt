@@ -62,6 +62,9 @@ struct ImportParams {
     colors: Option<Vec<String>>,
     /// Stock-outline layers offered separately from parts (defaults to SHEET).
     sheet_layers: Option<Vec<String>>,
+    /// Layers of lines and text to engrave: never cut, moved with their part, and kept on a
+    /// layer of the same name in DXF exports. Without it DXF text is left out of exports.
+    engrave_layers: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -399,6 +402,7 @@ impl Nestbolt {
                 layers: p.layers,
                 colors: p.colors,
                 sheet_layers: p.sheet_layers,
+                engrave_layers: p.engrave_layers,
                 ..Default::default()
             };
             if let Some(t) = p.tolerance_mm {

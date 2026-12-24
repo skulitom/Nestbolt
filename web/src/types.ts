@@ -57,7 +57,7 @@ export type ImportEntry =
   | { kind: 'open_artwork'; sources: ImportSource[] }
   | { kind: 'artwork'; kept: number; parts: number; left_out: number };
 export interface ImportChannel { name: string; entities: number; geometry_entities: number; selected_entities: number }
-export interface ImportSelection { layers?: string[]; colors?: string[]; dxfUnitMm?: number; sheetLayers?: string[] }
+export interface ImportSelection { layers?: string[]; colors?: string[]; dxfUnitMm?: number; sheetLayers?: string[]; engraveLayers?: string[] }
 
 export type Rotations =
   | { kind: 'free' }

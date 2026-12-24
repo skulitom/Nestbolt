@@ -21,6 +21,7 @@ mod artwork;
 mod bounds_tree;
 mod cleanup;
 mod diagnostics;
+pub(crate) mod engraving;
 mod nurbs;
 mod selection;
 use diagnostics::{Diagnostics, Origin};
@@ -56,6 +57,9 @@ pub struct Options {
     /// Stock-outline layers to offer separately in a part library. None detects
     /// the SHEET layer; an empty list disables stock-outline discovery.
     pub sheet_layers: Option<Vec<String>>,
+    /// Layers of lines and text to engrave: never cut, moved with the part they
+    /// lie on, and written to a layer of the same name in DXF exports.
+    pub engrave_layers: Option<Vec<String>>,
 }
 
 impl Default for Options {
@@ -68,6 +72,7 @@ impl Default for Options {
             layers: None,
             colors: None,
             sheet_layers: None,
+            engrave_layers: None,
         }
     }
 }
@@ -216,6 +221,7 @@ impl ImportReport {
                 "Close gaps must be between 0 and 1 mm; repair larger gaps in the source drawing"
             );
         }
+        engraving::check_options(options)?;
         Ok(Self {
             entries: Vec::new(),
             silent_join_mm: SILENT_JOIN_MM,
@@ -1365,6 +1371,7 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
                 ignored,
                 has_geometry,
                 pieces,
+                texts: vec![],
             });
         }
         if matches!(name, "text" | "image" | "foreignObject") {
@@ -1866,7 +1873,9 @@ fn dxf_style(
     // A negative colour means the entity's layer is off, which listing the
     // layer overrides as it does the layer table's. 60=1 hides the entity
     // itself.
-    let layer_off = e.get(62).is_some_and(|c| c < 0.0) && !selection::listed_layer(options, &layer);
+    let layer_off = e.get(62).is_some_and(|c| c < 0.0)
+        && !selection::listed_layer(options, &layer)
+        && !engraving::engraved(options, &layer);
     DxfStyle {
         layer,
         color,
@@ -1921,6 +1930,11 @@ fn dxf_pieces(
         let style = dxf_style(e, parent_style, layers, options);
         let mut pieces = vec![];
         let mut hidden_geometry = false;
+        let texts = (matches!(e.kind, "TEXT" | "MTEXT")
+            && !style.hidden
+            && !style.paper_space
+            && engraving::engraved(options, &style.layer))
+        .then(|| engraving::texts(e, &transform, stretch));
         let ignored = if style.paper_space {
             Some((
                 SkipReason::PaperSpace,
@@ -1928,6 +1942,11 @@ fn dxf_pieces(
             ))
         } else if style.hidden {
             Some((SkipReason::Hidden, "hidden DXF entity or layer"))
+        } else if let Some(texts) = &texts {
+            texts
+                .as_ref()
+                .err()
+                .map(|why| (SkipReason::NotCutGeometry, *why))
         } else if matches!(
             e.kind,
             "TEXT"
@@ -1943,7 +1962,7 @@ fn dxf_pieces(
         ) {
             Some((
                 SkipReason::NotCutGeometry,
-                "not a cut outline, and left out of the exported files, engraving included; explode/convert it to closed paths in the source drawing if it must be cut",
+                "not a cut outline, and left out of the exported files; import its layer as an engraving layer if it is engraved, or explode/convert it to closed paths in the source drawing if it must be cut",
             ))
         } else {
             None
@@ -2063,6 +2082,7 @@ fn dxf_pieces(
                     );
                 }
             }
+            _ if texts.is_some() => {}
             _ if ignored.is_none() => {
                 for p in dxf_entity(e, &style.layer, options.tolerance, stretch, warnings)? {
                     let (s, segs) = map_segments(p.start, &p.segments, &transform);
@@ -2090,6 +2110,7 @@ fn dxf_pieces(
             ignored,
             has_geometry: hidden_geometry || !pieces.is_empty(),
             pieces: Ok(pieces),
+            texts: texts.and_then(Result::ok).unwrap_or_default(),
         });
         i += 1;
     }
@@ -2235,7 +2256,8 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         // by a layer that isn't listed, stays hidden.
         let hidden = (e.get(62).is_some_and(|c| c < 0.0)
             || e.get(70).is_some_and(|f| f as u32 & 1 != 0))
-            && !selection::listed_layer(options, &name);
+            && !selection::listed_layer(options, &name)
+            && !engraving::engraved(options, &name);
         layers.insert(
             name.to_lowercase(),
             DxfStyle {

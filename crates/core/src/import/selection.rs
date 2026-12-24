@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     Diagnostics, FailureReason, Import, ImportEntry, ImportFailed, ImportReport, ImportSource,
-    Options, Piece, SILENT_JOIN_MM, SkipReason, artwork, assemble, dist,
+    Options, Piece, SILENT_JOIN_MM, SkipReason, artwork, assemble, dist, engraving,
 };
 use artwork::ArtworkRule;
 
@@ -29,6 +29,8 @@ pub(super) struct DrawingEntity {
     /// Includes unreadable geometry and hidden outlines counted without keeping their curves.
     pub has_geometry: bool,
     pub pieces: Result<Vec<Piece>>,
+    /// Lines of a DXF text on an engraving layer.
+    pub texts: Vec<engraving::Text>,
 }
 
 #[derive(Default)]
@@ -48,7 +50,8 @@ pub(super) struct Drawing {
 /// Drop DXF marks drawn in a cut colour. Laser software that runs one step per
 /// colour would cut them with the outlines, so an entity a layer selection
 /// leaves out in a cut colour stays out, as before parts kept artwork.
-fn unmark_cut_colors(roles: &mut [artwork::Role], drawn: &mut [artwork::Item]) {
+/// Returns the cut colours.
+fn unmark_cut_colors(roles: &mut [artwork::Role], drawn: &mut [artwork::Item]) -> BTreeSet<String> {
     let paint =
         |role: &artwork::Role| artwork::hex_color(&role.color).unwrap_or_else(|| "#000000".into());
     let cut: BTreeSet<String> = roles
@@ -62,6 +65,7 @@ fn unmark_cut_colors(roles: &mut [artwork::Role], drawn: &mut [artwork::Item]) {
             *item = artwork::Item::drawn(vec![], &role.color);
         }
     }
+    cut
 }
 
 /// Whether stock outlines are discovered on this layer: `Options::sheet_layers`,
@@ -159,6 +163,7 @@ impl Drawing {
         let named = !explicit
             && self.entities.iter().any(|e| {
                 e.ignored.is_none()
+                    && !engraving::engraved(options, &e.layer)
                     && !ignored_layer(&e.layer)
                     && e.has_geometry
                     && cut_name(&e.layer)
@@ -185,6 +190,7 @@ impl Drawing {
                 let automatic = |e: &DrawingEntity| {
                     e.ignored.is_none()
                         && !ignored_layer(&e.layer)
+                        && !engraving::engraved(options, &e.layer)
                         && (!named || cut_name(&e.layer))
                 };
                 let stroked: Vec<Piece> = self
@@ -231,15 +237,19 @@ impl Drawing {
         };
         let mut roles = vec![];
         let mut drawn = vec![];
+        let mut engravings = vec![];
         let mut skipped = BTreeMap::<String, (usize, Exclusion)>::new();
         let mut pieces = vec![];
         for (i, e) in self.entities.into_iter().enumerate() {
             let geometry = e.has_geometry;
             let color = color_key(&e.color);
             let listed = listed_layer(options, &e.layer);
+            let engraved = engraving::engraved(options, &e.layer);
             let artwork_kind = matches!(e.kind.as_str(), "text" | "image");
             let ignore = e.ignored.or_else(|| {
-                (ignored_layer(&e.layer) && !(self.listed_layers_override_names && listed))
+                (ignored_layer(&e.layer)
+                    && !engraved
+                    && !(self.listed_layers_override_names && listed))
                     .then_some((SkipReason::IgnoredLayer, "bend/extent/construction layer"))
             });
             let ignore = ignore.or_else(|| {
@@ -249,6 +259,7 @@ impl Drawing {
                 ))
             });
             let selected = ignore.is_none()
+                && !engraved
                 && (options.layers.is_none() || listed)
                 && chosen_colors.as_ref().is_none_or(|v| v.contains(&color))
                 && (!named || cut_name(&e.layer));
@@ -264,7 +275,14 @@ impl Drawing {
             // colours of its cuts when they are not black.
             let eligible =
                 eligible && (selected || explicit || self.artwork_rule != ArtworkRule::Dxf);
+            let eligible = eligible && !(engraved && self.artwork_rule == ArtworkRule::Dxf);
             if self.artwork_rule == ArtworkRule::Dxf {
+                if engraved && ignore.is_none() {
+                    let pieces: Vec<_> = (e.pieces.iter().flatten())
+                        .map(|p| (p.start, p.segments.clone()))
+                        .collect();
+                    engravings.push((e.layer.clone(), pieces, e.texts));
+                }
                 let needed = eligible
                     && (!selected || artwork::hex_color(&color).as_deref() != Some("#000000"));
                 let geometry = match &e.pieces {
@@ -280,6 +298,7 @@ impl Drawing {
                 selected,
                 eligible,
                 color: color.clone(),
+                layer: engraved.then(|| e.layer.clone()),
             });
             for item in [channel(&mut layers, &e.layer), channel(&mut colors, &color)] {
                 item.entities += 1;
@@ -293,7 +312,7 @@ impl Drawing {
                     (0, Exclusion::Ignored(source, reason))
                 });
                 *count += 1;
-            } else if !selected && geometry {
+            } else if !selected && geometry && !engraved {
                 let group = format!(
                     "geometry on layer {:?}, colour {color}: excluded by cut selection",
                     e.layer
@@ -378,14 +397,30 @@ impl Drawing {
             )?
         };
         if self.artwork_rule == ArtworkRule::Dxf {
-            unmark_cut_colors(&mut roles, &mut drawn);
+            let cut = unmark_cut_colors(&mut roles, &mut drawn);
+            for (layer, pieces, texts) in engravings {
+                let color = engraving::color(options, &layer, &cut);
+                let items = (!pieces.is_empty())
+                    .then(|| artwork::Item::drawn(pieces, color))
+                    .into_iter()
+                    .chain(texts.iter().map(|t| artwork::Item::text(t, color)));
+                for item in items {
+                    drawn.push(item);
+                    roles.push(artwork::Role {
+                        selected: false,
+                        eligible: true,
+                        color: color.into(),
+                        layer: Some(layer.clone()),
+                    });
+                }
+            }
         }
         let items = match self.artwork_rule {
             ArtworkRule::Svg => self.artwork.as_deref(),
             // A DXF cut in black with nothing else kept has nothing to test.
             ArtworkRule::Dxf => drawn
                 .iter()
-                .any(artwork::Item::has_pieces)
+                .any(artwork::Item::has_content)
                 .then_some(&drawn[..]),
             ArtworkRule::None => None,
         };

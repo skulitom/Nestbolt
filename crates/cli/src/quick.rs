@@ -37,6 +37,10 @@ pub struct ImportArgs {
     /// Supply the flag without values to disable stock-outline discovery.
     #[arg(long, value_delimiter = ',', num_args = 0..)]
     sheet_layers: Option<Vec<String>>,
+    /// Comma-separated layers of lines and text to engrave: never cut, moved with their
+    /// part, and kept on a layer of the same name in the SVG and DXF exports.
+    #[arg(long, value_delimiter = ',')]
+    engrave_layers: Option<Vec<String>>,
 }
 
 impl ImportArgs {
@@ -48,6 +52,7 @@ impl ImportArgs {
             && self.layers.is_none()
             && self.colors.is_none()
             && self.sheet_layers.is_none()
+            && self.engrave_layers.is_none()
     }
 
     pub fn import(self, inputs: &[PathBuf]) -> Result<Library> {
@@ -56,6 +61,7 @@ impl ImportArgs {
             layers: self.layers,
             colors: self.colors,
             sheet_layers: self.sheet_layers,
+            engrave_layers: self.engrave_layers,
             ..Default::default()
         };
         if let Some(t) = self.tolerance {

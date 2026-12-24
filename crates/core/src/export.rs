@@ -16,6 +16,7 @@ use anyhow::{Context, Result, ensure};
 use nestbolt_validator::job::{Job, Layout};
 
 use crate::curves::{Affine, Contour, Segment};
+use crate::import::engraving::{Engraved, Mark, mark};
 
 /// Exact outlines of one part type: an outer contour and its holes.
 #[derive(Clone, Debug)]
@@ -557,6 +558,66 @@ struct Dxf {
 }
 
 impl Dxf {
+    fn layer(&mut self, name: &str, aci: u8, rgb: u32) {
+        self.pair(0, "LAYER");
+        self.handle += 1;
+        self.pair(5, format!("{:X}", self.handle));
+        self.pair(330, "100");
+        self.pair(100, "AcDbSymbolTableRecord");
+        self.pair(100, "AcDbLayerTableRecord");
+        self.pair(2, name);
+        self.pair(70, 0);
+        self.pair(62, aci);
+        self.pair(420, rgb);
+        self.pair(6, "CONTINUOUS");
+        // Default lineweight, and the template's Normal plot style and Global material.
+        for (code, value) in [(370, "-3"), (390, "18"), (347, "20")] {
+            self.pair(code, value);
+        }
+    }
+    /// A mark of the part placed by `a`, on its engraving layer.
+    fn engraving(&mut self, mark: &Mark, layer: &str, a: &Affine) {
+        match mark {
+            Mark::Lines(paths) => {
+                for path in paths {
+                    let path = path.transformed(a);
+                    let mut from = path.start;
+                    for segment in &path.segments {
+                        self.segment(layer, from, segment);
+                        from = segment.end();
+                    }
+                }
+            }
+            Mark::Text {
+                line,
+                at,
+                height,
+                across,
+                axes,
+            } => {
+                let turn = |[x, y]: [f64; 2]| {
+                    [a.m[0][0] * x + a.m[0][1] * y, a.m[1][0] * x + a.m[1][1] * y]
+                };
+                let (height, rotation, width, lean, backward) =
+                    crate::import::engraving::text_shape(*height, axes.map(turn));
+                let at = a.apply(*at);
+                self.entity("TEXT", layer);
+                self.pair(100, "AcDbText");
+                self.point(10, at);
+                self.pair(40, num(height));
+                self.pair(1, crate::import::engraving::dxf_characters(line));
+                self.pair(50, num(rotation));
+                self.pair(41, num(width));
+                self.pair(51, num(lean));
+                self.pair(71, if backward { 2 } else { 0 });
+                self.pair(72, across);
+                if *across != 0 {
+                    self.point(11, at);
+                }
+                self.pair(100, "AcDbText");
+            }
+        }
+    }
     fn pair(&mut self, code: i32, value: impl std::fmt::Display) {
         writeln!(self.text, "{code}\n{value}").expect("string write");
     }
@@ -670,9 +731,11 @@ impl Dxf {
 /// on the minimal R13+ structure but opens this one; its `AUDIT` also needs
 /// layer 0 first and `$HANDSEED` above every handle. The template's handles
 /// stay below its LAYER table's, 0x100, after which Nestbolt's follow.
-/// `dxf_with_review_paths` fills in the `{handseed}`, `{layers}` and
-/// `{entities}` lines.
+/// `dxf_with_review_paths` fills in the `{handseed}`, `{layer_count}`,
+/// `{layers}` and `{entities}` lines.
 const AC1021_TEMPLATE: &str = include_str!("export/ac1021_template.dxf");
+/// The template's own layers and `Layer::ALL`.
+const LAYER_RECORDS: usize = 6;
 
 /// One sheet as an AutoCAD 2007 (AC1021) DXF in millimetres, with true-colour layers.
 pub fn dxf(
@@ -702,26 +765,42 @@ pub fn dxf_with_review_paths(
     review: &ReviewPaths,
 ) -> Result<String> {
     let (parts, width, height) = placed_with_review(job, layout, sheet_id, curves, review)?;
+    // What each part on this sheet has on engraving layers, and those layers by
+    // their lowercase names: DXF ignores case.
+    let mut engraved = HashMap::<&str, Vec<Engraved>>::new();
+    let mut engraving_layers = std::collections::BTreeMap::<String, (String, (&str, u8))>::new();
+    for p in layout.placements.iter().filter(|p| p.sheet_id == sheet_id) {
+        if engraved.contains_key(p.part_id.as_str()) {
+            continue;
+        }
+        let elements = curves
+            .get(&p.part_id)
+            .and_then(|o| o.artwork.as_ref())
+            .map_or(&[][..], |a| &a.elements);
+        let mut marks = vec![];
+        for element in elements {
+            let mark = mark(element)
+                .map_err(|why| anyhow::anyhow!("part {:?}: invalid engraving: {why}", p.part_id))?;
+            marks.extend(mark);
+        }
+        for m in &marks {
+            engraving_layers
+                .entry(m.layer.to_lowercase())
+                .or_insert_with(|| (m.layer.clone(), (m.color, m.aci)));
+        }
+        engraved.insert(&p.part_id, marks);
+    }
+    let layer_count = LAYER_RECORDS + engraving_layers.len();
     let mut w = Dxf {
         text: String::new(),
         handle: 0x100,
     };
     for layer in Layer::ALL {
-        w.pair(0, "LAYER");
-        w.handle += 1;
-        w.pair(5, format!("{:X}", w.handle));
-        w.pair(330, "100");
-        w.pair(100, "AcDbSymbolTableRecord");
-        w.pair(100, "AcDbLayerTableRecord");
-        w.pair(2, layer.name());
-        w.pair(70, 0);
-        w.pair(62, layer.aci());
-        w.pair(420, layer.rgb());
-        w.pair(6, "CONTINUOUS");
-        // Default lineweight, and the template's Normal plot style and Global material.
-        for (code, value) in [(370, "-3"), (390, "18"), (347, "20")] {
-            w.pair(code, value);
-        }
+        w.layer(layer.name(), layer.aci(), layer.rgb());
+    }
+    for (name, engraved) in engraving_layers.values() {
+        let rgb = u32::from_str_radix(&engraved.0[1..], 16).expect("palette colour");
+        w.layer(name, engraved.1, rgb);
     }
     let layers = std::mem::take(&mut w.text);
     for (code, value) in [(0, "SECTION"), (2, "ENTITIES")] {
@@ -737,6 +816,13 @@ pub fn dxf_with_review_paths(
                     to: corners[(i + 1) % 4],
                 },
             );
+        }
+    }
+    // Engraving comes first: a part can move once it is cut out.
+    for p in layout.placements.iter().filter(|p| p.sheet_id == sheet_id) {
+        let a = Affine::placement(&p.transform).then(Affine::scale(job.units.to_mm()));
+        for m in &engraved[p.part_id.as_str()] {
+            w.engraving(&m.mark, &engraving_layers[&m.layer.to_lowercase()].0, &a);
         }
     }
     for (id, contours) in parts {
@@ -774,6 +860,7 @@ pub fn dxf_with_review_paths(
     w.pair(0, "ENDSEC");
     Ok(AC1021_TEMPLATE
         .replacen("{handseed}", &format!("{:X}", w.handle + 1), 1)
+        .replacen("{layer_count}", &layer_count.to_string(), 1)
         .replacen("{layers}\n", &layers, 1)
         .replacen("{entities}\n", &w.text, 1))
 }
@@ -833,20 +920,7 @@ pub fn remnant_dxf(polygons: &[nestbolt_validator::Polygon]) -> Result<String> {
         handle: 0x100,
     };
     for layer in Layer::ALL {
-        w.pair(0, "LAYER");
-        w.handle += 1;
-        w.pair(5, format!("{:X}", w.handle));
-        w.pair(330, "100");
-        w.pair(100, "AcDbSymbolTableRecord");
-        w.pair(100, "AcDbLayerTableRecord");
-        w.pair(2, layer.name());
-        w.pair(70, 0);
-        w.pair(62, layer.aci());
-        w.pair(420, layer.rgb());
-        w.pair(6, "CONTINUOUS");
-        for (code, value) in [(370, "-3"), (390, "18"), (347, "20")] {
-            w.pair(code, value);
-        }
+        w.layer(layer.name(), layer.aci(), layer.rgb());
     }
     let layers = std::mem::take(&mut w.text);
     for (code, value) in [(0, "SECTION"), (2, "ENTITIES")] {
@@ -865,6 +939,7 @@ pub fn remnant_dxf(polygons: &[nestbolt_validator::Polygon]) -> Result<String> {
     w.pair(0, "ENDSEC");
     Ok(AC1021_TEMPLATE
         .replacen("{handseed}", &format!("{:X}", w.handle + 1), 1)
+        .replacen("{layer_count}", &LAYER_RECORDS.to_string(), 1)
         .replacen("{layers}\n", &layers, 1)
         .replacen("{entities}\n", &w.text, 1))
 }

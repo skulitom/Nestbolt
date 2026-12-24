@@ -91,3 +91,29 @@ test('open-only drawings still expose the inventory and gap repair', async ({ pa
   await page.getByRole('button', { name: 'Apply import options' }).click();
   await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
 });
+
+test('an engraving layer has one use, and its lines and text stay with the part', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.drop input[type=file]').setInputFiles({ name: 'plate.dxf', mimeType: 'application/dxf',
+    buffer: readFileSync(new URL('../../crates/core/tests/fixtures/engraved-plate.dxf', import.meta.url)) });
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
+  await expect(page.locator('.warnings').last()).toContainText('import its layer as an engraving layer');
+  await page.getByText('Layers and colours — plate.dxf').click();
+  await expect(page.getByLabel('Engraving layer CUT in plate.dxf', { exact: true })).toHaveCount(0);
+  const etch = page.getByLabel('Engraving layer ETCH in plate.dxf', { exact: true });
+  await etch.check();
+  // One layer has one use.
+  const cut = page.getByLabel('Layer ETCH in plate.dxf', { exact: true });
+  await cut.check();
+  await expect(etch).not.toBeChecked();
+  await etch.check();
+  await expect(cut).not.toBeChecked();
+  await page.getByRole('button', { name: 'Apply import options' }).click();
+  await expect(page.locator('.warnings').last()).toContainText('14 of them on engraving layers in DXF exports too');
+  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
+  const files = unzip(readFileSync(await archive.path()));
+  const project: Project = JSON.parse(new TextDecoder().decode(files.get('project.json')));
+  expect(project.library!.parts).toHaveLength(1);
+  expect(project.library!.parts[0].holes).toHaveLength(0);
+  expect(JSON.stringify(project.library).match(/"layer":"ETCH"/g)?.length).toBeGreaterThanOrEqual(14);
+});

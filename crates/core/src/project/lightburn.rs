@@ -137,8 +137,9 @@ impl Library {
             options.layers.is_none()
                 && options.colors.is_none()
                 && options.close_gaps_mm.is_none()
-                && options.sheet_layers.is_none(),
-            "LightBurn imports preserve project layers and geometry; clear the SVG/DXF layer, colour, gap and sheet-layer overrides"
+                && options.sheet_layers.is_none()
+                && options.engrave_layers.is_none(),
+            "LightBurn imports preserve project layers and geometry; clear the SVG/DXF layer, colour, gap, sheet and engraving layer overrides"
         );
         let document = Document::read(text, options.tolerance)
             .with_context(|| format!("cannot import {name}"))?;

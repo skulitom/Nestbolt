@@ -255,6 +255,10 @@ target/release/nestbolt import examples/parts.svg --output library.json
 target/release/nestbolt nest --library library.json --request examples/nest-request.json --out-dir run --seconds 30
 ```
 
+Engraved text and marks in a DXF drawing are left out of the exported files, with a warning, unless you
+name their layers: `--engrave-layers ENGRAVE` on `nest` or `import` (newer than v0.5.0) moves them with their part and
+keeps them on that layer. See [engraving in DXF files](docs/IMPORTING.md#engraving-in-dxf-files).
+
 For drawings with larger gaps, `import --close-gaps 0.05` explicitly repairs up
 to 0.05 mm and reports every repair's position and size. It is off by default;
 the silent join limit remains 0.005 mm. The UI and MCP expose the same option.

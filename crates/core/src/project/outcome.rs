@@ -44,7 +44,9 @@ pub fn outcome(job: &Job, layout: &Layout, report: &Report) -> String {
                 .join(", ")
         ),
     };
-    let placed = if m.placed_parts as u64 == u64::from(m.requested_parts) {
+    let placed = if m.placed_parts == 1 && m.requested_parts == 1 {
+        "The part is".into()
+    } else if m.placed_parts as u64 == u64::from(m.requested_parts) {
         format!("All {} parts are", m.placed_parts)
     } else if job.mode == Mode::All {
         format!("{} of {} parts are", m.placed_parts, m.requested_parts)

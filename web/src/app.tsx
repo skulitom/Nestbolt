@@ -74,6 +74,9 @@ function download(name: string, data: string | Uint8Array | Blob, type: string) 
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** Layers that can be engraved: not the ones Nestbolt writes cuts and sheets on. */
+const engravable = (report: NonNullable<Library['imports']>[number]['report']) => (report.layers ?? [])
+  .filter((l) => l.entities > 0 && !['CUT', 'COMMON', 'LEADIN', 'SHEET'].includes(l.name.toUpperCase())).map((l) => l.name);
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const num = (e: Event) => Number((e.target as HTMLInputElement).value);
 const cores = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2) - 1));
@@ -772,7 +775,9 @@ export function App() {
                         const checked = (e.target as HTMLInputElement).checked;
                         const before = importChoices[file]?.[kind] ?? (report[kind] ?? []).filter((c) => c.selected_entities > 0).map((c) => c.name);
                         const values = checked ? [...new Set([...before, entry.name])] : before.filter((v) => v !== entry.name);
-                        setImportChoices((current) => ({ ...current, [file]: { ...current[file], [kind]: values } }));
+                        const engraveLayers = kind === 'layers' && checked
+                          ? importChoices[file]?.engraveLayers?.filter((v) => v !== entry.name) : importChoices[file]?.engraveLayers;
+                        setImportChoices((current) => ({ ...current, [file]: { ...current[file], [kind]: values, engraveLayers } }));
                       }} /> {entry.name} <small>{entry.entities} entities · {entry.selected_entities} selected outlines/paths</small>
                   </label>)}
                 </fieldset>)}
@@ -784,10 +789,29 @@ export function App() {
                       onChange={(e) => {
                         const before = importChoices[file]?.sheetLayers ?? (report.layers ?? []).filter((l) => l.name.toUpperCase() === 'SHEET').map((l) => l.name);
                         const values = (e.target as HTMLInputElement).checked ? [...new Set([...before, entry.name])] : before.filter((v) => v !== entry.name);
-                        setImportChoices((current) => ({ ...current, [file]: { ...current[file], sheetLayers: values } }));
+                        setImportChoices((current) => ({ ...current, [file]: { ...current[file], sheetLayers: values, engraveLayers: current[file]?.engraveLayers?.filter((v) => !values.includes(v)) } }));
                       }} /> {entry.name}
                   </label>)}
                 </fieldset>
+                {engravable(report).length ? <fieldset>
+                  <legend>Engraving layers</legend>
+                  <p class="hint">Lines and text on a ticked layer are not cut. They move with their part and stay on that layer in the SVG and DXF files.</p>
+                  {engravable(report).map((name) => <label key={name}>
+                    <input type="checkbox" disabled={!!busy} aria-label={`Engraving layer ${name} in ${file}`}
+                      checked={importChoices[file]?.engraveLayers?.includes(name) ?? false}
+                      onChange={(e) => {
+                        const checked = (e.target as HTMLInputElement).checked;
+                        setImportChoices((current) => {
+                          const choice = current[file];
+                          const others = (list?: string[]) => list?.filter((v) => v !== name);
+                          return { ...current, [file]: { ...choice,
+                            engraveLayers: checked ? [...(others(choice?.engraveLayers) ?? []), name] : others(choice?.engraveLayers),
+                            // One layer has one use.
+                            ...(checked ? { layers: others(choice?.layers)?.length ? others(choice?.layers) : undefined, sheetLayers: others(choice?.sheetLayers) } : {}) } };
+                        });
+                      }} /> {name}
+                  </label>)}
+                </fieldset> : null}
                 <button disabled={!!busy} onClick={() => setImportChoices((current) => ({ ...current, [file]: { dxfUnitMm: current[file]?.dxfUnitMm } }))}>Use automatic selection for {file}</button>
               </details>)}
               {lastFiles.length ? <button disabled={!!busy} onClick={() => importDrawings(lastFiles)}>Apply import options</button> : null}

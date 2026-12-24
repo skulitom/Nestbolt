@@ -149,6 +149,7 @@ impl Library {
                         layers: Some(layers),
                         colors: None,
                         sheet_layers: None,
+                        engrave_layers: None,
                         ..options.clone()
                     };
                     match SheetImport::read(name, text, &selected) {
@@ -181,6 +182,20 @@ impl Library {
                     artwork: p.artwork,
                 });
             }
+        }
+        // A layer of one file need not be in the others, but a misspelt one is in none.
+        let layers = || imports.iter().flat_map(|f| &f.report.layers);
+        for name in options.engrave_layers.iter().flatten() {
+            ensure!(
+                layers().any(|l| l.name.to_lowercase() == name.to_lowercase()),
+                "unknown engraving layer {name:?}; choose from: {}",
+                layers()
+                    .map(|l| l.name.as_str())
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .into_iter()
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
         }
         let mut seen = std::collections::HashSet::new();
         ensure!(

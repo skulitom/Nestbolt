@@ -38,6 +38,8 @@ export interface ImportOptions {
   layers?: string[] | null;
   colors?: string[] | null;
   sheet_layers?: string[] | null;
+  /** Layers of lines and text to engrave: never cut, and kept in SVG and DXF exports. */
+  engrave_layers?: string[] | null;
 }
 
 /** File-level importer details inside report are not promised. */
@@ -69,6 +71,8 @@ export interface ArtworkElement {
   svg: string;
   /** SVG matrix `[a, b, c, d, e, f]` from the element to the part frame in millimetres. */
   transform: [number, number, number, number, number, number];
+  /** Layer of the element in DXF exports, from `engrave_layers`. */
+  layer?: string | null;
 }
 export interface PartArtwork { contour_colors: string[]; elements?: ArtworkElement[] }
 export interface Library {

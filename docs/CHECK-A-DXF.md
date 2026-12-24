@@ -116,7 +116,7 @@ Text on a cut layer is left out and reported. `plates-mm.dxf` with one TEXT enti
 parts and this warning:
 
 ```text
-text-on-cut.dxf: ignored 1 TEXT on layer "CUT": not a cut outline, and left out of the exported files, engraving included; explode/convert it to closed paths in the source drawing if it must be cut
+text-on-cut.dxf: ignored 1 TEXT on layer "CUT": not a cut outline, and left out of the exported files; import its layer as an engraving layer if it is engraved, or explode/convert it to closed paths in the source drawing if it must be cut
 ```
 
 ## What it does not check
