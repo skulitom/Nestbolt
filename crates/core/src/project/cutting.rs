@@ -27,6 +27,8 @@ pub struct PreparedRequest {
     quick_start: bool,
     pub(super) placement_anchor: PlacementAnchor,
     keep: Option<Layout>,
+    /// Kept sheets that are already cut: nothing goes on them.
+    pub(super) cut: HashSet<String>,
     /// Stocks to fill before the others; empty when that is all of them.
     pub(super) first: HashSet<String>,
     /// The part clearance of a sheet with defects, which a kept sheet is.
@@ -78,6 +80,11 @@ impl Request {
         } else {
             HashSet::new()
         };
+        let keep = self.keep.clone().filter(|k| !k.placements.is_empty());
+        ensure!(
+            keep.is_some() || self.cut_sheets.is_empty(),
+            "cut_sheets needs keep, the layout those sheets are in"
+        );
         Ok(PreparedRequest {
             first,
             job,
@@ -89,7 +96,8 @@ impl Request {
             common_options: self.common_line,
             quick_start: self.quick_start,
             placement_anchor: self.placement_anchor,
-            keep: self.keep.clone().filter(|k| !k.placements.is_empty()),
+            keep,
+            cut: self.cut_sheets.iter().cloned().collect(),
             defect_clearance,
         })
     }

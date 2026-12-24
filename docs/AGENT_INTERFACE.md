@@ -75,7 +75,15 @@ To add parts to an earlier layout, or to nest again around parts that must not
 move, call `nest` with `"keep_layout_path"` set to that run's `layout.json` and
 a request whose quantities include the kept copies. Those placements stay where
 they are and the remaining copies are placed around them, on the kept sheets
-first and then on further sheets. To keep only some placements, put a layout
+first and then on further sheets.
+
+**If a sheet is already cut, name it in `"cut_sheets"`** beside `keep_layout_path`, for
+example `["sheet-0"]` (newer than v0.5.0). Without it, new parts can land on that sheet and the layout is
+still valid. Only the named sheets then stay as they are: nothing is added to them, the
+copies on the other sheets are nested again, and no cut files are written for them, so
+none is cut twice. Quantities still include the copies already cut.
+
+To keep only some placements, put a layout
 with just those placements and their sheets in the request's `"keep"` field
 instead. Kept placements must be a valid layout for the request apart from
 being complete; otherwise the call fails and names the violations. A sheet

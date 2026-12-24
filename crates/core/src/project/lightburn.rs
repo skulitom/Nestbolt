@@ -84,7 +84,9 @@ impl Library {
             _ => anyhow::bail!("format must be svg, dxf or lbrn2"),
         };
         let mut files = vec![];
-        for sheet in &layout.sheets {
+        // A second file for a sheet that is already cut would invite cutting it twice.
+        let cut = |id: &String| request.cut_sheets.contains(id);
+        for sheet in layout.sheets.iter().filter(|s| !cut(&s.id)) {
             let review = report.review(layout, &sheet.id)?;
             for format in &formats {
                 let options = crate::export::Options {

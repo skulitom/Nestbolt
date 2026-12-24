@@ -117,6 +117,8 @@ fn missing_units_suggest_inches_without_rescaling_and_headers_take_precedence() 
     )
     .unwrap();
     assert_eq!(inches.parts[0].bounds, [0.0, 0.0, 508.0, 254.0]);
+    // The unit was chosen, so there is nothing left to suggest.
+    assert!(!inches.warnings.iter().any(|s| s.contains("Choose inches")));
     let centimetres =
         drawing("AC1015", "", "CUT").replace("9\n$INSUNITS\n70\n4\n", "9\n$INSUNITS\n70\n5\n");
     let declared = import_dxf(
