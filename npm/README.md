@@ -159,6 +159,11 @@ budget applies only on the same build and platform when the result says `repeata
 The work must finish before the real-time deadline. Inspect `validation.valid` and the placement count.
 `validate` returns `valid: false` and violations for an out-of-bounds layout.
 
+When a request in mode `all` has no place for every part, `nest` throws an `engine` error. Its `result` is the best
+layout found, and `result.missing` has the parts without a place, the reason and the largest sheet's size (newer than
+v0.5.0). With `allow_missing: true` in the request, `nest` returns that result, and `exportSheet`, `extractOffcuts` and
+`quoteLayout` accept its layout; `validation.valid` stays `false`. It still throws when not one part has a place.
+
 `NestboltError` extends Error. Its `code` identifies the failure and its `field` identifies
 the argument when applicable. The original exception is available as `cause` when there is one.
 

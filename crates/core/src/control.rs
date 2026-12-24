@@ -67,6 +67,7 @@ pub struct Control<'a> {
     used: u64,
     probe: Option<Probe<'a>>,
     stopped: Option<StopReason>,
+    keeps_partial: bool,
 }
 
 impl<'a> Control<'a> {
@@ -79,6 +80,7 @@ impl<'a> Control<'a> {
             used: 0,
             probe: probe.map(Probe::Plain),
             stopped: None,
+            keeps_partial: false,
         }
     }
 
@@ -91,7 +93,19 @@ impl<'a> Control<'a> {
             used: 0,
             probe: Some(Probe::WithUsed(probe)),
             stopped: None,
+            keeps_partial: false,
         }
+    }
+
+    /// Interrupted during its first construction, the search then keeps the
+    /// copies placed so far, if any, instead of failing.
+    pub(crate) fn keep_partial(mut self) -> Self {
+        self.keeps_partial = true;
+        self
+    }
+
+    pub(crate) fn keeps_partial(&self) -> bool {
+        self.keeps_partial
     }
 
     pub fn unlimited() -> Self {

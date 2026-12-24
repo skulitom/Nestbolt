@@ -249,6 +249,7 @@
         },
         "priority": {
           "default": 1.0,
+          "description": "For mode `fill_priority`, which places the parts with the higher number\nfirst. The other modes ignore it.",
           "format": "double",
           "type": "number"
         },
@@ -471,6 +472,10 @@
   "additionalProperties": false,
   "description": "What to nest. Lengths are millimetres.",
   "properties": {
+    "allow_missing": {
+      "description": "For mode `all`: without a place for every part, take the best layout found\ninstead of failing. Parts that fit no sheet are left out, and the others are\nnested without them. The report then says `valid: false` and lists what is\n`missing`, and `export`, `offcut` and `quote` accept the layout as it is.\nReleases up to v0.5.0 refuse this field as unknown.",
+      "type": "boolean"
+    },
     "common_line": {
       "anyOf": [
         {
@@ -530,7 +535,8 @@
     },
     "mode": {
       "$ref": "#/$defs/Mode",
-      "default": "all"
+      "default": "all",
+      "description": "`all` places every part. The fill modes leave out, on purpose, what does not\nfit on the sheets: `fill_area` covers the most area, and `fill_priority` takes\nthe parts with the highest `priority` first."
     },
     "name": {
       "type": [

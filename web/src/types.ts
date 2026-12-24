@@ -137,6 +137,9 @@ export interface NestRequest {
   lead_in?: LeadOptions;
   edge_spacing_mm: number;
   mode: Mode;
+  /** The person agreed to a layout without some of the parts: it can be nested, exported, quoted and measured, and stays
+   * invalid. Only in mode `all`. */
+  allow_missing?: boolean;
   /** Placements that stay where they are; the remaining copies are nested around them. */
   keep?: Layout;
   /** Ids of sheets in `keep` that are already cut: nothing is added to them. */
@@ -188,8 +191,28 @@ export interface Metrics {
 export interface Report { valid: boolean; violation_count: number; violations: { code: string; message: string; placements?: number[] }[]; metrics: Metrics | null;
   /** The layout was changed by hand and the validator has not answered yet. Only the app sets it, with `valid` false and the metrics of before. */
   pending?: boolean }
-/** What `validate` returns: the check, with the cutting reports of a valid layout. */
-export type CheckReport = Report & { common_line?: CommonLineReport[] | null; lead_in?: LeadReport | null };
+/** Why copies of a part have no place. `too_large` and `too_little_area` are certain; `not_found` is not. */
+export type MissingReason = 'too_large' | 'too_little_area' | 'not_found';
+export interface MissingPart { id: string; missing: number; requested: number; width_mm: number; height_mm: number; reason: MissingReason }
+/** What a nest of every part has no place for. */
+export interface Missing {
+  reason: MissingReason;
+  /** The same in words, with what helps. */
+  message: string;
+  /** False when the nest was refused at once, because it is certain to lack parts. `parts` then names only the ones that
+   * are too large, and the layout holds at most the kept parts. */
+  searched: boolean;
+  parts: MissingPart[];
+  /** Width and height of the largest sheet inside its margins and edge spacing. */
+  largest_sheet_mm: [number, number];
+  /** Only when the sheets are certainly too few. */
+  area?: { parts_mm2: number; sheets_mm2: number; sheets: number; sheets_needed: number };
+  /** The figures of what has a place; the check has none. */
+  metrics: Metrics;
+}
+/** What `validate` returns: the check, with the cutting reports of a valid layout, or with what a layout lacks when nothing
+ * else is wrong with it. */
+export type CheckReport = Report & { common_line?: CommonLineReport[] | null; lead_in?: LeadReport | null; missing?: Missing; left_out?: MissingPart[] };
 export interface CommonLineReport { sheet_id: string; kerf_mm: number; shared_length_mm: number; saved_length_mm: number; saved_fraction: number; cut_length_without_common_mm: number; cut_length_with_common_mm: number; contours_without_common: number; paths_with_common: number }
 export interface LeadOptions { kerf_mm: number; length_mm: number; style: 'line' | 'arc'; outer_angle_degrees: number; hole_angle_degrees: number }
 export type LeadPath = { kind: 'line'; from_mm: Point; to_mm: Point } | { kind: 'arc'; center_mm: Point; radius_mm: number; start_radians: number; sweep_radians: number };
@@ -213,7 +236,13 @@ export interface NestResult { layout: Layout; validation: Report; seed: number; 
   algorithm?: string;
   /** Why a search did not run as asked: the fixed-sheet search did not apply (the general search ran instead), or the
    * count search could not add copies (it kept its last checked count). Absent when neither happened. */
-  unsupported?: string | null }
+  unsupported?: string | null;
+  /** Present when not every part has a place, in mode `all`: the check then says that the layout is not valid. */
+  missing?: Missing;
+  /** Present when a fill mode with several parts left some out. */
+  left_out?: MissingPart[];
+  /** The time ended before every part had been tried, so more may fit. */
+  cut_short?: boolean }
 
 /** The count search for "as many as fit": one design, fill_area, one rectangular sheet with Count 1. */
 export const FILL_COUNT = 'nestbolt-fill-count-v1';

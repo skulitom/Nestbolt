@@ -317,6 +317,12 @@ fn rotation_allowed(rotations: &Rotations, radians: f64) -> bool {
 /// Validate a complete benchmark job independently of the engine. Invalid input
 /// contracts return an error; invalid placements return a report with no metrics.
 pub fn validate(job: &Job, layout: &Layout) -> Result<Report> {
+    validate_within(job, layout, crate::MAX_VERTICES)
+}
+
+/// `validate` for parts whose outlines may have up to `vertices` points each. More
+/// than the usual limit is for shapes that this crate made itself from checked ones.
+pub(crate) fn validate_within(job: &Job, layout: &Layout, vertices: usize) -> Result<Report> {
     ensure!(
         job.version == 1 && layout.version == 1,
         "unsupported benchmark contract version"
@@ -358,8 +364,13 @@ pub fn validate(job: &Job, layout: &Layout) -> Result<Report> {
         validate_rotations(&part.rotations)?;
         source_shapes.insert(
             part.id.as_str(),
-            Footprint::from_polygons(&part.geometry, job.units, RigidTransform::default())
-                .with_context(|| format!("invalid part {}", part.id))?,
+            Footprint::from_polygons_within(
+                &part.geometry,
+                job.units,
+                RigidTransform::default(),
+                vertices,
+            )
+            .with_context(|| format!("invalid part {}", part.id))?,
         );
     }
     ensure!(
@@ -479,7 +490,9 @@ pub fn validate(job: &Job, layout: &Layout) -> Result<Report> {
                 format!("placement {index}: rotation is not allowed"),
             );
         }
-        let shape = match Footprint::from_polygons(&part.geometry, job.units, p.transform) {
+        let shape =
+            Footprint::from_polygons_within(&part.geometry, job.units, p.transform, vertices);
+        let shape = match shape {
             Ok(shape) => shape,
             Err(error) => {
                 report.issue_at(

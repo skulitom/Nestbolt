@@ -22,6 +22,48 @@ fn exhaustive(a: &Paths64, b: &Paths64) -> f64 {
     minimum
 }
 
+/// The original check of a ring against itself, segment by segment.
+fn exhaustively_touches_itself(path: &Path64) -> bool {
+    let segments: Vec<_> = edges(path).collect();
+    segments.iter().enumerate().any(|(i, &(a, b))| {
+        segments.iter().enumerate().skip(i + 1).any(|(j, &(c, d))| {
+            let neighbours = j == i + 1 || (i == 0 && j == path.len() - 1);
+            !neighbours && segments_touch(a, b, c, d)
+        })
+    })
+}
+
+#[test]
+fn a_ring_touches_itself_exactly_where_two_of_its_segments_do() {
+    let mut runner = TestRunner::new(Config {
+        cases: 3000,
+        rng_seed: RngSeed::Fixed(0x52494e4753),
+        ..Config::default()
+    });
+    // A many-sided star, a few of whose points are moved: some rings stay simple.
+    let found = std::cell::RefCell::new([0; 2]);
+    let moved = proptest::collection::vec((0..90usize, -900i64..900, -900i64..900), 0..3);
+    runner
+        .run(&(3..90usize, moved), |(count, moved)| {
+            let mut ring: Path64 = (0..count)
+                .map(|i| {
+                    let radius = if i % 2 == 0 { 1000.0 } else { 800.0 };
+                    let (s, c) = (i as f64 * std::f64::consts::TAU / count as f64).sin_cos();
+                    Point64::new((radius * c).round() as i64, (radius * s).round() as i64)
+                })
+                .collect();
+            for (index, x, y) in moved {
+                ring[index % count] = Point64::new(x, y);
+            }
+            let expected = exhaustively_touches_itself(&ring);
+            prop_assert_eq!(touches_itself(&ring), expected);
+            found.borrow_mut()[usize::from(expected)] += 1;
+            Ok(())
+        })
+        .unwrap();
+    assert!(found.borrow().iter().all(|n| *n > 500), "{found:?}");
+}
+
 #[test]
 fn pruned_distances_equal_exhaustive_distances_at_all_supported_scales() {
     let mut runner = TestRunner::new(Config {
@@ -50,8 +92,12 @@ fn pruned_distances_equal_exhaustive_distances_at_all_supported_scales() {
                 };
                 let a = make(a, 0, 0);
                 let b = make(b, dx, dy);
-                prop_assert_eq!(boundary_distance(&a, &b), exhaustive(&a, &b));
-                prop_assert_eq!(boundary_distance(&b, &a), exhaustive(&b, &a));
+                for limit in [f64::INFINITY, 5.0, 1e-5, GRID] {
+                    for (a, b) in [(&a, &b), (&b, &a)] {
+                        let expected = exhaustive(a, b).min(limit);
+                        prop_assert_eq!(boundary_distance(a, b, limit), expected);
+                    }
+                }
                 Ok(())
             },
         )
@@ -78,10 +124,14 @@ fn pruning_preserves_near_touching_curves_and_multiple_components() {
         ];
         for gap in [-1.0, 0.0, 1.0, 2.0, 3.0, 1_000_000.0] {
             let b = vec![circle(1_000_000.0, origin + 2_000_000.0 + gap, origin)];
-            assert_eq!(boundary_distance(&a, &b), exhaustive(&a, &b));
+            for limit in [f64::INFINITY, 2.5 * GRID, GRID] {
+                let expected = exhaustive(&a, &b).min(limit);
+                assert_eq!(boundary_distance(&a, &b, limit), expected);
+            }
         }
         let nested = vec![circle(100_000.0, origin, origin)];
-        assert_eq!(boundary_distance(&a, &nested), exhaustive(&a, &nested));
+        let distance = exhaustive(&a, &nested);
+        assert_eq!(boundary_distance(&a, &nested, f64::INFINITY), distance);
     }
 }
 

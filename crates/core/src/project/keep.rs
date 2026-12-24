@@ -17,7 +17,10 @@ use std::collections::HashSet;
 use super::cutting::ProgressCallback;
 use super::*;
 use crate::clock::Timing;
-use crate::sheets::{Options, Progress, SheetResult, Stats};
+use crate::construct::{Unfit, misfits};
+use crate::control::{Interrupted, Stop, StopReason};
+use crate::curves::part_area;
+use crate::sheets::{Incomplete, NoLayout, Options, Progress, SheetResult, Stats};
 use jagua_rs::Instant;
 use nestbolt_validator::Footprint;
 use nestbolt_validator::job::{Layout, Placement, Sheet, validate};
@@ -147,14 +150,16 @@ fn usable_area(stock: &Stock) -> f64 {
     open - polygons(&stock.defects)
 }
 
-fn part_area(part: &Part) -> f64 {
-    part.geometry.iter().map(crate::curves::polygon_area).sum()
+/// Whether the search ended before its first layout: out of time, or stopped.
+fn ended_early(error: &anyhow::Error) -> bool {
+    error.is::<Interrupted>()
 }
 
 /// The searches of one request, which share its budget and progress callback.
 struct Run<'a, 'p> {
     prepared: &'a PreparedRequest,
     options: Options<'a>,
+    started: Instant,
     progress: &'a mut ProgressCallback<'p>,
     /// Search seconds used by earlier searches.
     spent: f64,
@@ -163,18 +168,57 @@ struct Run<'a, 'p> {
     repeatable: bool,
     history: Vec<Progress>,
     last: Option<SheetResult>,
+    /// The time ended before every part had been tried.
+    cut_short: bool,
 }
 
-impl Run<'_, '_> {
-    /// Search the copies still to place on the target with `share` of the budget.
-    fn search(&mut self, merged: &Merged, target: Target<'_>, share: f64) -> Result<SheetResult> {
-        let fresh = target.fresh;
-        let options = Options {
-            seconds: self.options.seconds * share,
-            time_limit: self.options.time_limit.map(|limit| limit * share),
-            first_layout_seconds: self.options.first_layout_seconds * share,
+impl<'a> Run<'a, '_> {
+    /// Once the nest is stopped by hand, what has a place by then is all there is.
+    fn stopped(&self) -> bool {
+        self.options.stop.is_some_and(Stop::is_stopped)
+    }
+
+    /// The share of the budget for the last search: on the clock, the time that is
+    /// really left after the ones before it.
+    fn rest(&self, share: f64) -> f64 {
+        match self.options.timing {
+            Timing::Work => share,
+            Timing::Wall => {
+                let spent = self.started.elapsed().as_secs_f64() / self.options.seconds;
+                (1.0 - spent).max(0.05)
+            }
+        }
+    }
+
+    /// The options of a search that gets `share` of the budget. Building its first
+    /// layout can take longer than that on a slow or busy computer. It then may
+    /// take `patience` of the real time that is left for the whole nest, so that
+    /// a search is not given up while there is time.
+    fn options(&self, share: f64, patience: f64) -> Options<'a> {
+        let elapsed = self.started.elapsed().as_secs_f64();
+        let longer = |total: f64| (total * share).max((total - elapsed) * patience);
+        let Options {
+            seconds,
+            first_layout_seconds,
+            ..
+        } = self.options;
+        Options {
+            seconds: seconds * share,
+            time_limit: self.options.time_limit.or(Some(seconds)).map(longer),
+            first_layout_seconds: (first_layout_seconds * share)
+                .max((seconds.max(first_layout_seconds) - elapsed) * patience),
             ..self.options
-        };
+        }
+    }
+
+    /// Search the copies still to place on the target with these options.
+    fn search(
+        &mut self,
+        merged: &Merged,
+        target: Target<'_>,
+        options: Options,
+    ) -> Result<SheetResult> {
+        let fresh = target.fresh;
         let mut job = derived(&self.prepared.job, &merged.free, target);
         let mut collision = self
             .prepared
@@ -243,22 +287,10 @@ impl Run<'_, '_> {
                 self.spent += result.elapsed_seconds;
                 self.work += result.work;
                 self.repeatable &= result.repeatable;
-                if target.fullest && result.layout.sheets.len() > 1 {
-                    // Parts in holes are counted for the whole result only.
-                    result.layout = fullest(&job, &result.layout);
-                } else {
-                    self.riders += result.riders;
-                }
             }
             // A part too large for the sheet is known before any search time is used.
-            Err(error) if error.downcast_ref::<crate::construct::Unfit>().is_some() => {}
-            Err(error) => {
-                if let Some(incomplete) = error.downcast_mut::<crate::sheets::Incomplete>() {
-                    // Said about the whole request: the kept copies have places too.
-                    incomplete.seconds = self.options.seconds;
-                    let kept = merged.layout.placements.iter().map(|p| p.part_id.clone());
-                    incomplete.placed.extend(kept);
-                }
+            Err(error) if error.is::<Unfit>() => {}
+            Err(_) => {
                 // On the clock a search can end before its share of the budget,
                 // or after it, for its first layout.
                 self.spent += match options.timing {
@@ -268,9 +300,21 @@ impl Run<'_, '_> {
                 // A work budget that ended without a layout repeats unless the
                 // real-time limit ended it.
                 let limit = options.time_limit.unwrap_or(options.seconds);
-                self.repeatable &=
-                    options.timing == Timing::Work && started.elapsed().as_secs_f64() < 0.9 * limit;
+                self.repeatable &= options.timing == Timing::Work
+                    && started.elapsed().as_secs_f64() < 0.9 * limit
+                    && !options.stop.is_some_and(Stop::is_stopped);
             }
+        }
+        let placed = match &mut found {
+            Ok(result) => Some(result),
+            Err(error) => error
+                .downcast_mut::<Incomplete>()
+                .map(|incomplete| &mut *incomplete.found),
+        };
+        if let Some(result) = placed.filter(|r| target.fullest && r.layout.sheets.len() > 1) {
+            // Parts in holes are counted for the whole result only.
+            result.layout = fullest(&job, &result.layout);
+            result.riders = 0;
         }
         found
     }
@@ -288,7 +332,7 @@ impl Run<'_, '_> {
             .filter(|s| self.prepared.first.contains(&s.id))
             .cloned()
             .collect();
-        if first.is_empty() || merged.left() == 0 {
+        if first.is_empty() || merged.left() == 0 || self.stopped() {
             return Ok(0.0);
         }
         let room: f64 = first
@@ -311,10 +355,21 @@ impl Run<'_, '_> {
         };
         let mut used = 0.0;
         let mut found = None;
+        // What a search for every part had placed when it ended without some.
+        let mut most: Option<SheetResult> = None;
         if job.mode == Mode::All && waiting <= room {
             // Everything may fit: this search also packs it tightly.
             let mine = 0.3 * share;
-            found = self.search(merged, target(Mode::All), mine).ok();
+            let mut options = self.options(mine, 0.5);
+            // Repeatable results stay what they were before a search went on
+            // when its start left parts out.
+            options.attempt = options.timing == Timing::Work;
+            match self.search(merged, target(Mode::All), options) {
+                Ok(result) => found = Some(result),
+                Err(error) => {
+                    most = error.downcast::<Incomplete>().ok().map(|i| *i.found);
+                }
+            }
             used += mine;
         }
         if found.is_none() {
@@ -324,10 +379,28 @@ impl Run<'_, '_> {
             };
             let mine = (0.5 * room / waiting.max(f64::MIN_POSITIVE)).clamp(0.1, 0.5) * share - used;
             let mine = mine.max(0.1 * share);
-            found = Some(self.search(merged, target(mode), mine)?);
+            let options = self.options(mine, 0.5);
+            let covered = |result: &SheetResult| -> f64 {
+                let area = |id: &str| job.parts.iter().find(|p| p.id == id).map(part_area);
+                let placed = result.layout.placements.iter();
+                placed.filter_map(|p| area(&p.part_id)).sum()
+            };
+            found = match (self.search(merged, target(mode), options), most) {
+                (Ok(fill), Some(most))
+                    if options.timing == Timing::Wall && covered(&most) > covered(&fill) =>
+                {
+                    Some(most)
+                }
+                (Ok(fill), _) => Some(fill),
+                (Err(error), most) if ended_early(&error) => most,
+                (Err(error), _) => return Err(error),
+            };
             used += mine;
         }
-        let found = found.expect("one of the searches ran");
+        // Out of time before the first part: these sheets then wait with the others.
+        let Some(found) = found else {
+            return Ok(used);
+        };
         for stock in stocks
             .iter_mut()
             .filter(|s| first.iter().any(|f| f.id == s.id))
@@ -346,8 +419,23 @@ impl Run<'_, '_> {
 
     fn keep(&mut self, merged: &mut Merged, result: SheetResult) -> Result<()> {
         merged.absorb(&result.layout)?;
+        self.riders += result.riders;
         self.last = Some(result);
         Ok(())
+    }
+
+    /// The last search: `found`, or what it had placed when its time ended.
+    fn keep_last(&mut self, merged: &mut Merged, found: Result<SheetResult>) -> Result<()> {
+        match found.map_err(|error| error.downcast::<Incomplete>()) {
+            Ok(result) => self.keep(merged, result),
+            Err(Ok(incomplete)) => self.keep(merged, *incomplete.found),
+            // With nothing on any sheet there is no layout to give back.
+            Err(Err(error)) if ended_early(&error) && !merged.layout.placements.is_empty() => {
+                self.cut_short = true;
+                Ok(())
+            }
+            Err(Err(error)) => Err(error),
+        }
     }
 }
 
@@ -376,13 +464,34 @@ fn renumber(job: &Job, keep: &mut Layout) -> Result<()> {
     Ok(())
 }
 
+/// Nest around `keep`. The parts in `left_out` fit no sheet and are not searched. A
+/// result without every part is an [`Incomplete`] error.
 pub(super) fn optimize(
     prepared: &PreparedRequest,
     keep: &Layout,
+    left_out: &HashSet<String>,
+    options: Options,
+    progress: &mut ProgressCallback<'_>,
+) -> Result<(SheetResult, CuttingReport)> {
+    nest(prepared, keep, left_out, options, progress).map_err(|mut error| {
+        // Said about the whole nest, not about one of its searches.
+        if let Some(none) = error.downcast_mut::<NoLayout>() {
+            none.seconds = options.seconds;
+        }
+        error
+    })
+}
+
+fn nest(
+    prepared: &PreparedRequest,
+    keep: &Layout,
+    left_out: &HashSet<String>,
     options: Options,
     progress: &mut ProgressCallback<'_>,
 ) -> Result<(SheetResult, CuttingReport)> {
     let job = &prepared.job;
+    let mode = job.mode;
+    options.validate()?;
     ensure!(
         prepared.placement_anchor.is_none(),
         "keep cannot be combined with placement_anchor: anchoring would move the kept parts"
@@ -403,9 +512,7 @@ pub(super) fn optimize(
     }
     renumber(job, &mut keep)?;
     // Every rule of a layout except completeness: the rest is still to place.
-    let mut partial = job.clone();
-    partial.mode = Mode::FillArea;
-    let check = validate(&partial, &keep)?;
+    let check = validate(&crate::sheets::without_quota(job), &keep)?;
     if !check.valid {
         let shown: Vec<&str> = check
             .violations
@@ -427,6 +534,7 @@ pub(super) fn optimize(
     let mut free: HashMap<String, Vec<u32>> = job
         .parts
         .iter()
+        .filter(|p| !left_out.contains(&p.id))
         .map(|p| (p.id.clone(), (0..p.quantity).rev().collect()))
         .collect();
     for p in &keep.placements {
@@ -484,6 +592,7 @@ pub(super) fn optimize(
         })
         .collect();
 
+    let given = keep.placements.len();
     let mut merged = Merged {
         layout: keep,
         free,
@@ -493,6 +602,7 @@ pub(super) fn optimize(
     let mut run = Run {
         prepared,
         options,
+        started: Instant::now(),
         progress,
         spent: 0.0,
         work: 0.0,
@@ -500,7 +610,9 @@ pub(super) fn optimize(
         repeatable: options.timing == Timing::Work,
         history: vec![],
         last: None,
+        cut_short: false,
     };
+    let mut full = None;
     if merged.left() > 0 {
         let waiting = || {
             job.parts
@@ -512,7 +624,7 @@ pub(super) fn optimize(
         let open: f64 = kept_free_area.iter().sum();
         let none = HashSet::new();
         let mut share = 1.0;
-        if job.mode == Mode::All {
+        if mode == Mode::All {
             // The kept sheets take up to half the budget, by the area they can hold.
             let kept_share = if left_area <= open {
                 0.5
@@ -535,7 +647,7 @@ pub(super) fn optimize(
                         !skip.contains(&p.id)
                             && merged.free.get(&p.id).is_some_and(|c| !c.is_empty())
                     });
-                    if !waiting || mine <= 0.0 {
+                    if !waiting || mine <= 0.0 || run.stopped() {
                         break;
                     }
                     let target = Target {
@@ -545,22 +657,26 @@ pub(super) fn optimize(
                         fullest: true,
                         skip: &skip,
                     };
-                    match run.search(&merged, target, mine) {
+                    // The last search needs time as well, so all kept sheets
+                    // together leave it half.
+                    let patience = 0.5 * room / open.max(f64::MIN_POSITIVE);
+                    let options = run.options(mine, patience);
+                    match run.search(&merged, target, options) {
                         Ok(result) => {
                             share -= mine;
                             run.keep(&mut merged, result)?;
                         }
                         Err(error) => {
-                            let unfit = error
-                                .downcast_ref::<crate::construct::Unfit>()
-                                .map(|unfit| unfit.part.clone());
+                            let unfit = error.downcast_ref::<Unfit>().map(|u| u.part.clone());
                             if let Some(part) = unfit
                                 && skip.insert(part)
                             {
                                 continue;
                             }
                             // No layout of every copy in that time: the sheet
-                            // takes what a filling search can place on it.
+                            // takes what a filling search can place on it, or
+                            // else what this search had placed.
+                            let placed = error.downcast::<Incomplete>().ok();
                             let fill = 0.4 * mine;
                             share -= mine + fill;
                             let target = Target {
@@ -570,7 +686,9 @@ pub(super) fn optimize(
                                 fullest: false,
                                 skip: &skip,
                             };
-                            if let Ok(result) = run.search(&merged, target, fill) {
+                            let options = run.options(fill, patience);
+                            let filled = run.search(&merged, target, options).ok();
+                            if let Some(result) = filled.or(placed.map(|p| *p.found)) {
                                 run.keep(&mut merged, result)?;
                             }
                         }
@@ -579,65 +697,75 @@ pub(super) fn optimize(
                 }
             }
             share -= run.fill_first(&mut merged, &mut free_stocks, share)?;
-            if merged.left() > 0 {
-                ensure!(
-                    !free_stocks.is_empty(),
-                    "{} part cop{} do not fit on the {} and the request allows no \
-                     further sheet: raise a sheet count, keep fewer parts or request fewer copies",
-                    merged.left(),
-                    if merged.left() == 1 { "y" } else { "ies" },
-                    if prepared.first.is_empty() {
-                        "kept sheets"
-                    } else {
-                        "kept sheets and the ones to use first"
-                    }
-                );
-                let target = Target {
+            if merged.left() > 0 && free_stocks.is_empty() {
+                full = Some(if prepared.first.is_empty() {
+                    "the kept sheets"
+                } else {
+                    "the kept sheets and the ones to use first"
+                });
+            } else if merged.left() > 0 {
+                let mut target = Target {
                     stocks: &free_stocks,
-                    mode: Mode::All,
+                    mode,
                     fresh: true,
                     fullest: false,
                     skip: &none,
                 };
-                let result = run.search(&merged, target, share)?;
-                run.keep(&mut merged, result)?;
+                // A part that fits only the sheets before these had its chance there.
+                let rest = derived(shapes, &merged.free, target);
+                let none_of_these: HashSet<String> = misfits(&rest)?
+                    .into_iter()
+                    .map(|index| rest.parts[index].id.clone())
+                    .collect();
+                target.skip = &none_of_these;
+                if none_of_these.len() < rest.parts.len() && !run.stopped() {
+                    let options = run.options(run.rest(share), 1.0);
+                    let found = run.search(&merged, target, options);
+                    run.keep_last(&mut merged, found)?;
+                }
             }
         } else {
             share -= run.fill_first(&mut merged, &mut free_stocks, share)?;
             let stocks: Vec<Stock> = kept_stocks.iter().chain(&free_stocks).cloned().collect();
             let target = Target {
                 stocks: &stocks,
-                mode: job.mode,
+                mode,
                 fresh: false,
                 fullest: false,
                 skip: &none,
             };
-            if merged.left() > 0 && !stocks.is_empty() {
-                let result = run.search(&merged, target, share)?;
-                run.keep(&mut merged, result)?;
+            if merged.left() > 0 && !stocks.is_empty() && !run.stopped() {
+                let options = run.options(run.rest(share), 1.0);
+                let found = run.search(&merged, target, options);
+                run.keep_last(&mut merged, found)?;
             }
         }
     }
 
+    let stopped = run.stopped() && merged.left() > 0;
+    if stopped && merged.layout.placements.len() == given {
+        return Err(Interrupted(StopReason::Cancelled).into());
+    }
     let report = prepared.report(&merged.layout)?;
-    ensure!(
-        report.validation.valid,
-        "final layout failed independent validation"
-    );
-    let metrics = report
-        .validation
-        .metrics
-        .clone()
-        .context("missing material metrics")?;
+    // The result can lack parts, and must be right in every other way.
+    let check = if report.validation.valid {
+        report.validation.clone()
+    } else {
+        validate(&crate::sheets::without_quota(job), &merged.layout)?
+    };
+    ensure!(check.valid, "final layout failed independent validation");
+    let metrics = check.metrics.context("missing material metrics")?;
     let Run {
         spent,
         work,
         mut riders,
-        repeatable,
+        mut repeatable,
         mut history,
         last,
+        cut_short,
         ..
     } = run;
+    repeatable &= !stopped;
     if let Some(sheets) = &report.common_line {
         riders = sheets.iter().map(|s| s.parts_in_holes).sum();
     }
@@ -658,6 +786,7 @@ pub(super) fn optimize(
             elapsed_seconds: spent,
             work,
             repeatable,
+            cut_short: cut_short || last.cut_short,
             ..last
         },
         // Nothing was left to place: the kept layout is the result.
@@ -677,8 +806,17 @@ pub(super) fn optimize(
             work: 0.0,
             counts: Default::default(),
             repeatable,
+            cut_short,
         },
     };
+    if !report.validation.valid {
+        let incomplete = Incomplete {
+            seconds: options.seconds,
+            found: Box::new(result),
+            full,
+        };
+        return Err(incomplete.or_stopped(options.stop));
+    }
     Ok((result, report))
 }
 
@@ -938,10 +1076,12 @@ mod tests {
         let mut more = request.clone();
         more.parts[0].quantity = 5;
         let error = nest(&library, &with_keep(&more, &first.layout)).unwrap_err();
+        let said = format!("{error:#}");
         assert!(
-            format!("{error:#}").contains("1 part copy do not fit on the kept sheets"),
-            "{error:#}"
+            said.starts_with("not every part fits on the kept sheets"),
+            "{said}"
         );
+        assert!(said.contains("Missing: 1 × part-1"), "{said}");
         more.sheets[0].count = Some(2);
         let (found, _) = nest(&library, &with_keep(&more, &first.layout)).unwrap();
         assert_eq!(found.layout.sheets.len(), 2);

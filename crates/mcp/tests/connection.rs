@@ -1012,6 +1012,87 @@ async fn an_agent_needs_few_words_for_an_ordinary_job() {
     let _ = std::fs::remove_dir_all(&workspace);
 }
 
+/// Without a place for every part the refusal holds what an agent needs for its next
+/// call, and one field takes the layout without them.
+#[tokio::test(flavor = "current_thread")]
+async fn parts_without_a_place_are_named_and_one_field_takes_the_others_over_stdio() {
+    let workspace =
+        std::env::temp_dir().join(format!("nestbolt-mcp-missing-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&workspace);
+    std::fs::create_dir_all(&workspace).unwrap();
+    let drawing = r#"<svg xmlns="http://www.w3.org/2000/svg" width="400mm" height="200mm" viewBox="0 0 400 200">
+        <rect width="100" height="100"/><rect y="150" width="400" height="20"/></svg>"#;
+    std::fs::write(workspace.join("shop.svg"), drawing).unwrap();
+    timeout(Duration::from_secs(240), async {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nestbolt-mcp"));
+        command.env("NESTBOLT_WORKSPACE", &workspace);
+        let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
+        let call = |name: &'static str, value: Value| {
+            let client = &client;
+            async move {
+                client
+                    .call_tool(CallToolRequestParams::new(name).with_arguments(args(value)))
+                    .await
+                    .unwrap()
+            }
+        };
+        call("import_parts", json!({"paths": ["shop.svg"], "library_path": "shop.json"})).await;
+        let nest = |request: &Value| {
+            call("nest", json!({"library_path": "shop.json", "request": request, "time_budget_s": 1, "time_limit_s": 60, "out_dir": "run"}))
+        };
+        let sheet = json!({"width_mm": 230, "height_mm": 230, "count": 2, "margins_mm": 5});
+        let request = |squares: u32, bars: u32| {
+            let parts = json!([{"id": "shop-1", "quantity": squares}, {"id": "shop-2", "quantity": bars}]);
+            json!({"parts": parts, "sheets": [sheet], "spacing_mm": 1})
+        };
+        // (squares, bars, what the refusal says, its code and reason, the parts that are missing, searched)
+        for (squares, bars, words, code, reason, parts, searched) in [
+            (4, 1, "shop-2 is 400.0 × 20.0 mm; the largest sheet has 220.0 × 220.0 mm", "part_too_large", "too_large", json!([["shop-2", 1, 1]]), false),
+            (12, 0, "At least 3 sheets of the largest size are needed", "parts_missing", "too_little_area", json!([]), false),
+            (9, 0, "Missing: 1 × shop-1", "parts_missing", "not_found", json!([["shop-1", 1, 9]]), true),
+        ] {
+            let reply = nest(&request(squares, bars)).await;
+            let data = reply.structured_content.clone().unwrap();
+            let said = refusal(Ok::<_, ()>(reply));
+            assert!(said.contains(words), "{said}");
+            assert!(said.contains("add \"allow_missing\": true to the request"), "{said}");
+            assert_eq!(said.contains("\"time_budget_s\": 4"), searched, "{said}");
+            let error = &data["error"];
+            assert_eq!((&error["message"], &error["code"]), (&json!(said), &json!(code)));
+            assert_eq!(error["part"], if code == "part_too_large" { json!("shop-2") } else { Value::Null });
+            let missing = &error["missing"];
+            assert_eq!((&missing["reason"], &missing["searched"]), (&json!(reason), &json!(searched)));
+            let named = missing["parts"].as_array().unwrap().iter();
+            let named: Vec<_> = named.map(|p| json!([p["id"], p["missing"], p["requested"]])).collect();
+            assert_eq!(json!(named), parts);
+            assert!(!workspace.join("run/layout.json").exists());
+        }
+
+        let mut some = request(9, 1);
+        some["allow_missing"] = json!(true);
+        let reply = nest(&some).await;
+        assert_ne!(reply.is_error, Some(true), "{reply:?}");
+        let nested = reply.structured_content.unwrap();
+        let summary = nested["summary"].as_str().unwrap();
+        assert!(summary.starts_with("8 of 10 parts are on 2 sheets"), "{summary}");
+        assert!(summary.contains("1 × shop-1 and 1 × shop-2 are missing."), "{summary}");
+        assert_eq!(nested["validation"]["valid"], false);
+        assert_eq!(nested["missing"]["parts"][1]["reason"], "too_large");
+        assert_eq!(nested["files"].as_array().unwrap().len(), 4);
+        // The yes is kept with the run, so its folder is enough for the next step.
+        let checked = call("validate_layout", json!({"layout_path": "run"})).await.structured_content.unwrap();
+        assert_eq!((&checked["valid"], &checked["missing"]), (&json!(false), &nested["missing"]));
+        let exported = call("export_layout", json!({"layout_path": "run", "out_dir": "again"})).await;
+        assert_ne!(exported.is_error, Some(true), "{exported:?}");
+        let quoted = call("quote_layout", json!({"layout_path": "run"})).await.structured_content.unwrap();
+        assert_eq!(quoted["quote"]["placed_parts"], 8);
+        client.cancel().await.unwrap();
+    })
+    .await
+    .expect("MCP session timed out");
+    let _ = std::fs::remove_dir_all(&workspace);
+}
+
 #[test]
 fn version_and_help_answer_without_a_client() {
     let run = |arg: &str| {

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { betterResult, missingCopies, replacesShown } from '../src/scoring.js';
+import { betterPartial, betterResult, missingCopies, replacesShown } from '../src/scoring.js';
 import type { Layout, Library, Mode, NestRequest, NestResult } from '../src/types.js';
 
 const result = (area: number, priority: number, material: number, sheets = 1): NestResult => ({
@@ -17,6 +17,18 @@ test('portfolio uses the native area and priority objectives with material as th
   expect(betterResult(result(50, 10, 60), small, 'fill_area')).toBe(true);
   expect(betterResult(result(50, 10, 60), small, 'fill_priority')).toBe(true);
   expect(betterResult(result(50, 10, 60, 2), small, 'all')).toBe(false);
+});
+
+test('of two layouts that lack parts the one that covers more is better, then the one on less material', () => {
+  // The check has no figures for them; they come with what is missing.
+  const lacks = (area: number, material: number) => {
+    const { validation, ...rest } = result(area, 0, material);
+    return { ...rest, validation: { ...validation, valid: false, metrics: null }, missing: { metrics: validation.metrics } } as unknown as NestResult;
+  };
+  expect(betterPartial(lacks(80, 100), lacks(70, 60))).toBe(true);
+  expect(betterPartial(lacks(70, 60), lacks(80, 100))).toBe(false);
+  expect(betterPartial(lacks(80, 90), lacks(80, 100))).toBe(true);
+  expect(betterPartial(lacks(80, 100), lacks(80, 100))).toBe(false);
 });
 
 test('a running search shows the layout with more placed, although it uses more material', () => {

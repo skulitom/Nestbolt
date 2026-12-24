@@ -246,6 +246,31 @@ test('labels, the job sheet and the table of parts have the same numbers and nam
   assert.throws(() => partsCsv(library, named, layout, { decimalComma: 'yes' }), { code: 'invalid_argument', field: 'decimalComma' });
 });
 
+test('without a place for every part nest throws with the best layout, and returns it when the request allows that', () => {
+  // Three of the four plates of 60 x 30 mm fit this sheet.
+  const [plate] = library.parts;
+  const many = { parts: [{ id: plate.id, quantity: 4 }], sheets: [{ width_mm: 62, height_mm: 95, count: 1 }], spacing_mm: 1 };
+  const [error] = [() => nest(library, many, search)].map(run => { try { run(); } catch (cause) { return cause; } });
+  assert.equal(error.name, 'NestboltError');
+  assert.equal(error.code, 'engine');
+  assert.match(error.message, /holds 3 of 4 parts.*Missing: 1 × /s);
+  const { layout: found, validation, missing } = error.result;
+  assert.equal(found.placements.length, 3);
+  assert.equal(validation.valid, false);
+  assert.deepEqual([missing.reason, missing.parts[0].missing, missing.metrics.placed_parts], ['not_found', 1, 3]);
+  // Nothing is cut from it until the request says so.
+  assert.throws(() => exportSheet(library, many, found, found.sheets[0].id), /Missing: 1 × .*allow_missing/s);
+  const allowed = { ...many, allow_missing: true };
+  const taken = nest(library, allowed, search);
+  assert.equal(taken.missing.parts[0].id, plate.id);
+  assert.equal(taken.validation.valid, false);
+  assert.match(exportSheet(library, allowed, taken.layout, taken.layout.sheets[0].id), /<svg\b/);
+  // A nest that is certain to fail is refused at once, with the two areas.
+  const hopeless = { ...many, parts: [{ id: plate.id, quantity: 9 }] };
+  assert.throws(() => nest(library, hopeless, search),
+    ({ result: { missing, layout } }) => missing.area.sheets_needed === 3 && !missing.searched && !layout.placements.length);
+});
+
 test('a budget above the engine limit of 300 s is refused by the engine', () => {
   assert.throws(() => nest(library, request, { ...search, seconds: 301 }),
     { name: 'NestboltError', code: 'engine', field: null, message: /300/ });

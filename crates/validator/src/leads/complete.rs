@@ -140,6 +140,8 @@ pub fn validate_complete(
     report.source_checked = true;
     let mut seen = HashSet::new();
     let mut owners = HashMap::new();
+    // Copies of a part mostly get the same leads, each of which is checked once.
+    let mut fitting = HashMap::new();
     for attached in attached {
         let a = &attached.allowance;
         let key = (a.part_id.as_str(), a.copy_index, a.contour_index);
@@ -168,7 +170,17 @@ pub fn validate_complete(
                 Footprint::from_polygons(&originals[key.0], Units::Mm, RigidTransform::default())?;
             entry.insert(Owner::new(body, a.kerf_mm)?);
         }
-        if !owners[&owner_key].fits(&a.paths)? {
+        let same_lead = (
+            owner_key,
+            a.paths.iter().map(Path::bits).collect::<Vec<_>>(),
+        );
+        let fits = match fitting.entry(same_lead) {
+            std::collections::hash_map::Entry::Occupied(known) => *known.get(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                *entry.insert(owners[&owner_key].fits(&a.paths)?)
+            }
+        };
+        if !fits {
             report.issue(format!(
                 "{label}: lead or pierce crosses its own original material"
             ));

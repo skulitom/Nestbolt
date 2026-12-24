@@ -111,16 +111,17 @@ impl PairQuery<'_> {
             if overlap_area > 0.0 {
                 true
             } else {
-                if self.expanded.is_none() {
+                // The distance first: it is the quicker one, and most pairs keep it.
+                let near = boundary_distance(&source.paths, &other.paths, gap) + 2.0 * GRID < gap;
+                if near && self.expanded.is_none() {
                     self.expanded = Some(clearance_envelope(&source.paths, gap)?);
                 }
-                let possible = !boolean(
+                near && !boolean(
                     self.expanded.as_ref().expect("offset prepared"),
                     &other.paths,
                     ClipType::Intersection,
                 )?
-                .is_empty();
-                possible && boundary_distance(&source.paths, &other.paths) + 2.0 * GRID < gap
+                .is_empty()
             }
         } else {
             false
@@ -141,10 +142,20 @@ impl Footprint {
         units: Units,
         transform: RigidTransform,
     ) -> Result<Self> {
+        Self::from_polygons_within(polygons, units, transform, MAX_VERTICES)
+    }
+
+    /// `from_polygons` for shapes that may have up to `vertices` points each.
+    fn from_polygons_within(
+        polygons: &[Polygon],
+        units: Units,
+        transform: RigidTransform,
+        vertices: usize,
+    ) -> Result<Self> {
         ensure!(!polygons.is_empty(), "geometry needs at least one polygon");
         let mut components: Vec<Self> = vec![];
         for polygon in polygons {
-            let next = Self::new(polygon, units, transform)?;
+            let next = Self::new_within(polygon, units, transform, vertices)?;
             for previous in &components {
                 ensure!(
                     next.compare(previous, 0.0)?.overlap_area == 0.0,
@@ -306,6 +317,15 @@ impl Footprint {
     }
 
     pub fn new(polygon: &Polygon, units: Units, transform: RigidTransform) -> Result<Self> {
+        Self::new_within(polygon, units, transform, MAX_VERTICES)
+    }
+
+    fn new_within(
+        polygon: &Polygon,
+        units: Units,
+        transform: RigidTransform,
+        vertices: usize,
+    ) -> Result<Self> {
         ensure!(
             transform.translation.iter().all(|x| x.is_finite())
                 && transform.rotation_radians.is_finite(),
@@ -316,8 +336,8 @@ impl Footprint {
             "rotation exceeds supported numerical range"
         );
         ensure!(
-            polygon.outer.len() + polygon.holes.iter().map(Vec::len).sum::<usize>() <= MAX_VERTICES,
-            "polygon exceeds {MAX_VERTICES} vertices"
+            polygon.outer.len() + polygon.holes.iter().map(Vec::len).sum::<usize>() <= vertices,
+            "polygon exceeds {vertices} vertices"
         );
         let outer = make_ring(&polygon.outer, units, transform, true)?;
         let mut paths = vec![outer];
@@ -331,18 +351,22 @@ impl Footprint {
                 )?) == 0.0,
                 "hole extends outside its outer ring"
             );
-            ensure!(
-                boundary_distance(&vec![hole.clone()], &vec![paths[0].clone()]) > 0.0,
-                "hole touches its outer ring"
-            );
+            let touches = |other: &Path64| {
+                let (hole, other) = (std::slice::from_ref(&hole), std::slice::from_ref(other));
+                boundary_distance(hole, other, GRID) <= 0.0
+            };
+            ensure!(!touches(&paths[0]), "hole touches its outer ring");
             for previous in paths.iter().skip(1) {
+                if touch_nowhere(&hole, previous) {
+                    continue;
+                }
                 ensure!(
                     area(&boolean(
                         &vec![hole.clone()],
                         &vec![previous.clone()],
                         ClipType::Intersection
                     )?) == 0.0
-                        && boundary_distance(&vec![hole.clone()], &vec![previous.clone()]) > 0.0,
+                        && !touches(previous),
                     "holes overlap, touch or contain one another"
                 );
             }
@@ -418,10 +442,13 @@ impl Footprint {
             if outside_area > 0.0 {
                 true
             } else {
-                let expanded = clearance_envelope(&self.paths, gap)?;
-                let possible =
-                    !boolean(&expanded, &container.paths, ClipType::Difference)?.is_empty();
-                possible && boundary_distance(&self.paths, &container.paths) + 2.0 * GRID < gap
+                boundary_distance(&self.paths, &container.paths, gap) + 2.0 * GRID < gap
+                    && !boolean(
+                        &clearance_envelope(&self.paths, gap)?,
+                        &container.paths,
+                        ClipType::Difference,
+                    )?
+                    .is_empty()
             }
         } else {
             false
@@ -548,18 +575,10 @@ fn make_ring(
             None => break,
         }
     }
-    let segments: Vec<_> = edges(&path).collect();
-    for (i, &(a, b)) in segments.iter().enumerate() {
-        for (j, &(c, d)) in segments.iter().enumerate().skip(i + 1) {
-            if j == i + 1 || (i == 0 && j == path.len() - 1) {
-                continue;
-            }
-            ensure!(
-                !segments_touch(a, b, c, d),
-                "ring self-intersects or touches itself"
-            );
-        }
-    }
+    ensure!(
+        !touches_itself(&path),
+        "ring self-intersects or touches itself"
+    );
     let signed = signed_twice_area(&path);
     ensure!(signed != 0, "ring has zero area");
     if (signed > 0) != positive {
@@ -613,28 +632,106 @@ fn point_segment_distance(p: Point64, a: Point64, b: Point64) -> f64 {
     (px - t * dx).hypot(py - t * dy) / SCALE
 }
 
-fn boundary_distance(a: &Paths64, b: &Paths64) -> f64 {
-    let mut minimum = f64::INFINITY;
-    for (a0, a1) in a.iter().flat_map(edges) {
-        for (b0, b1) in b.iter().flat_map(edges) {
-            // A segment pair cannot improve the incumbent if its bounding boxes
-            // are farther apart on either axis. Coordinates are exact integers;
-            // keep two extra grid units to conservatively cover f64 distance
-            // rounding within MAX_COORDINATE. Never prune touching boxes.
-            let limit = minimum * SCALE + 2.0;
-            let dx = (a0.x.min(a1.x) - b0.x.max(b1.x)).max(b0.x.min(b1.x) - a0.x.max(a1.x));
-            let dy = (a0.y.min(a1.y) - b0.y.max(b1.y)).max(b0.y.min(b1.y) - a0.y.max(a1.y));
-            if dx as f64 > limit || dy as f64 > limit {
+/// Consecutive segments with the box around them: left, bottom, right, top.
+struct Run {
+    around: [i64; 4],
+    segments: Vec<(Point64, Point64)>,
+}
+
+fn around(segments: &[(Point64, Point64)]) -> [i64; 4] {
+    segments
+        .iter()
+        .flat_map(|&(a, b)| [a, b])
+        .fold([i64::MAX, i64::MAX, i64::MIN, i64::MIN], |e, p| {
+            [e[0].min(p.x), e[1].min(p.y), e[2].max(p.x), e[3].max(p.y)]
+        })
+}
+
+/// A ring in short runs, so that most of a detailed one can be passed over at once.
+fn runs(path: &Path64) -> Vec<Run> {
+    let segments: Vec<_> = edges(path).collect();
+    segments
+        .chunks(16)
+        .map(|run| Run {
+            around: around(run),
+            segments: run.to_vec(),
+        })
+        .collect()
+}
+
+/// Whether two boxes are more than `limit` grid units apart on either axis.
+fn beyond(a: [i64; 4], b: [i64; 4], limit: f64) -> bool {
+    let dx = (a[0] - b[2]).max(b[0] - a[2]);
+    let dy = (a[1] - b[3]).max(b[1] - a[3]);
+    dx as f64 > limit || dy as f64 > limit
+}
+
+/// Whether the boxes around two rings are clear of each other, so that the rings are.
+fn touch_nowhere(a: &Path64, b: &Path64) -> bool {
+    let around = |path| around(&edges(path).collect::<Vec<_>>());
+    beyond(around(a), around(b), 2.0)
+}
+
+/// Whether two segments of a ring touch, other than neighbours at their shared point.
+fn touches_itself(path: &Path64) -> bool {
+    let runs = runs(path);
+    let last = path.len() - 1;
+    let mut first = 0;
+    for (index, run) in runs.iter().enumerate() {
+        let mut second = first;
+        for other in &runs[index..] {
+            // Segments touch only if the boxes around their runs do.
+            if !beyond(run.around, other.around, 0.0) {
+                for (i, &(a, b)) in (first..).zip(&run.segments) {
+                    for (j, &(c, d)) in (second..).zip(&other.segments) {
+                        let neighbours = j == i + 1 || (i == 0 && j == last);
+                        if j > i && !neighbours && segments_touch(a, b, c, d) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            second += other.segments.len();
+        }
+        first += run.segments.len();
+    }
+    false
+}
+
+/// The distance between two outlines in mm, or `limit` if they are at least that far
+/// apart. The smaller the limit, the quicker the answer.
+fn boundary_distance(a: &[Path64], b: &[Path64], limit: f64) -> f64 {
+    let mut minimum = limit;
+    let others: Vec<_> = b.iter().flat_map(runs).collect();
+    for run in a.iter().flat_map(runs) {
+        for other in &others {
+            // A segment pair cannot improve the incumbent if the boxes around the
+            // two, or around the runs they are in, are farther apart on either
+            // axis. Coordinates are exact integers; keep two extra grid units to
+            // conservatively cover f64 distance rounding within MAX_COORDINATE.
+            // Never prune touching boxes.
+            if beyond(run.around, other.around, minimum * SCALE + 2.0) {
                 continue;
             }
-            if segments_touch(a0, a1, b0, b1) {
-                return 0.0;
+            for &(a0, a1) in &run.segments {
+                let segment = around(&[(a0, a1)]);
+                if beyond(segment, other.around, minimum * SCALE + 2.0) {
+                    continue;
+                }
+                for &(b0, b1) in &other.segments {
+                    if beyond(segment, around(&[(b0, b1)]), minimum * SCALE + 2.0) {
+                        continue;
+                    }
+                    if segments_touch(a0, a1, b0, b1) {
+                        return 0.0;
+                    }
+                    minimum = minimum
+                        .min(point_segment_distance(a0, b0, b1))
+                        .min(point_segment_distance(a1, b0, b1))
+                        .min(point_segment_distance(b0, a0, a1))
+                        .min(point_segment_distance(b1, a0, a1));
+                }
             }
-            minimum = minimum
-                .min(point_segment_distance(a0, b0, b1))
-                .min(point_segment_distance(a1, b0, b1))
-                .min(point_segment_distance(b0, a0, a1))
-                .min(point_segment_distance(b1, a0, a1));
         }
     }
     minimum

@@ -1,6 +1,6 @@
 import type { CheckReport, DrawingFile, FileName, ImportSelection, Layout, Library, LibraryPart, ListText, NestRequest, NestResult, OffcutOptions, OffcutReport, PartsList, Pricing, Project, QuoteResult, Remnant, SheetImport } from './types';
 import type { ListReading } from './parts-list';
-import { betterResult } from './scoring';
+import { betterPartial, betterResult } from './scoring';
 
 type Progress = (t: number, material: number, layout?: Layout) => void;
 type Pending = { resolve: (v: string) => void; reject: (e: Error) => void; progress?: Progress };
@@ -157,7 +157,15 @@ export async function nestJob(job: string, seconds: number, seed: number, repeat
   }
 }
 
-/** Run independent searches (seeds seed, seed+1, ...) and keep the best valid one. */
+/** Not every part has a place. `result` is the best layout found, with what it lacks and why in `result.missing`. */
+export class PartsMissing extends Error {
+  constructor(readonly result: NestResult) {
+    super(result.missing!.message);
+  }
+}
+
+/** Run independent searches (seeds seed, seed+1, ...) and keep the best valid one. Without a valid one the best layout that
+ * lacks parts comes with a `PartsMissing` error, or is the result when the request allows missing parts. */
 export class Portfolio {
   private workers: EngineWorker[] = [];
 
@@ -174,7 +182,14 @@ export class Portfolio {
         firstLook: i === 0 && !!options.live }, (t, m, layout) => onProgress(i, t, m, layout)).then((v) => JSON.parse(v) as NestResult));
     const settled = await Promise.allSettled(runs);
     this.stop();
-    const ok = settled.flatMap((s) => (s.status === 'fulfilled' && s.value.validation.valid ? [s.value] : []));
+    const found = settled.flatMap((s) => (s.status === 'fulfilled' ? [s.value] : []));
+    const ok = found.filter((r) => r.validation.valid);
+    const partial = found.filter((r) => r.missing);
+    if (!ok.length && partial.length) {
+      const most = partial.reduce((a, b) => betterPartial(b, a) ? b : a);
+      if (request.allow_missing && most.layout.placements.length) return most;
+      throw new PartsMissing(most);
+    }
     if (!ok.length) {
       const failure = settled.find((s) => s.status === 'rejected') as PromiseRejectedResult | undefined;
       throw failure?.reason ?? new Error('no valid layout');

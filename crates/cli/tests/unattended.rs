@@ -441,15 +441,22 @@ mod stopped {
         )
         .unwrap();
         // Five of these cover 90% of the sheet, and only four have a place.
-        let tight = "--sheet 100x100x1 --margin 0 --spacing 0 --quantity bar=5";
-        let mut nest = started(&dir, &format!("bar.svg {tight} --out-dir run"));
-        while !listens(&nest) {
-            sleep(Duration::from_millis(5));
-        }
-        sleep(Duration::from_millis(300));
-        signal(&nest, "-INT");
-        let code = end(&mut nest);
-        let out = nest.wait_with_output().unwrap();
+        let tight = "--sheet 100x100x1 --margin 0 --spacing 0 --quantity 5";
+        let stopped = |more: &str| {
+            let nest = format!("nest bar.svg --seconds 300 {tight} --out-dir run {more}");
+            let nest = command(&dir, &nest)
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn();
+            let mut nest = nest.unwrap();
+            while !listens(&nest) {
+                sleep(Duration::from_millis(5));
+            }
+            sleep(Duration::from_millis(1000));
+            signal(&nest, "-INT");
+            (end(&mut nest), nest.wait_with_output().unwrap())
+        };
+        let (code, out) = stopped("");
         assert_eq!(code, Some(130), "{}", words(&out.stderr));
         assert_eq!(failure(&out), ("stopped".into(), String::new()));
         let said = words(&out.stderr);
@@ -461,6 +468,21 @@ mod stopped {
             names(&dir),
             ["bar.svg", "broken.svg", "orders", "parts.svg"]
         );
+
+        // Who allows missing parts gets the ones that have a place by then.
+        let (code, out) = stopped("--allow-missing");
+        assert_eq!(code, Some(3), "{}", words(&out.stderr));
+        let report = json(&out.stdout);
+        assert_eq!(report["stopped"], true);
+        assert_eq!(report["missing"]["parts"][0]["missing"], 1);
+        assert!(dir.join("run/sheet-0.dxf").exists());
+        let last = json(words(&out.stderr).lines().last().unwrap().as_bytes());
+        let summary = last["summary"].as_str().unwrap();
+        assert!(summary.starts_with("Stopped after "), "{summary}");
+        assert!(summary.contains(" of 300 s. 4 of 5 parts "), "{summary}");
+        assert!(summary.contains("1 × bar-1 is missing."), "{summary}");
+        let why = " The search was stopped before every part had a place.";
+        assert!(summary.contains(why), "{summary}");
         fs::remove_dir_all(dir).unwrap();
     }
 

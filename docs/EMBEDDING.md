@@ -56,7 +56,7 @@ These hold on `main` after v0.5.0; until then every failure but wrong usage is 1
 | 0 | Done. |
 | 1 | Something is wrong with the input or the settings, or a file cannot be read or written. |
 | 2 | The command or an option is unknown or missing. |
-| 3 | Not every part has a place. |
+| 3 | [Not every part has a place](#when-not-every-part-has-a-place): nothing is written, or with `--allow-missing` a layout of the others. |
 | 4 | `nest` was stopped with Ctrl+C, and its best layout so far is written. |
 | 130 | Stopped before there was a layout, or by a second Ctrl+C: nothing is written. |
 
@@ -70,7 +70,8 @@ When its standard output is a file or a pipe, a command that prints JSON (`impor
 `code` keeps its meaning; the wording of `message` can change. `file` is a file or folder as the command line names it, and
 `part` a part's id; each is there only when the failure is about one. The [schema](../schemas/failure.schema.json) lists
 the codes: `usage`, `cannot_read`, `file_refused`, `part_too_large`, `parts_missing`, `no_layout_in_time`, `layout_refused`,
-`already_exists`, `cannot_write`, `stopped`, and `refused` for anything else. Later releases may add more. For a layout that
+`already_exists`, `cannot_write`, `stopped`, and `refused` for anything else. With `part_too_large`, `parts_missing` and
+`no_layout_in_time`, `missing` lists the [parts without a place](#when-not-every-part-has-a-place). Later releases may add more. For a layout that
 breaks a rule, `validate` prints its report, with `"valid": false`, and no `error`.
 
 - **Stopping a run.** The first Ctrl+C ends the search, usually within a second, and writes the best complete layout, checked
@@ -84,6 +85,16 @@ breaks a rule, `validate` prints its report, with `"valid": false`, and no `erro
   with a label. See [telling the pieces apart](IMPORTING.md#telling-the-pieces-apart).
 - **Doubts about a drawing** are in `report.json` as well: `warnings` repeats all that the import said, such as a layer it left
   out or a size it had to guess, each with the `file` it is about.
+
+### When not every part has a place
+
+`nest` then ends with exit code 3 and writes nothing (newer than v0.5.0). The message names the parts, says why they have
+no place and what helps, and `missing` in the error has the same as data, described in the
+[agent guide](AGENT_INTERFACE.md#when-not-every-part-has-a-place).
+
+With `--allow-missing`, or `"allow_missing": true` in the request, it writes the best layout it found with its cut files, and
+leaves out parts that fit no sheet. The exit code is still 3, and `report.json` says `"valid": false` and lists the parts
+in `missing`. `export`, `offcut` and `quote` accept that folder.
 
 ### On a server or in a container
 
@@ -335,10 +346,14 @@ go on improving its layout, which can save material but is not promised; an easy
   computer, and check `repeatable`. On one job (42 small copies on two sheets, `main` on 22 December 2026, Chromium 156,
   that PC), 1 second was never enough, 2 not always and 6 were: the work took about 4.4 seconds, against 2.9 with the
   native command line.
-- If no complete layout is found in time, `nest` throws an `engine` error. On `main` after v0.5.0, a search in real time
+- If no complete layout is found in time, `nest` throws an `engine` error. On `main` after v0.5.0 its `result` has the
+  best layout found, and `result.missing` names the parts without a place and
+  [says why](AGENT_INTERFACE.md#when-not-every-part-has-a-place). With `allow_missing: true` in the request, `nest`
+  returns that result in place of throwing; `validation.valid` stays `false`. On `main` after v0.5.0, a search in real time
   may take up to five seconds to build its first layout, even when `seconds` is less; up to v0.5.0, one or two seconds
-  could fail on a busy computer even for a few plain parts. The error's text may ask for more time even when the
-  real cause is too few sheets (`count`). In the fill modes, copies that do not fit are left out without an error.
+  could fail on a busy computer even for a few plain parts, and the error's text may ask for more time even when the
+  real cause is too few sheets (`count`). In the fill modes, copies that do not fit are left out without an error;
+  `left_out` names them (newer than v0.5.0).
 - To stop a search early, terminate its Worker. Its result is lost. Only layouts that your Worker has already posted to
   the page from `onProgress` remain (`liveIntervalSeconds` above 0). Up to v0.5.0 a search in a fill mode may report
   none; on `main` after it, it reports its first layout, unless it places nothing.

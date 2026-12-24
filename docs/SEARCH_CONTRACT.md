@@ -13,9 +13,11 @@ does not satisfy that promise: scheduling changes how many search steps finish.
   are never reported as repeatable. A search that has built no layout yet may run
   past a budget shorter than about five seconds, until five seconds after its start
   (`first_layout_seconds`), so that a busy computer ends a short run a little
-  late instead of without a layout. With kept parts, each search gets its share
-  of those five seconds, as it does of the budget; a sheet whose share of the
-  budget is small gains from it at longer budgets too. Preparing a sheet is one
+  late instead of without a layout. Building the first layout may take the whole
+  budget, and the parts are prepared for the sheet search only after it (newer than
+  v0.5.0). With kept parts or sheets to use first, each search
+  gets its share of the budget, and for its first layout up to half of the time
+  that is left, the last one all of it. Preparing a sheet is one
   step that no limit interrupts: with hundreds of detailed kept parts on it, that
   can take minutes at any budget.
 - **Work** (MCP `nest`, CLI `--repeatable`): the search clock is charged with
@@ -28,7 +30,8 @@ does not satisfy that promise: scheduling changes how many search steps finish.
   threaded with seeded streams, so the same inputs replay the same steps.
 
 A work budget converts `WORK_SHARE` (0.5) of `time_budget_s` to work. The full
-`time_budget_s` stays a hard real-time limit. If it arrives first, the search
+`time_budget_s` stays a hard real-time limit, which also has to hold the
+preparation of the parts that no work is charged for. If it arrives first, the search
 stops at a cooperative checkpoint, returns its best checked layout and reports
 `repeatable: false`; the MCP reply suggests a larger budget. The CLI's
 `--time-limit` raises that real-time limit (never below the budget) without
@@ -58,6 +61,14 @@ remaining copies on further sheets, so a run that places everything on the kept
 sheets ends after about half its budget. Kept parts are keep-out areas in these
 searches, as sheet defects are. The merged layout is checked against the
 original job after the budget.
+
+When not every part has a place (newer than v0.5.0), the nest ends with the
+fullest layout found and the list of what it lacks. With a limited number of
+sheets, a search in real time that has not placed everything goes on as if there
+were more sheets, and takes the result if it needs no more than there are. A
+repeatable one does so with the work that is left, which only changes runs that
+used to end without a layout. Parts that fit no sheet, and parts with more area
+than all the sheets, are known before the search and end it at once.
 
 ## Calibration
 

@@ -157,6 +157,23 @@ impl Path {
         Ok(path)
     }
 
+    /// Every number of the path, bit for bit: equal for equal paths only.
+    fn bits(&self) -> [u64; 6] {
+        match self {
+            Self::Line {
+                from_mm: a,
+                to_mm: b,
+            } => [a[0], a[1], b[0], b[1], 0.0, 0.0],
+            Self::Arc {
+                center_mm: c,
+                radius_mm: r,
+                start_radians: a,
+                sweep_radians: s,
+            } => [c[0], c[1], *r, *a, *s, 1.0],
+        }
+        .map(f64::to_bits)
+    }
+
     fn points(&self) -> Result<Vec<Point64>> {
         self.validate()?;
         let count = match self {
@@ -579,7 +596,10 @@ fn reserved_metrics(
         });
         physical.parts.push(part);
     }
-    let checked = crate::job::validate(&physical, &positioned)?;
+    // Every shape was within the limit by itself. A plate with many holes joined with
+    // the lead of each of them can be larger.
+    let vertices = 10 * crate::MAX_VERTICES;
+    let checked = crate::job::validate_within(&physical, &positioned, vertices)?;
     ensure!(
         checked.valid,
         "reserved lead geometry failed independent stock accounting: {:?}",

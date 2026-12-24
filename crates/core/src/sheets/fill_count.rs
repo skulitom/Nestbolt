@@ -119,19 +119,25 @@ pub(super) fn optimize(
         job,
         options.seed,
         clock,
-        now + (finish - now).max(0.0) * 0.1,
-        finish,
-        finish.max(options.first_layout_seconds),
+        Until {
+            first: finish.max(options.first_layout_seconds),
+            incomplete: finish,
+            complete: (now + (finish - now).max(0.0) * 0.1).min(finish),
+        },
         options.seconds,
         material,
         Fit::Scan,
-        &mut |layout, metrics| report_first(clock, layout, metrics, &mut progress),
+        &mut |layout, metrics| {
+            report_first(clock, layout, metrics, &mut progress);
+            None
+        },
     )?;
     ensure!(
         warm.best.complete && warm.validation.valid,
         "could not place every part in {} s: allow more time, more sheets or fewer parts",
         options.seconds
     );
+    let cut_short = warm.cut_short;
     let (layout, validation) = (warm.best.layout, warm.validation);
     let bound = count_bound(job)?;
     let warm_metrics = validation.metrics.clone().expect("checked fill");
@@ -151,6 +157,7 @@ pub(super) fn optimize(
         work: 0.0,
         counts: Default::default(),
         repeatable: false,
+        cut_short,
     };
     publish(&mut result, "fill-warm", clock, &mut progress);
     while !result.layout.placements.is_empty()

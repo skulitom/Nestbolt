@@ -683,6 +683,36 @@ fn smooth_round_hole_starts_towards_its_centre_and_keeps_exact_curve_start() {
 }
 
 #[test]
+fn a_circle_closed_by_a_line_of_no_length_gets_the_same_lead() {
+    // Drawing programs write a round hole as two arcs or one and then close it.
+    let circle = |closing: bool| {
+        let arc = Segment::Arc {
+            center: [10.0, 10.0],
+            radii: [2.0, 2.0],
+            rotation: 0.0,
+            start: 0.0,
+            sweep: TAU,
+        };
+        let line = closing.then_some(Segment::Line { to: [12.0, 10.0] });
+        Contour {
+            start: [12.0, 10.0],
+            segments: std::iter::once(arc).chain(line).collect(),
+        }
+    };
+    let leads = [false, true].map(|closing| {
+        let mut polygon = rectangle(0.0, 0.0, 20.0, 20.0);
+        polygon.holes.push(circle(false).flatten(0.01).unwrap());
+        let mut outline = Outline::from_polygon(&polygon);
+        outline.holes = vec![circle(closing)];
+        let outlines = HashMap::from([("plate".into(), outline)]);
+        let plan = prepare(&job(polygon), &outlines, options(), &HashMap::new()).unwrap();
+        assert!(plan.parts[0].flags.is_empty());
+        serde_json::to_value(&plan.parts[0].reservations[1]).unwrap()
+    });
+    assert_eq!(leads[0], leads[1]);
+}
+
+#[test]
 fn subdivided_hole_edge_is_chosen_by_its_full_length() {
     let mut polygon = rectangle(0.0, 0.0, 30.0, 30.0);
     polygon.holes.push(vec![

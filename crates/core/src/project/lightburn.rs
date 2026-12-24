@@ -97,7 +97,9 @@ impl Library {
         format: Option<&str>,
         sheet_outline: Option<bool>,
     ) -> Result<Vec<ExportFile>> {
-        let (job, outlines) = (&prepared.job, &prepared.outlines);
+        (report.cuttable()).context("the layout does not satisfy the request")?;
+        let job = &*report.checked_job(&prepared.job);
+        let outlines = &prepared.outlines;
         let sidecars = self.lightburn.is_some() && request.lead_in.is_some();
         let formats = match (self.lightburn.is_some(), format) {
             (true, None) if sidecars => vec!["lbrn2", "svg", "dxf"],
@@ -320,7 +322,9 @@ impl Library {
     ) -> Result<String> {
         let prepared = request.prepare(self)?;
         let report = prepared.report(layout)?;
-        let (job, outlines) = (&prepared.job, &prepared.outlines);
+        report.cuttable()?;
+        let job = &*report.checked_job(&prepared.job);
+        let outlines = &prepared.outlines;
         let options = crate::export::Options {
             sheet_outline: sheet_outline.unwrap_or(format == "lbrn2"),
         };

@@ -24,24 +24,27 @@ use nestbolt_core::{
     control::{Stop, was_stopped},
     inspect_json,
     project::{
-        Draft, Failed, Failure, FailureCode, PaperOptions, Place, papers_note, read_file, write_new,
+        Draft, Failed, Failure, FailureCode, NotAllPlaced, PaperOptions, Place, papers_note,
+        read_file, write_new,
     },
 };
 use quick::{ImportArgs, OutDir, Papers, Run, Source, note};
 
-/// `nest` ended early by hand, with a layout. 3 is for parts without a place.
+/// Not every part has a place, in a layout that was written or without one.
+const PARTS_MISSING: u8 = 3;
+/// `nest` ended early by hand, with a layout.
 const STOPPED: u8 = 4;
 
 const EXIT_CODES: &str = "Exit codes:
   0    done
   1    something is wrong with the input or the settings, or a file cannot be read or written
   2    the command or an option is unknown or missing
-  3    not every part has a place
+  3    not every part has a place: nothing is written, or with --allow-missing the others
   4    `nest` was stopped with Ctrl+C, and its best layout so far is written
   130  stopped before there was a layout, or by a second Ctrl+C: nothing is written
 
 With its output going to a file or a program, a command that prints JSON prints
-{\"error\": {\"code\", \"message\", \"file\", \"part\"}} there when it fails.";
+{\"error\": {\"code\", \"message\", \"file\", \"part\", \"missing\"}} there when it fails.";
 
 #[derive(Parser)]
 #[command(
@@ -135,6 +138,11 @@ a second Ctrl+C quits at once. `nestbolt --help` lists the exit codes.")]
         /// as they are: nothing is added to them, and the other sheets are nested again.
         #[arg(long, value_delimiter = ',', requires = "keep")]
         cut_sheets: Vec<String>,
+        /// Without a place for every part, write the best layout found and its cut files, and list
+        /// what is missing in report.json, instead of writing nothing. Parts that fit no sheet are
+        /// left out. The exit code is 3 all the same.
+        #[arg(long)]
+        allow_missing: bool,
         /// Real-time limit for a repeatable budget (default: --seconds). On a
         /// machine slower than the reference PC, allow more so the work finishes.
         #[arg(long, requires = "repeatable")]
@@ -583,10 +591,17 @@ fn start(args: &[OsString]) -> ExitCode {
     match run(command) {
         Ok(code) => code,
         Err(error) => {
-            let failure = Failure::of(&error);
+            let mut failure = Failure::of(&error);
+            let unplaced = error.downcast_ref::<NotAllPlaced>();
+            if let Some(step) = unplaced.and_then(|u| u.next_step("add --allow-missing")) {
+                failure.message += &format!(". {step}");
+            }
             failed(&failure, json && !error.is::<SeeReport>());
             ExitCode::from(match failure.code {
                 FailureCode::Stopped => interrupt::QUIT,
+                FailureCode::PartTooLarge
+                | FailureCode::PartsMissing
+                | FailureCode::NoLayoutInTime => PARTS_MISSING,
                 _ => 1,
             })
         }
@@ -630,6 +645,7 @@ fn run(command: Command) -> Result<ExitCode> {
             anchor,
             keep,
             cut_sheets,
+            allow_missing,
             time_limit,
             common_line,
             common_line_bonus,
@@ -650,6 +666,7 @@ fn run(command: Command) -> Result<ExitCode> {
             papers.label(&mut request)?;
             library.labels(&request)?;
             request.quick_start |= quick_start;
+            request.allow_missing |= allow_missing;
             if let Some(keep) = keep {
                 ensure!(
                     request.keep.is_none(),
@@ -768,10 +785,7 @@ fn run(command: Command) -> Result<ExitCode> {
                 );
                 return Err(Failure::part(FailureCode::PartTooLarge, id, message).into());
             }
-            ensure!(
-                result.validation.valid,
-                "result failed independent validation"
-            );
+            cutting.cuttable()?;
             let summary = nestbolt_core::project::outcome(job, &result.layout, &result.validation)
                 + &request.cut_sheets_note();
             let out_dir = folder.place.draft()?;
@@ -806,6 +820,8 @@ fn run(command: Command) -> Result<ExitCode> {
             report.common_line = cutting.common_line;
             report.lead_in = cutting.lead_in;
             report.placement_anchor = cutting.placement_anchor;
+            report.missing = cutting.missing;
+            report.left_out = cutting.left_out;
             report.guessed_sizes = library.guessed_sizes(&request);
             report.warnings = library.import_warnings(&quick::OPTIONS);
             report.stopped = stopped;
@@ -815,6 +831,7 @@ fn run(command: Command) -> Result<ExitCode> {
             };
             let summary = early
                 + &summary
+                + &report.missing_note()
                 + &nestbolt_core::project::guessed_sizes_note(&report.guessed_sizes)
                 + &engraving.as_ref().map(|e| e.note()).unwrap_or_default()
                 + &apart;
@@ -839,6 +856,9 @@ fn run(command: Command) -> Result<ExitCode> {
                     )
                 },
             );
+            if report.missing.is_some() {
+                return Ok(ExitCode::from(PARTS_MISSING));
+            }
             if stopped {
                 return Ok(ExitCode::from(STOPPED));
             }
@@ -851,18 +871,6 @@ fn run(command: Command) -> Result<ExitCode> {
         } => {
             let (library, mut request, layout) = run.open()?;
             papers.label(&mut request)?;
-            let (job, _) = request.job(&library)?;
-            let report = nestbolt_validator::job::validate(&job, &layout)?;
-            ensure!(
-                report.valid,
-                Failure::new(
-                    FailureCode::LayoutRefused,
-                    format!(
-                        "the layout does not satisfy the request: {:?}",
-                        report.violations
-                    )
-                )
-            );
             let place = Place::at(out_dir);
             let draft = place.draft()?;
             let written = exports(

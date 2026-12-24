@@ -187,7 +187,7 @@ pub(crate) fn for_report(
         layout,
         sheet_id,
         options,
-        &report.validation,
+        report.cuttable()?,
         &cuts,
     )
 }

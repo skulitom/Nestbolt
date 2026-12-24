@@ -24,9 +24,11 @@ try {
   console.log(partNames(library, labelled)[0]?.name.length, labels?.labels[0]?.mirrored_path.length);
   console.log(jobSheet(library, labelled, result.layout, { unit: 'in', files: { 'sheet-0': ['a.svg'] } }).length);
   console.log(partsCsv(library, labelled, result.layout, { decimalComma: true }).length);
+  const some = nest(library, { ...onePart, allow_missing: true }, { seconds: 1 });
+  console.log(some.missing?.parts[0]?.missing, some.missing?.area?.sheets_needed, some.left_out?.[0]?.id, some.cut_short);
 } catch (error) {
   if (!(error instanceof NestboltError)) throw error;
-  console.error(error.code, error.field, error.cause);
+  console.error(error.code, error.field, error.cause, error.result?.missing?.message);
 }
 
 // @ts-expect-error The seed is an integer.

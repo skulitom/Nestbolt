@@ -481,7 +481,7 @@ pub fn for_request(
     compute_checked(
         &prepared.job,
         layout,
-        &report.validation,
+        report.cuttable()?,
         |sheet| SheetCuts {
             saved_mm: common.get(sheet).map_or(0.0, |r| r.saved_length_mm),
             lead_mm: lead_lengths.get(sheet).copied().unwrap_or(0.0),

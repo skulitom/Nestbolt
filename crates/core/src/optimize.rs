@@ -1,7 +1,7 @@
 //! Deterministic repacking search over the shared prepared geometry. This is the
 //! first improvement stage; fixed passes are explicit experimental work budgets.
 use anyhow::{Result, ensure};
-use nestbolt_validator::job::{Job, Metrics, Mode, Report, validate};
+use nestbolt_validator::job::{Job, Layout, Metrics, Mode, Report, validate};
 use serde::Serialize;
 
 use crate::construct::{
@@ -50,6 +50,14 @@ pub struct SearchResult {
     pub polishing: Vec<Progress>,
     pub collision_checks: u64,
     pub stopped: Option<StopReason>,
+    /// When every part is wanted and `best` misses some: the later layout that
+    /// covers the most area, if it covers more than `best`.
+    #[serde(skip)]
+    pub fuller: Option<Layout>,
+    /// The first construction was interrupted before it had tried every copy, and
+    /// `best` holds the copies it had placed.
+    #[serde(skip)]
+    pub cut_short: bool,
 }
 
 fn seed(base: u64, pass: u32) -> u64 {
@@ -86,7 +94,7 @@ fn initial_construction(
             },
             ..construct
         };
-        match prepared.construct_ordered(options, None, None, Refinement::None, control) {
+        match prepared.construct_first(options, control) {
             Err(error) if error.is::<Rejected>() && attempt < 7 => attempt += 1,
             other => return other,
         }
@@ -201,6 +209,18 @@ pub(crate) fn optimize_controlled_scored(
         );
     }
     let mut best = initial_construction(&prepared, options.construct, control)?;
+    let cut_short = control.stop_reason().is_some();
+    let covered = |layout: &Layout| -> f64 {
+        let area = |id: &str| {
+            job.parts
+                .iter()
+                .find(|p| p.id == id)
+                .map(crate::curves::part_area)
+        };
+        let placed = layout.placements.iter();
+        placed.filter_map(|p| area(&p.part_id)).sum()
+    };
+    let mut fuller: Option<(f64, Layout)> = None;
     if let Some(started) = debug_started {
         eprintln!(
             "debug warm constructed: {:.2} s",
@@ -439,6 +459,14 @@ pub(crate) fn optimize_controlled_scored(
         if pass > 0 && accepted {
             best = candidate.take().expect("later pass has candidate");
             validation = checked.expect("candidate checked");
+        } else if let Some(missing) = candidate.take_if(|c| !c.complete && !validation.valid) {
+            let area = covered(&missing.layout);
+            let most = fuller
+                .as_ref()
+                .map_or_else(|| covered(&best.layout), |f| f.0);
+            if area > most {
+                fuller = Some((area, missing.layout));
+            }
         }
         progress(&entry, &best, &validation);
         history.push(entry);
@@ -446,6 +474,7 @@ pub(crate) fn optimize_controlled_scored(
             finish(&mut best, &mut validation, pass + 1, control, &mut progress)?;
         }
     }
+    let best_is_complete = best.complete;
     Ok(SearchResult {
         algorithm: "nestbolt-repack-v18",
         seed: options.construct.seed,
@@ -457,5 +486,9 @@ pub(crate) fn optimize_controlled_scored(
         polishing,
         collision_checks: control.collision_checks(),
         stopped: control.stop_reason(),
+        fuller: fuller
+            .filter(|_| !best_is_complete)
+            .map(|(_, layout)| layout),
+        cut_short,
     })
 }

@@ -1,8 +1,12 @@
 //! A nest's result in words, for people and agents.
 use nestbolt_validator::{
     Footprint, RigidTransform,
-    job::{Job, Layout, Mode, Report},
+    job::{Job, Layout, Mode, Part, Report, validate},
 };
+
+use super::missing::{are_missing, names, not_placed, size};
+use crate::construct::misfits;
+use crate::sheets::without_quota;
 
 /// Thousandths of a millimetre: summaries do not need a float's last digits.
 fn short(value: f64) -> f64 {
@@ -51,15 +55,73 @@ pub(super) fn near_own_edges(job: &Job, layout: &Layout) -> Option<String> {
     })
 }
 
+/// The parts without a place. A nest of every part misses them; the fill modes are
+/// there to leave parts out. When they fill with a single part, the number asked for
+/// is only the most that may be placed.
+fn without_a_place(job: &Job, layout: &Layout) -> String {
+    let left = not_placed(job, layout);
+    if left.is_empty() {
+        return String::new();
+    }
+    let does = match job.mode {
+        Mode::All => return format!(" {}.", are_missing(&left)),
+        _ if job.parts.len() < 2 => return String::new(),
+        Mode::FillArea => "fill_area covers the most area",
+        Mode::FillPriority => {
+            "fill_priority places the parts with the highest priority number first"
+        }
+    };
+    format!(
+        " Left out: {}. Mode {does} and leaves out what does not fit; mode all places every part.{}",
+        names(&left),
+        too_large(job, &left)
+    )
+}
+
+/// Which of the parts without a place no sheet can hold, with their sizes.
+fn too_large(job: &Job, left: &[(u32, &Part)]) -> String {
+    let none_placed = left
+        .iter()
+        .filter(|(copies, part)| *copies == part.quantity);
+    let mut alone = job.clone();
+    alone.parts = none_placed.map(|(_, part)| (*part).clone()).collect();
+    let large = misfits(&alone).unwrap_or_default();
+    if large.is_empty() {
+        return String::new();
+    }
+    let shown = large.iter().take(4).map(|&index| {
+        let part = &alone.parts[index];
+        let [w, h] = size(part);
+        format!("{} ({w:.1} × {h:.1} mm)", part.id)
+    });
+    let more = large.len().saturating_sub(4);
+    format!(
+        " Too large for every sheet: {}{}.",
+        shown.collect::<Vec<_>>().join(", "),
+        if more > 0 {
+            format!(" and {more} more")
+        } else {
+            String::new()
+        }
+    )
+}
+
 /// The result in words, so that its two percentages are not mistaken for each other.
 pub fn outcome(job: &Job, layout: &Layout, report: &Report) -> String {
-    let Some(m) = &report.metrics else {
+    // A layout that only lacks parts has figures too.
+    let held = match &report.metrics {
+        Some(_) => None,
+        None => validate(&without_quota(job), layout).ok(),
+    };
+    let held = held.as_ref().and_then(|r| r.metrics.as_ref());
+    let Some(m) = report.metrics.as_ref().or(held) else {
         return String::new();
     };
     if m.placed_parts == 0 {
         return format!(
-            "None of the {} parts fits on the sheets given.",
-            m.requested_parts
+            "None of the {} parts fits on the sheets given.{}",
+            m.requested_parts,
+            too_large(job, &not_placed(job, layout))
         );
     }
     let stock = |id: &str| job.stocks.iter().find(|s| s.id == id);
@@ -110,7 +172,7 @@ pub fn outcome(job: &Job, layout: &Layout, report: &Report) -> String {
             m.placed_parts, m.requested_parts
         )
     };
-    let mut text = format!("{placed} on {sheets}.");
+    let mut text = format!("{placed} on {sheets}.") + &without_a_place(job, layout);
     if m.full_stock_area > 0.0 {
         text += &format!(
             " The parts cover {:.1}% of the whole sheet area",

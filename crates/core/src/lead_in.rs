@@ -450,6 +450,10 @@ fn candidates(c: &Contour, hole: bool, winding: f64) -> Result<Vec<Candidate>> {
         }
         let mut choices = vec![];
         for (i, s) in c.segments.iter().enumerate() {
+            // Many circles close with a line of no length, which has no direction.
+            if lengths[i] <= EPS {
+                continue;
+            }
             // Search each of sixteen parameter intervals; ellipses and
             // Beziers can have several distinct minima against the centroid.
             for k in 0..16 {
@@ -475,7 +479,7 @@ fn candidates(c: &Contour, hole: bool, winding: f64) -> Result<Vec<Candidate>> {
                 .then(a.1.cmp(&b.1))
                 .then(a.2.total_cmp(&b.2))
         });
-        let (d, i, t) = choices[0];
+        let &(d, i, t) = choices.first().context("a contour has no length")?;
         result.push(Candidate {
             start: ContourStart {
                 segment: i,

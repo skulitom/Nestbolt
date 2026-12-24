@@ -1,7 +1,13 @@
 //! One preparation/report path for CLI, MCP, browser and standalone exports.
-use super::*;
-use nestbolt_validator::job::{Layout, Report};
+use std::borrow::Cow;
 use std::collections::HashSet;
+
+use super::missing::{Ended, Limits, not_placed};
+use super::*;
+use crate::construct::Unfit;
+use crate::control::{Interrupted, Stop, StopReason};
+use crate::sheets::{Incomplete, NoLayout, Options, SheetResult, without_quota};
+use nestbolt_validator::job::{Layout, Report, validate};
 
 /// What a search reports while it runs: its figures, and the layout on request.
 pub(super) type ProgressCallback<'a> =
@@ -19,6 +25,16 @@ pub fn limit_threads(threads: usize) {
         .build_global();
 }
 
+/// `job` without some of its parts.
+fn without<'j>(job: &'j Job, left_out: &HashSet<String>) -> Cow<'j, Job> {
+    if left_out.is_empty() {
+        return Cow::Borrowed(job);
+    }
+    let mut job = job.clone();
+    job.parts.retain(|p| !left_out.contains(&p.id));
+    Cow::Owned(job)
+}
+
 pub struct PreparedRequest {
     pub job: Job,
     pub outlines: HashMap<String, Outline>,
@@ -29,7 +45,9 @@ pub struct PreparedRequest {
     common_options: Option<crate::common_line::Options>,
     quick_start: bool,
     pub(super) placement_anchor: PlacementAnchor,
-    keep: Option<Layout>,
+    /// A layout without some of the parts is a result, and can be cut.
+    allow_missing: bool,
+    pub(super) keep: Option<Layout>,
     /// Kept sheets that are already cut: nothing goes on them.
     pub(super) cut: HashSet<String>,
     /// Stocks to fill before the others; empty when that is all of them.
@@ -48,8 +66,20 @@ pub struct CuttingReport {
     pub lead_in: Option<crate::lead_in::LayoutPlan>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub placement_anchor: Option<Vec<AnchorMove>>,
+    /// What an incomplete layout has no place for, when nothing else is wrong with
+    /// it. `valid` is false then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub missing: Option<Missing>,
+    /// The parts that a fill mode left out, when the request has several. Leaving
+    /// parts out is what these modes are for, so the layout is valid without them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<MissingPart>,
     #[serde(skip)]
     sources: Option<crate::lead_in::source::Sources>,
+    /// The check of what an incomplete layout holds, when the request allows
+    /// missing parts: it keeps every other rule.
+    #[serde(skip)]
+    held: Option<Report>,
 }
 
 /// A request, and a layout as it was checked against it: once for all that is written
@@ -103,6 +133,7 @@ impl Request {
             common_options: self.common_line,
             quick_start: self.quick_start,
             placement_anchor: self.placement_anchor,
+            allow_missing: self.allow_missing,
             keep,
             cut: self.cut_sheets.iter().cloned().collect(),
             defect_clearance,
@@ -121,20 +152,68 @@ impl PreparedRequest {
         self.leads.as_ref().map(|_| &self.sources)
     }
 
+    /// Check a layout of this request. One that only lacks parts is not valid, and
+    /// its report says which; it can be cut when the request allows that.
     pub fn report(&self, layout: &Layout) -> Result<CuttingReport> {
-        let mut validation = nestbolt_validator::job::validate(&self.job, layout)?;
+        let mut report = self.report_on(&self.job, layout)?;
+        if self.job.mode != Mode::All {
+            if report.validation.valid {
+                report.left_out = self.left_out(layout)?;
+            }
+            return Ok(report);
+        }
+        if report.validation.valid {
+            return Ok(report);
+        }
+        let rest = without_quota(&self.job);
+        let held = if self.allow_missing {
+            self.report_on(&rest, layout)?
+        } else {
+            CuttingReport::of(validate(&rest, layout)?)
+        };
+        if !held.validation.valid {
+            return Ok(report);
+        }
+        self.incomplete(held, layout, &self.limits()?, Ended::Given)
+    }
+
+    /// The parts a fill left out. Of a single part it is only less than the most
+    /// that was asked for.
+    fn left_out(&self, layout: &Layout) -> Result<Vec<MissingPart>> {
+        if self.job.parts.len() < 2 || not_placed(&self.job, layout).is_empty() {
+            return Ok(vec![]);
+        }
+        Ok(self.missing_parts(layout, &self.limits()?))
+    }
+
+    /// The report on a layout that lacks parts, from the one on what it holds.
+    fn incomplete(
+        &self,
+        held: CuttingReport,
+        layout: &Layout,
+        limits: &Limits,
+        ended: Ended,
+    ) -> Result<CuttingReport> {
+        let metrics = held.validation.metrics.clone();
+        let metrics = metrics.context("missing material metrics")?;
+        Ok(CuttingReport {
+            missing: Some(self.missing(layout, metrics, limits, ended)),
+            validation: validate(&self.job, layout)?,
+            held: self.allow_missing.then_some(held.validation),
+            ..held
+        })
+    }
+
+    /// Check a layout against `job`, which is this request's own or that without
+    /// the rule that every part is placed.
+    fn report_on(&self, job: &Job, layout: &Layout) -> Result<CuttingReport> {
+        let mut validation = validate(job, layout)?;
         if !validation.valid {
-            return Ok(CuttingReport {
-                validation,
-                common_line: None,
-                lead_in: None,
-                placement_anchor: None,
-                sources: None,
-            });
+            return Ok(CuttingReport::of(validation));
         }
         let common_line = self
             .common_options
-            .map(|o| crate::common_line::analyze(&self.job, layout, &self.outlines, o))
+            .map(|o| crate::common_line::analyze(job, layout, &self.outlines, o))
             .transpose()?;
         let lead_in = self
             .leads
@@ -142,7 +221,7 @@ impl PreparedRequest {
             .zip(self.lead_options)
             .map(|(initial, options)| {
                 crate::lead_in::finalize_sources(
-                    &self.job,
+                    job,
                     &self.sources,
                     layout,
                     options,
@@ -155,21 +234,25 @@ impl PreparedRequest {
             validation.metrics = leads.validation.metrics.clone();
         }
         Ok(CuttingReport {
-            validation,
             common_line,
             lead_in,
-            placement_anchor: None,
             sources: self.cutting_sidecars.then(|| self.sources.clone()),
+            ..CuttingReport::of(validation)
         })
     }
 
+    /// Nest the request. Without a place for every part the best layout is the
+    /// result when the request allows that, and comes with a [`NotAllPlaced`] error
+    /// when it does not. What is certain to fail is refused before any search.
     pub fn optimize(
         &self,
-        options: crate::sheets::Options,
-        progress: impl FnMut(&crate::sheets::Progress, &dyn Fn() -> Option<Layout>),
-    ) -> Result<(crate::sheets::SheetResult, CuttingReport)> {
-        self.run(options, progress)
-            .map_err(|error| explain::failure(&self.job, error))
+        options: Options,
+        mut progress: impl FnMut(&crate::sheets::Progress, &dyn Fn() -> Option<Layout>),
+    ) -> Result<(SheetResult, CuttingReport)> {
+        let limits = self.limits()?;
+        self.refuse(&limits, options)?;
+        let found = self.attempt(&limits, options, &mut progress);
+        self.conclude(found, &limits, options)
     }
 
     /// Several independent searches side by side, one thread and one seed each
@@ -179,23 +262,25 @@ impl PreparedRequest {
     #[cfg(not(target_family = "wasm"))]
     pub fn optimize_best(
         &self,
-        options: crate::sheets::Options,
+        options: Options,
         searches: usize,
         mut progress: impl FnMut(&crate::sheets::Progress),
-    ) -> Result<(crate::sheets::SheetResult, CuttingReport)> {
+    ) -> Result<(SheetResult, CuttingReport)> {
         if searches <= 1 {
             return self.optimize(options, |p, _| progress(p));
         }
+        let limits = self.limits()?;
+        self.refuse(&limits, options)?;
         // Started later by one of the searches, they would bear its name.
         limit_threads(0);
         let results: Vec<_> = std::thread::scope(|scope| {
             let (tx, rx) = std::sync::mpsc::channel();
             let running: Vec<_> = (0..searches as u64)
                 .map(|i| {
-                    let (tx, mut options) = (tx.clone(), options);
+                    let (tx, mut options, limits) = (tx.clone(), options, &limits);
                     options.seed = options.seed.wrapping_add(i);
                     let search = move || {
-                        self.optimize(options, |p, _| {
+                        self.attempt(limits, options, &mut |p, _| {
                             let _ = tx.send((i, *p));
                         })
                     };
@@ -233,26 +318,44 @@ impl PreparedRequest {
         for result in results {
             match result {
                 Ok(found) => {
-                    let metrics =
-                        |r: &(crate::sheets::SheetResult, _)| r.0.validation.metrics.clone();
-                    let replaces =
-                        best.as_ref()
-                            .is_none_or(|b| match (metrics(&found), metrics(b)) {
-                                (Some(new), Some(old)) => {
-                                    crate::optimize::better(&new, &old, self.job.mode)
-                                }
-                                (new, old) => new.is_some() && old.is_none(),
-                            });
-                    if replaces {
+                    if best.as_ref().is_none_or(|best| self.better(&found, best)) {
                         best = Some(found);
                     }
                 }
                 Err(error) => failure = failure.or(Some(error)),
             }
         }
-        let (mut result, report) = best.ok_or_else(|| failure.expect("a search ended"))?;
-        result.repeatable = repeatable;
-        Ok((result, report))
+        let found = best
+            .map(|(result, report)| {
+                let result = SheetResult {
+                    repeatable,
+                    ..result
+                };
+                (result, report)
+            })
+            .ok_or_else(|| failure.expect("a search ended"));
+        self.conclude(found, &limits, options)
+    }
+
+    /// A layout with every part is better than one without some, and of two that
+    /// lack parts, the one that covers more.
+    #[cfg(not(target_family = "wasm"))]
+    fn better(
+        &self,
+        new: &(SheetResult, CuttingReport),
+        old: &(SheetResult, CuttingReport),
+    ) -> bool {
+        match (&new.1.missing, &old.1.missing) {
+            (Some(new), Some(old)) => {
+                crate::optimize::better(&new.metrics, &old.metrics, Mode::FillArea)
+            }
+            (None, Some(_)) => true,
+            (Some(_), None) => false,
+            (None, None) => match (&new.0.validation.metrics, &old.0.validation.metrics) {
+                (Some(new), Some(old)) => crate::optimize::better(new, old, self.job.mode),
+                (new, old) => new.is_some() && old.is_none(),
+            },
+        }
     }
 
     /// How many searches to run side by side unless told: half the logical
@@ -282,56 +385,208 @@ impl PreparedRequest {
         cores.clamp(1, most)
     }
 
-    fn run(
+    /// Refuse at once a nest that is certain to lack parts. When the request allows
+    /// that, only one with nothing left to place.
+    fn refuse(&self, limits: &Limits, options: Options) -> Result<()> {
+        let certain = !limits.too_large.is_empty() || limits.short.is_some();
+        let mut parts = self.job.parts.iter();
+        let hopeless = self.keep.is_none()
+            && parts.all(|p| p.quantity == 0 || limits.too_large.contains(&p.id));
+        if self.job.mode != Mode::All || !certain || self.allow_missing && !hopeless {
+            return Ok(());
+        }
+        options.validate()?;
+        Err(self.refusal(limits, options, Ended::AtOnce))
+    }
+
+    /// The error of a nest without a layout. What the request keeps has a place.
+    fn refusal(&self, limits: &Limits, options: Options, ended: Ended) -> anyhow::Error {
+        let empty = Layout {
+            version: 1,
+            units: self.job.units,
+            sheets: vec![],
+            placements: vec![],
+        };
+        let refuse = || {
+            let rest = without_quota(&self.job);
+            let kept = match &self.keep {
+                Some(keep) => validate(&rest, keep)?.valid.then(|| keep.clone()),
+                None => None,
+            };
+            let layout = kept.unwrap_or(empty);
+            let held = CuttingReport::of(validate(&rest, &layout)?);
+            let report = self.incomplete(held, &layout, limits, ended)?;
+            let missing = report.missing.clone().context("nothing is missing")?;
+            let metrics = missing.metrics.clone();
+            let validation = report.validation.clone();
+            Ok(NotAllPlaced {
+                result: SheetResult::without_search(options, layout, validation, metrics),
+                report,
+                missing,
+            })
+        };
+        refuse().map_or_else(|error: anyhow::Error| error, anyhow::Error::from)
+    }
+
+    /// Hand over what a nest found. A layout without some of the parts is a result
+    /// only for a request that allows it. More time or sheets are not what it lacks
+    /// when it was stopped by hand.
+    fn conclude(
         &self,
-        mut options: crate::sheets::Options,
-        mut progress: impl FnMut(&crate::sheets::Progress, &dyn Fn() -> Option<Layout>),
-    ) -> Result<(crate::sheets::SheetResult, CuttingReport)> {
+        found: Result<(SheetResult, CuttingReport)>,
+        limits: &Limits,
+        options: Options,
+    ) -> Result<(SheetResult, CuttingReport)> {
+        let stopped = options.stop.is_some_and(Stop::is_stopped);
+        match found {
+            Ok((result, report)) => match &report.missing {
+                Some(_) if stopped && !self.allow_missing => {
+                    Err(Interrupted(StopReason::Cancelled).into())
+                }
+                Some(missing) if !self.allow_missing || result.layout.placements.is_empty() => {
+                    Err(NotAllPlaced {
+                        missing: missing.clone(),
+                        result,
+                        report,
+                    }
+                    .into())
+                }
+                _ => Ok((result, report)),
+            },
+            Err(error) => {
+                // A part that is too large by the test of the search alone.
+                if let Some(unfit) = error.downcast_ref::<Unfit>() {
+                    let mut limits = limits.clone();
+                    limits.too_large.insert(unfit.part.clone());
+                    return Err(self.refusal(&limits, options, Ended::AtOnce));
+                }
+                if error.is::<NoLayout>() {
+                    let ended = Ended::Searched(options.seconds);
+                    return Err(self.refusal(limits, options, ended));
+                }
+                Err(error)
+            }
+        }
+    }
+
+    /// One nest of what `limits` leaves to try. A layout without some of the parts
+    /// is a result here too, and its report names them.
+    fn attempt(
+        &self,
+        limits: &Limits,
+        mut options: Options,
+        progress: &mut ProgressCallback<'_>,
+    ) -> Result<(SheetResult, CuttingReport)> {
         options.quick_start |= self.quick_start;
-        if let Some(keep) = &self.keep {
+        let mut limits = limits.clone();
+        if self.job.mode != Mode::All {
+            // These modes leave out what is too large themselves.
+            limits = Limits::default();
+        }
+        loop {
+            let error = match self.nest(&limits, options, progress) {
+                Err(error) => error,
+                found => return found,
+            };
+            match error.downcast_ref::<Unfit>() {
+                Some(unfit)
+                    if self.allow_missing && limits.too_large.insert(unfit.part.clone()) => {}
+                _ => return Err(error),
+            }
+        }
+    }
+
+    fn nest(
+        &self,
+        limits: &Limits,
+        mut options: Options,
+        progress: &mut ProgressCallback<'_>,
+    ) -> Result<(SheetResult, CuttingReport)> {
+        let nothing = Layout {
+            version: 1,
+            units: self.job.units,
+            sheets: vec![],
+            placements: vec![],
+        };
+        let around = match &self.keep {
+            Some(keep) => Some(keep),
+            None => (!self.first.is_empty()).then_some(&nothing),
+        };
+        let mut full = None;
+        let result = if let Some(keep) = around {
             // Its several short searches start from the layout already on screen.
             options.first_look = false;
-            return keep::optimize(self, keep, options, &mut progress);
-        }
-        if !self.first.is_empty() {
-            options.first_look = false;
-            let nothing = Layout {
-                version: 1,
-                units: self.job.units,
-                sheets: vec![],
-                placements: vec![],
-            };
-            return keep::optimize(self, &nothing, options, &mut progress);
-        }
-        let mut preview;
-        let progress: &mut ProgressCallback<'_> = if self.placement_anchor.is_none() {
-            &mut progress
+            match keep::optimize(self, keep, &limits.too_large, options, progress) {
+                Err(error) => {
+                    let incomplete = error.downcast::<Incomplete>()?;
+                    full = incomplete.full;
+                    *incomplete.found
+                }
+                complete => return complete,
+            }
         } else {
-            preview = |p: &crate::sheets::Progress, layout: &dyn Fn() -> Option<Layout>| {
-                let search_job = self.leads.as_ref().map_or(&self.job, |p| &p.collision_job);
-                progress(p, &|| {
-                    anchor::preview(
-                        search_job,
-                        layout()?,
-                        self.placement_anchor,
-                        self.leads.is_some(),
-                    )
-                    .ok()
-                })
+            let mut preview;
+            let progress: &mut ProgressCallback<'_> = if self.placement_anchor.is_none() {
+                progress
+            } else {
+                preview = |p: &crate::sheets::Progress, layout: &dyn Fn() -> Option<Layout>| {
+                    let search_job = self.leads.as_ref().map_or(&self.job, |p| &p.collision_job);
+                    progress(p, &|| {
+                        anchor::preview(
+                            search_job,
+                            layout()?,
+                            self.placement_anchor,
+                            self.leads.is_some(),
+                        )
+                        .ok()
+                    })
+                };
+                &mut preview
             };
-            &mut preview
+            let job = without(&self.job, &limits.too_large);
+            let collision = self.collision_job().map(|c| without(c, &limits.too_large));
+            match self.search(&job, collision.as_deref(), true, options, progress) {
+                Err(error) => *error.downcast::<Incomplete>()?.found,
+                Ok(result) => result,
+            }
         };
-        let mut result = self.search(&self.job, self.collision_job(), true, options, progress)?;
+        let requested: u32 = self.job.parts.iter().map(|p| p.quantity).sum();
+        if self.job.mode != Mode::All || result.layout.placements.len() == requested as usize {
+            let (result, mut report) = self.finish(&self.job, result)?;
+            if self.job.mode != Mode::All {
+                report.left_out = self.left_out(&result.layout)?;
+            }
+            return Ok((result, report));
+        }
+        let ended = match full {
+            Some(sheets) => Ended::Full(sheets),
+            None if options.stop.is_some_and(Stop::is_stopped) => Ended::Stopped,
+            None if result.cut_short => Ended::CutShort(options.seconds),
+            None => Ended::Searched(options.seconds),
+        };
+        let rest = without_quota(&self.job);
+        let result = SheetResult {
+            validation: validate(&rest, &result.layout)?,
+            ..result
+        };
+        let (mut result, held) = self.finish(&rest, result)?;
+        let report = self.incomplete(held, &result.layout, limits, ended)?;
+        result.validation = report.validation.clone();
+        Ok((result, report))
+    }
+
+    /// Anchor and check the layout of a search.
+    fn finish(&self, job: &Job, mut result: SheetResult) -> Result<(SheetResult, CuttingReport)> {
         if !self.placement_anchor.is_none() {
             return anchor::finish(
-                &self.job,
+                job,
                 result,
                 self.placement_anchor,
                 self.lead_sources(),
-                |l| self.report(l),
+                |l| self.report_on(job, l),
             );
         }
-        let report = self.report(&result.layout)?;
+        let report = self.report_on(job, &result.layout)?;
         ensure!(
             report.validation.valid,
             "final layout failed independent validation"
@@ -358,9 +613,9 @@ impl PreparedRequest {
         job: &Job,
         collision: Option<&Job>,
         bonus: bool,
-        options: crate::sheets::Options,
+        options: Options,
         progress: &mut ProgressCallback<'_>,
-    ) -> Result<crate::sheets::SheetResult> {
+    ) -> Result<SheetResult> {
         let allow_part_in_hole = self.common_options.is_none_or(|o| o.allow_part_in_hole);
         if let Some(common) = self.common_options.filter(|o| bonus && o.search_bonus) {
             crate::sheets::optimize_with_common_bonus(
@@ -394,19 +649,51 @@ impl PreparedRequest {
 }
 
 impl CuttingReport {
-    /// The check that a layout must pass before anything is cut or printed of it.
+    /// A report with nothing but the check.
+    fn of(validation: Report) -> Self {
+        Self {
+            validation,
+            common_line: None,
+            lead_in: None,
+            placement_anchor: None,
+            missing: None,
+            left_out: vec![],
+            sources: None,
+            held: None,
+        }
+    }
+
+    /// The check that a layout must pass to be cut, quoted or measured. For a
+    /// layout that lacks parts it is the one of what it holds, and only when the
+    /// request allows missing parts.
     pub fn cuttable(&self) -> Result<&Report> {
-        ensure!(
-            self.validation.valid,
-            Failure::new(
-                FailureCode::LayoutRefused,
-                format!(
-                    "layout failed independent validation: {:?}",
-                    self.validation.violations
-                )
-            )
-        );
-        Ok(&self.validation)
+        if self.validation.valid {
+            return Ok(&self.validation);
+        }
+        if let Some(held) = &self.held {
+            return Ok(held);
+        }
+        let refused = |words| Err(Failure::new(FailureCode::LayoutRefused, words).into());
+        if let Some(missing) = &self.missing {
+            return refused(format!(
+                "{}. To use it as it is, set allow_missing to true in the request",
+                missing.message
+            ));
+        }
+        refused(format!(
+            "layout failed independent validation: {:?}",
+            self.validation.violations
+        ))
+    }
+
+    /// `job` as [`CuttingReport::cuttable`] checked the layout: for one that lacks
+    /// parts, without the rule that every part is placed.
+    pub(crate) fn checked_job<'j>(&self, job: &'j Job) -> Cow<'j, Job> {
+        if self.validation.valid {
+            Cow::Borrowed(job)
+        } else {
+            Cow::Owned(without_quota(job))
+        }
     }
 
     pub fn review(&self, layout: &Layout, sheet_id: &str) -> Result<crate::export::ReviewPaths> {

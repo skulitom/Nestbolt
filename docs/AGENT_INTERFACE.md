@@ -55,7 +55,7 @@ export_offcut   {"layout_path": "nestbolt/runs/<run>/layout.json", "out_dir": "o
 - **Refusals** are tool results with `isError`, not protocol errors, so that clients show them to the
   model. Those for an unknown part, a missing drawing or a part too large for the sheet name the
   ids, files or sizes. For programs, their structured content is
-  `{"error": {"code", "message", "file", "part"}}` (newer than v0.5.0), with the
+  `{"error": {"code", "message", "file", "part", "missing"}}` (newer than v0.5.0), with the
   [codes of the command line](EMBEDDING.md#exit-codes-and-failures).
 - **Size.** The whole tool list is under 18 KB; in v0.4.0 it was 64 KB, sent with every request.
 
@@ -88,6 +88,31 @@ outlines stay in place. The move cannot increase reported material or sheet
 count, or worsen a sheet's lead report. The reply and `report.json` list each
 sheet's translation in millimetres or the reason it stayed in place. Releases
 through v0.2.0 refuse the field.
+
+### When not every part has a place
+
+A `nest` in mode `all` that cannot place every copy writes nothing, and its refusal says which parts are
+left and why (newer than v0.5.0). The words are in `message`, the data in `error.missing`:
+
+| `reason` | Meaning | What helps |
+| --- | --- | --- |
+| `too_large` | These parts fit no sheet at the turns they may make. Certain, and said before any search | A larger sheet, smaller margins or other `rotations` |
+| `too_little_area` | The parts cover more than the sheets have; `area` gives both figures. Certain, and said before any search | More sheets (`count`) or fewer parts |
+| `not_found` | The search found no place. There may be one | More `time_budget_s`, one more sheet or less spacing |
+
+`missing.parts` lists each part with the copies without a place, the copies requested and its size;
+`largest_sheet_mm` is what the largest sheet has inside its margins and edge spacing.
+
+**`"allow_missing": true` in the request takes the best layout without them** and writes its cut files. Parts that fit
+no sheet no longer stop the others. That layout is not what was asked for, so `validation.valid` stays `false`, and
+the reply, `report.json` and `validate_layout` keep listing what is `missing`, with the layout's own figures
+in `missing.metrics`. Every other rule is checked as always. Set it when the user agrees to cut less than the job, and
+tell them what is missing. The exports, the offcut and the quote take such a layout because `run.json` has the field.
+
+The modes `fill_area` and `fill_priority` leave parts out on purpose: such a layout is valid, and the reply names
+the parts in `left_out`. `fill_area` covers the most area, `fill_priority` takes the highest `priority` number first.
+
+### Going on from an earlier layout
 
 To add parts to an earlier layout, or to nest again around parts that must not
 move, call `nest` with `"keep_layout_path"` set to that run's `layout.json` (or its

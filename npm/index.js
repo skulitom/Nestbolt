@@ -223,8 +223,16 @@ export const nest = operation((library, request, options) => {
   if (!Number.isFinite(liveIntervalSeconds) || liveIntervalSeconds < 0) {
     throw invalid('liveIntervalSeconds', 'a finite nonnegative number');
   }
-  return search(settings, (seconds, seed, repeatable, progress) => engine.nest(
-    document(library, 'library'), document(request, 'request'), seconds, seed, repeatable, liveIntervalSeconds, progress));
+  const asked = document(request, 'request');
+  const result = search(settings, (seconds, seed, repeatable, progress) => engine.nest(
+    document(library, 'library'), asked, seconds, seed, repeatable, liveIntervalSeconds, progress));
+  // A layout without some of the parts is a result only for a request that allows it, and never an empty one.
+  if (result.missing && !(JSON.parse(asked).allow_missing && result.layout.placements.length)) {
+    const error = new NestboltError('engine', result.missing.message);
+    error.result = result;
+    throw error;
+  }
+  return result;
 });
 
 export const nestJob = operation((job, options) => search(optionsObject(options), (seconds, seed, repeatable, progress) =>

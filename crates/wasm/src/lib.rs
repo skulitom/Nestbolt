@@ -3,7 +3,9 @@
 //! are JSON strings; errors are thrown as JavaScript strings that say what to fix.
 use nestbolt_core::{
     Units,
-    project::{CuttingReport, DrawingFile, FileImportReport, Library, Request, TakenNames},
+    project::{
+        CuttingReport, DrawingFile, FileImportReport, Library, NotAllPlaced, Request, TakenNames,
+    },
     sheets::SheetResult,
 };
 use wasm_bindgen::prelude::*;
@@ -181,40 +183,41 @@ pub fn nest(
         .prepare(&library)
         .map_err(|e| fail(format!("{e:#}")))?;
     let mut shown = f64::NEG_INFINITY;
-    let (result, cutting) = prepared
-        .optimize(
-            nestbolt_core::sheets::Options {
-                seconds,
-                seed: u64::from(seed),
-                timing: if repeatable {
-                    nestbolt_core::clock::Timing::Work
-                } else {
-                    nestbolt_core::clock::Timing::Wall
-                },
-                first_look: first_look.unwrap_or(false),
-                ..Default::default()
+    let found = prepared.optimize(
+        nestbolt_core::sheets::Options {
+            seconds,
+            seed: u64::from(seed),
+            timing: if repeatable {
+                nestbolt_core::clock::Timing::Work
+            } else {
+                nestbolt_core::clock::Timing::Wall
             },
-            |p, layout| {
-                let live = (live_interval_s > 0.0 && p.elapsed_seconds - shown >= live_interval_s)
-                    .then(layout)
-                    .flatten()
-                    .and_then(|l| serde_json::to_string(&l).ok());
-                let (t, m) = (
-                    JsValue::from_f64(p.elapsed_seconds),
-                    JsValue::from_f64(p.material),
-                );
-                let _ = match live {
-                    Some(json) => {
-                        if !nestbolt_core::sheets::QUICK_STAGES.contains(&p.stage) {
-                            shown = p.elapsed_seconds;
-                        }
-                        progress.call3(&JsValue::NULL, &t, &m, &JsValue::from_str(&json))
+            first_look: first_look.unwrap_or(false),
+            ..Default::default()
+        },
+        |p, layout| {
+            let live = (live_interval_s > 0.0 && p.elapsed_seconds - shown >= live_interval_s)
+                .then(layout)
+                .flatten()
+                .and_then(|l| serde_json::to_string(&l).ok());
+            let (t, m) = (
+                JsValue::from_f64(p.elapsed_seconds),
+                JsValue::from_f64(p.material),
+            );
+            let _ = match live {
+                Some(json) => {
+                    if !nestbolt_core::sheets::QUICK_STAGES.contains(&p.stage) {
+                        shown = p.elapsed_seconds;
                     }
-                    None => progress.call2(&JsValue::NULL, &t, &m),
-                };
-            },
-        )
-        .map_err(|e| fail(format!("{e:#}")))?;
+                    progress.call3(&JsValue::NULL, &t, &m, &JsValue::from_str(&json))
+                }
+                None => progress.call2(&JsValue::NULL, &t, &m),
+            };
+        },
+    );
+    // A nest without a place for every part is data too, with `missing` in the reply.
+    let (result, cutting) =
+        NotAllPlaced::or_its_layout(found).map_err(|e| fail(format!("{e:#}")))?;
     serde_json::to_string(&nest_reply(&result, cutting, seed, seconds)).map_err(fail)
 }
 
@@ -246,6 +249,16 @@ fn nest_reply(
     // `report.json` and the MCP reply say it, so the browser can show it too.
     if let Some(reason) = &result.unsupported {
         reply["unsupported"] = serde_json::json!(reason);
+    }
+    // What has no place, and whether the time ended before every part was tried.
+    if let Some(missing) = cutting.missing {
+        reply["missing"] = serde_json::json!(missing);
+    }
+    if !cutting.left_out.is_empty() {
+        reply["left_out"] = serde_json::json!(cutting.left_out);
+    }
+    if result.cut_short {
+        reply["cut_short"] = serde_json::json!(true);
     }
     reply
 }
@@ -563,6 +576,68 @@ mod tests {
             }
         }
     }
+    /// What the browser gets for `squares` of 100 mm on two sheets with room for four each.
+    fn squares(count: u32, more: serde_json::Value) -> serde_json::Value {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><rect width="100" height="100"/></svg>"#;
+        let lib = Library::import(&[("part.svg".into(), svg.into())], &Default::default()).unwrap();
+        let mut request = json!({
+            "parts": [{"id": "part-1", "quantity": count}],
+            "sheets": [{"width_mm": 220, "height_mm": 220, "count": 2}], "spacing_mm": 1,
+        });
+        let fields = request.as_object_mut().unwrap();
+        fields.extend(more.as_object().unwrap().clone());
+        let request: Request = serde_json::from_value(request).unwrap();
+        let options = Options {
+            timing: Timing::Work,
+            seconds: 0.5,
+            // A slow debug runner must not hit the real-time limit.
+            time_limit: Some(30.0),
+            ..Default::default()
+        };
+        let found = request.prepare(&lib).unwrap().optimize(options, |_, _| {});
+        let (result, cutting) = NotAllPlaced::or_its_layout(found).unwrap();
+        nest_reply(&result, cutting, 0, 0.5)
+    }
+
+    #[test]
+    fn nest_reply_holds_the_best_layout_and_what_it_lacks() {
+        for allowed in [json!({}), json!({"allow_missing": true})] {
+            let reply = squares(9, allowed);
+            assert_eq!(reply["layout"]["placements"].as_array().unwrap().len(), 8);
+            // Never called valid, with or without the person's yes.
+            assert_eq!(reply["validation"]["valid"], false);
+            assert_eq!(reply["validation"]["violations"][0]["code"], "quantity");
+            let missing = &reply["missing"];
+            assert_eq!(
+                (&missing["reason"], &missing["searched"]),
+                (&json!("not_found"), &json!(true))
+            );
+            let part = json!({"id": "part-1", "missing": 1, "requested": 9, "reason": "not_found"});
+            for (key, value) in part.as_object().unwrap() {
+                assert_eq!(&missing["parts"][0][key], value, "{missing}");
+            }
+            assert_eq!(missing["metrics"]["placed_parts"], 8);
+            let words = missing["message"].as_str().unwrap();
+            assert!(words.contains("Missing: 1 × part-1"), "{words}");
+        }
+        // Certain before any search: the two areas, and no layout.
+        let reply = squares(12, json!({}));
+        assert_eq!(reply["layout"]["placements"], json!([]));
+        let missing = &reply["missing"];
+        assert_eq!(
+            (&missing["reason"], &missing["searched"]),
+            (&json!("too_little_area"), &json!(false))
+        );
+        assert_eq!(missing["area"]["parts_mm2"], 120000.0);
+        assert_eq!(missing["area"]["sheets_needed"], 3);
+        // A complete layout says nothing of it.
+        let reply = squares(8, json!({"allow_missing": true}));
+        assert_eq!(reply["validation"]["valid"], true);
+        for key in ["missing", "left_out", "cut_short"] {
+            assert!(reply.get(key).is_none(), "{key}");
+        }
+    }
+
     #[test]
     fn nest_reply_says_why_the_sheet_search_did_not_apply() {
         // A sheet with a defect whose edge spacing is larger than the kerf:

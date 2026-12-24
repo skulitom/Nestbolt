@@ -70,6 +70,10 @@ Nestbolt never overwrites a file: outputs go to new files and new or empty folde
    `"repeatable": false` (`time_limit_s`, up to 600, lets a slower computer finish the same
    repeatable work). The reply gives the sheets used, material use and the per-sheet SVG and
    DXF files it wrote.
+   When not every part has a place, servers newer than v0.5.0 write nothing and name the parts and the reason. For
+   `too_large` and `too_little_area` more time never helps: change the sheets or the quantities. For `not_found`, try
+   a larger `time_budget_s` once, then more sheets. `"allow_missing": true` in the request writes the best layout
+   without those parts: ask the user first, and say which parts are missing. Its `"valid": false` is meant so.
 3. **Report.** Tell the user the sheets used and the material figures from the reply, and where the
    cut files are. Servers newer than v0.5.0 also write `job-sheet.html`: tell the user to print it, since it shows
    which piece is which. If they want that on the pieces, `export_layout` with `"labels": "number"` or `"name"` writes it

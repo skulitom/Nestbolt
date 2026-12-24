@@ -2157,7 +2157,7 @@ fn drawings_nest_in_one_step_and_the_run_folder_is_enough() {
     );
     refused(
         &["nest", "parts.svg", "--sheet", "50x30"],
-        "parts-3 is 50.0",
+        "parts-1 (80.0 × 60.0 mm), parts-2 (24.0 × 24.0 mm) and parts-3 (50.0 × 46.9 mm); the largest sheet has 40.0 × 20.0 mm",
     );
     refused(
         &["nest", "--library", "parts.svg", "--sheet", "600x400"],

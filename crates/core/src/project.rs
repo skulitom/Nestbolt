@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use anyhow::{Context, Result, bail, ensure};
 use nestbolt_validator::{
     Units,
-    job::{Job, Margins, Mode, Part, Rotations, Stock},
+    job::{Job, MAX_COPIES, Margins, Mode, Part, Rotations, Stock},
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -21,11 +21,11 @@ mod cutting;
 #[cfg(not(target_family = "wasm"))]
 mod draft;
 mod drawing_names;
-mod explain;
 mod failure;
 mod job_sheet;
 mod labels;
 mod list;
+mod missing;
 mod names;
 mod outcome;
 mod shorthand;
@@ -41,6 +41,7 @@ pub use list::{
     Grain, ListBoard, ListOptions, ListProblem, ListRefused, ListReport, ListText, ListedPart,
     decode_list, is_list, quantity_in_name,
 };
+pub use missing::{Missing, MissingPart, MissingReason, NotAllPlaced, Shortage};
 pub use names::PartName;
 pub use outcome::outcome;
 pub use shorthand::read_request;
@@ -827,6 +828,16 @@ pub struct NestReport {
     /// layers left out, scales that are a guess, open lines, rows without a part.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<ImportWarning>,
+    /// The parts without a place, when the layout is not complete and the request
+    /// allows that. `validation.valid` is false then, and its `metrics` are here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub missing: Option<Missing>,
+    /// The parts that a fill mode left out, when the request has several.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<MissingPart>,
+    /// The time ended before every part had been tried, so more of them may fit.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub cut_short: bool,
 }
 
 /// `NestReport::guessed_sizes` in words, for a summary.
@@ -851,6 +862,18 @@ pub fn guessed_sizes_note(files: &[String]) -> String {
 }
 
 impl NestReport {
+    /// What to add to a summary about parts without a place: why, and what helps.
+    pub fn missing_note(&self) -> String {
+        match &self.missing {
+            Some(missing) => missing.note(),
+            None if self.cut_short => {
+                " The time ended before every part had been tried, so more may fit: allow more time."
+                    .into()
+            }
+            None => String::new(),
+        }
+    }
+
     pub fn new(result: crate::sheets::SheetResult, time_budget_s: f64, files: Vec<String>) -> Self {
         Self {
             version: 1,
@@ -867,6 +890,7 @@ impl NestReport {
             files,
             job_sheet: None,
             parts_table: None,
+            cut_short: result.cut_short,
             validation: result.validation,
             common_line: None,
             lead_in: None,
@@ -875,6 +899,8 @@ impl NestReport {
             labels: None,
             guessed_sizes: vec![],
             warnings: vec![],
+            missing: None,
+            left_out: vec![],
         }
     }
 }
@@ -913,6 +939,8 @@ pub struct RequestPart {
     /// elements (scores, engraves, text), which would be written reversed.
     #[serde(default)]
     pub allow_mirror: bool,
+    /// For mode `fill_priority`, which places the parts with the higher number
+    /// first. The other modes ignore it.
     #[serde(default = "default_priority")]
     pub priority: f64,
 }
@@ -988,8 +1016,18 @@ pub struct Request {
     /// Minimum gap between parts and the sheet edge or a defect.
     #[serde(default)]
     pub edge_spacing_mm: f64,
+    /// `all` places every part. The fill modes leave out, on purpose, what does not
+    /// fit on the sheets: `fill_area` covers the most area, and `fill_priority` takes
+    /// the parts with the highest `priority` first.
     #[serde(default = "default_mode")]
     pub mode: Mode,
+    /// For mode `all`: without a place for every part, take the best layout found
+    /// instead of failing. Parts that fit no sheet are left out, and the others are
+    /// nested without them. The report then says `valid: false` and lists what is
+    /// `missing`, and `export`, `offcut` and `quote` accept the layout as it is.
+    /// Releases up to v0.5.0 refuse this field as unknown.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub allow_missing: bool,
     /// Placements to keep where they are, as a layout: the `layout.json`
     /// of an earlier nest, or some of its placements with their sheets. The kept
     /// parts count toward the quantities; the remaining copies are placed around
@@ -1125,6 +1163,15 @@ impl Request {
         ensure!(
             !wanted.is_empty(),
             "nothing to nest: every part's quantity is 0"
+        );
+        let total: u64 = wanted.iter().map(|w| u64::from(w.quantity)).sum();
+        let most = wanted.iter().max_by_key(|w| w.quantity);
+        let most = most.map(|w| format!("{} × {}", w.quantity, w.id));
+        ensure!(
+            total <= u64::from(MAX_COPIES),
+            "the quantities add up to {total} parts, and one nest takes at most {MAX_COPIES}: \
+             the most are {}",
+            most.unwrap_or_default()
         );
         let mut parts = vec![];
         let mut outlines = HashMap::new();

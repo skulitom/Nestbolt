@@ -146,6 +146,7 @@ fn measure(task: &Task) -> Result<serde_json::Value> {
         keep: None,
         cut_sheets: vec![],
         labels: None,
+        allow_missing: false,
         quick_start: false,
         placement_anchor: Default::default(),
         lead_in: None,

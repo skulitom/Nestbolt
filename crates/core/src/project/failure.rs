@@ -15,7 +15,8 @@ pub enum FailureCode {
     /// What `file` holds cannot be used: a broken drawing, open outlines, a list
     /// with rows that mean nothing.
     FileRefused,
-    /// `part` is larger than every sheet at the angles it may have.
+    /// `part` is larger than every sheet at the angles it may have. `missing` names
+    /// all such parts.
     PartTooLarge,
     /// No layout with every part was found.
     PartsMissing,
@@ -45,6 +46,10 @@ pub struct Failure {
     /// The part's id.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub part: Option<String>,
+    /// With `part_too_large`, `parts_missing` and `no_layout_in_time` of a nest: the
+    /// parts that have no place, and why.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub missing: Option<Box<Missing>>,
 }
 
 /// What a failed command prints where its answer would be, and a failed tool of the
@@ -69,6 +74,7 @@ impl Failure {
             message: message.into(),
             file: None,
             part: None,
+            missing: None,
         }
     }
 
@@ -88,20 +94,22 @@ impl Failure {
 
     /// What an error of this crate means, with all of its words.
     pub fn of(error: &anyhow::Error) -> Self {
-        use crate::control::{Interrupted, StopReason::Cancelled};
+        use crate::control::Interrupted;
+        if crate::control::was_stopped(error) {
+            return Self::new(FailureCode::Stopped, words(error));
+        }
         let mut failure = if let Some(known) = error.downcast_ref::<Self>() {
             known.clone()
+        } else if let Some(unplaced) = error.downcast_ref::<NotAllPlaced>() {
+            Self::of_unplaced(unplaced)
         } else if let Some(unfit) = error.downcast_ref::<crate::construct::Unfit>() {
             Self::part(FailureCode::PartTooLarge, &unfit.part, "")
         } else {
             Self::new(
                 if error.is::<crate::sheets::Incomplete>() {
                     FailureCode::PartsMissing
-                } else if let Some(Interrupted(reason)) = error.downcast_ref() {
-                    match reason {
-                        Cancelled => FailureCode::Stopped,
-                        _ => FailureCode::NoLayoutInTime,
-                    }
+                } else if error.is::<Interrupted>() {
+                    FailureCode::NoLayoutInTime
                 } else if error.is::<crate::export::InvalidLayout>() {
                     FailureCode::LayoutRefused
                 } else {
@@ -112,6 +120,25 @@ impl Failure {
         };
         failure.message = words(error);
         failure
+    }
+
+    fn of_unplaced(unplaced: &NotAllPlaced) -> Self {
+        let mut missing = unplaced.missing.clone();
+        // Its words are this failure's own.
+        missing.message.clear();
+        let code = match missing.reason {
+            MissingReason::TooLarge => FailureCode::PartTooLarge,
+            _ if missing.searched && unplaced.result.layout.placements.is_empty() => {
+                FailureCode::NoLayoutInTime
+            }
+            _ => FailureCode::PartsMissing,
+        };
+        let part = missing.parts.first().map(|part| part.id.clone());
+        Self {
+            part: part.filter(|_| code == FailureCode::PartTooLarge),
+            missing: Some(Box::new(missing)),
+            ..Self::new(code, "")
+        }
     }
 
     /// An import that failed. Its words name the drawing, unless there is only one.

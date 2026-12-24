@@ -5,6 +5,9 @@ export type ErrorCode = 'invalid_argument' | 'engine' | 'trap' | 'callback' | 'n
 export class NestboltError extends Error {
   readonly code: ErrorCode;
   readonly field: string | null;
+  /** When `nest` has no place for every part: the best layout it found, with `missing` for what it lacks and why.
+   * Newer than v0.5.0. */
+  readonly result?: NestResult;
   constructor(code: ErrorCode, message: string, field?: string | null, options?: ErrorOptions);
 }
 
@@ -222,6 +225,7 @@ export interface RequestPart {
   quantity?: number;
   rotations?: Rotations;
   allow_mirror?: boolean;
+  /** For mode `fill_priority`: a higher number goes first. 1 by default. */
   priority?: number;
 }
 export interface Margins { left: number; right: number; bottom: number; top: number }
@@ -259,7 +263,14 @@ export interface NestRequest {
   name?: string | null;
   spacing_mm?: number;
   edge_spacing_mm?: number;
+  /** `all` (the default) places every part or fails. `fill_area` covers the most area and `fill_priority` takes the parts
+   * with the highest priority number first; both leave out what does not fit. */
   mode?: Mode;
+  /**
+   * In mode `all`: without a place for every part, `nest` returns the best layout found, with `missing`, in place of
+   * throwing, and that layout can be exported, quoted and measured. Its `validation.valid` stays false. Newer than v0.5.0.
+   */
+  allow_missing?: boolean;
   quick_start?: boolean;
   /** `kerf_mm` is required unless `tool_paths` is set; with it, leave it out or set it to 0. */
   common_line?: { kerf_mm?: number; search_bonus?: boolean; allow_part_in_hole?: boolean; tool_paths?: boolean } | null;
@@ -329,6 +340,37 @@ export interface ValidationReport {
   /** Cutting reports can accompany an independent check with these features enabled. */
   common_line?: CommonLineReport[];
   lead_in?: LeadReport;
+  /** From `validate`: what a layout for mode `all` lacks, when nothing else is wrong with it. Newer than v0.5.0. */
+  missing?: Missing;
+  /** From `validate`: the parts a fill mode left out, when the request has several. Newer than v0.5.0. */
+  left_out?: MissingPart[];
+}
+/** Why copies of a part have no place. `too_large` and `too_little_area` are certain; `not_found` is not. */
+export type MissingReason = 'too_large' | 'too_little_area' | 'not_found';
+export interface MissingPart {
+  id: string;
+  /** Copies without a place, of the `requested` ones. */
+  missing: number;
+  requested: number;
+  width_mm: number;
+  height_mm: number;
+  reason: MissingReason;
+}
+/** What a nest of every part has no place for. */
+export interface Missing {
+  reason: MissingReason;
+  /** The same in words, with what helps. */
+  message: string;
+  /** False for a nest that was refused at once, because it is certain that it cannot hold every part. Its layout holds
+   * only kept parts, if any, and `parts` names only the parts that are too large. */
+  searched: boolean;
+  parts: MissingPart[];
+  /** Width and height of the largest sheet inside its margins and edge spacing. */
+  largest_sheet_mm: [number, number];
+  /** Only when the sheets are certainly too few. */
+  area?: { parts_mm2: number; sheets_mm2: number; sheets: number; sheets_needed: number };
+  /** The figures of what has a place; `validation.metrics` is null. */
+  metrics: Metrics;
 }
 export interface CommonLineReport {
   sheet_id: string;
@@ -389,8 +431,15 @@ export interface NestResult {
   /** Present when a search did not run as asked, why, as `report.json` says it: the fixed-sheet search did not apply
    * (the general search ran instead), or the count search kept its last checked count. */
   unsupported?: string;
+  /** Present when not every part has a place, in mode `all`. Newer than v0.5.0. */
+  missing?: Missing;
+  /** Present when a fill mode with several parts left some out. Newer than v0.5.0. */
+  left_out?: MissingPart[];
+  /** True when the time ended before every part had been tried, so that more may fit. Newer than v0.5.0. */
+  cut_short?: boolean;
 }
-/** Nest synchronously. A positive preview interval permits layouts in progress events. */
+/** Nest synchronously. A positive preview interval permits layouts in progress events. Without a place for every part it
+ * throws, with the best layout found as the error's `result`, unless the request sets `allow_missing`. */
 export function nest(library: Document<Library>, request: Document<NestRequest>, options: NestOptions): NestResult;
 
 /** Polygon job accepted by the independent validator and the sheet search. */

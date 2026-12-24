@@ -71,7 +71,8 @@ layouts and work counts; the sheet search's single-size warm starts use the grid
 only, since a part that fits another size at a grid angle must not get the scan.
 A part that fits at no allowed angle cannot be placed by any budget.
 `PreparedJob::ensure_parts_fit` names it, a free part only when the scan rules out
-every angle: a fit closer than f32 can tell is left to the search. For all-parts
+every angle: a fit closer than f32 can tell is left to the search. A request names
+all such parts before it searches, and `allow_missing` nests the others. For all-parts
 jobs the sheet search fails with that message before its warm start, and `nestbolt
 construct` and `nestbolt improve` after their passes, instead of asking for more
 time. Fill modes leave such parts out. The test uses the constructor's search

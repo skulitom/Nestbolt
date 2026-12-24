@@ -338,6 +338,125 @@
       ],
       "type": "object"
     },
+    "Missing": {
+      "description": "What a nest in mode `all` has no place for.",
+      "properties": {
+        "area": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Shortage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Only when the sheets are certainly too few."
+        },
+        "largest_sheet_mm": {
+          "description": "Width and height of the largest sheet inside its margins and edge spacing.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "message": {
+          "description": "The same in words, with what helps.",
+          "type": "string"
+        },
+        "metrics": {
+          "$ref": "#/$defs/Metrics",
+          "description": "The figures of what has a place. `validation` has none, because the layout\nis not complete."
+        },
+        "parts": {
+          "description": "The parts with copies that have no place, in the request's order.",
+          "items": {
+            "$ref": "#/$defs/MissingPart"
+          },
+          "type": "array"
+        },
+        "reason": {
+          "$ref": "#/$defs/MissingReason",
+          "description": "`too_large` when that holds for everything that is missing, otherwise\n`too_little_area` or `not_found`."
+        },
+        "searched": {
+          "description": "False for a nest that was refused at once, because it is certain that it\ncannot hold every part. Its layout holds only the kept parts, if any, and\n`parts` names only the parts that are too large.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "reason",
+        "message",
+        "searched",
+        "parts",
+        "largest_sheet_mm",
+        "metrics"
+      ],
+      "type": "object"
+    },
+    "MissingPart": {
+      "description": "A part with copies that have no place.",
+      "properties": {
+        "height_mm": {
+          "format": "double",
+          "type": "number"
+        },
+        "id": {
+          "type": "string"
+        },
+        "missing": {
+          "description": "Copies without a place.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reason": {
+          "$ref": "#/$defs/MissingReason"
+        },
+        "requested": {
+          "description": "Copies the request asks for.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "width_mm": {
+          "description": "The size of one copy as it is drawn.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "missing",
+        "requested",
+        "width_mm",
+        "height_mm",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "MissingReason": {
+      "description": "Why copies of a part have no place.",
+      "oneOf": [
+        {
+          "const": "too_large",
+          "description": "The part is larger than every sheet at the angles it may have. Certain.",
+          "type": "string"
+        },
+        {
+          "const": "too_little_area",
+          "description": "The parts cover more than the sheets have, so some must be missing. Certain.",
+          "type": "string"
+        },
+        {
+          "const": "not_found",
+          "description": "No place was found. That does not prove that there is none: more time, a\nsmaller spacing or one more sheet can help.",
+          "type": "string"
+        }
+      ]
+    },
     "Options": {
       "additionalProperties": false,
       "properties": {
@@ -936,6 +1055,40 @@
       ],
       "type": "object"
     },
+    "Shortage": {
+      "description": "Areas that show, before any search, that the sheets are too few.",
+      "properties": {
+        "parts_mm2": {
+          "description": "What the copies still to place cover at the least.",
+          "format": "double",
+          "type": "number"
+        },
+        "sheets": {
+          "description": "How many sheets that is.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sheets_mm2": {
+          "description": "What the sheets for them have inside their margins, less their defects.",
+          "format": "double",
+          "type": "number"
+        },
+        "sheets_needed": {
+          "description": "Sheets of the largest size that `parts_mm2` needs at the least.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "parts_mm2",
+        "sheets_mm2",
+        "sheets",
+        "sheets_needed"
+      ],
+      "type": "object"
+    },
     "Style": {
       "enum": [
         "line",
@@ -991,6 +1144,10 @@
         "array",
         "null"
       ]
+    },
+    "cut_short": {
+      "description": "The time ended before every part had been tried, so more of them may fit.",
+      "type": "boolean"
     },
     "elapsed_s": {
       "format": "double",
@@ -1048,6 +1205,24 @@
           "type": "null"
         }
       ]
+    },
+    "left_out": {
+      "description": "The parts that a fill mode left out, when the request has several.",
+      "items": {
+        "$ref": "#/$defs/MissingPart"
+      },
+      "type": "array"
+    },
+    "missing": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Missing"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The parts without a place, when the layout is not complete and the request\nallows that. `validation.valid` is false then, and its `metrics` are here."
     },
     "parts_in_holes": {
       "description": "Copies placed inside the holes of other parts.",

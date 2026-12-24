@@ -411,6 +411,7 @@ mod tests {
             work: 0.0,
             counts: Default::default(),
             repeatable: true,
+            cut_short: false,
         };
         Bonus {
             job,

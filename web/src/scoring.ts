@@ -16,6 +16,12 @@ export function betterResult(candidate: NestResult, incumbent: NestResult, mode:
   return false;
 }
 
+/** Of two layouts that lack parts, the one that covers more is better, and then the one that takes less material. */
+export function betterPartial(candidate: NestResult, incumbent: NestResult): boolean {
+  const [a, b] = [candidate.missing!.metrics, incumbent.missing!.metrics];
+  return a.placed_area !== b.placed_area ? a.placed_area > b.placed_area : a.material_area < b.material_area;
+}
+
 /** Whether a layout from a running search replaces the one on screen; those come with their material and no report.
  * What is placed goes first: a fill uses more material as it places more, and around locked parts the search can show
  * a layout before every copy has a place. */

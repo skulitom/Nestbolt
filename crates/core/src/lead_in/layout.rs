@@ -99,7 +99,12 @@ pub fn finalize_sources(
     common: &[crate::common_line::Report],
 ) -> Result<LayoutPlan> {
     options.validate()?;
-    crate::scoring::MaterialAreas::new(job, &initial.collision_job)?;
+    // A layout without some of the parts is checked as a fill of the same job.
+    let envelopes = Job {
+        mode: job.mode,
+        ..initial.collision_job.clone()
+    };
+    crate::scoring::MaterialAreas::new(job, &envelopes)?;
     ensure!(
         nestbolt_validator::job::validate(job, layout)?.valid,
         "lead report requires a valid original layout"

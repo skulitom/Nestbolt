@@ -4,7 +4,7 @@
 //! geometry is never rewritten. This is a starting solution, not the M2 optimiser.
 use std::sync::{Arc, OnceLock};
 
-use crate::control::Control;
+use crate::control::{Control, Interrupted};
 use anyhow::{Context, Result, ensure};
 use jagua_rs::{
     collision_detection::{CDEConfig, hazards::filter::NoFilter},
@@ -262,6 +262,68 @@ impl std::fmt::Display for Unfit {
 }
 
 impl std::error::Error for Unfit {}
+
+/// The parts too large for every sheet: each one [`PreparedJob::ensure_parts_fit`]
+/// would name, by its place in the job. It takes a moment and nothing interrupts
+/// it, so on a slow or busy computer too such a part is named, not the time.
+pub(crate) fn misfits(job: &Job) -> Result<Vec<usize>> {
+    let options = Options::default();
+    // Collision shapes take a while to prepare, and most parts are plainly smaller
+    // than a sheet: only the others get the exact test. A search tests every part
+    // again, so one that slips through here is still found.
+    let mut large = job.clone();
+    large
+        .parts
+        .retain(|part| part.quantity > 0 && !plainly_fits(job, part, options));
+    if large.parts.is_empty() {
+        return Ok(vec![]);
+    }
+    let prepared = PreparedJob::new(&large)?;
+    let mut control = Control::unlimited();
+    let mut found = vec![];
+    for (index, part) in large.parts.iter().enumerate() {
+        if prepared.misfit(index, options, &mut control)? {
+            found.extend(job.parts.iter().position(|p| p.id == part.id));
+        }
+    }
+    Ok(found)
+}
+
+/// Whether the part, turned by one of its angles, is well inside the usable
+/// rectangle of some sheet, with room for every spacing and rounding.
+fn plainly_fits(job: &Job, part: &Part, options: Options) -> bool {
+    let Ok(angles) = angles(part, options) else {
+        return false;
+    };
+    let gap = 2.0 * (job.clearance + job.edge_clearance);
+    let mut rooms = vec![];
+    for s in job.stocks.iter().filter(|s| s.count != Some(0)) {
+        let m = s.margins;
+        if s.outline.is_empty() {
+            rooms.push([
+                0.98 * (s.width - m.left - m.right) - gap,
+                0.98 * (s.height - m.bottom - m.top) - gap,
+            ]);
+        }
+        // A drawn piece can be narrower than the rectangle around it.
+        for piece in &s.outline {
+            let b = crate::curves::bounds(&piece.outer);
+            rooms.push([0.5 * (b[2] - b[0]) - gap, 0.5 * (b[3] - b[1]) - gap]);
+        }
+    }
+    let points = proxy_points(part);
+    angles.iter().take(360).any(|degrees| {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let turned: Vec<_> = points
+            .iter()
+            .map(|[x, y]| [cos * x - sin * y, sin * x + cos * y])
+            .collect();
+        let b = crate::curves::bounds(&turned);
+        rooms
+            .iter()
+            .any(|[w, h]| b[2] - b[0] <= *w && b[3] - b[1] <= *h)
+    })
+}
 
 /// Fail with [`Rejected`] unless every violation is an allowed unplaced copy
 /// (`partial`) or there are none at all.
@@ -1263,20 +1325,22 @@ impl<'a> PreparedJob<'a> {
         ensure!(options.valid_budget(), "invalid construction work budget");
         for (index, part) in self.job.parts.iter().enumerate() {
             control.checkpoint()?;
-            if part.quantity == 0 {
-                continue;
+            if self.misfit(index, options, control)? {
+                return Err(Unfit {
+                    part: part.id.clone(),
+                }
+                .into());
             }
-            if self.any_angle_fits(index, &angles(part, options)?, control)?
-                || matches!(part.rotations, Rotations::Free) && !self.fitting(index, control)?.unfit
-            {
-                continue;
-            }
-            return Err(Unfit {
-                part: part.id.clone(),
-            }
-            .into());
         }
         Ok(())
+    }
+
+    /// Whether copies of this part are asked for and fit no stock region at any angle.
+    fn misfit(&self, index: usize, options: Options, control: &mut Control<'_>) -> Result<bool> {
+        let part = &self.job.parts[index];
+        Ok(part.quantity > 0
+            && !self.any_angle_fits(index, &angles(part, options)?, control)?
+            && (!matches!(part.rotations, Rotations::Free) || self.fitting(index, control)?.unfit))
     }
 
     /// A region's search bounds: its deflated container inside the stock margins,
@@ -1583,15 +1647,96 @@ impl<'a> PreparedJob<'a> {
         refinement: Refinement,
         control: &mut Control<'_>,
     ) -> Result<Construction> {
+        self.construct_salvaging(options, copy_order, max_sheets, refinement, control, false)
+    }
+
+    /// The first construction of a search. When it is interrupted and the control
+    /// keeps partial layouts, it ends with the copies it has placed.
+    pub(crate) fn construct_first(
+        &self,
+        options: Options,
+        control: &mut Control<'_>,
+    ) -> Result<Construction> {
+        let salvage = control.keeps_partial();
+        self.construct_salvaging(options, None, None, Refinement::None, control, salvage)
+    }
+
+    fn construct_salvaging(
+        &self,
+        options: Options,
+        copy_order: Option<&[(usize, u32)]>,
+        max_sheets: Option<usize>,
+        refinement: Refinement,
+        control: &mut Control<'_>,
+        salvage: bool,
+    ) -> Result<Construction> {
         ensure!(options.valid_budget(), "invalid construction work budget");
-        let job = self.job;
-        let items = &self.items;
         let mut layout = Layout {
             version: 1,
-            units: job.units,
+            units: self.job.units,
             sheets: vec![],
             placements: vec![],
         };
+        let contacts = matches!(
+            refinement,
+            Refinement::Contacts | Refinement::Diversified { .. }
+        );
+        let mut state = SearchState::new(options.seed, contacts, control);
+        if let Refinement::Diversified { right } = refinement {
+            state.right = right;
+            state.angle_random = Some(Random(options.seed ^ 0xe7037ed1a0b428db));
+        }
+        let placed = self.place_copies(
+            options,
+            copy_order,
+            max_sheets,
+            refinement,
+            contacts,
+            &mut state,
+            &mut layout,
+        );
+        match placed {
+            Err(error) if salvage && error.is::<Interrupted>() && !layout.placements.is_empty() => {
+            }
+            other => other?,
+        }
+        let job = self.job;
+        let unplaced =
+            job.parts.iter().map(|p| p.quantity).sum::<u32>() - layout.placements.len() as u32;
+        let final_check = nestbolt_validator::job::validate(job, &layout)?;
+        check_trial(&final_check, true, "construction")?;
+        Ok(Construction {
+            algorithm: match refinement {
+                Refinement::None => "nestbolt-construct-v3",
+                Refinement::Translation => "nestbolt-construct-refined-v1",
+                Refinement::Contacts => "nestbolt-construct-refined-v2",
+                Refinement::Diversified { .. } => "nestbolt-construct-diverse-v1",
+            },
+            seed: options.seed,
+            collision_checks: state.checks,
+            surrogate_rejections: state.surrogate_rejections,
+            proxy_notes: self.notes.clone(),
+            complete: unplaced == 0 || job.mode != Mode::All,
+            unplaced,
+            layout,
+        })
+    }
+
+    /// Place every copy it can, in order. An interruption leaves in `layout` what
+    /// was placed until then.
+    #[allow(clippy::too_many_arguments)]
+    fn place_copies(
+        &self,
+        options: Options,
+        copy_order: Option<&[(usize, u32)]>,
+        max_sheets: Option<usize>,
+        refinement: Refinement,
+        contacts: bool,
+        state: &mut SearchState<'_, '_>,
+        layout: &mut Layout,
+    ) -> Result<()> {
+        let job = self.job;
+        let items = &self.items;
         let mut order: Vec<_> = (0..items.len()).collect();
         let area = |index: usize| {
             self.material.map_or_else(
@@ -1633,17 +1778,8 @@ impl<'a> PreparedJob<'a> {
         });
         let mut open: Vec<OpenSheet> = vec![];
         let mut stock_used = vec![0_u32; job.stocks.len()];
-        let contacts = matches!(
-            refinement,
-            Refinement::Contacts | Refinement::Diversified { .. }
-        );
         let mut previous_part = None;
         let mut orientations = Vec::new();
-        let mut state = SearchState::new(options.seed, contacts, control);
-        if let Refinement::Diversified { right } = refinement {
-            state.right = right;
-            state.angle_random = Some(Random(options.seed ^ 0xe7037ed1a0b428db));
-        }
         for (index, copy) in copies {
             state.control.checkpoint()?;
             if previous_part != Some(index) {
@@ -1659,7 +1795,7 @@ impl<'a> PreparedJob<'a> {
                         &job.parts[index],
                         &orientations,
                         options,
-                        &mut state,
+                        state,
                     )? {
                         found = Some((sheet_index, region_index, candidate));
                         break;
@@ -1685,7 +1821,7 @@ impl<'a> PreparedJob<'a> {
                             &job.parts[index],
                             &orientations,
                             options,
-                            &mut state,
+                            state,
                         )? {
                             found = Some((open.len(), region_index, candidate));
                             break;
@@ -1705,7 +1841,7 @@ impl<'a> PreparedJob<'a> {
             if let Some((sheet, region, mut candidate)) = found {
                 let active = &mut open[sheet].regions[region];
                 if refinement != Refinement::None {
-                    candidate = refine_translation(active, &items[index], candidate, &mut state)?;
+                    candidate = refine_translation(active, &items[index], candidate, state)?;
                 }
                 let key = active.layout.place_item(&items[index], candidate.internal);
                 if contacts {
@@ -1727,31 +1863,13 @@ impl<'a> PreparedJob<'a> {
                 break;
             }
         }
-        let unplaced =
-            job.parts.iter().map(|p| p.quantity).sum::<u32>() - layout.placements.len() as u32;
-        let final_check = nestbolt_validator::job::validate(job, &layout)?;
-        check_trial(&final_check, true, "construction")?;
         // Keep stock identity checked here as well as in the final independent pass.
         debug_assert!(
             open.iter()
                 .enumerate()
                 .all(|(i, s)| layout.sheets[i].stock_id == job.stocks[s.stock].id)
         );
-        Ok(Construction {
-            algorithm: match refinement {
-                Refinement::None => "nestbolt-construct-v3",
-                Refinement::Translation => "nestbolt-construct-refined-v1",
-                Refinement::Contacts => "nestbolt-construct-refined-v2",
-                Refinement::Diversified { .. } => "nestbolt-construct-diverse-v1",
-            },
-            seed: options.seed,
-            collision_checks: state.checks,
-            surrogate_rejections: state.surrogate_rejections,
-            proxy_notes: self.notes.clone(),
-            complete: unplaced == 0 || job.mode != Mode::All,
-            unplaced,
-            layout,
-        })
+        Ok(())
     }
 }
 

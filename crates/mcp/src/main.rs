@@ -28,9 +28,9 @@ use nestbolt_core::{
     import::{OptionNames, with_option_names},
     project::{
         Draft, DrawingFile, Failed, Failure, FailureCode, LengthUnit, Library, ListOptions,
-        ListRefused, ListText, PaperOptions, Place, Request, TakenNames, decode_list,
-        discard_drafts, is_list, name_files, outcome, papers_note, read_file, read_request,
-        write_new,
+        ListRefused, ListText, Missing, MissingReason, NotAllPlaced, PaperOptions, Place, Request,
+        TakenNames, decode_list, discard_drafts, is_list, name_files, outcome, papers_note,
+        read_file, read_request, write_new,
     },
 };
 use nestbolt_validator::job::Layout;
@@ -321,10 +321,45 @@ struct Finished {
 /// the message to the model, which can then correct the call. Beside it, for
 /// programs, stands what the command line prints: a code, and the file or part.
 fn refused(error: anyhow::Error) -> Result<CallToolResult, ErrorData> {
-    let failure = Failure::of(&error);
+    let mut failure = Failure::of(&error);
+    if let Some(missing) = &mut failure.missing {
+        missing.parts.truncate(LIST_LIMIT);
+    }
     let mut reply = CallToolResult::error(vec![ContentBlock::text(failure.message.clone())]);
     reply.structured_content = Some(json!(Failed { error: failure }));
     Ok(reply)
+}
+
+/// What the next call can change when not every part has a place: only what this one
+/// has not tried.
+fn next_steps(unplaced: &NotAllPlaced, request: &Request, budget: f64) -> String {
+    let mut next = vec![];
+    if unplaced.missing.reason == MissingReason::NotFound {
+        if budget < 300.0 {
+            let more = (budget * 4.0).min(300.0);
+            next.push(format!("\"time_budget_s\": {more:.0}"));
+        }
+        let late = unplaced.result.cut_short || unplaced.result.layout.placements.is_empty();
+        if late && !request.quick_start {
+            next.push("\"quick_start\": true in the request".into());
+        }
+    }
+    let mut words = String::new();
+    if !next.is_empty() {
+        words += &format!(". For example: {}", next.join(", or "));
+    }
+    if let Some(step) = unplaced.next_step("add \"allow_missing\": true to the request") {
+        words += &format!(". {step}");
+    }
+    words
+}
+
+/// What is missing, without the words that a reply gives already.
+fn missing_data(missing: &Missing) -> Value {
+    let mut missing = missing.clone();
+    missing.message.clear();
+    missing.parts.truncate(LIST_LIMIT);
+    json!(missing)
 }
 
 /// Thousandths of a millimetre: summaries do not need a float's last digits.
@@ -815,7 +850,7 @@ impl Nestbolt {
         (LBRN2 for LightBurn), job-sheet.html to print (each sheet with the number on every piece), \
         parts.csv, layout.json, preview.png and reports into a new folder, and returns a \
         summary, each sheet's part counts and the independently checked figures. In mode all, small \
-        parts may go inside the holes of larger ones. The same inputs repeat the same layout. \
+        parts may go inside the holes of larger ones. \
         Part outlines in the cut files stay as drawn, without kerf compensation: unless the drawing \
         already includes the kerf, tell the user to set it in the laser software (COMMON lines of a \
         common_line job already have it). The first sheet is sheet-0: tell the user \
@@ -881,6 +916,9 @@ impl Nestbolt {
             } = self.finished(&p.layout_path, p.library_path.as_deref(), p.request)?;
             let report = request.cutting_report(&library, &layout)?;
             let mut reply = Self::summary(&report.validation);
+            if let Some(missing) = &report.missing {
+                reply["missing"] = missing_data(missing);
+            }
             reply["common_line"] = serde_json::to_value(report.common_line)?;
             reply["lead_in"] = serde_json::to_value(report.lead_in)?;
             Ok(CallToolResult::structured(reply))
@@ -909,16 +947,11 @@ impl Nestbolt {
             } = self.finished(&p.layout_path, p.library_path.as_deref(), p.request)?;
             request.set_labels(p.labels.as_deref(), p.label_height_mm)?;
             let labels = library.label_report(&request, &layout)?;
-            let (job, _) = request.job(&library)?;
-            let report = nestbolt_validator::job::validate(&job, &layout)?;
-            ensure!(
-                report.valid,
-                Failure::file(
-                    FailureCode::LayoutRefused,
-                    &p.layout_path,
-                    "the layout does not satisfy the request; run validate_layout for details"
-                )
-            );
+            let report = request.cutting_report(&library, &layout)?;
+            (report.cuttable()).with_context(|| {
+                let message = "the layout does not satisfy the request";
+                Failure::file(FailureCode::LayoutRefused, &p.layout_path, message)
+            })?;
             let place = self.place(Some(&p.out_dir), "export")?;
             let dir = place.draft()?;
             let written = Self::exports(
@@ -938,16 +971,15 @@ impl Nestbolt {
                 "parts_table": path(&written.parts_table),
                 "labels": labels,
                 "common_line":request.common_line_reports(&library,&layout)?,
-                "lead_in":request.cutting_report(&library,&layout)?.lead_in})))
+                "lead_in":report.lead_in})))
         })()
         .or_else(refused)
     }
 
     #[tool(
         annotations(read_only_hint = true, open_world_hint = false),
-        description = "A fast lower bound on sheets for planning and quotes: net part area \
-        divided by usable sheet area. Necessary, not sufficient: real layouts can need more \
-        sheets. Also flags parts that fit no sheet in any allowed rotation."
+        description = "A quick lower bound on sheets for quotes: part area divided by usable sheet \
+        area. Real layouts can need more. Also names parts that fit no sheet."
     )]
     async fn estimate_sheets(
         &self,
@@ -1176,32 +1208,13 @@ impl Nestbolt {
             Ok(found) => found,
             Err(error) => {
                 let mut failure = Failure::of(&error);
-                if failure.message.contains("allow more time") {
-                    // Only what this call has not tried.
-                    let mut next = vec![];
-                    if budget < 300.0 {
-                        next.push(format!(
-                            "\"time_budget_s\": {:.0}",
-                            (budget * 4.0).min(300.0)
-                        ));
-                    }
-                    if !request.quick_start {
-                        next.push("\"quick_start\": true in the request".into());
-                    }
-                    if job.mode == nestbolt_validator::job::Mode::All {
-                        next.push("\"mode\": \"fill_area\" to place as many copies as fit".into());
-                    }
-                    if !next.is_empty() {
-                        failure.message += &format!(". For example: {}", next.join(", or "));
-                    }
+                if let Some(unplaced) = error.downcast_ref::<NotAllPlaced>() {
+                    failure.message += &next_steps(unplaced, &request, budget);
                 }
                 return Err(failure.into());
             }
         };
-        ensure!(
-            result.validation.valid,
-            "the result failed independent validation"
-        );
+        cutting.cuttable()?;
         let wanted = || {
             ensure!(!stop.is_stopped(), "stopped, so nothing was written");
             Ok(())
@@ -1230,6 +1243,8 @@ impl Nestbolt {
         report.common_line = cutting.common_line;
         report.lead_in = cutting.lead_in;
         report.placement_anchor = cutting.placement_anchor;
+        report.missing = cutting.missing;
+        report.left_out = cutting.left_out;
         report.engraving = library.engraving(&request, &layout);
         let engraving = report.engraving.as_ref().map(|e| e.note());
         report.guessed_sizes = library.guessed_sizes(&request);
@@ -1256,6 +1271,7 @@ impl Nestbolt {
         let mut reply = serde_json::to_value(&report)?;
         reply["summary"] = json!(
             outcome(&job, &layout, &report.validation)
+                + &report.missing_note()
                 + &nestbolt_core::project::guessed_sizes_note(&report.guessed_sizes)
                 + &cut_note
                 + &engraving.unwrap_or_default()
@@ -1274,6 +1290,9 @@ impl Nestbolt {
         if names.len() > LIST_LIMIT {
             // `parts.csv` has them all.
             reply["part_names_truncated"] = json!(true);
+        }
+        if let Some(missing) = &report.missing {
+            reply["missing"] = missing_data(missing);
         }
         reply["sheets"] = json!(contents(&job, &layout));
         reply["validation"] = Self::summary(&report.validation);

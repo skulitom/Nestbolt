@@ -78,20 +78,6 @@ impl Grouped {
         let index = self.job.parts.iter().position(|p| p.id == part)?;
         Some(original.parts.get(self.members[index].host)?.id.as_str())
     }
-
-    /// The original parts that copies of the grouped job's parts stand for: a
-    /// filled group is its host and every rider.
-    pub(crate) fn original_ids(&self, original: &Job, parts: &[String]) -> Vec<String> {
-        parts
-            .iter()
-            .filter_map(|id| self.job.parts.iter().position(|p| p.id == *id))
-            .flat_map(|index| {
-                let member = &self.members[index];
-                std::iter::once(member.host).chain(member.riders.iter().map(|r| r.part))
-            })
-            .map(|part| original.parts[part].id.clone())
-            .collect()
-    }
 }
 
 fn angle_set(rotations: &Rotations) -> Option<Vec<f64>> {
@@ -243,8 +229,12 @@ pub fn group(job: &Job, clock: &Clock, until: f64, seed: u64) -> Result<Grouped>
         return Ok(plain());
     }
     let separation = engine_separation(job, job.clearance) as f32;
-    let importer = Importer::new(DEFAULT_SPARROW_CONFIG.cde_config, None, None)
-        .with_min_item_separation(separation)?;
+    // The search of a hole uses only the circles that stand for half of a part's
+    // area, and finding the smaller ones is the slowest step of an import.
+    let mut cde = DEFAULT_SPARROW_CONFIG.cde_config;
+    let circles = &mut cde.item_surrogate_config;
+    circles.n_pole_limits[1..].fill((1, circles.ff_pole_area_ratio));
+    let importer = Importer::new(cde, None, None).with_min_item_separation(separation)?;
     let mut rng = Xoshiro256PlusPlus::seed_from_u64(seed);
     let mut remaining: Vec<u32> = job.parts.iter().map(|p| p.quantity).collect();
     // Importing a detailed outline takes up to half a second, and hosts with the
@@ -268,6 +258,8 @@ pub fn group(job: &Job, clock: &Clock, until: f64, seed: u64) -> Result<Grouped>
         // or busy machine a short budget could otherwise end the pre-pass before
         // any rider, and a sheet that fits only the filled host has no layout.
         let mut first = true;
+        // Each hole as the search sees it, the same for every copy of the host.
+        let mut holes = vec![None; part.geometry[0].holes.len()];
         while remaining[host] > 0 && !clock.stopped() && (first || clock.now() < until) {
             let forced = std::mem::replace(&mut first, false);
             // Another copy of the same host takes the last checked pattern
@@ -286,17 +278,8 @@ pub fn group(job: &Job, clock: &Clock, until: f64, seed: u64) -> Result<Grouped>
                 continue;
             }
             let mut riders = vec![];
-            for hole in &part.geometry[0].holes {
-                let container = importer.import_container(&ExtContainer {
-                    id: 0,
-                    shape: shape(hole),
-                    zones: vec![],
-                });
-                let Ok(container) = container else {
-                    continue;
-                };
+            for (index, hole) in part.geometry[0].holes.iter().enumerate() {
                 let hole_area = crate::curves::signed_area(hole).abs();
-                let mut layout = JLayout::new(container);
                 let candidates: Vec<_> = order
                     .iter()
                     .filter(|&&rider| {
@@ -309,6 +292,23 @@ pub fn group(job: &Job, clock: &Clock, until: f64, seed: u64) -> Result<Grouped>
                         Some((rider, rel, key))
                     })
                     .collect();
+                // Most holes are smaller than every part, and importing a detailed
+                // one takes long, so that is left until something could go in.
+                if candidates.is_empty() {
+                    continue;
+                }
+                let container = holes[index].get_or_insert_with(|| {
+                    let hole = ExtContainer {
+                        id: 0,
+                        shape: shape(hole),
+                        zones: vec![],
+                    };
+                    importer.import_container(&hole).ok()
+                });
+                let Some(container) = container else {
+                    continue;
+                };
+                let mut layout = JLayout::new(container.clone());
                 let new: Vec<_> = candidates
                     .par_iter()
                     .filter(|(_, _, key)| !items.contains_key(key))

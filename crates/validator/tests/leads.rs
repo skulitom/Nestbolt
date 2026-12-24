@@ -564,3 +564,33 @@ fn reserved_metrics_keep_original_material_and_exclude_leads_from_the_offcut_in_
     }
     assert!((values[0] - values[1]).abs() < 1e-6);
 }
+
+#[test]
+fn a_detailed_part_joined_with_its_leads_may_have_more_points_than_an_outline_may() {
+    let (mut job, mut layout) = fixture();
+    // One point too many for an outline of its own, once the lead's are added.
+    let circle = |points: usize| Polygon {
+        outer: (0..points)
+            .map(|i| {
+                let (s, c) = (i as f64 * TAU / points as f64).sin_cos();
+                [20.0 * c, 20.0 * s]
+            })
+            .collect(),
+        holes: vec![],
+    };
+    job.parts[0].quantity = 1;
+    job.parts[0].geometry = vec![circle(9_950)];
+    layout.placements.truncate(1);
+    layout.placements[0].transform.translation = [40.0, 40.0];
+    let mut lead = allowance(0, [28.0, 0.0], [20.0, 0.0]);
+    lead.kerf_mm = 1.524;
+    let report = leads::validate(&job, &layout, &[lead]).unwrap();
+    assert!(report.valid, "{:?}", report.violations);
+    let metrics = report.metrics.unwrap();
+    assert!((metrics.placed_area - PI * 400.0).abs() < 0.01);
+    assert_eq!(metrics.placed_parts, 1);
+    // An outline that somebody hands in keeps the limit.
+    job.parts[0].geometry = vec![circle(10_001)];
+    let error = leads::validate(&job, &layout, &[]).unwrap_err();
+    assert!(format!("{error:#}").contains("polygon exceeds 10000 vertices"));
+}

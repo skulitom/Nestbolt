@@ -422,6 +422,12 @@ pub fn polygon_area(polygon: &nestbolt_validator::Polygon) -> f64 {
             .sum::<f64>()
 }
 
+/// The material area of one copy of a part.
+#[cfg(feature = "search")]
+pub(crate) fn part_area(part: &nestbolt_validator::job::Part) -> f64 {
+    part.geometry.iter().map(polygon_area).sum()
+}
+
 /// Whether the part's bounding box fits the stock's usable rectangle at some
 /// allowed rotation (free rotation sampled every half degree). Used only to
 /// warn about impossible parts; a fit here is no placement guarantee.

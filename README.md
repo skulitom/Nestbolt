@@ -142,6 +142,8 @@ per-job number, tool revision, seed and the hardware; `python scripts/reproduce.
   stock sizes with limits, defects, remnant outlines, rotations (free, stepped or a
   list such as 0/180 for fabric grain) and mirroring. Small parts can sit inside the holes of larger parts.
   The last sheet is compressed towards one end so the offcut stays usable.
+  When not every part has a place, it names the missing ones, says why, and can write the layout without them
+  (`--allow-missing`, newer than v0.5.0).
   *As many as fit* (from v0.5.0): one design with a quantity above what fits, `"mode": "fill_area"` and
   one rectangular sheet with `count: 1` fill that sheet with as many copies as the search can check (the browser
   app's **As many as fit** button sets this up); see [Scoring](docs/SCORING.md).
