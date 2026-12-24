@@ -87,7 +87,20 @@ impl ImportArgs {
                 Ok((name, text))
             })
             .collect::<Result<Vec<_>>>()?;
-        Library::import(&files, &options)
+        Library::import(&files, &options).map_err(|error| {
+            // The message names the browser's setting; here it is an option.
+            let text = format!("{error:#}");
+            let gap = text
+                .split("enable Close gaps up to ")
+                .skip(1)
+                .filter_map(|rest| rest.split(' ').next()?.parse().ok())
+                .fold(0.0, f64::max);
+            if gap > 0.0 {
+                anyhow::anyhow!("{text}\nTo close them, add --close-gaps {gap}")
+            } else {
+                error
+            }
+        })
     }
 }
 

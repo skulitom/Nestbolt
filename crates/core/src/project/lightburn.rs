@@ -345,6 +345,11 @@ impl Library {
                 transform: p.transform,
             });
         }
-        nesting.write_sheet(&placements, stock.width, stock.height, outline)
+        nesting.write_outlined_sheet(
+            &placements,
+            stock.width,
+            stock.height,
+            outline.then_some(&stock.outline),
+        )
     }
 }

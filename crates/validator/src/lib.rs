@@ -233,6 +233,38 @@ impl Footprint {
             .ok_or_else(|| anyhow::anyhow!("expanded footprint has no area"))
     }
 
+    /// The part of a footprint at least `distance` from its boundary, holes included, or `None`.
+    pub fn shrink(&self, distance: f64) -> Result<Option<Self>> {
+        ensure!(
+            distance.is_finite() && distance >= 0.0,
+            "shrinking distance must be finite and nonnegative"
+        );
+        if distance == 0.0 {
+            return Ok(Some(self.clone()));
+        }
+        // Grow everything outside instead, so that both directions use one envelope.
+        let scale = self.units.to_mm();
+        let [x0, y0, x1, y1] = self.bounds.map(|v| v / scale);
+        let rim = distance + 1.0 / scale;
+        let frame = Self::new(
+            &Polygon {
+                outer: vec![
+                    [x0 - rim, y0 - rim],
+                    [x1 + rim, y0 - rim],
+                    [x1 + rim, y1 + rim],
+                    [x0 - rim, y1 + rim],
+                ],
+                holes: vec![],
+            },
+            self.units,
+            RigidTransform::default(),
+        )?;
+        let Some(outside) = frame.subtract(self)? else {
+            return Ok(Some(self.clone()));
+        };
+        self.subtract(&outside.expand(distance)?)
+    }
+
     pub(crate) fn boundary_tolerance(&self) -> Result<Self> {
         let mut engine = ClipperOffset::new(2.0, 0.0, false, false);
         engine.add_paths(&self.paths, JoinType::Miter, EndType::Polygon);

@@ -796,7 +796,9 @@ fn explicit_gap_repair_reports_its_size_and_location() {
         library.as_os_str(),
     ]);
     assert!(!failed.status.success());
-    assert!(String::from_utf8_lossy(&failed.stderr).contains("Close gaps up to 0.200000 mm"));
+    let error = String::from_utf8_lossy(&failed.stderr);
+    assert!(error.contains("Close gaps up to 0.200000 mm"), "{error}");
+    assert!(error.contains("add --close-gaps 0.2\n"), "{error}");
     assert!(String::from_utf8_lossy(&failed.stderr).contains("no partial library was created"));
     assert!(!library.exists());
     let repaired = nestbolt(&[

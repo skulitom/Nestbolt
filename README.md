@@ -278,7 +278,8 @@ A request names library parts with quantities and the sheets in millimetres:
 ```
 
 `margins_mm` keeps parts off a sheet's edges and `edge_spacing_mm` is added to it, so
-here parts stay 6 mm away; to give one distance, set the other to 0.
+here parts stay 6 mm away. To give one distance, use `edge_spacing_mm` alone: margins count from the
+rectangle around a leftover, while edge spacing also follows its outline and defects.
 
 `run/` then holds `layout.json`, `report.json`, `sheet-0.svg`/`sheet-0.dxf` and so on, and
 (from v0.5.0) `library.json`. Existing files are never overwritten. `nestbolt export` re-exports a

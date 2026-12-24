@@ -840,6 +840,8 @@ export function App() {
                     onChange={(e) => updateSheet(i, (e.target as HTMLInputElement).checked ? { use_first: true, count: s.count ?? 1 } : { use_first: undefined })} /> Use first</label> : null}
                 <label>Margin <LengthInput limits={LIMITS.margin} unit={unit} mm={s.margins_mm.left}
                   onMm={(m) => updateSheet(i, { margins_mm: { left: m, right: m, top: m, bottom: m } })} /> {unit}</label>
+                {s.outline_mm?.length && s.margins_mm.left > request.edge_spacing_mm
+                  ? <span class="hint">Margin counts from the rectangle around this outline. Edge spacing keeps parts off the outline itself.</span> : null}
                 {s.outline_mm?.length ? (
                   <span class="remnant">Remnant outline
                     <button class="icon" aria-label={`Use the full rectangle for sheet size ${i + 1}`}

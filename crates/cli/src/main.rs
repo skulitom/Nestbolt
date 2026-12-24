@@ -721,6 +721,21 @@ fn main() -> Result<()> {
                     );
                 }
             }
+            let engraved = |id: &str| {
+                library.parts.iter().any(|p| {
+                    p.id == id
+                        && p.artwork
+                            .iter()
+                            .flat_map(|a| &a.elements)
+                            .any(|e| e.layer.is_some())
+                })
+            };
+            if machine_rate.is_some() && layout.placements.iter().any(|p| engraved(&p.part_id)) {
+                note(
+                    &serde_json::json!({"warning": "engraving time not included"}),
+                    || "engraving is not timed or priced; add it with --setup-cost".into(),
+                );
+            }
             let pricing = nestbolt_core::quote::Pricing {
                 sheet_cost,
                 stock_costs: stock_costs.into_iter().collect(),

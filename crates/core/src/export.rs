@@ -180,6 +180,23 @@ fn outlines<'a>(
 /// Placed contours per placement, with the sheet's width and height in mm.
 type Placed = (Vec<(String, Vec<Contour>)>, f64, f64);
 
+/// A remnant's own edges in mm (Y up), holes included, so that no export shows
+/// material that isn't there. Empty for a whole rectangular sheet.
+fn remnant_edges(job: &Job, layout: &Layout, sheet_id: &str) -> Vec<Contour> {
+    let sheet = layout.sheets.iter().find(|s| s.id == sheet_id);
+    let scale = Affine::scale(job.units.to_mm());
+    job.stocks
+        .iter()
+        .filter(|stock| sheet.is_some_and(|s| s.stock_id == stock.id))
+        .flat_map(|stock| &stock.outline)
+        .flat_map(|polygon| {
+            let outline = Outline::from_polygon(polygon);
+            std::iter::once(outline.outer).chain(outline.holes)
+        })
+        .map(|contour| contour.transformed(&scale))
+        .collect()
+}
+
 /// Placed contours of one sheet in sheet coordinates (Y up), with the stock.
 pub(crate) fn placed(
     job: &Job,
@@ -343,12 +360,27 @@ pub fn svg_with_review_paths(
         sheet = xml_escape(sheet_id)
     )?;
     if options.sheet_outline {
+        let edges = remnant_edges(job, layout, sheet_id);
+        let shape = if edges.is_empty() {
+            format!(
+                r#"<rect id="sheet" x="0" y="0" width="{}" height="{}"/>"#,
+                num(width),
+                num(height)
+            )
+        } else {
+            let mut d = String::new();
+            for edge in &edges {
+                svg_path(&edge.transformed(&flip), &mut d, true);
+            }
+            format!(
+                r#"<path id="sheet" fill-rule="evenodd" d="{}"/>"#,
+                d.trim_end()
+            )
+        };
         writeln!(
             out,
-            r##"<g id="SHEET" fill="none" stroke="#{:06x}" stroke-width="0.2"><rect id="sheet" x="0" y="0" width="{}" height="{}"/></g>"##,
+            r##"<g id="SHEET" fill="none" stroke="#{:06x}" stroke-width="0.2">{shape}</g>"##,
             Layer::Sheet.rgb(),
-            num(width),
-            num(height)
         )?;
     }
     writeln!(
@@ -807,15 +839,17 @@ pub fn dxf_with_review_paths(
         w.pair(code, value);
     }
     if options.sheet_outline {
-        let corners = [[0.0, 0.0], [width, 0.0], [width, height], [0.0, height]];
-        for i in 0..4 {
-            w.segment(
-                "SHEET",
-                corners[i],
-                &Segment::Line {
-                    to: corners[(i + 1) % 4],
-                },
-            );
+        let mut edges = remnant_edges(job, layout, sheet_id);
+        if edges.is_empty() {
+            let whole = nestbolt_validator::job::rectangle(0.0, 0.0, width, height);
+            edges.push(Outline::from_polygon(&whole).outer);
+        }
+        for edge in &edges {
+            let mut from = edge.start;
+            for segment in &edge.segments {
+                w.segment("SHEET", from, segment);
+                from = segment.end();
+            }
         }
     }
     // Engraving comes first: a part can move once it is cut out.
@@ -826,7 +860,11 @@ pub fn dxf_with_review_paths(
         }
     }
     for (id, contours) in parts {
-        for (index, c) in contours.iter().enumerate() {
+        // Holes before the outer contour: a part can move once it is cut out.
+        // Kept cutting paths have an order of their own.
+        let last = usize::from(review.original_cuts.is_empty() && !contours.is_empty());
+        let holes_first = contours.iter().enumerate();
+        for (index, c) in holes_first.clone().skip(last).chain(holes_first.take(last)) {
             if review.starts.get(&id).is_some_and(|s| s[index].is_some()) {
                 ensure!(
                     review

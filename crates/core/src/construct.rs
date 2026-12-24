@@ -24,7 +24,7 @@ use jagua_rs::{
     },
 };
 use nestbolt_validator::{
-    RigidTransform,
+    Footprint, Polygon, RigidTransform, Units,
     job::{Job, Layout, Mode, Part, Placement, Rotations, Sheet, Stock},
 };
 use serde::Serialize;
@@ -453,29 +453,60 @@ fn has_drawn_edges(job: &Job) -> bool {
         .any(|s| !s.outline.is_empty() || !s.defects.is_empty())
 }
 
-/// The clearance the constructor's separation keeps, in job units, between
-/// original outlines and from every collision boundary: the part spacing, or
-/// the larger of the part and edge spacings when a stock has drawn edges, which
-/// the separation must then keep the edge spacing from too.
-pub(crate) fn kept_clearance(job: &Job) -> f64 {
-    if has_drawn_edges(job) {
-        job.clearance.max(job.edge_clearance)
-    } else {
-        job.clearance
-    }
-}
-
 /// How far the constructor moves its sheet walls and margin zones outwards, in
-/// job units (inwards when negative): the kept clearance less the edge spacing.
-/// Zero when the two spacings are equal, or when the edge spacing is the larger
-/// and a stock has drawn edges; then nothing moves.
+/// job units (inwards when negative): the part spacing less the edge spacing,
+/// zero when the two are equal. Drawn edges, a remnant outline or defects, only
+/// ever move inwards, by the same amount (see [`drawn_edges`]).
 ///
-/// The constructor's separation keeps [`kept_clearance`] plus the guard between
+/// The constructor's separation keeps the part spacing plus the guard between
 /// an original outline and every collision boundary, sheet walls and margin
 /// zones included. Moved by this much, those boundaries leave `edge_clearance`
 /// plus the guard to the usable sheet edges instead.
 pub(crate) fn edge_slack(job: &Job) -> f64 {
-    kept_clearance(job) - job.edge_clearance
+    job.clearance - job.edge_clearance
+}
+
+/// A stock's own outline and defects with the material lost to an edge spacing
+/// `inset` larger than the part spacing taken off: outlines shrunk and defects
+/// grown. The part spacing then does for the rest, between parts and from
+/// these edges. Pieces too narrow to outlast the deflation by half the
+/// `separation` hold no parts and are left out.
+fn drawn_edges(
+    stock: &Stock,
+    units: Units,
+    inset: f64,
+    separation: f64,
+) -> Result<(Vec<Polygon>, Vec<Polygon>)> {
+    if inset <= 0.0 {
+        return Ok((stock.outline.clone(), stock.defects.clone()));
+    }
+    let footprint =
+        |polygons: &[Polygon]| Footprint::from_polygons(polygons, units, RigidTransform::default());
+    let mut outline = vec![];
+    if !stock.outline.is_empty()
+        && let Some(shrunk) = footprint(&stock.outline)?.shrink(inset)?
+    {
+        let sliver = separation / 2.0 + 4.0 * SHORT_EDGE_RATIO * stock.width.hypot(stock.height);
+        for piece in shrunk.polygons()? {
+            // The deflated region ignores holes, which are zones inside it.
+            let filled = Polygon {
+                outer: piece.outer.clone(),
+                holes: vec![],
+            };
+            if footprint(&[filled])?.shrink(sliver)?.is_some() {
+                outline.push(piece);
+            }
+        }
+    }
+    let mut defects = vec![];
+    for defect in &stock.defects {
+        let filled = Polygon {
+            outer: defect.outer.clone(),
+            holes: vec![],
+        };
+        defects.extend(footprint(&[filled])?.expand(inset)?.polygons()?);
+    }
+    Ok((outline, defects))
 }
 
 /// [`engine_separation`] for stocks whose walls and margin zones extend `grow`
@@ -625,15 +656,17 @@ fn is_closed_in(stock: &Stock, grow: f64, separation: f64) -> bool {
 
 /// A stock's collision regions. A rectangular sheet and its margin zones extend
 /// `grow` (see [`edge_slack`]) beyond each sheet edge, or lie inside it when
-/// `grow` is negative; a drawn outline does not move.
+/// `grow` is negative; drawn edges move only inwards (see [`drawn_edges`]).
 fn container_regions(
     stock: &Stock,
+    units: Units,
     index: usize,
     importer: &Importer,
     grow: f64,
+    separation: f64,
 ) -> Result<Vec<Container>> {
-    let mut zones: Vec<_> = stock
-        .defects
+    let (outline, defects) = drawn_edges(stock, units, -grow, separation)?;
+    let mut zones: Vec<_> = defects
         .iter()
         .map(|p| ExtQualityZone {
             quality: 0,
@@ -703,8 +736,7 @@ fn container_regions(
             vec![],
         )]
     } else {
-        stock
-            .outline
+        outline
             .iter()
             .map(|p| {
                 (
@@ -1123,11 +1155,11 @@ impl<'a> PreparedJob<'a> {
         // Final validity is still checked independently.
         let guard = conversion_guard(job);
         // Covers f32 rounding, jagua's inscribed round joins and its short-edge
-        // removal before allowing contact placements. Sheet walls and margin
-        // zones move by the edge slack, so parts keep the edge clearance from
+        // removal before allowing contact placements. Sheet walls, margin zones
+        // and drawn edges move by the edge slack, so parts keep the edge clearance from
         // the usable sheet edges and the part clearance from each other.
         let edge_slack = edge_slack(job);
-        let separation = grown_engine_separation(job, kept_clearance(job), edge_slack);
+        let separation = grown_engine_separation(job, job.clearance, edge_slack);
         let importer = Importer::new(
             CDEConfig {
                 item_surrogate_config: SPSurrogateConfig {
@@ -1183,7 +1215,7 @@ impl<'a> PreparedJob<'a> {
                 if s.count == Some(0) || is_closed_in(s, edge_slack, separation) {
                     Ok(Vec::new())
                 } else {
-                    container_regions(s, i, &importer, edge_slack)
+                    container_regions(s, job.units, i, &importer, edge_slack, separation)
                 }
             })
             .collect::<Result<_>>()?;
@@ -1213,7 +1245,7 @@ impl<'a> PreparedJob<'a> {
     /// all-parts job cannot be completed; fill modes leave such parts out.
     /// The test uses the constructor's conservative outlines, separation and
     /// search bounds, so it keeps the edge spacing from the usable sheet edges,
-    /// plus a rounding guard, and the larger spacing from a remnant's outline.
+    /// plus a rounding guard, and the larger spacing from a remnant's own edges.
     /// A free part fits if it fits at a grid angle or at an angle the scan finds,
     /// and is named only when the scan rules out every angle; a fit narrower than
     /// f32 can resolve is left to the search. Parts that pass may still fail to
@@ -1818,16 +1850,53 @@ mod fit_tests {
     }
 
     #[test]
-    fn a_stock_with_defects_keeps_the_larger_edge_spacing_everywhere() {
-        // Defects stay where they are drawn, so the separation keeps the edge
-        // spacing from them, between parts too, and the walls do not move.
-        let mut source = single(rectangle(0.0, 0.0, 10.0, 10.0), false, 100.0, 80.0);
-        source.stocks[0].defects = vec![rectangle(50.0, 40.0, 5.0, 5.0)];
-        source.clearance = 0.5;
-        source.edge_clearance = 2.0;
-        let prepared = PreparedJob::new(&source).unwrap();
-        assert_eq!(prepared.edge_slack, 0.0);
-        assert_eq!(prepared.separation, engine_separation(&source, 2.0));
+    fn a_leftover_keeps_the_edge_spacing_from_its_own_edges_only() {
+        // Drawn edges move in by the edge spacing less the part spacing, so 20
+        // squares fit an L that has no room for them 8 mm apart. Its narrow neck
+        // splits; both halves stay in use. The defect keeps its distance too.
+        let mut source = single(rectangle(0.0, 0.0, 20.0, 20.0), false, 200.0, 100.0);
+        source.parts[0].rotations = Rotations::List { degrees: vec![0.0] };
+        source.stocks[0].count = Some(1);
+        source.clearance = 1.0;
+        source.edge_clearance = 8.0;
+        source.stocks[0].outline = vec![Polygon {
+            outer: vec![
+                [0.0, 0.0],
+                [80.0, 0.0],
+                [80.0, 40.0],
+                [120.0, 40.0],
+                [120.0, 0.0],
+                [200.0, 0.0],
+                [200.0, 100.0],
+                [120.0, 100.0],
+                [120.0, 50.0],
+                [80.0, 50.0],
+                [80.0, 100.0],
+                [0.0, 100.0],
+            ],
+            holes: vec![],
+        }];
+        source.parts[0].quantity = 18;
+        let check = |source: &Job| {
+            let prepared = PreparedJob::new(source).unwrap();
+            assert_eq!(prepared.separation, {
+                let grow = source.clearance - source.edge_clearance;
+                grown_engine_separation(source, source.clearance, grow)
+            });
+            let result = prepared.construct(Options::default()).unwrap();
+            let report = nestbolt_validator::job::validate(source, &result.layout).unwrap();
+            assert!(!report.violations.iter().any(|v| v.code != "quantity"));
+            (prepared.containers[0].len(), result.complete)
+        };
+        assert_eq!(check(&source), (2, true));
+        source.stocks[0].defects = vec![rectangle(30.0, 40.0, 5.0, 5.0)];
+        assert_eq!(check(&source), (2, false));
+        source.parts[0].quantity = 10;
+        assert_eq!(check(&source), (2, true));
+        // Nothing is left of a piece narrower than twice the edge spacing.
+        source.stocks[0].defects.clear();
+        source.edge_clearance = 51.0;
+        assert!(PreparedJob::new(&source).unwrap().containers[0].is_empty());
     }
 
     #[test]

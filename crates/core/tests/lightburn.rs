@@ -699,6 +699,39 @@ fn writer_handles_self_closing_shapes_copies_and_tool_setting_conflicts() {
         reread.scene.shapes[0].bounds_mm.unwrap(),
         [15.0, 17.5, 25.0, 22.5],
     );
+    // A remnant is drawn as it is, its hole included, not as the rectangle around it.
+    let ell = nestbolt_validator::Polygon {
+        outer: vec![
+            [0.0, 0.0],
+            [100.0, 0.0],
+            [100.0, 20.0],
+            [60.0, 20.0],
+            [60.0, 50.0],
+            [0.0, 50.0],
+        ],
+        holes: vec![vec![
+            [5.0, 5.0],
+            [9.0, 5.0],
+            [9.0, 9.0],
+            [5.0, 9.0],
+            [5.0, 5.0],
+        ]],
+    };
+    let output = nesting
+        .write_outlined_sheet(&placements, 100.0, 50.0, Some(&[ell]))
+        .unwrap();
+    let reread = Document::read(&output, 0.0005).unwrap();
+    let drawn: Vec<_> = reread
+        .scene
+        .shapes
+        .iter()
+        .filter(|s| s.cut_index == 30)
+        .map(|s| (s.bounds_mm.unwrap(), s.paths[0].curve.segments.len()))
+        .collect();
+    assert_eq!(drawn.len(), 2);
+    close(drawn[0].0, [0.0, 0.0, 100.0, 50.0]);
+    close(drawn[1].0, [5.0, 5.0, 9.0, 9.0]);
+    assert_eq!((drawn[0].1, drawn[1].1), (6, 4));
     let bad = xml.replace(
         "</LightBurnProject>",
         "<CutSetting type=\"Cut\"><index Value=\"30\"/></CutSetting></LightBurnProject>",
