@@ -845,15 +845,13 @@ impl Nestbolt {
             destructive_hint = false,
             open_world_hint = false
         ),
-        description = "Nest library parts on fixed sheets. Writes one SVG and DXF cut file per sheet \
-        (LBRN2 for LightBurn), job-sheet.html to print (each sheet with the number on every piece), \
-        parts.csv, layout.json, preview.png and reports into a new folder, and returns a \
-        summary, each sheet's part counts and the independently checked figures. In mode all, small \
-        parts may go inside the holes of larger ones. \
-        Part outlines in the cut files stay as drawn, without kerf compensation: unless the drawing \
-        already includes the kerf, tell the user to set it in the laser software (COMMON lines of a \
-        common_line job already have it). The first sheet is sheet-0: tell the user \
-        which file is which. The other layout tools need only the returned layout_path."
+        description = "Nest library parts on fixed sheets. Writes a new folder with one SVG and DXF cut file \
+        per sheet (LBRN2 for LightBurn), job-sheet.html to print (the number on every piece), parts.csv, \
+        layout.json, preview.png and reports. Returns a summary, each sheet's part counts and independently \
+        checked figures. In mode all, small parts may go inside the holes of larger ones. \
+        Cut files have the outlines as drawn: unless the drawing already includes the kerf, tell the user to \
+        set it in the laser software (COMMON lines of a common_line job already have it). The first sheet is \
+        sheet-0: tell the user which file is which. The other layout tools need only the returned layout_path."
     )]
     async fn nest(
         &self,

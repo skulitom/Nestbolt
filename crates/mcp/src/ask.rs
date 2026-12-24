@@ -56,7 +56,7 @@ impl JsonSchema for Ask {
                 "name": {"type": "string"},
                 "parts": {
                     "type": "array",
-                    "description": "Leave out to nest what the imported parts list asks for (listed_quantity), or without a list one of every library part (not a sheet outline used in sheets).",
+                    "description": "Leave out for what the imported parts list asks for, or without a list one of every part.",
                     "items": {
                         "type": "object",
                         "additionalProperties": false,
@@ -90,7 +90,7 @@ impl JsonSchema for Ask {
                             "count": {"type": "integer", "minimum": 0, "description": "Sheets of this size available; leave out for unlimited."},
                             "use_first": {"type": "boolean", "default": false, "description": "Fill these before the other sheets, such as a leftover to use up; needs count. Otherwise the least material overall decides, whatever the order."},
                             "margins_mm": {
-                                "description": "Border to keep clear: one number, or an object with left, right, bottom and top. On an irregular sheet it counts from the rectangle around the outline: use edge_spacing_mm to keep clear of the outline itself.",
+                                "description": "Border to keep clear: a number, or an object with left, right, bottom and top. On an irregular sheet it is measured from the rectangle around it: use edge_spacing_mm for the outline itself.",
                                 "anyOf": [{"type": "number"}, {"type": "object"}]
                             },
                             "from_import": {"type": "string", "description": "A sheet_outlines id from import_parts, in place of width and height."},
@@ -142,7 +142,7 @@ impl JsonSchema for Ask {
                         "hole_angle_degrees": {"type": "number", "default": 90}
                     }
                 },
-                "keep": {"type": "object", "description": "Placements that must stay: an earlier layout.json with only the sheets and placements to keep. Other copies may be added to those sheets. To keep all of a layout, or the sheets already cut, use keep_layout_path instead."},
+                "keep": {"type": "object", "description": "Placements that must stay: an earlier layout.json with only those sheets and placements. Other copies may join them. To keep a whole layout, or sheets already cut, use keep_layout_path."},
                 "cut_sheets": {"type": "array", "items": {"type": "string"}, "description": "Sheet ids in keep that are already cut: nothing is added to them. Set by the cut_sheets argument beside keep_layout_path."}
             }
         })
