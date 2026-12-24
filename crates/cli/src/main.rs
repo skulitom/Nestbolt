@@ -148,6 +148,10 @@ enum Command {
         /// Default cost per full sheet.
         #[arg(long)]
         sheet_cost: Option<f64>,
+        /// Cost of one stock instead, by its id in the request (repeatable): a leftover that is
+        /// already paid for is leftover=0 when the request's sheet has "id": "leftover".
+        #[arg(long = "stock-cost", value_name = "ID=COST", value_parser = stock_cost)]
+        stock_costs: Vec<(String, f64)>,
         /// Alternative material cost per square metre of full sheet area.
         #[arg(long)]
         material_cost_per_m2: Option<f64>,
@@ -388,6 +392,14 @@ fn hint_paths_as_files(cmd: clap::Command) -> clap::Command {
         }
     })
     .mut_subcommands(hint_paths_as_files)
+}
+
+/// One `--stock-cost ID=COST`. The core checks that the cost is not negative.
+fn stock_cost(text: &str) -> Result<(String, f64), String> {
+    text.rsplit_once('=')
+        .and_then(|(id, cost)| Some((id.to_owned(), cost.parse().ok()?)))
+        .filter(|(id, _)| !id.is_empty())
+        .ok_or_else(|| "give a stock id and its cost, like leftover=0".into())
 }
 
 fn main() -> Result<()> {
@@ -667,6 +679,7 @@ fn main() -> Result<()> {
         Command::Quote {
             run,
             sheet_cost,
+            stock_costs,
             material_cost_per_m2,
             credit_offcut,
             cut_speed,
@@ -677,8 +690,40 @@ fn main() -> Result<()> {
             format,
         } => {
             let (library, request, layout) = run.open()?;
+            let (job, _) = request.job(&library)?;
+            for (id, _) in &stock_costs {
+                ensure!(
+                    job.stocks.iter().any(|s| s.id == *id),
+                    "--stock-cost names unknown stock {id}; this job has {}",
+                    job.stocks
+                        .iter()
+                        .map(|s| s.id.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+            }
+            // A remnant is rarely worth a full sheet's price, and the total does not show it.
+            if sheet_cost.is_some_and(|cost| cost > 0.0) {
+                for stock in job.stocks.iter().filter(|s| {
+                    !s.outline.is_empty()
+                        && !stock_costs.iter().any(|(id, _)| *id == s.id)
+                        && layout.sheets.iter().any(|sheet| sheet.stock_id == s.id)
+                }) {
+                    let id = &stock.id;
+                    note(
+                        &serde_json::json!({"warning": "remnant charged as a full sheet", "stock_id": id,
+                            "change_with": format!("--stock-cost {id}=0")}),
+                        || {
+                            format!(
+                                "{id} is a remnant and is charged as a full sheet; --stock-cost {id}=0 makes it free"
+                            )
+                        },
+                    );
+                }
+            }
             let pricing = nestbolt_core::quote::Pricing {
                 sheet_cost,
+                stock_costs: stock_costs.into_iter().collect(),
                 material_cost_per_m2,
                 credit_offcut,
                 cut_speed_mm_per_min: cut_speed,
@@ -686,7 +731,6 @@ fn main() -> Result<()> {
                 machine_rate_per_hour: machine_rate,
                 setup_cost,
                 currency,
-                ..Default::default()
             };
             let quote = nestbolt_core::quote::for_request(&request, &library, &layout, &pricing)?;
             match format.as_str() {

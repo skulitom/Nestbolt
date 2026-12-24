@@ -2267,3 +2267,135 @@ fn a_run_folder_repeats_the_layout_nested_from_the_drawing() {
     }
     fs::remove_dir_all(dir).unwrap();
 }
+
+/// A leftover drawn on SHEET, filled first and then kept beside full sheets, and not charged for.
+#[test]
+fn a_leftover_is_filled_first_and_can_be_free() {
+    let dir = temp("leftover");
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_nestbolt"))
+            .args(args)
+            .current_dir(&dir)
+            .env("RAYON_NUM_THREADS", "1")
+            .output()
+            .unwrap();
+        (
+            out.status.success(),
+            String::from_utf8(out.stdout).unwrap(),
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    };
+    let done = |args: &[&str]| {
+        let (ok, stdout, stderr) = run(args);
+        assert!(ok, "{args:?}: {stderr}");
+        (stdout, stderr)
+    };
+    let rectangle = |layer: &str, x: f64, w: f64, h: f64| {
+        let at = [(x, 0.0), (x + w, 0.0), (x + w, h), (x, h)];
+        (0..4)
+            .map(|i| {
+                let (a, b) = (at[i], at[(i + 1) % 4]);
+                format!(
+                    "0\nLINE\n8\n{layer}\n10\n{}\n20\n{}\n11\n{}\n21\n{}\n",
+                    a.0, a.1, b.0, b.1
+                )
+            })
+            .collect::<String>()
+    };
+    let dxf = |name: &str, entities: String| {
+        fs::write(
+            dir.join(name),
+            format!(
+                "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n\
+                 0\nSECTION\n2\nENTITIES\n{entities}0\nENDSEC\n0\nEOF\n"
+            ),
+        )
+        .unwrap();
+    };
+    let text = "0\nTEXT\n8\nENGRAVE\n10\n5\n20\n5\n40\n4\n1\nNO. 7\n";
+    dxf("plate.dxf", rectangle("CUT", 0.0, 60.0, 40.0) + text);
+    dxf("scrap.dxf", rectangle("SHEET", 0.0, 100.0, 100.0));
+    let (imported, _) = done(&["import", "plate.dxf", "scrap.dxf", "--output", "lib.json"]);
+    let imported: Value = serde_json::from_str(&imported).unwrap();
+    assert!(
+        imported["warnings"]
+            .to_string()
+            .contains("left out of the exported files"),
+        "{imported}"
+    );
+    assert_eq!(imported["sheet_outlines"][0]["id"], "scrap-sheet-1");
+
+    let leftover =
+        serde_json::json!({"id": "leftover", "from_import": "scrap-sheet-1", "count": 1});
+    let full = serde_json::json!({"id": "full", "width_mm": 300, "height_mm": 200});
+    let request = |name: &str, extra: Value| {
+        let mut request =
+            serde_json::json!({"parts": [{"id": "plate-1", "quantity": 6}], "spacing_mm": 2});
+        for (key, value) in extra.as_object().unwrap() {
+            request[key] = value.clone();
+        }
+        fs::write(dir.join(name), request.to_string()).unwrap();
+    };
+    request(
+        "leftover.json",
+        serde_json::json!({"sheets": [leftover], "mode": "fill_area"}),
+    );
+    request("all.json", serde_json::json!({"sheets": [leftover, full]}));
+    let nest = |request: &str, out: &str, more: &[&str]| {
+        let base = [
+            "nest",
+            "--library",
+            "lib.json",
+            "--request",
+            request,
+            "--out-dir",
+            out,
+            "--seconds",
+            "2",
+            "--repeatable",
+            "--time-limit",
+            "60",
+        ];
+        let (_, stderr) = done(&[&base[..], more].concat());
+        let last: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
+        last["summary"].as_str().unwrap().to_owned()
+    };
+    // Every part fits on one full sheet, so the leftover stays, and the summary says so.
+    let summary = nest("all.json", "plain", &[]);
+    assert!(
+        summary.ends_with(" Not used: leftover (100 × 100 mm)."),
+        "{summary}"
+    );
+
+    nest("leftover.json", "step1", &[]);
+    let summary = nest("all.json", "step2", &["--keep", "step1/layout.json"]);
+    assert!(
+        summary.starts_with("All 6 parts are on 2 sheets"),
+        "{summary}"
+    );
+    assert!(!summary.contains("Not used"), "{summary}");
+
+    let material = |more: &[&str]| {
+        let (quote, stderr) = done(&[&["quote", "step2", "--sheet-cost", "38"], more].concat());
+        let quote: Value = serde_json::from_str(&quote).unwrap();
+        (
+            quote["costs"]["gross_material_cost"].as_f64().unwrap(),
+            stderr,
+        )
+    };
+    let (cost, stderr) = material(&[]);
+    assert_eq!(cost, 76.0);
+    assert!(stderr.contains("--stock-cost leftover=0"), "{stderr}");
+    assert_eq!(
+        material(&["--stock-cost", "leftover=0"]),
+        (38.0, String::new())
+    );
+    for (wrong, reason) in [
+        ("scrap=0", "this job has leftover, full"),
+        ("leftover", "give a stock id and its cost"),
+        ("leftover=-4", "nonnegative"),
+    ] {
+        let (ok, _, stderr) = run(&["quote", "step2", "--stock-cost", wrong]);
+        assert!(!ok && stderr.contains(reason), "{wrong}: {stderr}");
+    }
+}

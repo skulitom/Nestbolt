@@ -77,5 +77,16 @@ pub fn outcome(job: &Job, layout: &Layout, report: &Report) -> String {
             m.last_sheet_id.as_deref().unwrap_or("the last sheet")
         );
     }
-    text + "."
+    text += ".";
+    // A leftover offered to the search but not cut from: easy to miss, and maybe not what was meant.
+    let unused: Vec<_> = job
+        .stocks
+        .iter()
+        .filter(|s| s.count.is_some_and(|n| n > 0) && !sizes.contains_key(s.id.as_str()))
+        .map(|s| format!("{} ({})", s.id, size(&s.id)))
+        .collect();
+    if !unused.is_empty() {
+        text += &format!(" Not used: {}.", unused.join(", "));
+    }
+    text
 }

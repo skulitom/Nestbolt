@@ -1943,7 +1943,7 @@ fn dxf_pieces(
         ) {
             Some((
                 SkipReason::NotCutGeometry,
-                "not a cut outline; explode/convert it to closed paths in the source drawing if it must be cut",
+                "not a cut outline, and left out of the exported files, engraving included; explode/convert it to closed paths in the source drawing if it must be cut",
             ))
         } else {
             None
