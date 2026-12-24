@@ -16,6 +16,17 @@ pub fn limit_threads(threads: usize) {
         .build_global();
 }
 
+/// Of searches that failed, the one that placed the most parts says how many
+/// fit; the first of equals.
+#[cfg(not(target_family = "wasm"))]
+fn fullest(failures: Vec<anyhow::Error>) -> Option<anyhow::Error> {
+    let placed = |error: &anyhow::Error| {
+        let incomplete = error.downcast_ref::<crate::sheets::Incomplete>();
+        incomplete.map_or(0, |i| i.placed.len())
+    };
+    (failures.into_iter()).reduce(|a, b| if placed(&b) > placed(&a) { b } else { a })
+}
+
 pub struct PreparedRequest {
     pub job: Job,
     pub outlines: HashMap<String, Outline>,
@@ -216,11 +227,7 @@ impl PreparedRequest {
             .iter()
             .all(|r| r.as_ref().is_ok_and(|(found, _)| found.repeatable));
         let mut best = None;
-        let mut failure: Option<anyhow::Error> = None;
-        let placed = |error: &anyhow::Error| {
-            let incomplete = error.downcast_ref::<crate::sheets::Incomplete>();
-            incomplete.map_or(0, |i| i.placed.len())
-        };
+        let mut failures = vec![];
         for result in results {
             match result {
                 Ok(found) => {
@@ -238,16 +245,12 @@ impl PreparedRequest {
                         best = Some(found);
                     }
                 }
-                // The search that placed the most parts says how many fit.
-                Err(error) => {
-                    if (failure.as_ref()).is_none_or(|f| placed(&error) > placed(f)) {
-                        failure = Some(error);
-                    }
-                }
+                Err(error) => failures.push(error),
             }
         }
-        let (mut result, report) =
-            best.ok_or_else(|| explain::failure(&self.job, failure.expect("a search ended")))?;
+        let (mut result, report) = best.ok_or_else(|| {
+            explain::failure(&self.job, fullest(failures).expect("a search ended"))
+        })?;
         result.repeatable = repeatable;
         Ok((result, report))
     }
@@ -434,5 +437,29 @@ impl CuttingReport {
             }
         }
         Ok(review)
+    }
+}
+
+#[cfg(all(test, not(target_family = "wasm")))]
+mod tests {
+    use super::*;
+    use crate::sheets::Incomplete;
+
+    #[test]
+    fn the_failed_search_that_placed_the_most_is_quoted() {
+        let held = |seconds, n| -> anyhow::Error {
+            let placed = vec!["p".to_string(); n];
+            Incomplete { seconds, placed }.into()
+        };
+        let pick = |failures| {
+            let error = fullest(failures).unwrap();
+            error.downcast_ref::<Incomplete>().unwrap().seconds
+        };
+        // The seconds only tell them apart. Equal ones give the first.
+        assert_eq!(pick(vec![held(1.0, 3), held(2.0, 5), held(3.0, 5)]), 2.0);
+        assert_eq!(pick(vec![anyhow::anyhow!("no time"), held(4.0, 1)]), 4.0);
+        let same = fullest(vec![anyhow::anyhow!("one"), anyhow::anyhow!("two")]);
+        assert_eq!(same.unwrap().to_string(), "one");
+        assert!(fullest(vec![]).is_none());
     }
 }

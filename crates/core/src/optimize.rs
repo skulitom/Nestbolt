@@ -1,5 +1,7 @@
 //! Deterministic repacking search over the shared prepared geometry. This is the
 //! first improvement stage; fixed passes are explicit experimental work budgets.
+use std::collections::HashMap;
+
 use anyhow::{Result, ensure};
 use nestbolt_validator::job::{Job, Metrics, Mode, Report, validate};
 use serde::Serialize;
@@ -134,7 +136,8 @@ pub fn optimize(
 }
 
 /// Interrupt a search at cooperative checkpoints and retain only its last
-/// independently checked incumbent. If interrupted before the initial layout,
+/// independently checked incumbent. While no layout is complete, that is the
+/// checked trial with the most parts. If interrupted before the initial layout,
 /// return a typed `Interrupted` error; no partially constructed layout escapes.
 /// Geometry operations and independent validation finish before yielding.
 pub fn optimize_controlled(
@@ -144,9 +147,8 @@ pub fn optimize_controlled(
     progress: impl FnMut(&Progress),
 ) -> Result<SearchResult> {
     let mut progress = progress;
-    optimize_controlled_scored(job, options, control, None, Fit::Scan, None, |p, _, _| {
-        progress(p)
-    })
+    let progress = |p: &Progress, _: &Construction, _: &Report| progress(p);
+    optimize_controlled_scored(job, options, control, None, None, Fit::Scan, None, progress)
 }
 
 /// What a search does with free parts that fit no stock region at a grid angle,
@@ -164,11 +166,15 @@ pub(crate) enum Fit {
 }
 
 /// `progress` also gets the incumbent as it stands after the entry, with its check.
+/// `held` is how many copies one copy of a part counts for, by part id, when small
+/// parts lie in the holes of others.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn optimize_controlled_scored(
     job: &Job,
     options: Options,
     control: &mut Control<'_>,
     material: Option<&crate::scoring::MaterialAreas>,
+    held: Option<&HashMap<String, usize>>,
     fit: Fit,
     clock: Option<&crate::clock::Clock>,
     mut progress: impl FnMut(&Progress, &Construction, &Report),
@@ -298,6 +304,10 @@ pub(crate) fn optimize_controlled_scored(
     // The trial with the most parts while none is complete. It stays apart until
     // the search ends, so that it changes no pass.
     let mut fullest: Option<(Construction, Report)> = None;
+    let copies = |trial: &Construction| -> usize {
+        let placed = trial.layout.placements.iter();
+        held.map_or(placed.len(), |held| placed.map(|p| held[&p.part_id]).sum())
+    };
     for pass in 0..options.passes {
         // Pass zero records the completed initial construction. After that,
         // interruption leaves its complete, validated incumbent untouched.
@@ -445,13 +455,7 @@ pub(crate) fn optimize_controlled_scored(
         } else if !validation.valid
             && let (Some(trial), Some(check)) = (candidate, checked)
             && check.violations.iter().all(|v| v.code == "quantity")
-            && trial.layout.placements.len()
-                > fullest
-                    .as_ref()
-                    .map_or(&best, |(trial, _)| trial)
-                    .layout
-                    .placements
-                    .len()
+            && copies(&trial) > copies(fullest.as_ref().map_or(&best, |(trial, _)| trial))
         {
             fullest = Some((trial, check));
         }
@@ -478,4 +482,69 @@ pub(crate) fn optimize_controlled_scored(
         collision_checks: control.collision_checks(),
         stopped: control.stop_reason(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nestbolt_validator::Units;
+    use nestbolt_validator::job::{Margins, Part, Rotations, Stock, rectangle};
+
+    #[test]
+    fn a_part_that_holds_others_counts_for_all_of_them() {
+        // Room for a few of the small squares or one of the large ones.
+        let part = |id: &str, side: f64, quantity| Part {
+            id: id.into(),
+            quantity,
+            geometry: vec![rectangle(0.0, 0.0, side, side)],
+            rotations: Rotations::List { degrees: vec![0.0] },
+            allow_mirror: false,
+            priority: 1.0,
+        };
+        let job = Job {
+            version: 1,
+            name: "held".into(),
+            units: Units::Mm,
+            clearance: 0.2,
+            edge_clearance: 0.2,
+            mode: Mode::All,
+            parts: vec![part("small", 5.0, 9), part("host", 11.0, 2)],
+            stocks: vec![Stock {
+                id: "sheet".into(),
+                width: 17.0,
+                height: 17.0,
+                count: Some(1),
+                margins: Margins::default(),
+                outline: vec![],
+                defects: vec![],
+            }],
+        };
+        let hosts = |held: Option<usize>| {
+            let held = held.map(|n| HashMap::from([("small".into(), 1), ("host".into(), n)]));
+            let construct = ConstructOptions::default();
+            let options = Options {
+                construct,
+                passes: 32,
+            };
+            let mut control = Control::unlimited();
+            let (fit, quiet) = (Fit::Scan, |_: &Progress, _: &Construction, _: &Report| {});
+            let held = held.as_ref();
+            let found = optimize_controlled_scored(
+                &job,
+                options,
+                &mut control,
+                None,
+                held,
+                fit,
+                None,
+                quiet,
+            );
+            let layout = found.unwrap().best.layout;
+            assert!(layout.placements.len() < 11);
+            let placed = layout.placements.iter();
+            placed.filter(|p| p.part_id == "host").count()
+        };
+        assert_eq!(hosts(None), 0);
+        assert_eq!(hosts(Some(20)), 1);
+    }
 }

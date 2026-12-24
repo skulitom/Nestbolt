@@ -79,6 +79,14 @@ impl Grouped {
         Some(original.parts.get(self.members[index].host)?.id.as_str())
     }
 
+    /// How many original copies one copy of each grouped part stands for, by
+    /// part id. `None` when it is one for all of them.
+    pub(crate) fn copies_held(&self) -> Option<HashMap<String, usize>> {
+        let held = |(p, m): (&Part, &Member)| (p.id.clone(), 1 + m.riders.len());
+        (self.riders_placed > 0)
+            .then(|| self.job.parts.iter().zip(&self.members).map(held).collect())
+    }
+
     /// The original parts that copies of the grouped job's parts stand for: a
     /// filled group is its host and every rider.
     pub(crate) fn original_ids(&self, original: &Job, parts: &[String]) -> Vec<String> {

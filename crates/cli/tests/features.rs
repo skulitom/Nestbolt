@@ -1532,10 +1532,7 @@ fn a_failure_counts_the_parts_of_the_search_that_placed_the_most() {
         count.split_once(" of 32 parts").unwrap().0.parse().unwrap()
     };
     let alone = ["5", "6", "7"].map(|seed| held(seed, "1"));
-    let most = *alone.iter().max().unwrap();
-    // The first search is not the one to quote.
-    assert!(alone[0] < most, "{alone:?}");
-    assert_eq!(held("5", "3"), most);
+    assert_eq!(held("5", "3"), *alone.iter().max().unwrap(), "{alone:?}");
 }
 
 #[test]

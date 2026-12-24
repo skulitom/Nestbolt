@@ -10,6 +10,8 @@
 //! independent original-geometry checker. This is a wall-clock benchmark search;
 //! it makes no repeatability promise.
 
+use std::collections::HashMap;
+
 use anyhow::{Context, Result, ensure};
 use jagua_rs::{
     Instant,
@@ -835,6 +837,7 @@ fn optimize_with_areas_switched(
             &clock,
             search_budget,
             fill_material,
+            grouped.copies_held().as_ref(),
             live,
         )
     }
@@ -916,6 +919,7 @@ fn optimize_job(
     clock: &Clock,
     budget: f64,
     material: Option<&crate::scoring::MaterialAreas>,
+    held: Option<&HashMap<String, usize>>,
     mut progress: impl FnMut(&Progress, &dyn Fn() -> Option<Layout>),
 ) -> Result<SheetResult> {
     let finish = match clock.timing() {
@@ -972,6 +976,7 @@ fn optimize_job(
             first_by,
             options.seconds,
             material,
+            held,
             fit,
             &mut |_, _| {},
         )?;
@@ -993,6 +998,7 @@ fn optimize_job(
             first_by,
             options.seconds,
             material,
+            held,
             fit,
             &mut |layout, metrics| report_first(clock, layout, metrics, &mut progress),
         )?,
@@ -1426,6 +1432,7 @@ fn warm_start(
         finish,
         seconds,
         material,
+        None,
         fit,
         &mut |_, _| {},
     )
@@ -1443,6 +1450,7 @@ fn warm_start_reporting(
     first_by: f64,
     seconds: f64,
     material: Option<&crate::scoring::MaterialAreas>,
+    held: Option<&HashMap<String, usize>>,
     fit: Fit,
     first: &mut dyn FnMut(&Layout, &Metrics),
 ) -> Result<crate::optimize::SearchResult> {
@@ -1501,6 +1509,7 @@ fn warm_start_reporting(
                 construct,
                 &mut control,
                 material,
+                held,
                 fit,
                 None,
                 |p, best, check| {
@@ -1550,6 +1559,7 @@ fn warm_start_reporting(
                 construct,
                 &mut control,
                 material,
+                held,
                 fit,
                 Some(clock),
                 |_, best, check| {
@@ -2322,6 +2332,7 @@ mod tests {
                 &job,
                 options,
                 &mut control,
+                None,
                 None,
                 fit,
                 None,

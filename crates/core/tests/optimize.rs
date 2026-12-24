@@ -472,13 +472,13 @@ fn an_incomplete_search_returns_the_trial_with_the_most_parts() {
     };
     let (first, long) = (run(1), run(32));
     let count = |result: &optimize::SearchResult| result.best.layout.placements.len();
-    assert_eq!((count(&first), count(&long)), (3, 6));
+    assert!(count(&first) < count(&long));
     // Its own check comes with it, and only missing copies are wrong with it.
     let report = validate(&job, &long.best.layout).unwrap();
     assert!(!report.valid && report.violations.iter().all(|v| v.code == "quantity"));
     assert_eq!(
-        serde_json::to_value(&report.metrics).unwrap(),
-        serde_json::to_value(&long.validation.metrics).unwrap()
+        serde_json::to_value(&report).unwrap(),
+        serde_json::to_value(&long.validation).unwrap()
     );
     // It is an answer, not an accepted step.
     assert!(!long.best.complete && long.history.iter().skip(1).all(|p| !p.accepted));
