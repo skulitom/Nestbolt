@@ -52,6 +52,66 @@ test('stopping a search keeps the layout on screen, checked and ready to downloa
   await expect(page.getByRole('button', { name: 'Download all sheets (ZIP)' })).toBeEnabled();
 });
 
+test('a layout that still lacks parts is not offered for use, and the button says Cancel', async ({ page }) => {
+  // The real engine, its progress held back by one part until `whole()`: around locked parts, or on a sheet to use first,
+  // a search can show such layouts.
+  await page.addInitScript(() => {
+    const Engine = window.Worker;
+    window.Worker = class extends Engine {
+      set onmessage(handler: ((event: MessageEvent) => void) | null) {
+        super.onmessage = (event: MessageEvent) => {
+          if (event.data.type !== 'progress' || !event.data.layout) return handler?.(event);
+          const layout = JSON.parse(event.data.layout);
+          layout.placements.pop();
+          (window as unknown as { whole: () => void }).whole = () => handler?.(event);
+          handler?.(new MessageEvent('message', { data: { ...event.data, layout: JSON.stringify(layout) } }));
+        };
+      }
+    };
+  });
+  const use = page.getByRole('button', { name: 'Stop and use this layout' });
+  const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Try an example: two finger-jointed boxes' }).click();
+  await expect(page.locator('.live')).toBeVisible({ timeout: 60_000 });
+  await expect(use).toHaveCount(0);
+  await expect(page.locator('.live')).toContainText('11 of 12 parts placed so far');
+  await expect(page.locator('.run')).toContainText('searching…');
+  await cancel.click();
+  await expect(page.getByRole('alert')).toContainText('Cancelled.');
+  // The first layout with every part brings the offer, and pressing it keeps that layout.
+  await page.getByRole('button', { name: 'Nest', exact: true }).click({ timeout: 10_000 });
+  await expect(page.locator('.live')).toContainText('11 of 12 parts', { timeout: 60_000 });
+  await page.evaluate(() => (window as unknown as { whole: () => void }).whole());
+  await use.click({ timeout: 10_000 });
+  await expect(page.locator('.summary')).toContainText('12/12', { timeout: 10_000 });
+  await expect(page.locator('.summary')).toContainText('valid');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('the best figure is the full layout\'s, not that of a leftover filled before it', async ({ page }) => {
+  await page.goto('/');
+  await give(page, 'tag.svg', drawing('<rect width="60" height="40"/>'));
+  await page.getByRole('spinbutton', { name: 'Quantity of tag-1' }).fill('30');
+  await page.getByLabel('Add a sheet size').selectOption({ index: 1 });
+  const sizes = page.locator('fieldset.sheet-row');
+  await expect(sizes).toHaveCount(2);
+  for (const [i, [w, h]] of [['130', '90'], ['200', '150']].entries()) {
+    await sizes.nth(i).getByLabel('Width').fill(w);
+    await sizes.nth(i).getByLabel('Height').fill(h);
+  }
+  await page.getByLabel('Use sheet size 1 first').check();
+  await page.getByLabel('Time').fill('8');
+  await page.getByRole('button', { name: 'Nest', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Stop and use this layout' })).toBeVisible({ timeout: 60_000 });
+  // Both lines in one read: the search may improve between two.
+  const [best, shown] = await page.evaluate(() => ['.run', '.live .hint'].map((s) => /([\d.]+) sheets/.exec(document.querySelector(s)?.textContent ?? '')?.[1]));
+  expect(shown).toBeTruthy();
+  expect(best).toBe(shown);
+  await page.getByRole('button', { name: 'Stop and use this layout' }).click();
+  await expect(page.locator('.summary')).toContainText('30/30', { timeout: 10_000 });
+});
+
 test('a search that fails after showing a layout keeps that layout', async ({ page }) => {
   // The real engine, with its finished search turned into the failure a short budget can end in.
   await page.addInitScript(() => {

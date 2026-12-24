@@ -6,7 +6,7 @@ import { SheetCanvas } from './canvas';
 import { describe, isCovered, unengraved } from './engraving';
 import { PALETTE, PartThumb, SheetPreview, sheetUsage } from './preview';
 import type { SheetEdit } from './preview';
-import { betterResult, replacesShown } from './scoring';
+import { betterResult, missingCopies, replacesShown } from './scoring';
 import { fileStem, UNTITLED } from './export-names';
 import { fillCountBlocker, fillCountLine, fillQuantity, searchNote } from './fill-count';
 import { fitsNoSheet, partSize, suggestedGap } from './fit';
@@ -155,9 +155,9 @@ export function App() {
   const [customPresets, setCustomPresets] = useState<SheetPreset[]>(() => loadSheetPresets());
   const [pricing, setPricing] = useState<Pricing>(() => loadShopPricing());
   const [quote, setQuote] = useState<QuoteResult | null>(null);
-  const [live, setLive] = useState<{ layout: Layout; material: number } | null>(null);
+  const [live, setLive] = useState<{ layout: Layout; material: number; missing: number } | null>(null);
   const portfolio = useRef<Portfolio | null>(null);
-  /** Stop was pressed with a layout on screen: keep that layout. */
+  /** Stop was pressed with a usable layout on screen: keep that layout. */
   const keepShown = useRef(false);
   const errorBox = useRef<HTMLDivElement>(null);
   useEffect(() => { if (error) errorBox.current?.scrollIntoView({ block: 'nearest' }); }, [error]);
@@ -433,7 +433,7 @@ export function App() {
     const started = performance.now();
     let best: number | null = null;
     // The best layout any worker has shown so far, drawn at most four times a second.
-    let shown: { layout: Layout; material: number } | null = null;
+    let shown: { layout: Layout; material: number; missing: number } | null = null;
     const tick = setInterval(() => {
       setProgress({ elapsed: (performance.now() - started) / 1000, best });
       setLive(shown);
@@ -445,12 +445,12 @@ export function App() {
     try {
       const r: NestResult = await portfolio.current.run(lib, asked, { seconds: budget, seed, workers: workersFor(lib, req, workers), repeatable, live: 0.5 },
         (_w, _t, material, layout) => {
-          // A fuller sheet uses more material, and a preview around locked parts can lack copies: there the figure is
-          // the shown layout's.
-          const ofShown = asked.mode !== 'all' || !!asked.keep;
+          // A fuller sheet uses more material, and a preview around locked parts or on a sheet to use first can lack
+          // copies: there the figure is the shown layout's.
+          const ofShown = asked.mode !== 'all' || !!asked.keep || asked.sheets.some((s) => s.use_first);
           if (!ofShown && (best === null || material < best)) best = material;
           if (layout && (!shown || replacesShown({ layout, material }, shown, lib, asked))) {
-            shown = { layout, material };
+            shown = { layout, material, missing: missingCopies(layout, asked) };
             if (ofShown) best = material;
           }
         }).catch(async (e) => {
@@ -490,7 +490,10 @@ export function App() {
     }
   }
 
-  function stop() { keepShown.current = !!live; portfolio.current?.stop(); }
+  // Around locked parts, or on a sheet to use first, a search can show a layout before every copy has a place; the
+  // validator would refuse it.
+  const usable = !!live && !live.missing;
+  function stop() { keepShown.current = usable; portfolio.current?.stop(); }
 
   /** A bundled example drawing (web/public/examples, see its LICENSES.txt), nested at once. */
   async function tryExample(example: Example) {
@@ -1057,8 +1060,8 @@ export function App() {
               {busy === 'Nesting…' ? (
                 <>
                   <progress max={runSeconds} value={progress.elapsed} aria-label="Search progress" />
-                  <span>{progress.best !== null ? `best ${progress.best.toFixed(3)} sheets` : 'searching…'}</span>
-                  <button onClick={stop}>{live ? 'Stop and use this layout' : 'Cancel'}</button>
+                  <span>{progress.best !== null && !live?.missing ? `best ${progress.best.toFixed(3)} sheets` : 'searching…'}</span>
+                  <button onClick={stop}>{usable ? 'Stop and use this layout' : 'Cancel'}</button>
                 </>
               ) : <>
                 <button class="primary" disabled={!canRun} onClick={() => run()}>Nest</button>
@@ -1101,7 +1104,8 @@ export function App() {
           ) : null}
           {busy === 'Nesting…' && live && library ? (
             <div class="live" aria-live="off">
-              <p class="hint">Best layout so far ({live.material.toFixed(3)} sheets), updated while the search runs.</p>
+              <p class="hint">{live.missing ? `${live.layout.placements.length} of ${live.layout.placements.length + live.missing} parts placed so far. The layout can be used once every part has a place.`
+                : `Best layout so far (${live.material.toFixed(3)} sheets), updated while the search runs.`}</p>
               <div class="sheets">
                 {live.layout.sheets.map((s) => (
                   <figure key={s.id}><SheetCanvas library={library} request={request} layout={live.layout} sheet={s.id} /></figure>

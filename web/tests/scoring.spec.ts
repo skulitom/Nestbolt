@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { betterResult, replacesShown } from '../src/scoring.js';
+import { betterResult, missingCopies, replacesShown } from '../src/scoring.js';
 import type { Layout, Library, Mode, NestRequest, NestResult } from '../src/types.js';
 
 const result = (area: number, priority: number, material: number, sheets = 1): NestResult => ({
@@ -41,4 +41,13 @@ test('a running search shows the layout with more placed, although it uses more 
   // The same copies: material decides, as before.
   expect(replacesShown(reordered, mixed, library, request('all'))).toBe(true);
   expect(replacesShown(mixed, reordered, library, request('all'))).toBe(false);
+});
+
+test('a layout lacks parts only when every part is to be placed', () => {
+  const layout = { version: 1, units: 'mm', sheets: [], placements: [{ part_id: 'a' }, { part_id: 'a' }, { part_id: 'b' }] } as unknown as Layout;
+  const request = (mode: Mode, a: number, b: number) => ({ mode, parts: [{ id: 'a', quantity: a }, { id: 'b', quantity: b }] }) as unknown as NestRequest;
+  expect(missingCopies(layout, request('all', 2, 1))).toBe(0);
+  expect(missingCopies(layout, request('all', 4, 3))).toBe(4);
+  expect(missingCopies(layout, request('fill_area', 4, 3))).toBe(0);
+  expect(missingCopies(layout, request('fill_priority', 4, 3))).toBe(0);
 });
