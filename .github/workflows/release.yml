@@ -15,6 +15,8 @@ on:
       - '.github/workflows/release.yml'
       - '.github/workflows/publish-registry.yml'
       - 'mcpb/**'
+      - 'crates/cli/build.rs'
+      - 'crates/cli/src/pack.rs'
       - 'server.json'
 
 permissions:
@@ -25,8 +27,49 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The browser app, which the build jobs put into `nestbolt`: `nestbolt app` opens it without internet.
+  app:
+    name: Browser app
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.tag == '')) && github.sha || format('refs/tags/{0}', inputs.tag || github.ref_name) }}
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/benchmarks/results/**/*.zip
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.19.0'
+          package-manager-cache: false
+      - name: Install the pinned Rust toolchain, the locked wasm-bindgen and the locked npm packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup show
+          version=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' Cargo.lock)
+          test -n "$version"
+          cargo install wasm-bindgen-cli --version "$version" --locked
+          npm ci --prefix web
+      - name: Build the browser app
+        run: python scripts/build_web.py
+      - name: Hand it to the build jobs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nestbolt-app
+          path: web/dist
+          if-no-files-found: error
+          overwrite: true
+
   build:
     name: Build / ${{ matrix.target }}
+    needs: app
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     strategy:
@@ -41,6 +84,8 @@ jobs:
       # Pull requests and tagless manual runs build and check everything but publish nothing.
       DRY_RUN: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.tag == '') }}
       BUILD_TARGET: ${{ matrix.target }}
+      # crates/cli/build.rs puts the app in this folder of the repository into `nestbolt`.
+      NESTBOLT_APP: web/dist
     defaults:
       run:
         shell: bash
@@ -71,6 +116,11 @@ jobs:
             git show-ref --verify "refs/tags/$RELEASE_TAG"
             test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
           fi
+      - name: Get the browser app
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: nestbolt-app
+          path: ${{ env.NESTBOLT_APP }}
       - name: Install Rust and confirm native target
         run: |
           set -euo pipefail
@@ -90,7 +140,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$RUNNER_OS" == Linux ]]; then
-            docker run --rm -v "$PWD:/src" -w /src -e CARGO_HOME=/opt/cargo -e RUSTUP_HOME=/opt/rustup -e RUSTFLAGS \
+            docker run --rm -v "$PWD:/src" -w /src -e CARGO_HOME=/opt/cargo -e RUSTUP_HOME=/opt/rustup -e RUSTFLAGS -e NESTBOLT_APP \
               -e RUSTUP_INIT_URL -e RUSTUP_INIT_SHA256 "$LINUX_BUILD_IMAGE" \
               bash -euo pipefail -c 'curl --proto "=https" --tlsv1.2 -sSfo /tmp/rustup-init "$RUSTUP_INIT_URL"
                 echo "$RUSTUP_INIT_SHA256  /tmp/rustup-init" | sha256sum --check --strict
@@ -135,7 +185,7 @@ jobs:
             fi
           done
           exit "$failed"
-      - name: Check both executables and package the native archive
+      - name: Check both executables and the app inside, and package the native archive
         run: node mcpb/archive.mjs --target "$BUILD_TARGET" --cli target/release/nestbolt${{ matrix.suffix }} --server target/release/nestbolt-mcp${{ matrix.suffix }}
       - name: Build and verify Windows bundle
         if: runner.os == 'Windows'

@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { readFile, writeFile, mkdir, mkdtemp, rm, access, link } from 'node:fs/promises';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { archive, DOCUMENTS, EXAMPLE, linked, smoke, START_HERE } from './archive.mjs';
+import { archive, checkApp, DOCUMENTS, EXAMPLE, linked, smoke, START_HERE } from './archive.mjs';
 import { root, cargoVersion, assembleMcpb, buildMcpb, registryEntry, BUNDLE_NAME, SERVER, VERSION, json, mergeTools } from './build.mjs';
 import { releasePolicy } from './release.mjs';
 import { readZip, writeZip, sha256 } from './zip.mjs';
@@ -201,6 +201,9 @@ test('native archives are deterministic and carry both binaries, docs and licens
     const start = entries.get(START_HERE).toString();
     assert.match(start, /^ {4}https:\/\/skulitom\.github\.io\/Nestbolt\/$/m);
     assert.ok(start.includes(`\n    ${isWindows ? '.\\' : './'}nestbolt${suffix} nest ${EXAMPLE} --sheet 600x400`));
+    // The app comes first: someone who expects a window reads no further.
+    const app = start.indexOf(isWindows ? 'Double-click nestbolt.exe' : '\n    ./nestbolt app\n');
+    assert.ok(app > 0 && app < start.indexOf('The command line'));
     // It describes the programs, the drawing and the guide that lie beside it, and no others.
     const named = new Set(start.match(/\b[\w-]+\.(?:exe|md|txt|svg|dxf)\b/g));
     assert.deepEqual([...named].sort(), ['README.md', EXAMPLE, ...(isWindows ? ['nestbolt-mcp.exe', 'nestbolt.exe'] : []), 'sheet-0.dxf', 'sheet-0.svg']);
@@ -320,6 +323,40 @@ test('verifier rejects incompatible manifest versions and launch commands', () =
 test('non-Windows verification requires explicit allow-skip', { skip: process.platform === 'win32' }, async () => {
   await assert.rejects(verifyMcpb(build.bundle), /Windows only/);
   assert.deepEqual(await verifyMcpb(build.bundle, { allowSkip: true }), { skipped: true });
+});
+
+test('an archive needs a program with the whole app inside it', async () => {
+  const folder = path.join(temp, 'program');
+  await mkdir(folder);
+  const files = {
+    '/': ['text/html; charset=utf-8', '<html data-program lang="en"><script type="module" src="./assets/main-1a2b3c4d.js"></script>'],
+    '/assets/main-1a2b3c4d.js': ['text/javascript; charset=utf-8', 'new Worker(new URL("worker-5e6f7a8b.js",import.meta.url))'],
+    '/assets/worker-5e6f7a8b.js': ['text/javascript; charset=utf-8', 'fetch(new URL("engine_bg-9c0d1e2f.wasm",import.meta.url))'],
+    '/assets/engine_bg-9c0d1e2f.wasm': ['application/wasm', '\0asm'],
+    '/examples/examples.json': ['application/json', '[{ "file": "box.svg" }, { "file": "box.dxf" }]'],
+    '/examples/box.svg': ['image/svg+xml', '<svg/>'],
+    '/examples/box.dxf': ['application/octet-stream', '0'],
+    '/THIRD_PARTY_NOTICES.txt': ['text/plain; charset=utf-8', 'Notices']
+  };
+  // `node app` in a folder with an app.js stands in for `nestbolt app`.
+  const check = async files => {
+    await writeFile(path.join(folder, 'app.js'), `const files = ${JSON.stringify(files)};
+      const server = require('node:http').createServer(({ url }, answer) => {
+        const [type, text] = files[url] ?? [];
+        answer.writeHead(text ? 200 : 404, { 'Content-Type': type ?? 'text/plain' }).end(text);
+      }).listen(0, '127.0.0.1', () => console.log(\`http://127.0.0.1:\${server.address().port}/\`));`);
+    return checkApp({ cli: process.execPath, base: folder });
+  };
+  await check(files);
+  for (const [name, [, text]] of Object.entries(files)) {
+    await assert.rejects(check({ ...files, [name]: undefined }), /The app lacks/, name);
+    // No browser asks for the type of a DXF drawing.
+    if (!name.endsWith('.dxf')) await assert.rejects(check({ ...files, [name]: ['application/octet-stream', text] }), /The app lacks/, name);
+  }
+  await assert.rejects(check({ ...files, '/assets/worker-5e6f7a8b.js': ['text/javascript', '0'] }), /lacks its engine/);
+  await assert.rejects(check({ ...files, '/': ['text/html', files['/'][1].replace(' data-program', '')] }), /does not say/);
+  await writeFile(path.join(folder, 'app.js'), 'console.error("built without the app"); process.exitCode = 1;');
+  await assert.rejects(checkApp({ cli: process.execPath, base: folder }), /ended: built without the app/);
 });
 
 test('real release binaries pass the archive version smoke test', async context => {

@@ -1,7 +1,9 @@
 // Native release archives with fixed metadata. Node 20+, no external archiver.
 // Adapted from skulitom's MIT-licensed Inkbolt distribution scripts.
 import { readFile } from 'node:fs/promises';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { createInterface } from 'node:readline';
 import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -59,6 +61,35 @@ export function smoke({ cli, server, version, base = root }) {
   if (reply.result?.serverInfo?.version !== version) throw new Error(`MCP server version check failed: ${JSON.stringify(reply)}`);
 }
 
+/** The command-line tool has the whole browser app inside it: the page, what it loads, and its examples. */
+export async function checkApp({ cli, base = root }) {
+  const program = spawn(path.resolve(cli), ['app', '--no-browser', '--port', '0'], { cwd: base, stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000, windowsHide: true });
+  try {
+    let said = '';
+    program.stderr.on('data', words => { said += words; });
+    const ended = once(program, 'close').then(() => { throw new Error(`nestbolt app ended: ${said}`); });
+    const [address] = await Promise.race([once(createInterface(program.stdout), 'line'), ended]);
+    // What a browser refuses, or shows wrongly, under another type. The app itself reads the rest, such as a DXF example.
+    const types = { '': 'text/html', css: 'text/css', js: 'text/javascript', json: 'application/json', svg: 'image/svg+xml', txt: 'text/plain', wasm: 'application/wasm' };
+    const load = async name => {
+      const answer = await fetch(new URL(name, address), { redirect: 'error' }), found = answer.headers.get('content-type');
+      if (answer.status !== 200 || !found?.startsWith(types[name.split('.').pop()] ?? '')) throw new Error(`The app lacks ${name || 'its page'}: ${answer.status}, ${found}`);
+      return Buffer.from(await answer.arrayBuffer());
+    };
+    const page = (await load('')).toString();
+    if (!page.includes('<html data-program')) throw new Error('The page of the app does not say that a program serves it.');
+    // Scripts name others beside them, and the engine.
+    const names = [...page.matchAll(/(?:src|href)="\.\/(assets\/[^"]+)"/g)].map(match => match[1]);
+    for (const name of names) {
+      const text = (await load(name)).toString('latin1');
+      if (name.endsWith('.js')) for (const [, other] of text.matchAll(/["'`](?:\.\/)?([\w-]+-[\w-]{8}\.(?:js|css|wasm))["'`]/g)) if (!names.includes(`assets/${other}`)) names.push(`assets/${other}`);
+    }
+    if (!names.some(name => name.endsWith('.wasm'))) throw new Error(`The app lacks its engine: ${names}`);
+    for (const { file } of JSON.parse(await load('examples/examples.json'))) await load(`examples/${file}`);
+    await load('THIRD_PARTY_NOTICES.txt');
+  } finally { program.kill(); }
+}
+
 export async function archive({ target, cli, server, base = root, out = path.join(root, 'target/dist/release'), check = true }) {
   const spec = TARGETS[target];
   if (!spec) throw new Error(`Unsupported release target: ${target}`);
@@ -67,6 +98,7 @@ export async function archive({ target, cli, server, base = root, out = path.joi
   if (check) {
     if (process.platform !== spec.platform || process.arch !== spec.arch) throw new Error(`Build ${target} on its native runner.`);
     smoke({ cli, server, version, base });
+    await checkApp({ cli, base });
   }
   const names = [`nestbolt${spec.suffix}`, `nestbolt-mcp${spec.suffix}`];
   const files = new Map([[names[0], await readFile(cli)], [names[1], await readFile(server)]]);
@@ -87,6 +119,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       if (!['--target', '--cli', '--server', '--out'].includes(args[i]) || !args[i + 1] || args[i + 1].startsWith('--') || Object.hasOwn(options, args[i].slice(2))) throw new Error(`Unknown or incomplete option: ${args[i]}`);
       options[args[i].slice(2)] = args[i + 1];
     }
-    const result = await archive(options); console.log(`${result.file}: ${result.bytes.length} bytes; CLI and MCP server version checks passed.`);
+    const result = await archive(options); console.log(`${result.file}: ${result.bytes.length} bytes; both programs start, and the app is in nestbolt.`);
   }).catch(error => { console.error(error.message); process.exitCode = 1; });
 }

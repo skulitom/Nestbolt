@@ -211,3 +211,20 @@ links the Windows C runtime statically, produces SHA-256 sums and validates MCPB
 and MCP Registry metadata. Follow the cited Cutbolt/Inkbolt distribution work and
 retain notices for anything reused. The first release and registry publish require
 Artem's instruction. Pages deployment follows a tested browser build, not this scaffold.
+
+## The app inside the command-line tool
+
+`nestbolt app` serves the browser app to the browser of the same computer. `crates/cli/build.rs` puts it into the
+program when `NESTBOLT_APP` names the folder of a built app (`web/dist`); without that the program has no app, and
+building it needs no Node.
+
+- `pack.rs` says what goes in: the page, `assets/`, `examples/` and the notices, each compressed once with gzip. A new
+  folder that the app loads files from belongs there. Other pages of the website stay out, and `server.rs` leads links to
+  them to the website.
+- The page in the program is `<html data-program>`. `engine.ts` reads it, where words that are true on the website
+  would be wrong.
+- A browser keeps saved projects for each address, so the port in `app.rs`, 16378, and the name `127.0.0.1` must stay.
+- A debug build also takes the app from the folder in `NESTBOLT_APP` when it runs, which the tests in
+  `crates/cli/tests/app.rs` use. A release build serves only what is inside it.
+- `checkApp` in `mcpb/archive.mjs` starts the program and loads the page, all it names and the examples; no release
+  archive is made without that.

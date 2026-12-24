@@ -1,5 +1,7 @@
-**The app with a window runs in your browser:** <https://skulitom.github.io/Nestbolt/>. There is nothing to install, and
-your drawings stay on your computer. The downloads below are the command-line tool and the server for AI agents.
+**Download, unpack, double-click: the app opens in your browser, also without internet.** On Linux and macOS, type
+`./nestbolt app` in a terminal in the unpacked folder. The same app is on the web, with nothing to download:
+<https://skulitom.github.io/Nestbolt/>. Your drawings stay on your computer either way. The downloads below also have
+the command line and the server for AI agents.
 
 This release makes a first nest much shorter to ask for: one command on the command line, four short calls for an
 agent, and a layout on screen sooner in the browser. It also fits as many copies of one design on a sheet as the
@@ -120,9 +122,9 @@ newer than this release.
 
 ### Downloads
 
-Nestbolt nests parts on fixed sheets for laser, CNC, plasma, waterjet and fabric cutting. It has a command-line tool and an MCP server over stdio, and needs no network listener or account at runtime.
+Nestbolt nests parts on fixed sheets for laser, CNC, plasma, waterjet and fabric cutting. It has a browser app, a command-line tool and an MCP server over stdio, and needs no account and no internet at runtime. The app inside `nestbolt` is served to your own computer alone ([what it answers](https://github.com/skulitom/Nestbolt/blob/main/docs/PRIVACY.md#what-is-sent-over-the-network-or-shared)); nothing else listens on the network.
 
-The Windows x64 ZIP, Linux x64 tar.gz (glibc 2.28 or newer) and macOS arm64 tar.gz contain `nestbolt`, `nestbolt-mcp`, `START-HERE.txt` with the first steps, an example drawing, the README, `llms.txt`, the MIT licence and dependency notices. `nestbolt-windows-x64.mcpb` contains the Windows x64 MCP server for Claude Desktop: Settings > Extensions > Install from file, then choose an existing workspace folder.
+The Windows x64 ZIP, Linux x64 tar.gz (glibc 2.28 or newer) and macOS arm64 tar.gz contain `nestbolt` with the app inside, `nestbolt-mcp`, `START-HERE.txt` with the first steps, an example drawing, the README, `llms.txt`, the MIT licence and dependency notices. `nestbolt-windows-x64.mcpb` contains the Windows x64 MCP server for Claude Desktop: Settings > Extensions > Install from file, then choose an existing workspace folder.
 
 `nestbolt-<tag>-source.tar.gz` (under 1 MB) holds what a build from source and `cargo test` need: the Cargo workspace and lockfile, `crates/`, `examples/` and the datasets the core tests include. GitHub's own tag archives also leave out the benchmark evidence.
 

@@ -17,11 +17,12 @@ bundle's checksum, provenance and `mcpb/verify.mjs` run passed. v0.5.0,
 released on 2026-12-22 on Artem's word, is the stable Latest and was listed in the MCP Registry the same day,
 on his separate word, after the same checks ([registry publication](https://github.com/skulitom/Nestbolt/actions/runs/51146855602)). Registry publication is always a separate step.
 
-Pushing a version tag runs **Release**: locked Rust 1.98.1 builds of `nestbolt`
+Pushing a version tag runs **Release**: one build of the browser app, which goes
+into every `nestbolt` (from the release after v0.5.0); locked Rust 1.98.1 builds of `nestbolt`
 and `nestbolt-mcp` for Windows x64 (C runtime linked statically, so no Visual C++
 Redistributable is needed), Linux x64 (linked in a manylinux_2_28 container and
 checked to need glibc 2.28 at most) and macOS arm64; version checks of both
-executables; native archives; the Windows MCPB build, a real import-nest-validate
+executables, and a start of `nestbolt app` that has to give the whole app; native archives; the Windows MCPB build, a real import-nest-validate
 smoke test of the bundled server, the Node tests and MCPB 2.1.2 validation; the
 WebAssembly package in `npm/` packed with `npm pack` as it stands (its own name
 and version, `"private": true` kept, never `npm publish`ed), installed from the
@@ -34,8 +35,8 @@ never replace assets. Tags with a prerelease suffix produce a GitHub prerelease
 and never become Latest. Only the highest stable tag becomes Latest. A rerun
 refuses to change an existing release's preview status.
 
-Pull requests that touch the distribution workflows, `mcpb/` or `server.json`,
-and manual Release runs with an empty tag, run the same builds and checks as a
+Pull requests that touch the distribution workflows, `mcpb/`, `server.json` or
+how the app gets into `nestbolt` (`crates/cli/build.rs`), and manual Release runs with an empty tag, run the same builds and checks as a
 dry run, without attestation or release:
 
 ```sh
@@ -119,8 +120,9 @@ the entry with checksum-pinned mcp-publisher 1.8.1 and reads back the published
 ## Local checks
 
 ```sh
-cargo build --release --locked -p nestbolt-cli -p nestbolt-mcp
-python scripts/build_web.py --skip-bundle
+npm ci --prefix web
+python scripts/build_web.py
+NESTBOLT_APP=web/dist cargo build --release --locked -p nestbolt-cli -p nestbolt-mcp
 python scripts/npm_package.py --pack target/npm-pack
 node --test mcpb/mcpb.test.mjs
 node mcpb/build.mjs --binary target/release/nestbolt-mcp.exe

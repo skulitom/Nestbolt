@@ -7,9 +7,12 @@ type Pending = { resolve: (v: string) => void; reject: (e: Error) => void; progr
 
 /** What happened to an engine that answers no more. */
 type Broken = { broken: 'did not load' | 'stopped'; message?: string };
+/** Whether this page comes from the downloaded program, `nestbolt app`, and not from the website: see crates/cli/src/pack.rs. */
+const fromProgram = 'program' in document.documentElement.dataset;
 /** A file of the engine is missing for good once the website was updated under an open page: only a reload helps then. */
 const engineError = ({ broken, message }: Broken) => new Error(`The nesting engine ${broken}${message ? ` (${message})` : ''}. `
-  + (broken === 'stopped' ? 'Try again.' : 'Check your connection and try again, or save the project and reload the page.'));
+  + (broken === 'stopped' ? 'Try again.' : `${fromProgram ? 'Start Nestbolt again if its window is closed' : 'Check your connection'}`
+    + ' and try again, or save the project and reload the page.'));
 
 /** A Web Worker running the WebAssembly engine, addressed by request ids. */
 class EngineWorker {

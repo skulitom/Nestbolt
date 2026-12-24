@@ -1,14 +1,19 @@
+mod app;
+mod browser;
 #[cfg(windows)]
 mod explorer;
 mod hello;
 mod interrupt;
+#[cfg(debug_assertions)]
+mod pack;
 mod quick;
+mod server;
 
 use std::{
     ffi::OsString,
     fs,
     io::{IsTerminal, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::ExitCode,
 };
 
@@ -54,6 +59,12 @@ struct Cli {
 #[allow(clippy::large_enum_variant)]
 #[derive(Subcommand)]
 enum Command {
+    /// Open the Nestbolt app in your browser: it is inside this program and needs no internet.
+    ///
+    /// Your browser gets it from this program at http://127.0.0.1:16378/, an address that only
+    /// this computer can open. Saved projects stay in your browser. The app stops when this
+    /// program ends: close its window, or press Ctrl+C.
+    App(app::Options),
     /// Import SVG/DXF outlines or one editable LightBurn project into a library (mm).
     ///
     /// A parts list (.csv, .txt, .xlsx or .ods) beside the drawings, or alone, says how many of
@@ -547,6 +558,17 @@ fn main() -> ExitCode {
     if explorer::started_it() {
         return explorer::main(&args);
     }
+    // What a double-click runs in a terminal of a Mac, and "Run in terminal" on Linux: the
+    // whole path and nothing else.
+    if cfg!(unix)
+        && args.len() == 1
+        && Path::new(&args[0]).is_absolute()
+        && std::io::stdin().is_terminal()
+        && std::io::stdout().is_terminal()
+        && app::inside().is_ok_and(|app| app.is_some())
+    {
+        return app::clicked();
+    }
     start(&args)
 }
 
@@ -573,6 +595,7 @@ fn start(args: &[OsString]) -> ExitCode {
 
 fn run(command: Command) -> Result<ExitCode> {
     match command {
+        Command::App(options) => return app::run(&options),
         Command::Import {
             inputs,
             output,

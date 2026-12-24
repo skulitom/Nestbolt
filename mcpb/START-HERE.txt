@@ -3,17 +3,25 @@ Nestbolt: start here
 
 Nestbolt arranges parts on sheets for laser, CNC and other cutting.
 
-Do you want an app with buttons? It runs in your browser. There is nothing to
-install, and your files stay on this computer:
+Double-click nestbolt.exe. The app opens in your browser, and a small window
+stays open beside it: closing that window stops the app.
+
+The app runs on this computer alone. It needs no internet, there is nothing to
+install, and your drawings stay here. Your browser keeps the projects you save.
+
+Windows may stop a program that it does not know. If it says that it protected
+your PC, choose "More info" and then "Run anyway".
+
+The same app is on the web, for a computer that cannot run this one:
 
     https://skulitom.github.io/Nestbolt/
 
-The programs in this folder have no buttons. You type commands in a terminal:
 
-    nestbolt.exe        the command-line tool
-    nestbolt-mcp.exe    the server for AI agents (MCP); the agent's app starts it
+The command line
+----------------
 
-To try the command-line tool:
+nestbolt.exe is also a command-line tool. (nestbolt-mcp.exe is the server for AI
+agents, MCP; the agent's app starts it.) To try it:
 
  1. Hold Shift, right-click an empty part of this folder and choose "Open
     PowerShell window here" or "Open in Terminal".

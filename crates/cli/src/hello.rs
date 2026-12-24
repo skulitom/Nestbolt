@@ -10,12 +10,16 @@ use std::{
 use anyhow::Result;
 use nestbolt_core::project::{Place, is_list};
 
-use crate::quick::{ImportArgs, sheet};
+use crate::{
+    app,
+    quick::{ImportArgs, sheet},
+};
 
-pub const APP: &str = "https://skulitom.github.io/Nestbolt/";
+/// Where the app is without this program.
+pub const WEBSITE: &str = "https://skulitom.github.io/Nestbolt/";
 
 /// How this program is called here, as a hint has to write it.
-fn program() -> String {
+pub fn program() -> String {
     if cfg!(windows) {
         // PowerShell gives the full path, and runs a program of the current folder
         // only when told that it is there.
@@ -48,14 +52,29 @@ fn quoted(word: &str) -> String {
 /// For `nestbolt` and nothing else.
 pub fn hello() -> String {
     let program = program();
+    let app = match app::inside() {
+        Ok(Some(_)) => format!(
+            "The app opens in your browser, needs no internet, and keeps your drawings on\n\
+             this computer:\n\n    {program} app\n\n\
+             The same app is on the web at {WEBSITE}"
+        ),
+        _ => format!(
+            "This is its command-line tool. The app with a window runs in your browser, with\n\
+             nothing to install, and your drawings stay on this computer:\n\n    {WEBSITE}"
+        ),
+    };
     format!(
-        "Nestbolt arranges parts on sheets for laser, CNC and other cutting.\n\n\
-         This is its command-line tool. The app with a window runs in your browser, with\n\
-         nothing to install, and your drawings stay on this computer:\n\n    {APP}\n\n\
-         To use this tool, give it a drawing and the size of your sheet in mm:\n\n    \
+        "Nestbolt arranges parts on sheets for laser, CNC and other cutting.\n\n{app}\n\n\
+         To use the command line, give it a drawing and the size of your sheet in mm:\n\n    \
          {program} nest drawing.dxf --sheet 600x400\n\n\
          {program} --help lists every command."
     )
+}
+
+/// Whether Enter was pressed. At the end of the input the window is going away.
+pub fn wait(to: &str) -> bool {
+    println!("\nPress Enter to {to}.");
+    matches!(std::io::stdin().read_line(&mut String::new()), Ok(1..))
 }
 
 /// The files of a command line that starts with one, where a command belongs.

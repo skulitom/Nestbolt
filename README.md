@@ -207,10 +207,18 @@ Nestbolt runs unmodified Sparrow for the rest of the budget.
 
 ## Quick start
 
-Use the [browser app](https://skulitom.github.io/Nestbolt/) without installing
-anything, or download native tools for **Windows x64, Linux x64 or macOS Apple
-silicon** from the [latest release](https://github.com/skulitom/Nestbolt/releases/latest)
-(v0.5.0), or let a script pick the archive, check it against the release's
+**Download, unpack, double-click: the app opens in your browser, also without internet**
+(newer than v0.5.0). The [latest release](https://github.com/skulitom/Nestbolt/releases/latest)
+(v0.5.0) has an archive for **Windows x64, Linux x64 and macOS Apple silicon**. In a newer one,
+double-click `nestbolt.exe` on Windows; on Linux and macOS, open a terminal in the unpacked folder
+and type `./nestbolt app`. The app is inside that one file. It runs on your computer alone until you
+close its window, and your browser keeps the projects you save, for the next time too; see
+[what this small web server answers](docs/PRIVACY.md#what-is-sent-over-the-network-or-shared).
+Up to v0.5.0 the archives have only the command-line tools, and a double-click opens no app.
+
+The same app is [on the web](https://skulitom.github.io/Nestbolt/), with nothing to download.
+
+For the command line, a script can pick the archive, check it against the release's
 checksums and put `nestbolt` and `nestbolt-mcp` in `~/.local/bin`:
 
 ```sh
@@ -222,8 +230,6 @@ irm https://raw.githubusercontent.com/skulitom/Nestbolt/main/scripts/install.ps1
 ```
 
 It changes nothing else; if the folder isn't on your PATH it says how to add it.
-These are command-line tools: a double-click on `nestbolt.exe` opens no app (up to v0.5.0 its window just
-closes). For a window with buttons, use the browser app.
 On Linux the programs need glibc 2.28 or newer (Ubuntu 20.04, Debian 10, RHEL 8 and later);
 v0.2.0 to v0.4.0 needed 2.43. Each
 archive also contains the licences. The separate Windows MCPB bundle installs the server in
@@ -401,6 +407,16 @@ npm --prefix web run preview
 
 `python scripts/build_web.py --test` also runs the Playwright tests in Chromium
 and Firefox.
+
+To put the built app into `nestbolt`, as the release archives have it (newer than v0.5.0), name its
+folder when you build the program; without that, `nestbolt app` says that it has no app:
+
+```sh
+NESTBOLT_APP=web/dist cargo build --release -p nestbolt-cli
+target/release/nestbolt app
+```
+
+In PowerShell, type `$env:NESTBOLT_APP = "web/dist"` first. `nestbolt app --help` lists its options.
 
 ## Use from agents
 
