@@ -390,7 +390,9 @@ Things to know:
   ones. The import warns about text, and the summary of a nest counts the parts concerned.
 - Contents of drawing layer `0` are written to `ENGRAVE`. A layer called `CUT`, `COMMON`, `LEADIN` or
   `SHEET` cannot be engraved, since exports write cuts and sheets there.
-- The search never turns a part with engraving over. `quote` does not count engraving time.
+- The search never turns a part with engraving over. `quote` gives the length of its
+  score and engraving lines, and counts their time once it has a speed for them: `--mark-speed` in mm/min
+  (`mark_speed_mm_per_min`). Filled engraving takes longer than its lines.
 
 The same option is for pockets and drill holes on a CNC router: name their layers, and they stay on layers of their
 own, apart from the cut-out, for your CAM program to give each its tool and depth. Circles stay circles.

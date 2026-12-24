@@ -781,7 +781,9 @@ impl Nestbolt {
                 && !engraving.layers.is_empty()
             {
                 reply["engraving"] = json!(engraving);
-                reply["note"] = json!("engraving is not timed or priced; setup_cost can hold it, from the length_mm under engraving");
+                if p.pricing.mark_speed_mm_per_min.is_none() {
+                    reply["note"] = json!("engraving is not timed or priced: give mark_speed_mm_per_min, or use setup_cost");
+                }
             }
             Ok(CallToolResult::structured(reply))
         })()

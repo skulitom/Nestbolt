@@ -224,9 +224,13 @@ export interface OffcutReport {
 
 export interface Pricing {
   sheet_cost?: number;
+  /** By stock id, for sizes with a price of their own. */
+  stock_costs?: Record<string, number>;
   material_cost_per_m2?: number;
   credit_offcut?: boolean;
   cut_speed_mm_per_min?: number;
+  /** Along score and engraving lines; without it, their time is left out. */
+  mark_speed_mm_per_min?: number;
   pierce_seconds?: number;
   machine_rate_per_hour?: number;
   setup_cost?: number;
@@ -254,6 +258,8 @@ export interface SheetQuote {
   gross_material_cost?: number;
   offcut_credit?: number;
   net_material_cost?: number;
+  mark_length_mm?: number;
+  estimated_mark_seconds?: number;
 }
 export interface CostBreakdown {
   currency: string;
@@ -264,6 +270,8 @@ export interface CostBreakdown {
   setup_cost: number;
   total_cost: number;
   cost_per_part?: number;
+  /** Each design's own price; copies times price add up to the total. */
+  parts?: { part_id: string; label?: string; copies: number; cost_each: number }[];
 }
 export interface JobQuote {
   version: number;
@@ -284,8 +292,12 @@ export interface JobQuote {
   trailing_offcut_area_mm2: number;
   utilization: number;
   estimated_cut_seconds?: number;
+  mark_length_mm?: number;
+  estimated_mark_seconds?: number;
   costs?: CostBreakdown;
   sheets: SheetQuote[];
 }
+/** What this browser remembers: `sizes` has the price of sheet sizes, by `sizeKey`. */
+export interface ShopPricing extends Omit<Pricing, 'stock_costs'> { sizes?: Record<string, number> }
 export interface QuoteResult { quote: JobQuote; csv: string; markdown: string }
 export interface SheetPreset { label: string; w: number; h: number; margin: number }

@@ -178,6 +178,9 @@ enum Command {
         /// Cutting speed in mm/min (for example 1200 for laser plywood).
         #[arg(long)]
         cut_speed: Option<f64>,
+        /// Speed along score and engraving lines in mm/min; without it, their time is left out.
+        #[arg(long)]
+        mark_speed: Option<f64>,
         /// Dwell / pierce seconds per closed contour.
         #[arg(long, default_value_t = 0.0)]
         pierce_seconds: f64,
@@ -725,6 +728,7 @@ fn main() -> Result<()> {
             material_cost_per_m2,
             credit_offcut,
             cut_speed,
+            mark_speed,
             pierce_seconds,
             machine_rate,
             setup_cost,
@@ -763,10 +767,12 @@ fn main() -> Result<()> {
                     );
                 }
             }
-            if machine_rate.is_some() && library.engraves(&layout) {
+            if machine_rate.is_some() && mark_speed.is_none() && library.engraves(&layout) {
                 note(
                     &serde_json::json!({"warning": "engraving time not included"}),
-                    || "engraving is not timed or priced; add it with --setup-cost".into(),
+                    || {
+                        "engraving is not timed or priced; give its speed with --mark-speed, or add it with --setup-cost".into()
+                    },
                 );
             }
             let pricing = nestbolt_core::quote::Pricing {
@@ -775,6 +781,7 @@ fn main() -> Result<()> {
                 material_cost_per_m2,
                 credit_offcut,
                 cut_speed_mm_per_min: cut_speed,
+                mark_speed_mm_per_min: mark_speed,
                 pierce_seconds,
                 machine_rate_per_hour: machine_rate,
                 setup_cost,

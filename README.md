@@ -155,7 +155,7 @@ per-job number, tool revision, seed and the hardware; `python scripts/reproduce.
 - **Shop job costing & quoting**: compute exact curve cut lengths (from source
   curves, never flattened polygons), pierce counts, common-line cut savings,
   estimated machine run time, optional trailing-offcut credit and itemized
-  material/machine/setup cost breakdowns in JSON, CSV or Markdown (CLI
+  material/machine/setup costs and a price for each design in JSON, CSV or Markdown (CLI
   `nestbolt quote`, MCP `quote_layout`, and browser app).
 - **Lead-in allowances** reserve room for leads and set contour starts, with
   shortened leads and unresolved contours reported explicitly. Red LEADIN paths
@@ -347,6 +347,7 @@ can come from a `SHEET` layer in a drawing imported with the parts; `import` pri
 
 In the browser, tick **Use first** beside the sheet's count. For a price, `nestbolt quote run --sheet-cost 38 --stock-cost
 leftover=0` makes that stock free; without `--stock-cost` (newer than v0.5.0) it is charged like a full sheet.
+The browser's quote has a price box for each sheet size: enter 0 for the leftover.
 
 `nestbolt completions <shell>` prints a completion script for bash, zsh, fish,
 elvish or PowerShell, for example

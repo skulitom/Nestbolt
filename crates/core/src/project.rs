@@ -237,6 +237,16 @@ impl Library {
             .collect()
     }
 
+    /// Score and engraving lines of one copy of a part, in mm. Live text has none.
+    pub fn mark_length(&self, part_id: &str) -> f64 {
+        let parts = self.parts.iter().filter(|p| p.id == part_id);
+        parts
+            .flat_map(|p| p.artwork.iter().flat_map(|a| &a.elements))
+            .filter(|e| e.layer.is_some())
+            .map(crate::import::engraving::length)
+            .sum()
+    }
+
     /// What the DXF files of a layout engrave, and what they leave out. Sheets
     /// of `request` that are already cut have no files.
     pub fn engraving(

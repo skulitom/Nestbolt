@@ -129,6 +129,11 @@ figcaption button { padding: 1px 8px; }
 .quote-report summary { cursor: pointer; font-weight: 500; }
 .quote-inputs { margin: 8px 0; }
 .quote-totals { margin: 6px 0; }
+.price-gap { background: var(--ask); border: 1px solid var(--ask-line); border-radius: 6px; padding: 6px 10px; margin: 6px 0; }
+.part-costs { border-collapse: collapse; margin: 6px 0; font-size: 13px; }
+.part-costs th, .part-costs td { padding: 3px 14px 3px 0; border-bottom: 1px solid var(--line); text-align: left; }
+.part-costs td:not(:first-child), .part-costs th:not(:first-child) { text-align: right; padding: 3px 0 3px 14px; }
+button.link { display: block; padding: 2px 0; border: none; background: none; color: var(--accent); font-size: 12px; text-decoration: underline; }
 .quote-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .large-job-hint { font-size: 13px; margin: 0; }
 .error details { margin-top: 4px; font-size: 13px; color: var(--muted); }

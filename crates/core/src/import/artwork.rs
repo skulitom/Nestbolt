@@ -1297,7 +1297,7 @@ pub(super) fn attach(
         }
         if kept > engraved {
             message.push_str(&format!(
-                "; DXF exports leave out {} of them, since neither their layer nor their colour is named for engraving",
+                "; DXF exports leave out {} of them, since neither their layer nor their colour is chosen for engraving yet",
                 kept - engraved
             ));
         }

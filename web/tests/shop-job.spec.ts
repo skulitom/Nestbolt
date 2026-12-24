@@ -194,3 +194,40 @@ test('a job with splines offers DXF files in lines and arcs only', async ({ page
   expect(plain).not.toContain('SPLINE');
   expect(plain).toContain('LWPOLYLINE');
 });
+
+test('a quote has a price per sheet size and design, and says what it leaves out', async ({ page }) => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="60mm" viewBox="0 0 100 60">
+    <rect x="1" y="1" width="80" height="40" fill="none" stroke="#f00"/><path d="M10 20H60" fill="none" stroke="#00f"/></svg>`;
+  await page.goto('/');
+  await page.locator('.drop input').setInputFiles({ name: 'tag.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg) });
+  const rows = page.locator('table.parts tbody tr');
+  await expect(rows).toHaveCount(1);
+  await page.getByRole('button', { name: /^Engrave/ }).first().click();
+  await page.getByRole('button', { name: 'Add the mirror image of tag-1' }).click();
+  await expect(rows).toHaveCount(2);
+  const first = page.getByRole('group', { name: 'Sheet size 1' });
+  await first.getByLabel('Width').fill('100');
+  await first.getByLabel('Height').fill('60');
+  await first.getByLabel('Count').fill('1');
+  await page.getByLabel('Add a sheet size').selectOption('CO2 bed 600×400');
+  await page.getByLabel('Use sheet size 1 first').check();
+  await page.getByLabel('Time').fill('1');
+  await page.getByRole('button', { name: 'Nest', exact: true }).click();
+  await expect(page.locator('.summary').getByText('2/2')).toBeVisible({ timeout: 60_000 });
+
+  const quote = page.locator('.quote-report');
+  await quote.locator('summary').click();
+  await expect(page.getByLabel('Sheet cost', { exact: true })).toHaveCount(0);
+  await page.getByLabel('Cost of a 100 × 60 sheet to use first').fill('0');
+  await page.getByLabel(/^Cost of a .* sheet$/).fill('9.5');
+  await expect(quote.locator('.quote-totals')).toContainText('Material USD 9.50');
+  await expect(quote.locator('.price-gap')).toContainText('are not in this price');
+  await page.getByLabel('Cut speed mm per min', { exact: true }).fill('600');
+  await page.getByLabel('Machine rate per hour').fill('60');
+  await expect(quote.locator('.quote-totals')).toContainText('Machine 0.80');
+  await page.getByLabel('Engraving speed mm per min').fill('100');
+  await expect(quote.locator('.quote-totals')).toContainText('Machine 1.80');
+  await expect(quote.locator('.price-gap')).toHaveCount(0);
+  await expect(quote.locator('.part-costs tbody tr')).toHaveCount(2);
+  await expect(quote.locator('.part-costs tbody tr').first()).toContainText('5.65');
+});

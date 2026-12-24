@@ -2,6 +2,7 @@ import { partGeometry } from './types';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fitting, keptLayout, keysOn, nextRotation, placementKey, problems, reoriented, usedSheets, violating, withTransform } from './edit';
 import { forFiles, hasFreeCurves } from './curves';
+import { enginePricing, sheetSizes, sizeKey } from './pricing';
 import { exportArchive, exportFilename, exportOffcut, exportSheet, extractOffcuts, importFiles, importSheet, inspectFiles, mirroredId, mirrorPart, quoteLayout, readDrawingFile, validate, Portfolio } from './engine';
 import { SheetCanvas } from './canvas';
 import { ILLUSTRATOR_MM, PIXEL_MM, guessedSize, isUnitMessage, sizeQuestions, unitChosen, withSvgOrDxfUnit } from './drawing-size';
@@ -20,7 +21,7 @@ import { cutLayers, joinBoards, layerOf, splitBoards } from './boards';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
 import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
 import { workersFor } from './worker-policy';
-import type { Board, Example, ImportSelection, Layout, Library, LibraryPart, Mode, NestRequest, NestResult, OffcutMode, Placement, Pricing, Project, QuoteResult, RequestPart, RequestSheet, Rotations, SheetOutline, SheetPreset, Transform } from './types';
+import type { Board, Example, ImportSelection, Layout, Library, LibraryPart, Mode, NestRequest, NestResult, OffcutMode, Placement, Project, QuoteResult, RequestPart, RequestSheet, Rotations, SheetOutline, SheetPreset, ShopPricing, Transform } from './types';
 import { areaText, cutLengthText, lengthText, nudgeStep, toMm, unitFromAddress, withUnit } from './units';
 import type { LengthLimits, Unit } from './units';
 import { unzip } from './zip';
@@ -173,7 +174,9 @@ export function App() {
   const [projects, setProjects] = useState<{ name: string; savedAt: string }[]>([]);
   const [examples, setExamples] = useState<Example[]>([]);
   const [customPresets, setCustomPresets] = useState<SheetPreset[]>(() => loadSheetPresets());
-  const [pricing, setPricing] = useState<Pricing>(() => loadShopPricing());
+  const [pricing, setPricing] = useState<ShopPricing>(() => loadShopPricing());
+  /** The quote on screen is for earlier figures; the new one is on its way. */
+  const [quoting, setQuoting] = useState(false);
   const [quote, setQuote] = useState<QuoteResult | null>(null);
   const [live, setLive] = useState<{ layout: Layout; material: number; missing: number } | null>(null);
   const portfolio = useRef<Portfolio | null>(null);
@@ -208,13 +211,14 @@ export function App() {
   useEffect(() => {
     if (!result?.validation.valid || !library || checking) { setQuote(null); return; }
     let cancelled = false;
-    quoteLayout(library, request, result.layout, pricing)
-      .then((q) => { if (!cancelled) setQuote(q); })
-      .catch(() => { if (!cancelled) setQuote(null); });
+    setQuoting(true);
+    quoteLayout(library, request, result.layout, enginePricing(pricing, request))
+      .then((q) => { if (!cancelled) { setQuote(q); setQuoting(false); } })
+      .catch(() => { if (!cancelled) { setQuote(null); setQuoting(false); } });
     return () => { cancelled = true; };
   }, [library, request, result, pricing, checking]);
 
-  const updatePricing = (patch: Partial<Pricing>) => {
+  const updatePricing = (patch: Partial<ShopPricing>) => {
     setPricing((current) => {
       const next = { ...current, ...patch };
       saveShopPricing(next);
@@ -959,7 +963,7 @@ export function App() {
             {importMessages.length > 5 ? <details><summary>Show all import messages ({importMessages.length})</summary>
               <ul class="warnings">{importMessages.map((w) => <li>{w}</li>)}</ul></details> : null}
             {request.parts.length ? <table class="parts">
-              <thead><tr><th></th><th>Part</th><th>Qty</th><th>Rotation</th><th title="Lets the nest turn a part over. Only for parts whose two faces are alike; for a right side to a left one, use ⇋.">Mirror</th>{request.mode === 'fill_priority' ? <th>Priority</th> : null}<th></th></tr></thead>
+              <thead><tr><th></th><th>Part</th><th>Qty</th><th>Rotation</th><th title="Lets the nest turn a part over. Only for parts whose two faces are alike; for a right side to a left one, use Add mirrored copy.">Mirror</th>{request.mode === 'fill_priority' ? <th>Priority</th> : null}<th></th></tr></thead>
               <tbody>
                 {request.parts.map((p, i) => {
                   const lp = part(p.id);
@@ -967,6 +971,9 @@ export function App() {
                     <tr key={p.id}>
                       <td>{lp ? <PartThumb polygons={partGeometry(lp)} color={colors.get(p.id) ?? '#888'} part={lp} /> : null}</td>
                       <td title={lp?.source}>{label(p.id)}<small>{lp ? `${sizeText(lp)} · ${areaText(lp.area_mm2, unit)}` : ''}</small>
+                        {lp && !library?.lightburn && !p.id.endsWith('-mirrored') && !request.parts.some((q) => q.id === mirroredId(p.id))
+                          ? <button class="link" disabled={!!busy} aria-label={`Add the mirror image of ${p.id}`}
+                              title="Its mirror image becomes another part, such as the right side to a left one" onClick={() => addMirrored(p.id)}>Add mirrored copy</button> : null}
                         {lp && fitsNoSheet(lp, p, request.sheets) ? <small class="too-large">{tooLarge}</small> : null}</td>
                       <td><NumberInput min={1} max={10000} value={p.quantity} aria-label={`Quantity of ${p.id}`}
                         toValue={(t) => Math.max(1, Math.round(Number(t)))} onValue={(v) => updatePart(i, { quantity: v })} /></td>
@@ -979,9 +986,6 @@ export function App() {
                       {request.mode === 'fill_priority' ? <td><NumberInput min={0} value={p.priority} aria-label={`Priority of ${p.id}`}
                         toValue={(t) => Number(t)} onValue={(v) => updatePart(i, { priority: v })} /></td> : null}
                       <td class="row-actions">
-                        {lp && !library?.lightburn && !p.id.endsWith('-mirrored') && !request.parts.some((q) => q.id === mirroredId(p.id))
-                          ? <button class="icon" disabled={!!busy} aria-label={`Add the mirror image of ${p.id}`}
-                              title="Add its mirror image as another part, such as the right side to a left one" onClick={() => addMirrored(p.id)}>⇋</button> : null}
                         <button class="icon" aria-label={`Remove ${p.id}`} onClick={() => update({ parts: request.parts.filter((_, j) => j !== i) })}>×</button></td>
                     </tr>
                   );
@@ -1162,6 +1166,7 @@ export function App() {
               </select></label>
               <label>Time <NumberInput min={1} max={300} value={seconds} toValue={(t) => Math.min(300, Math.max(1, Number(t)))} onValue={setSeconds} /> s</label>
             </div>
+            {!common && library && !library.lightburn ? <p class="hint">Beam or bit width: parts are cut as drawn. Without an offset for it in your laser or CAM program they come out a little smaller, so set that there, and keep the spacing wider than the cut.</p> : null}
             {request.parts.length === 1 ? <p class="fill-count-action">
               <button type="button" aria-describedby="fill-count-hint" disabled={!!busy || !!fillBlocker} onClick={asManyAsFit}>As many as fit</button>
               <span class="hint" id="fill-count-hint">{fillBlocker
@@ -1366,14 +1371,19 @@ export function App() {
                 {quote ? <details class="quote-report">
                   <summary>
                     Cut summary &amp; quote — {cutLengthText(quote.quote.net_cut_length_mm, unit)} cut · {quote.quote.total_pierces} pierces
-                    {quote.quote.estimated_cut_seconds ? ` · ${(quote.quote.estimated_cut_seconds / 60).toFixed(1)} min` : ''}
+                    {quote.quote.estimated_cut_seconds ? ` · ${((quote.quote.estimated_cut_seconds + (quote.quote.estimated_mark_seconds ?? 0)) / 60).toFixed(1)} min` : ''}
                     {quote.quote.costs ? ` · ${quote.quote.costs.currency} ${quote.quote.costs.total_cost.toFixed(2)}` : ''}
                   </summary>
                   <div class="grid quote-inputs">
-                    <label>Sheet cost <NumberInput min={0} step={0.5} placeholder="0" aria-label="Sheet cost"
+                    {sheetSizes(request).length < 2 ? <label>Sheet cost <NumberInput min={0} step={0.5} placeholder="0" aria-label="Sheet cost"
                       value={pricing.sheet_cost} toValue={optNum} onValue={(v) => updatePricing({ sheet_cost: v })} /></label>
+                      : sheetSizes(request).map((s) => { const size = `${lengthText(s.width_mm, unit)} × ${lengthText(s.height_mm, unit)}`; const key = sizeKey(s);
+                        return <label key={key}>{s.use_first ? 'Use-first sheet' : 'Sheet'} {size} <NumberInput min={0} step={0.5} placeholder="0" aria-label={`Cost of a ${size} sheet${s.use_first ? ' to use first' : ''}`}
+                          value={pricing.sizes?.[key] ?? pricing.sheet_cost} toValue={optNum} onValue={(v) => updatePricing({ sizes: { ...pricing.sizes, [key]: v ?? 0 } })} /></label>; })}
                     <label>Cut speed ({unit}/min) <LengthInput limits={LIMITS.speed} unit={unit} placeholder={unit === 'mm' ? '1200' : '47'} aria-label={`Cut speed ${unit} per min`}
                       mm={pricing.cut_speed_mm_per_min} onMm={(v, text) => updatePricing({ cut_speed_mm_per_min: text.trim() && Number.isFinite(v) && v > 0 ? v : undefined })} /></label>
+                    {quote.quote.mark_length_mm ? <label>Score/engrave ({unit}/min) <LengthInput limits={LIMITS.speed} unit={unit} placeholder="–" aria-label={`Engraving speed ${unit} per min`}
+                      mm={pricing.mark_speed_mm_per_min} onMm={(v, text) => updatePricing({ mark_speed_mm_per_min: text.trim() && Number.isFinite(v) && v > 0 ? v : undefined })} /></label> : null}
                     <label>Pierce (s) <NumberInput min={0} step={0.1} placeholder="0" aria-label="Pierce seconds"
                       value={pricing.pierce_seconds} toValue={(t) => optNum(t) ?? 0} onValue={(v) => updatePricing({ pierce_seconds: v })} /></label>
                     <label>Machine (/hr) <NumberInput min={0} step={5} placeholder="0" aria-label="Machine rate per hour"
@@ -1383,6 +1393,11 @@ export function App() {
                     <label>Currency <input type="text" maxLength={6} placeholder="USD" aria-label="Quote currency"
                       value={pricing.currency ?? ''} onInput={(e) => updatePricing({ currency: (e.target as HTMLInputElement).value.trim() || undefined })} /></label>
                   </div>
+                  {sheetSizes(request).length > 1 ? <p class="hint">Each size has its own price. Enter 0 for a leftover that costs you nothing.</p> : null}
+                  {pricing.cut_speed_mm_per_min ? <p class="hint">Cutting at {lengthText(pricing.cut_speed_mm_per_min / 60, unit)} {unit} per second{quote.quote.estimated_mark_seconds && pricing.mark_speed_mm_per_min ? `, score and engraving lines at ${lengthText(pricing.mark_speed_mm_per_min / 60, unit)}` : ''}.</p> : null}
+                  {quote.quote.mark_length_mm ? quote.quote.estimated_mark_seconds
+                    ? <p class="hint">Filled engraving takes longer than its lines: enter a lower speed for it, or add it to Setup.</p>
+                    : <p class="price-gap">{cutLengthText(quote.quote.mark_length_mm, unit)} of score and engraving lines {quote.quote.costs ? 'are not in this price' : 'are not counted'}. Enter their speed to add them.</p> : null}
                   <label class="check"><input type="checkbox" checked={!!pricing.credit_offcut}
                     onChange={(e) => updatePricing({ credit_offcut: (e.target as HTMLInputElement).checked })} /> Credit reusable trailing offcut</label>
                   {quote.quote.costs ? <p class="quote-totals">
@@ -1391,11 +1406,13 @@ export function App() {
                     {' · '}Machine {quote.quote.costs.machine_cost.toFixed(2)}
                     {' · '}Setup {quote.quote.costs.setup_cost.toFixed(2)}
                     {' · '}<strong>Total {quote.quote.costs.currency} {quote.quote.costs.total_cost.toFixed(2)}</strong>
-                    {quote.quote.costs.cost_per_part !== undefined ? ` (${quote.quote.costs.currency} ${quote.quote.costs.cost_per_part.toFixed(2)}/part)` : ''}
+                    {quote.quote.costs.cost_per_part !== undefined ? ` (${quote.quote.costs.currency} ${quote.quote.costs.cost_per_part.toFixed(2)}/part${(quote.quote.costs.parts?.length ?? 0) > 1 ? ' on average' : ''})` : ''}
                   </p> : null}
+                  {(quote.quote.costs?.parts?.length ?? 0) > 1 ? <table class="part-costs"><thead><tr><th>Part</th><th>Copies</th><th>Each ({quote.quote.costs!.currency})</th></tr></thead>
+                    <tbody>{quote.quote.costs!.parts!.map((p) => <tr key={p.part_id}><td>{label(p.part_id)}</td><td>{p.copies}</td><td>{p.cost_each.toFixed(2)}</td></tr>)}</tbody></table> : null}
                   <div class="quote-actions">
-                    <button type="button" onClick={() => download(`${fileStem(name, 'nestbolt')}-quote.csv`, quote.csv, 'text/csv')}>Download quote CSV</button>
-                    <button type="button" onClick={() => download(`${fileStem(name, 'nestbolt')}-quote.md`, quote.markdown, 'text/markdown')}>Download quote Markdown</button>
+                    <button type="button" disabled={quoting} onClick={() => download(`${fileStem(name, 'nestbolt')}-quote.csv`, quote.csv, 'text/csv')}>Download quote CSV</button>
+                    <button type="button" disabled={quoting} onClick={() => download(`${fileStem(name, 'nestbolt')}-quote.md`, quote.markdown, 'text/markdown')}>Download quote Markdown</button>
                     {unit === 'in' ? <p class="hint">The quote CSV and Markdown stay metric (mm, m and cm²), as the engine writes them.</p> : null}
                   </div>
                 </details> : null}

@@ -369,6 +369,8 @@ export interface Pricing {
   material_cost_per_m2?: number | null;
   credit_offcut?: boolean;
   cut_speed_mm_per_min?: number | null;
+  /** Along score and engraving lines; without it, their time is left out. */
+  mark_speed_mm_per_min?: number | null;
   pierce_seconds?: number;
   machine_rate_per_hour?: number | null;
   setup_cost?: number;
@@ -386,6 +388,8 @@ interface CutTotals {
   trailing_offcut_area_mm2: number;
   utilization: number;
   estimated_cut_seconds?: number | null;
+  mark_length_mm?: number;
+  estimated_mark_seconds?: number | null;
 }
 export interface SheetQuote extends CutTotals {
   sheet_id: string;
@@ -408,6 +412,8 @@ export interface CostBreakdown {
   setup_cost: number;
   total_cost: number;
   cost_per_part?: number | null;
+  /** Each design's own price; copies times price add up to the total. */
+  parts?: { part_id: string; label?: string; copies: number; cost_each: number }[];
 }
 export interface JobQuote extends CutTotals {
   version: number;
