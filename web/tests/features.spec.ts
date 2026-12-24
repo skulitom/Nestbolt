@@ -81,6 +81,10 @@ test('lead allowances expose flags, reserve offcuts and export a separate review
   await expect(page.locator('.lead-report')).toContainText('2 need manual attention');
   await expect(page.locator('.lead-preview')).toHaveCount(4);
   expect(await page.locator('svg.sheet').first().evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThan(150);
+  // Wider fonts, as on Linux, wrap the row under the sheet; the drawing keeps its size.
+  const wide = await page.addStyleTag({ content: 'figcaption * { font-size: 16px !important }' });
+  expect(await page.locator('svg.sheet').first().evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThan(150);
+  await wide.evaluate((style) => (style as Element).remove());
   await expect(page.locator('[role=alert]')).toHaveCount(0);
   const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
   const saved = JSON.parse(zipEntry(await archive.path(), 'project.json'));

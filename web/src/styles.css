@@ -162,7 +162,8 @@ figcaption button { padding: 1px 8px; }
     flex: 0 1 auto; max-height: 32%; min-height: 0; overflow-y: auto;
   }
   .results > .sheets, .results > .live, .results > .kept, .results > .pending { flex: 1 1 0; min-height: 0; }
-  .results > .sheets { min-height: 10rem; }
+  /* Room for the drawing above a caption that wraps to two lines; the panel scrolls below that. */
+  .results > .sheets { min-height: 14rem; }
   .live, .kept, .pending { display: flex; flex-direction: column; }
   .live > .sheets, .kept > .sheets { flex: 1 1 0; min-height: 0; margin-top: 0; }
   .results .sheets { overflow-y: auto; grid-auto-rows: 100%; }
