@@ -171,7 +171,7 @@ test('a sheet marked Use first gets a count and is filled before the others', as
     buffer: Buffer.from('<svg width="20mm" height="20mm" viewBox="0 0 20 20"><rect width="20" height="20"/></svg>') });
   await page.getByLabel(/^Quantity/).first().fill('6');
   await expect(page.getByLabel('Use sheet size 1 first')).toHaveCount(0);
-  await page.getByLabel('Add a sheet size').selectOption({ index: 1 });
+  await page.getByLabel('Add a sheet size').selectOption('Diode laser 300×200');
   const second = page.locator('fieldset.sheet-row').nth(1);
   await second.getByLabel('Width').fill('60');
   await second.getByLabel('Height').fill('60');

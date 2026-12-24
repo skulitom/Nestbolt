@@ -407,6 +407,14 @@ own quantity in the request, and with the pockets, drill holes and engraving whe
 draws stays readable; text that is shapes in the drawing is reversed. Import once without the option to see the ids.
 This is not `allow_mirror`, which lets the search turn copies of a part over to save material, in any number.
 
+### Several boards in one drawing
+
+*Newer than v0.5.0.* When a drawing has its outlines on two to six cut layers, such as `18MM_CUT` and `6MM_CUT`, the
+browser app asks whether they are different boards. **Nest each layer on its own sheets** gives each a tab with its own
+parts, sheets, settings and result; the next board starts with the sheet size, margin and spacing of the one before it.
+Downloads carry the board's name, and one saved project keeps all boards. Keep pockets and engraving before you split.
+With the command line or an agent, nest each board as a job of its own, with only its parts in the request.
+
 ### SVG export of parts with artwork
 
 An SVG export writes each placement of a part with artwork as one group. The

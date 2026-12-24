@@ -5,6 +5,8 @@
   --muted: #5d6670;
   --line: #d9d6cd;
   --accent: #2f6db5;
+  --ask: #fff7e0;
+  --ask-line: #e6cf8f;
   --danger: #b3261e;
   --stock: #efe8d8;
   --margin: #c9bfa5;
@@ -21,6 +23,8 @@
     --muted: #9aa3ad;
     --line: #343a42;
     --accent: #7fb0ec;
+    --ask: #3a3220;
+    --ask-line: #6b5a2c;
     --danger: #f2b8b5;
     --stock: #2b2a26;
     --margin: #5a5546;
@@ -90,6 +94,16 @@ button.icon { padding: 0 6px; border: none; background: none; font-size: 18px; l
 .defect-form { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; }
 .defect-form label { display: flex; gap: 4px; align-items: center; }
 .defect-form input { width: 4.5em; }
+.boards { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.boards button:not(.link) { display: grid; text-align: left; max-width: 100%; overflow-wrap: anywhere; }
+.boards button[aria-pressed=true] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 600; }
+.boards small { font-weight: 400; color: var(--muted); }
+.boards .hint { flex-basis: 100%; margin: 0; }
+/* .turned-sheet warns; .split asks. */
+.turned-sheet { flex-basis: 100%; background: var(--ask); border: 1px solid var(--ask-line); border-radius: 6px; padding: 8px 10px; }
+.split { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 8px 0; }
+.split p { margin: 0 0 6px; }
+button.link { background: none; border: none; padding: 0; color: var(--accent); text-decoration: underline; font: inherit; }
 .left-layers { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 4px; }
 .left-layers button { max-width: 100%; overflow-wrap: anywhere; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px 12px; }
@@ -128,7 +142,7 @@ figcaption button { padding: 1px 8px; }
 .engraving { fill: none; stroke: #1a1a1a; stroke-width: 1; pointer-events: none; }
 .parts .thumb .engraving { stroke-width: 0.4; }
 .guessed-size .choices, .error-box .choices { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.engrave, .guessed-size { background: #fff7e0; border: 1px solid #e6cf8f; border-radius: 6px; padding: 8px 10px; margin: 8px 0; }
+.engrave, .guessed-size { background: var(--ask); border: 1px solid var(--ask-line); border-radius: 6px; padding: 8px 10px; margin: 8px 0; }
 .engrave p, .guessed-size p { margin: 0 0 6px; }
 .sheet .part.editable { cursor: grab; }
 .sheet .part.editable.locked { cursor: default; }

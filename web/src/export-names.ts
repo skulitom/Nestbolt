@@ -10,6 +10,10 @@ export function fileStem(project: string, fallback: string): string {
   return safe && project.trim() !== UNTITLED ? safe : fallback;
 }
 
+/** The same for a job with several boards: every board has a sheet-0 of its own. */
+export const boardStem = (project: string, board: string | undefined, fallback = ''): string =>
+  [fileStem(project, ''), board ? fileStem(board, '') : ''].filter(Boolean).join('-') || fallback;
+
 /** Same source-stem and sheet-order naming as the native preserving exporter. */
 export function exportFilename(library: Library, layout: Layout, sheet: string, format: 'svg' | 'dxf' | 'lbrn2'): string {
   if (!library.lightburn) return `${sheet}.${format}`;

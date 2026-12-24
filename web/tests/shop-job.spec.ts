@@ -9,14 +9,15 @@ const box = (layer: string, x: number, y: number, w: number, h: number) => entit
 const CABINET = ['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES',
   box('18MM_CUT', 0, 0, 100, 300), box('18MM_POCKET', 10, 20, 9, 260),
   ...[60, 200].map((y) => entity('CIRCLE', '18MM_DRILL', [[10, 60], [20, y], [40, 2.5]])),
-  box('18MM_CUT', 200, 0, 300, 50),
+  box('18MM_CUT', 200, 0, 300, 50), box('6MM_CUT', 600, 0, 280, 280),
   entity('LINE', 'DIM', [[10, 0], [20, -20], [11, 100], [21, -20]]), '0', 'ENDSEC', '0', 'EOF', ''].join('\n');
 
 test('pockets, pin holes and grain are asked about before a cabinet is cut', async ({ page }) => {
   await page.goto('/');
   await page.locator('.drop input[type=file]').setInputFiles({ name: 'cabinet.dxf', mimeType: 'image/vnd.dxf', buffer: Buffer.from(CABINET) });
   const rows = page.locator('table.parts tbody tr');
-  await expect(rows).toHaveCount(2);
+  await expect(rows).toHaveCount(3);
+  await page.getByRole('button', { name: 'Remove cabinet-3' }).click();
 
   // Layers that would be missing are named, once.
   const left = page.getByRole('group', { name: 'Other layers in cabinet.dxf' });
@@ -28,11 +29,12 @@ test('pockets, pin holes and grain are asked about before a cabinet is cut', asy
   await left.getByRole('button', { name: 'Keep 18MM_DRILL' }).click();
   await expect(left).toContainText('One layer in cabinet.dxf is');
   await expect(left.getByRole('button')).toHaveText(['Keep DIM']);
+  await page.getByRole('button', { name: 'Remove cabinet-3' }).click();
 
   // The side is drawn upright and the rail lying down; the grain runs along both.
   await page.getByLabel('Rotations of cabinet-1').selectOption('90/270° (grain)');
   await page.getByLabel('Rotations of cabinet-2').selectOption('0/180° (grain)');
-  await expect(page.getByText('Grain: 0/180° keeps a part the way it is drawn.')).toBeVisible();
+  await expect(page.getByText('0/180° keeps a part as it is drawn')).toBeVisible();
 
   const sheet = page.getByRole('group', { name: 'Sheet size 1' });
   await sheet.getByLabel('Margin').fill('10');
@@ -44,6 +46,17 @@ test('pockets, pin holes and grain are asked about before a cabinet is cut', asy
   }
   await sheet.getByRole('button', { name: 'Add defect' }).click();
   await expect(sheet).toContainText('500, 0 → 600, 100 mm');
+
+  // An upright sheet beside one that lies flat would put the parts across its grain.
+  await page.getByLabel('Add a sheet size').selectOption({ label: 'Same size again: 600 × 400 mm' });
+  const second = page.getByRole('group', { name: 'Sheet size 2' });
+  await expect(second.getByLabel('Margin')).toHaveValue('10');
+  await expect(second.getByRole('note')).toHaveCount(0);
+  await second.getByLabel('Width').fill('300');
+  await expect(second.getByRole('note')).toContainText('lies flat and this one stands upright');
+  await second.getByRole('button', { name: 'Turn it to 400 × 300 mm' }).click();
+  await expect(second.getByRole('note')).toHaveCount(0);
+  await second.getByRole('button', { name: 'Remove sheet size 2' }).click();
 
   await page.getByLabel('Project name').fill('Lund 18 mm');
   await page.getByRole('button', { name: 'Nest', exact: true }).click();
@@ -68,4 +81,83 @@ test('pockets, pin holes and grain are asked about before a cabinet is cut', asy
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await expect(page.locator('.drop input[type=file]')).toHaveValue('');
   await expect(rows).toHaveCount(0);
+});
+
+test('the questions can be read in a dark colour scheme', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/');
+  await page.locator('.drop input[type=file]').setInputFiles({ name: 'cabinet.dxf', mimeType: 'image/vnd.dxf', buffer: Buffer.from(CABINET) });
+  const box = page.getByRole('group', { name: 'Other layers in cabinet.dxf' });
+  // WCAG contrast of the text, and of the small print, on the box.
+  const contrast = await box.evaluate((e) => {
+    const light = (color: string) => {
+      const [r, g, b] = color.match(/[\d.]+/g)!.map((v) => Number(v) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const back = light(getComputedStyle(e).backgroundColor);
+    return [e.querySelector('p')!, e.querySelector('small')!].map((t) => {
+      const text = light(getComputedStyle(t).color);
+      return (Math.max(text, back) + 0.05) / (Math.min(text, back) + 0.05);
+    });
+  });
+  expect(Math.min(...contrast)).toBeGreaterThan(4.5);
+});
+
+test('one drawing for two boards is nested on sheets of their own', async ({ page }) => {
+  await page.goto('/');
+  const open = () => page.locator('.drop input[type=file]').setInputFiles({ name: 'cabinet.dxf', mimeType: 'image/vnd.dxf', buffer: Buffer.from(CABINET) });
+  const rows = page.locator('table.parts tbody tr');
+  const boards = page.getByRole('group', { name: 'Boards' });
+  const nest = async (parts: string) => {
+    await page.getByRole('button', { name: 'Nest', exact: true }).click();
+    await expect(page.locator('.summary')).toContainText(parts, { timeout: 60_000 });
+  };
+  await open();
+  await page.getByRole('button', { name: 'Keep 18MM_DRILL' }).click();
+  await expect(rows).toHaveCount(3);
+  await page.getByLabel('Project name').fill('Lund');
+  await page.getByLabel('Time').fill('2');
+  await expect(boards).toContainText('18MM_CUT (2), 6MM_CUT (1)');
+  await boards.getByRole('button', { name: 'Nest each layer on its own sheets' }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(boards.getByRole('button', { name: /^18MM_CUT/ })).toHaveAttribute('aria-pressed', 'true');
+  const width = page.getByRole('group', { name: 'Sheet size 1' }).getByLabel('Width');
+  await width.fill('700');
+  await page.getByLabel('Quantity of cabinet-1').fill('2');
+  await nest('3/3');
+  await expect(boards.getByRole('button', { name: /^18MM_CUT/ })).toContainText('1 sheet');
+
+  // The other board starts with the sheet size of this one; changes to it stay with it.
+  await boards.getByRole('button', { name: /^6MM_CUT/ }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(page.locator('.summary')).toHaveCount(0);
+  await expect(width).toHaveValue('700');
+  await width.fill('600');
+  await nest('1/1');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: /^Download .*ZIP/ }).click();
+  const zip = await download;
+  expect(zip.suggestedFilename()).toBe('Lund-6MM_CUT-sheets.zip');
+  expect(zipEntry(await zip.path(), 'sheets/Lund-6MM_CUT-sheet-0.dxf')).toContain('LWPOLYLINE');
+
+  // The same drawing again brings back this board's parts only.
+  await open();
+  await expect(boards.getByRole('button', { name: /^6MM_CUT/ })).toContainText('not nested yet');
+  await expect(rows).toHaveCount(1);
+
+  // Both boards are in one saved project, with their results.
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await expect(boards).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'Open saved' }).or(page.locator('header select')).first().selectOption('Lund');
+  await expect(rows).toHaveCount(1);
+  await boards.getByRole('button', { name: /^18MM_CUT/ }).click();
+  await expect(page.locator('.summary')).toContainText('3/3');
+  await expect(width).toHaveValue('700');
+  await expect(page.getByLabel('Quantity of cabinet-1')).toHaveValue('2');
+  await expect(boards.getByRole('button')).toHaveText([/^18MM_CUT/, /^6MM_CUT/, /^Put all parts/]);
+
+  await boards.getByRole('button', { name: 'Put all parts together again' }).click();
+  await expect(rows).toHaveCount(3);
+  await expect(page.getByLabel('Quantity of cabinet-1')).toHaveValue('2');
 });

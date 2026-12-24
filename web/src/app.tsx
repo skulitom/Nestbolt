@@ -8,17 +8,18 @@ import { describe, isCovered, unengraved, isLeftLayer, leftLayers } from './engr
 import { PALETTE, PartThumb, SheetPreview, sheetUsage } from './preview';
 import type { SheetEdit } from './preview';
 import { betterResult, missingCopies, replacesShown } from './scoring';
-import { fileStem, UNTITLED } from './export-names';
+import { boardStem, fileStem, UNTITLED } from './export-names';
 import { fillCountBlocker, fillCountLine, fillQuantity, searchNote } from './fill-count';
-import { fitsNoSheet, partSize } from './fit';
+import { fitsNoSheet, turnedSheets, partSize } from './fit';
 import { gapForAll, plainReason } from './import-failures';
 import type { ImportFailure } from './import-failures';
 import { LengthInput } from './length-input';
 import { NumberInput } from './number-input';
+import { cutLayers, joinBoards, layerOf, splitBoards } from './boards';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
 import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
 import { workersFor } from './worker-policy';
-import type { Example, ImportSelection, Layout, Library, LibraryPart, Mode, NestRequest, NestResult, OffcutMode, Placement, Pricing, Project, QuoteResult, RequestPart, RequestSheet, Rotations, SheetOutline, SheetPreset, Transform } from './types';
+import type { Board, Example, ImportSelection, Layout, Library, LibraryPart, Mode, NestRequest, NestResult, OffcutMode, Placement, Pricing, Project, QuoteResult, RequestPart, RequestSheet, Rotations, SheetOutline, SheetPreset, Transform } from './types';
 import { areaText, cutLengthText, lengthText, nudgeStep, toMm, unitFromAddress, withUnit } from './units';
 import type { LengthLimits, Unit } from './units';
 import { unzip } from './zip';
@@ -36,6 +37,7 @@ const rotationLabel = (r: Rotations) =>
   ROTATIONS.find((o) => JSON.stringify(o.value) === JSON.stringify(r))?.label ?? 'Custom';
 
 /** `name` starts the label in inches; presets saved in the browser have none. */
+const SAME_SIZE = 'same';
 const PRESETS: (SheetPreset & { name?: string })[] = [
   { label: 'Diode laser 300×200', name: 'Diode laser', w: 300, h: 200, margin: 5 },
   { label: 'Glowforge / 12×12 in (304.8×304.8)', name: 'Glowforge', w: 304.8, h: 304.8, margin: 5 },
@@ -69,6 +71,9 @@ const blankSheet = (w = 600, h = 400, m = 5): RequestSheet => ({
   width_mm: w, height_mm: h, count: null, margins_mm: { left: m, right: m, bottom: m, top: m }, defects_mm: [] });
 
 const emptyRequest = (sheet = blankSheet()): NestRequest => ({ parts: [], sheets: [sheet], spacing_mm: 1, edge_spacing_mm: 1, mode: 'all' });
+
+/** A board that is not on screen, with what a saved project does not keep. */
+type OtherBoard = Board & { choices?: Record<string, ImportSelection>; inventory?: NonNullable<Library['imports']>; kept?: Layout | null };
 
 function download(name: string, data: string | Uint8Array | Blob, type: string) {
   const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data as BlobPart], { type }));
@@ -154,6 +159,9 @@ export function App() {
   const [lastFiles, setLastFiles] = useState<{ name: string; text: string }[]>([]);
   const [importChoices, setImportChoices] = useState<Record<string, ImportSelection>>({});
   const [opened, setOpened] = useState(0);
+  /** A job with parts for several boards shows one of them; the others wait here, with what is only in this tab. */
+  const [board, setBoard] = useState<{ label: string; at: number } | null>(null);
+  const [boards, setBoards] = useState<OtherBoard[]>([]);
   const [importInventory, setImportInventory] = useState<NonNullable<Library['imports']>>([]);
   // A message with lengths is a function of the unit, so the switch changes it too.
   const [sheetMessages, setSheetMessages] = useState<(string | ((unit: Unit) => string))[]>([]);
@@ -227,7 +235,7 @@ export function App() {
   };
 
   /** A download's name, with the project's name in front once it has one. */
-  const named = (file: string) => { const stem = fileStem(name, ''); return stem ? `${stem}-${file}` : file; };
+  const named = (file: string) => { const stem = boardStem(name, board?.label); return stem ? `${stem}-${file}` : file; };
   /** LightBurn's own names already start with its project file's. */
   const cutName = (sheet: string, format: 'svg' | 'dxf') => {
     const file = exportFilename(library!, result!.layout, sheet, format);
@@ -376,6 +384,7 @@ export function App() {
       if (projectFiles.length) {
         if (files.length !== 1) throw new Error('Open one LightBurn project at a time.');
         const next = await importFiles(files);
+        setBoard(null); setBoards([]);
         setLibrary(next); setImportInventory([]); setCloseGaps(false); setLightburnOutline(true);
         setName(files[0].name.replace(/\.lbrn2?$/i, ''));
         update({ parts: next.parts.map(p => ({ id: p.id, quantity: 1, rotations: ROTATIONS[0].value, allow_mirror: false, priority: 1 })) });
@@ -397,6 +406,11 @@ export function App() {
       // The layers of a file that failed stay listed, since leaving one out may be the repair.
       setImportInventory((current) => files.flatMap((f) => merged.imports!.find((r) => r.file === f.name) ?? current.find((r) => r.file === f.name) ?? []));
       const retained = (library?.parts ?? []).filter((p) => !named.some((f) => p.source.startsWith(`${f}#`)));
+      // The same drawing again brings back this board's parts only.
+      if (board) {
+        const again = (p: LibraryPart) => !library?.imports?.some(({ file }) => p.source.startsWith(`${file}#`)) || layerOf(p) === board.label;
+        if (merged.parts.some(again)) merged.parts = merged.parts.filter(again);
+      }
       // Mirror images were added in the app, so the drawing does not bring them back.
       for (const original of [...merged.parts]) {
         const copy = mirroredId(original.id);
@@ -579,9 +593,44 @@ export function App() {
 
   const project = (): Project => ({ lightburnOutline, version: 1, name, library, request, result,
     ...(result && locked.size ? { locked: [...locked] } : {}),
-    ...(result && cut.size ? { cutSheets: [...cut] } : {}), savedAt: new Date().toISOString() });
+    ...(result && cut.size ? { cutSheets: [...cut] } : {}), savedAt: new Date().toISOString(),
+    ...(board ? { board: board.label, boards: boards.map(({ choices: _, inventory: _i, kept: _k, ...b }) => b) } : {}) });
+
+  /** The board on screen, to put it with the others. */
+  const thisBoard = (): OtherBoard => ({ ...board!, library, request, result, locked: [...locked], cutSheets: [...cut],
+    choices: importChoices, inventory: importInventory, kept });
+  function showBoard(b: OtherBoard, others: OtherBoard[]) {
+    setOpened((n) => n + 1);
+    setBoard({ label: b.label, at: b.at }); setBoards(others);
+    setImportChoices(b.choices ?? {}); setImportInventory(b.inventory ?? []);
+    setSheetMessages([]); setFailures([]); setError(null);
+    setLibrary(b.library); setRequest(b.request);
+    forget();
+    setResult(b.result); setKept(b.kept ?? null);
+    setCut(new Set(b.cutSheets ?? [])); setLocked(new Set(b.locked ?? []));
+  }
+  function switchBoard(to: OtherBoard) {
+    const first = request.sheets[0];
+    // What was typed for the first board mostly holds for the next: its size, margin and spacing, but not its defects.
+    const next = to.fresh ? { ...to, fresh: undefined, request: { ...request, parts: to.request.parts,
+      sheets: first ? [blankSheet(first.width_mm, first.height_mm, first.margins_mm.left)] : to.request.sheets } } : to;
+    showBoard(next, [...boards.filter((o) => o !== to), thisBoard()]);
+  }
+  function split() {
+    const [first, ...others] = splitBoards(library!, request)
+      .map((b) => ({ ...b, choices: importChoices, inventory: importInventory }));
+    showBoard(first, others);
+  }
+  function join() {
+    const all = joinBoards(thisBoard(), boards);
+    setBoard(null); setBoards([]); setLibrary(all.library); setRequest(all.request); forget();
+  }
 
   function open(p: Project) {
+    const others = p.boards ?? [];
+    setBoards(others);
+    setBoard(p.board !== undefined && others.length
+      ? { label: p.board, at: [...others.keys(), others.length].find((at) => !others.some((b) => b.at === at)) ?? 0 } : null);
     // What was typed or picked for the last project, such as a file name, goes with it.
     setOpened((n) => n + 1);
     setLightburnOutline(p.lightburnOutline ?? true);
@@ -761,6 +810,8 @@ export function App() {
     && (!common || (!toolPaths && kerf === lead.kerf_mm)));
   const marks = library?.lightburn ? [] : (library?.imports ?? [])
     .flatMap(({ file, report }) => unengraved(file, report, importChoices[file]?.engraveLayers) ?? []);
+  // More layers than this are hardly boards.
+  const layers = board || cutLayers(library).length > 6 ? [] : cutLayers(library);
   const leftOut = library?.lightburn ? [] : (library?.imports ?? []).filter(({ file }) => lastFiles.some((f) => f.name === file))
     .flatMap(({ file, report }) => leftLayers(file, report, importChoices[file]) ?? []);
   // Asked only where the answer can be applied: the drawing itself is at hand.
@@ -795,6 +846,9 @@ export function App() {
   const needsChoices = (file: string, report: NonNullable<Library['imports']>[number]['report']) =>
     (!!report.units && !report.units.declared) || !library?.parts.some((p) => p.source.startsWith(`${file}#`));
   const canRun = !!library && request.parts.length > 0 && request.sheets.length > 0 && !busy && commonValid && leadValid;
+  const only = request.sheets.length === 1 ? request.sheets[0] : null;
+  const tooLarge = only ? `Larger than the ${lengthText(only.width_mm, unit)} × ${withUnit(only.height_mm, unit)} sheet` : 'Larger than every sheet';
+  const turned = turnedSheets(request.parts, request.sheets);
   const actualWorkers = library ? workersFor(library, request, workers) : workers;
   const totalCopies = request.parts.reduce((sum, p) => sum + p.quantity, 0);
   const allPresets = [...customPresets, ...PRESETS];
@@ -847,6 +901,15 @@ export function App() {
                 ))}
               </div>
             ) : null}
+            {board ? <div class="boards" role="group" aria-label="Boards">
+              {[{ ...board, result }, ...boards].sort((a, b) => a.at - b.at).map((b) => {
+                const n = b.result?.validation.valid ? usedSheets(b.result.layout).sheets.length : 0;
+                return <button key={b.label} type="button" aria-pressed={b.label === board.label} disabled={!!busy || checking}
+                  onClick={() => { const next = boards.find((o) => o.label === b.label); if (next) switchBoard(next); }}>
+                  {b.label}<small>{n ? `${n} ${n === 1 ? 'sheet' : 'sheets'}` : 'not nested yet'}</small></button>;
+              })}
+              <p class="hint">Each board has its own parts, sheets, settings and result. <button type="button" class="link" disabled={!!busy || checking} onClick={join}>Put all parts together again</button></p>
+            </div> : null}
             {library?.lightburn ? <details open class="import-channels">
               <summary>LightBurn layers — preserved</summary>
               <p class="hint">Groups stay together. Preview shows the space each unit occupies; exported projects retain editable artwork and settings.</p>
@@ -880,6 +943,11 @@ export function App() {
                   <small class="hint"> on layers of their own. Text becomes plain single lines.</small></>
                 : <small class="hint">To engrave them, open the drawing again.</small>}
             </div> : null}
+            {!board && layers.length ? <div class="split" role="group" aria-label="Boards">
+              <p>The parts are drawn on {layers.length} layers: {layers.map((l) => `${l.layer} (${l.parts})`).join(', ')}. Are they different boards, such as 18 mm and 6 mm?</p>
+              <button type="button" disabled={!!busy} onClick={split}>Nest each layer on its own sheets</button>
+              {leftOut.length || marks.length ? <small class="hint"> Keep pockets and engraving first.</small> : null}
+            </div> : null}
             {importMessages.length ? <ul class="warnings">{importMessages.slice(0, 5).map((w) => <li>{w}</li>)}</ul> : null}
             {library?.warnings.some((w) => inMm(w)) ? engineNote() : null}
             {importMessages.length > 5 ? <details><summary>Show all import messages ({importMessages.length})</summary>
@@ -893,7 +961,7 @@ export function App() {
                     <tr key={p.id}>
                       <td>{lp ? <PartThumb polygons={partGeometry(lp)} color={colors.get(p.id) ?? '#888'} part={lp} /> : null}</td>
                       <td title={lp?.source}>{label(p.id)}<small>{lp ? `${sizeText(lp)} · ${areaText(lp.area_mm2, unit)}` : ''}</small>
-                        {lp && fitsNoSheet(lp, p, request.sheets) ? <small class="too-large">Larger than every sheet</small> : null}</td>
+                        {lp && fitsNoSheet(lp, p, request.sheets) ? <small class="too-large">{tooLarge}</small> : null}</td>
                       <td><NumberInput min={1} max={10000} value={p.quantity} aria-label={`Quantity of ${p.id}`}
                         toValue={(t) => Math.max(1, Math.round(Number(t)))} onValue={(v) => updatePart(i, { quantity: v })} /></td>
                       <td><select aria-label={`Rotations of ${p.id}`} value={rotationLabel(p.rotations)}
@@ -914,7 +982,7 @@ export function App() {
                 })}
               </tbody>
             </table> : null}
-            {request.parts.some((p) => isGrain(p.rotations)) ? <p class="hint">Grain: 0/180° keeps a part the way it is drawn. 90/270° turns it a quarter, for a part drawn across the others.</p> : null}
+            {request.parts.some((p) => isGrain(p.rotations)) ? <p class="hint">Grain: turn each part so that its grain runs the way it does on your sheets, as you enter them. 0/180° keeps a part as it is drawn; 90/270° turns it a quarter.</p> : null}
             {busy === 'Importing…' && !request.parts.length
               ? <div class="parts-loading" aria-hidden="true">{[0, 1, 2].map((k) => <div key={k} class="skeleton line" />)}</div>
               : null}
@@ -1006,6 +1074,9 @@ export function App() {
                 <legend>Sheet size {i + 1}</legend>
                 <label>Width <LengthInput limits={LIMITS.sheet} unit={unit} mm={s.width_mm} onMm={(v) => updateSheet(i, { width_mm: v })} /> {unit}</label>
                 <label>Height <LengthInput limits={LIMITS.sheet} unit={unit} mm={s.height_mm} onMm={(v) => updateSheet(i, { height_mm: v })} /> {unit}</label>
+                {turned.includes(i) ? <div class="turned-sheet" role="note">Another sheet {s.width_mm > s.height_mm ? 'stands upright and this one lies flat' : 'lies flat and this one stands upright'}. If the grain runs along the long side of both, parts would be cut across it here.{' '}
+                  {s.outline_mm?.length || s.defects_mm.length ? 'Enter this sheet the other way round.'
+                    : <button type="button" disabled={!!busy} onClick={() => updateSheet(i, { width_mm: s.height_mm, height_mm: s.width_mm })}>Turn it to {lengthText(s.height_mm, unit)} × {withUnit(s.width_mm, unit)}</button>}</div> : null}
                 <label>Count <NumberInput min={1} placeholder="∞" value={s.count ?? null}
                   toValue={(t) => t ? Math.max(1, Number(t)) : null} onValue={(v) => updateSheet(i, { count: v, ...(v ? {} : { use_first: undefined }) })} /></label>
                 {request.sheets.length > 1 || s.use_first ? <label title="Fill these sheets before the others, for example to use up a leftover. Without it, the search uses the least material overall.">
@@ -1061,10 +1132,15 @@ export function App() {
               </fieldset>
             ))}
             <select aria-label="Add a sheet size" value="" onChange={(e) => {
-              const preset = allPresets.find((p) => p.label === (e.target as HTMLSelectElement).value);
-              if (preset) update({ sheets: [...request.sheets, blankSheet(preset.w, preset.h, preset.margin)] });
+              const chosen = (e.target as HTMLSelectElement).value;
+              const last = request.sheets[request.sheets.length - 1];
+              if (chosen === SAME_SIZE && last) update({ sheets: [...request.sheets, blankSheet(last.width_mm, last.height_mm, last.margins_mm.left)] });
+              const preset = allPresets.find((p) => p.label === chosen);
+              // A saved sheet has a margin of its own; the others take the one in use.
+              if (preset) update({ sheets: [...request.sheets, blankSheet(preset.w, preset.h, customPresets.includes(preset) ? preset.margin : last?.margins_mm.left ?? preset.margin)] });
             }}>
               <option value="">Add sheet size…</option>
+              {request.sheets.length ? <option value={SAME_SIZE}>Same size again: {lengthText(request.sheets[request.sheets.length - 1].width_mm, unit)} × {withUnit(request.sheets[request.sheets.length - 1].height_mm, unit)}</option> : null}
               {allPresets.map((p) => <option key={p.label} value={p.label}>{presetText(p, unit)}</option>)}
             </select>
           </section>
@@ -1229,7 +1305,7 @@ export function App() {
                   return lp ? <li key={p.id}>
                     <PartThumb polygons={partGeometry(lp)} color={colors.get(p.id) ?? '#888'} part={lp} />
                     <small>{sizeText(lp)}{p.quantity > 1 ? ` · ${p.quantity}×` : ''}</small>
-                    {fitsNoSheet(lp, p, request.sheets) ? <small class="too-large">Larger than every sheet</small> : null}
+                    {fitsNoSheet(lp, p, request.sheets) ? <small class="too-large">{tooLarge}</small> : null}
                   </li> : null;
                 })}
               </ul>
@@ -1257,7 +1333,7 @@ export function App() {
             <>
               <dl class="summary">
                 <div><dt>Sheets</dt><dd>{metrics ? metrics.sheets_used : result.layout.sheets.length}</dd></div>
-                <div><dt>Material</dt><dd>{metrics ? metrics.normalized_material.toFixed(3) : '–'}</dd></div>
+                <div title="Material used, in whole sheets: 1.25 is one sheet and a quarter of another"><dt>Material</dt><dd>{metrics ? metrics.normalized_material.toFixed(3) : '–'}</dd></div>
                 <div><dt>Utilisation</dt><dd>{metrics ? `${(metrics.utilization * 100).toFixed(1)}%` : '–'}</dd></div>
                 <div><dt>Placed</dt><dd>{metrics ? `${metrics.placed_parts}/${metrics.requested_parts}` : result.layout.placements.length}</dd></div>
                 <div><dt>Check</dt><dd>{checking ? 'checking…' : result.validation.valid ? 'valid' : 'invalid'}</dd></div>

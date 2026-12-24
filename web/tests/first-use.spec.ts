@@ -24,7 +24,7 @@ test('a part larger than every sheet is marked, and the refusal is in view besid
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await give(page, 'big.svg', drawing('<rect width="900" height="500"/>', 1000, 600));
-  await expect(page.locator('table.parts tbody tr')).toContainText('Larger than every sheet');
+  await expect(page.locator('table.parts tbody tr')).toContainText(/Larger than the .* sheet/);
   await page.getByRole('button', { name: 'Nest', exact: true }).click();
   const alert = page.getByRole('alert');
   await expect(alert).toContainText('big-1 is 900.0 × 500.0 mm; the largest sheet has 590.0 × 390.0 mm inside its margins', { timeout: 60_000 });
@@ -93,7 +93,7 @@ test('the best figure is the full layout\'s, not that of a leftover filled befor
   await page.goto('/');
   await give(page, 'tag.svg', drawing('<rect width="60" height="40"/>'));
   await page.getByRole('spinbutton', { name: 'Quantity of tag-1' }).fill('30');
-  await page.getByLabel('Add a sheet size').selectOption({ index: 1 });
+  await page.getByLabel('Add a sheet size').selectOption('Diode laser 300×200');
   const sizes = page.locator('fieldset.sheet-row');
   await expect(sizes).toHaveCount(2);
   for (const [i, [w, h]] of [['130', '90'], ['200', '150']].entries()) {

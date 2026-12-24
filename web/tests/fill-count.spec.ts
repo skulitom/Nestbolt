@@ -108,7 +108,7 @@ test('"As many as fit" fills one sheet with one design and says how many copies 
   await page.getByRole('button', { name: 'Remove parts-1', exact: true }).click();
   const button = page.getByRole('button', { name: 'As many as fit' });
   // Two sheet sizes: the button waits for one.
-  await page.getByLabel('Add a sheet size').selectOption({ index: 1 });
+  await page.getByLabel('Add a sheet size').selectOption('Diode laser 300×200');
   await expect(button).toBeDisabled();
   await page.getByRole('button', { name: 'Remove sheet size 2' }).click();
   const sheet = page.locator('fieldset.sheet-row').first();

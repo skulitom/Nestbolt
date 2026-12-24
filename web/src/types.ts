@@ -156,6 +156,23 @@ export interface Project { lightburnOutline?: boolean;
   /** Sheets of the result that are already cut: their parts are locked, nothing is added, and the ZIP leaves them out. */
   cutSheets?: string[];
   savedAt: string;
+  /** With parts for several boards: the label of the one above, and the others. */
+  board?: string;
+  boards?: Board[];
+}
+
+/** The parts of a job that come from one board, with their own sheets, settings and result. */
+export interface Board {
+  label: string;
+  /** Its place among the boards. */
+  at: number;
+  library: Library | null;
+  request: NestRequest;
+  result: NestResult | null;
+  locked?: string[];
+  cutSheets?: string[];
+  /** Not opened since the split: it takes over the sheet size and settings of the board before it. */
+  fresh?: boolean;
 }
 
 /** A bundled example from web/public/examples/examples.json. */

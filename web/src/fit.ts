@@ -20,6 +20,17 @@ export function fitsNoSheet(part: LibraryPart, wanted: RequestPart, sheets: Requ
   });
 }
 
+/** Sheets, by index, that stand upright where the first lies flat, or the other way round. Parts that follow a grain
+ * would lie across it there, if the grain runs along the long side of both. */
+export function turnedSheets(parts: Pick<RequestPart, 'rotations'>[], sheets: Pick<RequestSheet, 'width_mm' | 'height_mm'>[]): number[] {
+  const follows = ({ rotations: r }: Pick<RequestPart, 'rotations'>) => r.kind === 'list' && r.degrees.length > 0
+    && r.degrees.every((d) => (d - r.degrees[0]) % 180 === 0);
+  if (!parts.some(follows)) return [];
+  const lies = (s: Pick<RequestSheet, 'width_mm' | 'height_mm'>) => Math.sign(s.width_mm - s.height_mm);
+  const first = sheets.map(lies).find((l) => l !== 0);
+  return sheets.flatMap((s, i) => (lies(s) !== 0 && lies(s) !== first ? [i] : []));
+}
+
 /** The gap limit, in mm, that an import error asks for: the largest one it names, rounded up; null without one. */
 export function suggestedGap(message: string): number | null {
   const gaps = [...message.matchAll(/enable Close gaps up to ([\d.]+) mm/g)].map((m) => Number(m[1]));

@@ -1,5 +1,5 @@
 import init, { export_sheet } from './pkg/nestbolt_wasm.js';
-import { exportFilename, fileStem } from './export-names';
+import { boardStem, exportFilename } from './export-names';
 import type { Project } from './types';
 import { ZipBuilder } from './zip';
 
@@ -24,7 +24,7 @@ self.onmessage = async (event: MessageEvent<{ project: Project; includeProject: 
       const sheets = result.layout.sheets.filter((s) => !project.cutSheets?.includes(s.id));
       if (!sheets.length && !includeProject) throw new Error('Every sheet is marked as already cut, so there is nothing to download.');
       // The project's name in front, as in single downloads: two jobs both have a sheet-0.
-      const stem = library.lightburn ? '' : fileStem(project.name, '');
+      const stem = library.lightburn ? '' : boardStem(project.name, project.board);
       for (const sheet of sheets) for (const format of formats) {
         archive.add(`sheets/${stem && `${stem}-`}${exportFilename(library, result.layout, sheet.id, format)}`,
           export_sheet(lib, req, layout, sheet.id, format, format === 'lbrn2' ? (project.lightburnOutline ?? true) : false));
