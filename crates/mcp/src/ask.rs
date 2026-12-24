@@ -92,10 +92,10 @@ impl JsonSchema for Ask {
                                 "description": "Border to keep clear: one number, or an object with left, right, bottom and top. On an irregular sheet it counts from the rectangle around the outline: use edge_spacing_mm to keep clear of the outline itself.",
                                 "anyOf": [{"type": "number"}, {"type": "object"}]
                             },
-                            "from_import": {"type": "string", "description": "A sheet_outlines id from import_parts, in place of width and height."},
+                            "from_import": {"type": "string", "description": "Instead of a size: a sheet_outlines id, or a part id whose drawing is the sheet, such as a leftover."},
                             "id": {"type": "string", "description": "Your name for this size."},
                             "defects_mm": {"type": "array", "items": {"type": "object"}, "description": "Areas to keep clear (by edge_spacing_mm too): polygons {\"outer\": [[x, y], ...]}, origin at the sheet's bottom left. List one damaged sheet as its own entry: count 1, an id, use_first."},
-                            "outline_mm": {"type": "array", "items": {"type": "object"}, "description": "An irregular sheet's outline, as polygons like defects_mm."},
+                            "outline_mm": {"type": "array", "items": {"type": "object"}, "description": "An irregular sheet's outline, like defects_mm."},
                             "outline_tolerance_mm": {"type": "number", "default": 0}
                         }
                     }

@@ -70,6 +70,7 @@ fn each_design_and_each_sheet_size_has_its_own_price() {
     pricing.mark_speed_mm_per_min = Some(80.0);
     let all = quote(&pricing);
     let costs = all.costs.as_ref().unwrap();
+    assert!(all.to_markdown().contains("both together:** 3.0 min"));
     assert!((costs.machine_cost - 3.0).abs() < 1e-9);
     assert_eq!(all.sheets[0].estimated_mark_seconds, Some(60.0));
     assert_eq!(all.sheets[1].mark_length_mm, 0.0);

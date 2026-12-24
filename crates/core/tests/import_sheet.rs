@@ -213,3 +213,38 @@ fn curved_stock_error_is_reserved_at_edges_and_explicit_gap_repair_is_required()
     assert_eq!(repaired.outlines.len(), 1);
     assert_eq!(repaired.imports[0].report.closed_gaps.len(), 1);
 }
+
+#[test]
+fn a_drawing_without_a_sheet_layer_can_be_the_sheet() {
+    // An L-shaped leftover with a hole, away from the origin, and a part to cut.
+    let leftover = r#"<svg width="300mm" height="200mm" viewBox="0 0 300 200"><path d="M10 10H210V60H110V160H10Z"/><circle cx="40" cy="40" r="5"/></svg>"#;
+    let tag = r#"<svg width="50mm" height="50mm" viewBox="0 0 50 50"><rect width="40" height="20"/></svg>"#;
+    let files = [
+        ("leftover.svg".into(), leftover.into()),
+        ("tag.svg".into(), tag.into()),
+    ];
+    let library = Library::import(&files, &Options::default()).unwrap();
+    assert!(library.sheet_outlines.is_empty());
+    let request = |sheet| -> Request {
+        serde_json::from_value(json!({"sheets": [sheet], "edge_spacing_mm": 1})).unwrap()
+    };
+    let (job, _) = request(json!({"id": "scrap", "from_import": "leftover-1", "count": 1}))
+        .job(&library)
+        .unwrap();
+    // The sheet is not cut out of itself.
+    assert_eq!(job.parts.len(), 1);
+    assert_eq!(job.parts[0].id, "tag-1");
+    let stock = &job.stocks[0];
+    assert!((stock.width - 200.0).abs() < 1e-9 && (stock.height - 150.0).abs() < 1e-9);
+    assert_eq!(stock.outline[0].holes.len(), 1);
+    let low = |axis: usize| (stock.outline[0].outer.iter().map(|p| p[axis])).fold(9.0, f64::min);
+    assert_eq!((low(0), low(1)), (0.0, 0.0));
+
+    // Typed corners give the size of the rectangle around them.
+    let corners =
+        json!([{"outer": [[0, 0], [200, 0], [200, 50], [100, 50], [100, 150], [0, 150]]}]);
+    let (job, _) = request(json!({"outline_mm": corners}))
+        .job(&library)
+        .unwrap();
+    assert_eq!((job.stocks[0].width, job.stocks[0].height), (200.0, 150.0));
+}

@@ -185,7 +185,7 @@ per-job number, tool revision, seed and the hardware; `python scripts/reproduce.
   [browser gate evidence](benchmarks/results/h4-depth-complete-20261016.md).
 - **MCP server** with `import_parts`, `nest`, `validate_layout`, `export_layout`,
   `estimate_sheets`, `export_offcut` and `quote_layout`, tested with Claude Code.
-  Its budgets are repeatable (`nestbolt-work-v6`; v0.4.0 had `nestbolt-work-v5`): same build, inputs, work budget,
+  Its budgets are repeatable (`nestbolt-work-v6` in v0.5.0, `nestbolt-work-v7` since): same build, inputs, work budget,
   seed and `threads` give the same layout unless the real-time limit (`time_limit_s`) is
   reached, which is reported explicitly. See
   [the agent interface](docs/AGENT_INTERFACE.md).
@@ -336,7 +336,8 @@ the other sheets are nested again. Without it, `--keep` may add parts to a sheet
 **Use up a leftover first.** The search uses the least material overall, whatever order the
 sheets are listed in, so it may leave a leftover unused; the summary then says `Not used`.
 To fill it before the other sheets, give it a `count` and `"use_first": true` (newer than v0.5.0). Its outline
-can come from a `SHEET` layer in a drawing imported with the parts; `import` prints its name (`sheet_outlines`):
+can come from a drawing imported with the parts: a `SHEET` layer, whose name `import` prints (`sheet_outlines`), or
+(newer than v0.5.0) a drawing of just the leftover, by its part id such as `leftover-1`:
 
 ```json
 "sheets": [

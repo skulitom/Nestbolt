@@ -237,6 +237,25 @@ impl Library {
             .collect()
     }
 
+    /// A sheet by its id in `sheet_outlines`, or a part whose drawing is the sheet.
+    fn sheet_outline(&self, id: &str) -> Result<SheetOutline> {
+        if let Some(outline) = self.sheet_outlines.iter().find(|o| o.id == id) {
+            return Ok(outline.clone());
+        }
+        let part = self.parts.iter().find(|p| p.id == id).with_context(|| {
+            format!(
+                "unknown sheet outline {id:?}; use an id from sheet_outlines, or the part id of a \
+                 drawing that is the sheet itself"
+            )
+        })?;
+        ensure!(
+            self.lightburn.is_none(),
+            "sheet {id}: a part of a LightBurn project cannot be a sheet"
+        );
+        SheetOutline::of_part(part, id.to_owned(), self.tolerance)
+            .with_context(|| format!("sheet {id}"))
+    }
+
     /// Score and engraving lines of one copy of a part, in mm. Live text has none.
     pub fn mark_length(&self, part_id: &str) -> f64 {
         let parts = self.parts.iter().filter(|p| p.id == part_id);
@@ -254,14 +273,20 @@ impl Library {
         request: &Request,
         layout: &nestbolt_validator::job::Layout,
     ) -> Option<EngravingReport> {
-        use crate::import::engraving::{dxf_layer, layer_colors, length};
+        use crate::import::engraving::{dxf_layer, layer_colors, layer_names, length};
         if self.lightburn.is_some() {
             return None;
         }
-        let colors = layer_colors(self.parts.iter().filter_map(|p| p.artwork.as_ref()));
+        // As the exports do: by the parts of this order.
+        let ordered = |p: &&LibraryPart| {
+            request.parts.is_empty() || request.parts.iter().any(|r| r.id == p.id)
+        };
+        let parts = || self.parts.iter().filter(ordered);
+        let artworks = || parts().filter_map(|p| p.artwork.as_ref());
+        let (colors, names) = (layer_colors(artworks()), layer_names(artworks()));
         let mut layers = std::collections::BTreeMap::<String, EngravingLayer>::new();
         let mut svg_only_copies = 0;
-        for part in &self.parts {
+        for part in parts() {
             let elements = part.artwork.iter().flat_map(|a| &a.elements);
             let copies = (layout.placements.iter())
                 .filter(|p| p.part_id == part.id && !request.cut_sheets.contains(&p.sheet_id))
@@ -278,7 +303,7 @@ impl Library {
                         let layer = dxf_layer(layer);
                         let key = layer.to_lowercase();
                         let entry = layers.entry(key.clone()).or_insert_with(|| EngravingLayer {
-                            layer: layer.to_owned(),
+                            layer: names[&key].clone(),
                             color: colors[&key].0.to_owned(),
                             copies: 0,
                             length_mm: 0.0,
@@ -752,7 +777,8 @@ pub struct RequestPart {
 #[serde(deny_unknown_fields)]
 pub struct RequestSheet {
     pub id: Option<String>,
-    /// An imported stock-outline id from Library.sheet_outlines. Omit dimensions
+    /// An imported stock-outline id from Library.sheet_outlines, or the id of a
+    /// part that is a drawing of the sheet, such as a leftover. Omit dimensions
     /// to use its measured size, or supply those same dimensions explicitly.
     #[serde(default)]
     pub from_import: Option<String>,
@@ -959,6 +985,10 @@ impl Request {
                 .parts
                 .iter()
                 .filter(|p| every_part_is_a_sheet || library.same_as_sheet(p).is_none())
+                .filter(|p| {
+                    let mut used = self.sheets.iter().filter_map(|s| s.from_import.as_ref());
+                    !used.any(|id| *id == p.id)
+                })
                 .map(|p| RequestPart {
                     id: p.id.clone(),
                     quantity: 1,
@@ -1051,8 +1081,7 @@ impl Request {
             .enumerate()
             .map(|(i, s)| {
                 let (width, height, outline, tolerance) = if let Some(id) = &s.from_import {
-                    let imported = library.sheet_outlines.iter().find(|p| &p.id == id)
-                        .with_context(|| format!("unknown sheet outline {id:?}; use an id from the library's sheet_outlines"))?;
+                    let imported = library.sheet_outline(id)?;
                     ensure!(s.outline_mm.is_empty() && s.outline_tolerance_mm == 0.0,
                         "sheet {id}: use from_import or an explicit outline, not both");
                     ensure!((s.width_mm == 0.0 || s.width_mm == imported.width_mm)
@@ -1060,7 +1089,12 @@ impl Request {
                         "sheet {id}: omit width_mm/height_mm or use the imported dimensions; imported outlines are not rescaled");
                     (imported.width_mm, imported.height_mm, imported.outline_mm.clone(), imported.tolerance_mm)
                 } else {
-                    (s.width_mm, s.height_mm, s.outline_mm.clone(), s.outline_tolerance_mm)
+                    {
+                        // An outline alone gives the size of the rectangle around it.
+                        let far = |axis: usize| s.outline_mm.iter().flat_map(|p| &p.outer).map(|p| p[axis]).fold(0.0, f64::max);
+                        let or = |given: f64, axis| if given == 0.0 { far(axis) } else { given };
+                        (or(s.width_mm, 0), or(s.height_mm, 1), s.outline_mm.clone(), s.outline_tolerance_mm)
+                    }
                 };
                 ensure!(tolerance.is_finite() && (0.0..=1.0).contains(&tolerance),
                     "sheet outline tolerance must be between 0 and 1 mm");

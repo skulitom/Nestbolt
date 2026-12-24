@@ -103,7 +103,7 @@ On a small server:
 If you pinned v0.2.0 and move to v0.3.0, v0.4.0 or v0.5.0:
 
 - `--seconds` (default 60), `--seed`, `--repeatable` and `--time-limit` mean the same in all four. The repeatable work
-  clock is `nestbolt-work-v5` up to v0.4.0 and `nestbolt-work-v6` in v0.5.0. New in v0.3.0: `--keep` and `--anchor`;
+  clock is `nestbolt-work-v5` up to v0.4.0 `nestbolt-work-v6` in v0.5.0 and `nestbolt-work-v7` since. New in v0.3.0: `--keep` and `--anchor`;
   in v0.4.0: `--tool-paths`; in v0.5.0: drawings, `--sheet` and the other options of the one-step `nest`.
 - From v0.3.0:
   - a job whose part spacing and edge spacing differ can give a different layout with the same seed and budget,

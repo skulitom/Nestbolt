@@ -322,6 +322,27 @@ pub(crate) fn layer_colors<'a>(
         .collect()
 }
 
+/// One spelling for each engraving layer of an order, by its lowercase name:
+/// DXF ignores case, but some cutting software does not.
+pub(crate) fn layer_names<'a>(
+    artworks: impl Iterator<Item = &'a PartArtwork>,
+) -> BTreeMap<String, String> {
+    let mut names = BTreeMap::<String, String>::new();
+    for layer in artworks
+        .flat_map(|a| &a.elements)
+        .filter_map(|e| e.layer.as_ref())
+    {
+        let layer = dxf_layer(layer);
+        let name = names
+            .entry(layer.to_lowercase())
+            .or_insert_with(|| layer.to_owned());
+        if layer < name.as_str() {
+            layer.clone_into(name);
+        }
+    }
+    names
+}
+
 /// The layer's name in DXF exports: layer 0 of a drawing has the cuts' colour.
 pub(crate) fn dxf_layer(layer: &str) -> &str {
     if layer == "0" { "ENGRAVE" } else { layer }

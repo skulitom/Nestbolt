@@ -753,6 +753,15 @@ impl JobQuote {
                     None => "not in the time or the cost: give mark_speed_mm_per_min".into(),
                 }
             );
+            if let (Some(cut), Some(mark)) =
+                (self.estimated_cut_seconds, self.estimated_mark_seconds)
+            {
+                let _ = writeln!(
+                    out,
+                    "- **Machine time, both together:** {:.1} min",
+                    (cut + mark) / 60.0
+                );
+            }
         }
         if let Some(left) = &self.to_cut {
             let time = (left.estimated_cut_seconds)
@@ -804,7 +813,7 @@ impl JobQuote {
         if let Some(costs) = self.costs.as_ref().filter(|c| c.parts.len() > 1) {
             let _ = writeln!(
                 out,
-                "\n| Part | Copies | Each ({0}) | All ({0}) |",
+                "\n| Part, setup included | Copies | Each ({0}) | All ({0}) |",
                 costs.currency
             );
             out.push_str("| --- | ---: | ---: | ---: |\n");

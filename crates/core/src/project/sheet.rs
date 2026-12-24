@@ -18,6 +18,45 @@ pub struct SheetOutline {
     pub tolerance_mm: f64,
 }
 
+impl SheetOutline {
+    /// A part's drawn outline as a sheet, its holes included.
+    pub(super) fn of_part(part: &super::LibraryPart, id: String, tolerance: f64) -> Result<Self> {
+        // Part collision proxies may close self-touches outwards. Stock may never
+        // gain usable material that way: validate the original flattened curves
+        // instead and reject ambiguous stock geometry.
+        let polygon = Polygon {
+            outer: part.outer.flatten(tolerance)?,
+            holes: part
+                .holes
+                .iter()
+                .map(|h| h.flatten(tolerance))
+                .collect::<Result<_>>()?,
+        };
+        let footprint = Footprint::new(&polygon, Units::Mm, RigidTransform::default())
+            .context("repair self-intersections or touching cutouts in the sheet outline; stock boundaries cannot be expanded to repair them")?;
+        let [x0, y0, x1, y1] = footprint.bounds();
+        let move_ring =
+            |ring: Vec<[f64; 2]>| ring.into_iter().map(|[x, y]| [x - x0, y - y0]).collect();
+        let curved = std::iter::once(&part.outer).chain(&part.holes).any(|c| {
+            c.segments
+                .iter()
+                .any(|s| !matches!(s, crate::curves::Segment::Line { .. }))
+        });
+        Ok(Self {
+            id,
+            source: part.source.clone(),
+            width_mm: x1 - x0,
+            height_mm: y1 - y0,
+            origin_mm: [x0, y0],
+            outline_mm: vec![Polygon {
+                outer: move_ring(polygon.outer),
+                holes: polygon.holes.into_iter().map(move_ring).collect(),
+            }],
+            tolerance_mm: if curved { tolerance } else { 0.0 },
+        })
+    }
+}
+
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 pub struct SheetImport {
     pub outlines: Vec<SheetOutline>,
@@ -52,43 +91,15 @@ impl SheetImport {
         let library = Library::read(&[(name.into(), text.into())], &options, false)?;
         let mut outlines = vec![];
         for (i, part) in library.parts.iter().enumerate() {
-            // Part collision proxies may close self-touches outwards. Stock
-            // may never gain usable material that way: validate the original
-            // flattened curves instead and reject ambiguous stock geometry.
-            let polygon = Polygon {
-                outer: part.outer.flatten(options.tolerance)?,
-                holes: part
-                    .holes
-                    .iter()
-                    .map(|h| h.flatten(options.tolerance))
-                    .collect::<Result<_>>()?,
-            };
-            let footprint = Footprint::new(&polygon, Units::Mm, RigidTransform::default())
-                .with_context(|| format!("{name}: repair self-intersections or touching cutouts in the sheet outline; stock boundaries cannot be expanded to repair them"))?;
-            let [x0, y0, x1, y1] = footprint.bounds();
-            let move_ring =
-                |ring: Vec<[f64; 2]>| ring.into_iter().map(|[x, y]| [x - x0, y - y0]).collect();
-            let curved = std::iter::once(&part.outer).chain(&part.holes).any(|c| {
-                c.segments
-                    .iter()
-                    .any(|s| !matches!(s, crate::curves::Segment::Line { .. }))
-            });
             let stem = std::path::Path::new(name)
                 .file_stem()
                 .and_then(|s| s.to_str())
                 .unwrap_or("drawing");
-            outlines.push(SheetOutline {
-                id: format!("{stem}-sheet-{}", i + 1),
-                source: part.source.clone(),
-                width_mm: x1 - x0,
-                height_mm: y1 - y0,
-                origin_mm: [x0, y0],
-                outline_mm: vec![Polygon {
-                    outer: move_ring(polygon.outer),
-                    holes: polygon.holes.into_iter().map(move_ring).collect(),
-                }],
-                tolerance_mm: if curved { options.tolerance } else { 0.0 },
-            });
+            let id = format!("{stem}-sheet-{}", i + 1);
+            outlines.push(
+                SheetOutline::of_part(part, id, options.tolerance)
+                    .with_context(|| name.to_owned())?,
+            );
         }
         ensure!(
             !outlines.is_empty(),

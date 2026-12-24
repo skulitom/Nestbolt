@@ -20,7 +20,7 @@ does not satisfy that promise: scheduling changes how many search steps finish.
   can take minutes at any budget.
 - **Work** (MCP `nest`, CLI `--repeatable`): the search clock is charged with
   deterministic work counts converted to reference seconds by fixed coefficients
-  (`crates/core/src/clock.rs`, version `nestbolt-work-v6`): sample evaluations,
+  (`crates/core/src/clock.rs`, version `nestbolt-work-v7`): sample evaluations,
   evaluated vertices, collision-tracker items and vertices, re-registered items,
   container builds, constructor collision checks (weighted by the square root of
   the mean outline vertex count), validated vertices and bounding-rectangle
@@ -59,7 +59,21 @@ sheets ends after about half its budget. Kept parts are keep-out areas in these
 searches, as sheet defects are. The merged layout is checked against the
 original job after the budget.
 
+An order that fills more than 12 sheets is not improved sheet by sheet: the search
+only works on the last 12. Half of the time that is left after the first layout goes
+to a smaller order instead, with the same mix on about four sheets (more when the
+parts have too few copies). Its sheets, but the emptiest, are repeated, what is left
+over is constructed, and the usual search then continues from that layout if it is
+the better one.
+
+The `count` of a single rectangular sheet size is held against the result of the
+search, not against its first layout, which often needs a sheet or two more. A job
+whose parts have more area than those sheets still fails after the first layout.
+
 ## Calibration
+
+Version 7 keeps the coefficients of versions 5 and 6. Its layouts differ for orders
+of more than 12 sheets, and for jobs with a limited number of sheets.
 
 Version 6 keeps version 5's coefficients. It changes one route: a `fill_area`
 job with one design on a rectangular stock of exactly one sheet (`count: 1`),

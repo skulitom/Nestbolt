@@ -37,7 +37,9 @@ use crate::control::{Control, StopReason};
 use crate::optimize::Fit;
 
 mod fill_count;
+mod limited;
 mod native;
+mod repeat;
 mod vstrip;
 
 #[derive(Clone, Copy, Debug)]
@@ -827,7 +829,7 @@ fn optimize_with_areas_switched(
             live,
         )
     } else {
-        optimize_job(
+        limited::optimize(
             &grouped.job,
             options,
             &clock,
@@ -1164,7 +1166,13 @@ fn optimize_job(
             sheets = None;
         }
     }
-    if let Some(sheets) = sheets {
+    if let Some(mut sheets) = sheets {
+        if sheets.len() > options.window
+            && let Some(layout) = repeat::start(model.job, sheets.len(), options, clock, finish)?
+            && search.accept_layout(layout, "repeat")?
+        {
+            sheets = model.sheets_of(&search.best.0)?;
+        }
         search.window_search(sheets, finish, options.compress_fraction, options.window)?;
     }
     let Search {

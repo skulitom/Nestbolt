@@ -237,7 +237,8 @@ tell: a bolt hole or a cutout has a known size. `nest` says again, in `summary` 
 `import_parts` discovers the `SHEET` layer independently of cut selection.
 `sheet_layers` chooses other stock layers. Its reply includes `sheet_outlines`
 summaries and a `sheet_outline_count`; actual polygons stay in the library.
-Use `{"from_import":"arranged-sheet-1","count":1}` as a request sheet. The same
+Use `{"from_import":"arranged-sheet-1","count":1}` as a request sheet. A drawing that is only the sheet,
+such as a leftover, imports as a part: give that part's id. The same
 request is used for nesting, validation, re-export and estimation.
 
 The search uses the least material overall and ignores the order of the sheets. To use up a leftover

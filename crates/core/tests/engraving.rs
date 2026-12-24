@@ -367,6 +367,42 @@ fn an_svg_score_reaches_the_dxf_and_layer_0_gets_its_own_name() {
     assert!(dxf.matches("\nENGRAVE\n").count() > 14);
 }
 
+#[test]
+fn drawings_that_spell_a_layer_differently_share_one_name() {
+    let svg = |layer: &str| {
+        format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="60mm" height="40mm" viewBox="0 0 60 40">
+        <g inkscape:label="CUT"><rect width="60" height="40" fill="none" stroke="#000"/></g>
+        <g inkscape:label="{layer}"><path d="M10 20H50" fill="none" stroke="#f00"/></g></svg>"##
+        )
+    };
+    let files = [
+        ("plate.svg".into(), svg("score")),
+        ("sign.svg".into(), svg("SCORE")),
+    ];
+    let library = Library::import(&files, &etched(&["score"])).unwrap();
+    assert_eq!(library.parts.len(), 2);
+    let (mut request, mut layout, _) = placed(&library, 0.0);
+    let mut sign = request.parts[0].clone();
+    sign.id = "sign-1".into();
+    request.parts.push(sign);
+    let mut other = layout.placements[0].clone();
+    (other.part_id, other.sheet_id) = ("sign-1".into(), "sheet-1".into());
+    layout.placements.push(other);
+    let mut second = layout.sheets[0].clone();
+    second.id = "sheet-1".into();
+    layout.sheets.push(second);
+    // Only the first drawing is on this sheet, named as on every other sheet.
+    let dxf = library
+        .export_sheet(&request, &layout, "sheet-0", "dxf", None)
+        .unwrap();
+    assert!(!dxf.contains("score"));
+    assert_eq!(dxf.matches("\nSCORE\n").count(), 2);
+    let report = library.engraving(&request, &layout).unwrap();
+    assert_eq!(report.layers.len(), 1);
+    assert_eq!(report.layers[0].layer, "SCORE");
+}
+
 /// A tag with a blue label, a red score, and black text beside its black cut.
 const TAG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="70mm" height="30mm" viewBox="0 0 70 30">
 <rect x="1" y="1" width="68" height="28" fill="none" stroke="#000"/>

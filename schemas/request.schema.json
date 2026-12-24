@@ -259,7 +259,7 @@
         },
         "from_import": {
           "default": null,
-          "description": "An imported stock-outline id from Library.sheet_outlines. Omit dimensions\nto use its measured size, or supply those same dimensions explicitly.",
+          "description": "An imported stock-outline id from Library.sheet_outlines, or the id of a\npart that is a drawing of the sheet, such as a leftover. Omit dimensions\nto use its measured size, or supply those same dimensions explicitly.",
           "type": [
             "string",
             "null"

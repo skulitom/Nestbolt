@@ -558,7 +558,9 @@ A nesting request can select the returned ID without copying its geometry:
 ```
 
 This works with CLI `nest` and MCP `nest`, `validate_layout`, `export_layout` and
-`estimate_sheets`. `from_import` resolves against the same part library.
+`estimate_sheets`. `from_import` resolves against the same part library. A drawing
+that is only the sheet, such as a leftover on layer 0, imports as a part: give that
+part's id (newer than v0.5.0). It is then not cut unless `parts` names it.
 Dimensions may be omitted or set to the measured values; conflicting sizes are
 rejected, never used to stretch the stock. Count, margins and defects remain
 request settings. MCP returns bounded summaries; complete outline geometry is
@@ -571,7 +573,8 @@ curve tolerance. Self-intersecting or touching stock contours require repair in
 the source drawing: the outward repair used for part collision proxies cannot
 create extra usable stock. Gap closure still requires the same explicit setting.
 An explicit `outline_mm` may carry `outline_tolerance_mm` when supplied by the
-shared sheet importer; it cannot be combined with `from_import`.
+shared sheet importer; it cannot be combined with `from_import`. Without a width and
+height, the sheet is the rectangle around the outline.
 
 The shared WebAssembly `import_sheet` entry point returns
 [`SheetImport`](../schemas/sheet-import.schema.json), including selected outlines,
