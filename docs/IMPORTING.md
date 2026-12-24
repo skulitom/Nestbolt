@@ -32,6 +32,8 @@ is [artwork that moves with the part](#svg-scores-engraves-and-text-move-with-th
 unless it nearly closes. Low-level geometry inspection still returns the
 open-contour report. In the browser, a failed re-import removes those files' earlier parts
 and clears the previous layout; unrelated files stay available.
+The browser keeps the other drawings opened with such a file, and shows what was left
+out, and why, until you repair it or choose **Leave it out**.
 
 Libraries and CLI/MCP responses include an `imports` entry per file:
 

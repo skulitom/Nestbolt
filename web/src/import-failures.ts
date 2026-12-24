@@ -1,0 +1,32 @@
+import { suggestedGap } from './fit';
+import { lengthText, withUnit } from './units';
+import type { Unit } from './units';
+
+/** A drawing that was not imported, with the engine's message. */
+export interface ImportFailure { file: string; message: string }
+
+/** The reason in a sentence or two. The engine's own message has every position, layer and colour. */
+export function plainReason({ file, message }: ImportFailure, unit: Unit): string {
+  const own = message.replace(`cannot import ${file}: `, '').replace(`${file}: `, '');
+  if (/open path from/.test(own)) {
+    const open = Number(/(\d+) selected contour\(s\) remain open/.exec(own)?.[1] ?? (own.match(/open path from/g) ?? []).length);
+    const at = /open path from \(([-\d.]+), ([-\d.]+)\)/.exec(own);
+    // The engine counts up; an SVG page counts down from its top.
+    const y = at ? Number(at[2]) * (/\.svg$/i.test(file) ? -1 : 1) + 0 : 0;
+    const place = at ? ` ${open > 1 ? 'The first is near' : 'It is near'} ${lengthText(Number(at[1]), unit, 1)}, ${withUnit(y, unit, 1)}.` : '';
+    const limit = suggestedGap(own);
+    const outlines = open > 1 ? `${open} outlines are not closed.` : 'An outline is not closed.';
+    return /automatic repair is limited/.test(own) || !limit
+      ? `${outlines}${place} The gap is too large to close here: join the lines in the drawing, or leave out their layer or colour below “Layers and colours” if they are not cut.`
+      : `${outlines}${place} The gap is ${withUnit(limit, unit)} or less.`;
+  }
+  if (/^no cutting geometry selected/.test(own)) {
+    if (/ignored \d+ (text|TEXT|MTEXT) /.test(own)) return 'There is no outline to cut, only text. Convert the text to paths in your drawing program, and save it again.';
+    if (/ignored \d+ image /.test(own)) return 'There is no outline to cut, only a picture. Trace the picture in your drawing program, and save it again.';
+  }
+  if (/^invalid SVG\/XML/.test(own)) return 'The file is damaged or incomplete. Save it again as plain SVG.';
+  return `${own[0]?.toUpperCase() ?? ''}${own.slice(1)}${/[.!?]$/.test(own) ? '' : '.'}`;
+}
+
+/** The smallest gap limit that would close every gap named, if one limit can. */
+export const gapForAll = (failures: ImportFailure[]) => suggestedGap(failures.map((f) => f.message).join('; '));

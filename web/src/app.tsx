@@ -10,7 +10,9 @@ import type { SheetEdit } from './preview';
 import { betterResult, missingCopies, replacesShown } from './scoring';
 import { fileStem, UNTITLED } from './export-names';
 import { fillCountBlocker, fillCountLine, fillQuantity, searchNote } from './fill-count';
-import { fitsNoSheet, partSize, suggestedGap } from './fit';
+import { fitsNoSheet, partSize } from './fit';
+import { gapForAll, plainReason } from './import-failures';
+import type { ImportFailure } from './import-failures';
 import { LengthInput } from './length-input';
 import { NumberInput } from './number-input';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
@@ -145,6 +147,8 @@ export function App() {
   const [lightburnOutline, setLightburnOutline] = useState(true);
   const [closeGaps, setCloseGaps] = useState(false);
   const [gapLimit, setGapLimit] = useState(0.05);
+  /** Drawings of the last import that were left out; they stay in sight until repaired or dismissed. */
+  const [failures, setFailures] = useState<ImportFailure[]>([]);
   const [lastFiles, setLastFiles] = useState<{ name: string; text: string }[]>([]);
   const [importChoices, setImportChoices] = useState<Record<string, ImportSelection>>({});
   const [importInventory, setImportInventory] = useState<NonNullable<Library['imports']>>([]);
@@ -162,6 +166,8 @@ export function App() {
   const keepShown = useRef(false);
   const errorBox = useRef<HTMLDivElement>(null);
   useEffect(() => { if (error) errorBox.current?.scrollIntoView({ block: 'nearest' }); }, [error]);
+  const failureBox = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (failures.length) failureBox.current?.scrollIntoView({ block: 'nearest' }); }, [failures]);
   const zipInput = useRef<HTMLInputElement>(null);
   // Editing a nested layout. Locked parts stay where they are through the next
   // Nest; `kept` holds them while a changed request has no result yet.
@@ -289,10 +295,18 @@ export function App() {
     setError(null); setBusy('Importing…');
     setAside(); setLastFiles([]); setImportChoices({}); setImportInventory([]);
     try {
-      const files = await Promise.all([...list].map(readDrawingFile));
+      const files: { name: string; text: string }[] = [];
+      const unread: ImportFailure[] = [];
+      for (const file of list) {
+        try { files.push(await readDrawingFile(file)); } catch (e) { unread.push({ file: file.name, message: messageOf(e) }); }
+      }
       setLastFiles(files);
-      if (!files.some(f => /\.lbrn2?$/i.test(f.name))) setImportInventory(await inspectFiles(files));
-      await importDrawings(files, {});
+      if (!files.some(f => /\.lbrn2?$/i.test(f.name))) {
+        // A file that cannot be listed cannot be imported either, which says why.
+        const listed = await Promise.all(files.map((f) => inspectFiles([f]).catch(() => [])));
+        setImportInventory(listed.flat());
+      }
+      await importDrawings(files, {}, undefined, unread);
     } catch (e) {
       discardFailedImport([...list]);
       setError(`${messageOf(e)}. No parts from this import were kept.`); setBusy(null);
@@ -348,8 +362,10 @@ export function App() {
     };
   }, []);
 
-  async function importDrawings(files: { name: string; text: string }[], choices = importChoices, gaps = closeGaps ? gapLimit : undefined) {
-    setError(null);
+  async function importDrawings(files: { name: string; text: string }[], choices = importChoices, gaps = closeGaps ? gapLimit : undefined,
+    // Files that could not even be read stay listed when the others are imported again.
+    unread = failures.filter((f) => !files.some((g) => g.name === f.file))) {
+    setError(null); setFailures([]);
     setAside();
     setBusy('Importing…');
     try {
@@ -365,18 +381,25 @@ export function App() {
       if (library?.lightburn) throw new Error('Choose New before importing SVG/DXF parts into a separate project.');
       // Part ids are `<file stem>-<n>`: importing a file again replaces its parts.
       const imported: Library[] = [];
-      for (const file of files) imported.push(await importFiles([file], 0, gaps, choices[file.name]));
+      const failed = [...unread];
+      for (const file of files) {
+        try { imported.push(await importFiles([file], 0, gaps, choices[file.name])); } catch (e) { failed.push({ file: file.name, message: messageOf(e) }); }
+      }
+      setFailures(failed);
+      const named = [...files.map((f) => f.name), ...unread.map((f) => f.file)];
+      if (!imported.length) { discardFailedImport(named.map((name) => ({ name }))); return; }
       const merged: Library = { version: 1, tolerance: imported[0].tolerance,
         sheet_outlines: imported.flatMap((r) => r.sheet_outlines ?? []),
         parts: imported.flatMap((r) => r.parts), warnings: imported.flatMap((r) => r.warnings), imports: imported.flatMap((r) => r.imports ?? []) };
-      setImportInventory(merged.imports ?? []);
-      const retained = (library?.parts ?? []).filter((p) => !files.some((f) => p.source.startsWith(`${f.name}#`)));
+      // The layers of a file that failed stay listed, since leaving one out may be the repair.
+      setImportInventory((current) => files.flatMap((f) => merged.imports!.find((r) => r.file === f.name) ?? current.find((r) => r.file === f.name) ?? []));
+      const retained = (library?.parts ?? []).filter((p) => !named.some((f) => p.source.startsWith(`${f}#`)));
       const parts = [...retained, ...merged.parts];
       const retainedIds = new Set(retained.map((p) => p.id));
       const next: Library = { version: 1, tolerance: merged.tolerance, parts,
-        sheet_outlines: [...(library?.sheet_outlines ?? []).filter((s) => !files.some((f) => s.source.startsWith(`${f.name}#`))), ...(merged.sheet_outlines ?? [])],
-        warnings: [...(library?.warnings ?? []).filter((w) => !files.some((f) => w.startsWith(`${f.name}:`))), ...merged.warnings],
-        imports: [...(library?.imports ?? []).filter((r) => !files.some((f) => f.name === r.file)), ...(merged.imports ?? [])] };
+        sheet_outlines: [...(library?.sheet_outlines ?? []).filter((s) => !named.some((f) => s.source.startsWith(`${f}#`))), ...(merged.sheet_outlines ?? [])],
+        warnings: [...(library?.warnings ?? []).filter((w) => !named.some((f) => w.startsWith(`${f}:`))), ...merged.warnings],
+        imports: [...(library?.imports ?? []).filter((r) => !named.includes(r.file)), ...(merged.imports ?? [])] };
       setLibrary(next);
       update({
         parts: [
@@ -498,7 +521,7 @@ export function App() {
 
   /** A bundled example drawing (web/public/examples, see its LICENSES.txt), nested at once. */
   async function tryExample(example: Example) {
-    setError(null);
+    setError(null); setFailures([]);
     const [w, h] = example.sheet;
     const sheet = blankSheet(w, h);
     sheet.margins_mm = { left: example.margin, right: example.margin, bottom: example.margin, top: example.margin };
@@ -534,7 +557,7 @@ export function App() {
 
   function open(p: Project) {
     setLightburnOutline(p.lightburnOutline ?? true);
-    setLastFiles([]);
+    setLastFiles([]); setFailures([]);
     setImportChoices({}); setImportInventory([]);
     setSheetMessages([]);
     setCloseGaps(false);
@@ -1064,16 +1087,21 @@ export function App() {
             </p>
           ) : null}
           <div class="run-bar">
+            {failures.length ? <div class="error-box" role="alert" ref={failureBox}>
+              {failures.map((f) => <div key={f.file} class="error"><strong>{f.file} was not opened.</strong> {plainReason(f, unit)}
+                <details><summary>Details</summary>{f.message}{inMm(f.message) ? engineNote() : null}</details></div>)}
+              <div class="choices">
+                {gapForAll(failures) && lastFiles.length ? <button type="button" disabled={!!busy} onClick={() => {
+                  const limit = gapForAll(failures)!;
+                  setCloseGaps(true); setGapLimit(limit);
+                  void importDrawings(lastFiles, importChoices, limit);
+                }}>Close gaps up to {withUnit(gapForAll(failures)!, unit)} and import again</button> : null}
+                {request.parts.length ? <button type="button" onClick={() => setFailures([])}>Leave {failures.length > 1 ? 'them' : 'it'} out</button> : null}
+              </div>
+            </div> : null}
             {error ? <div class="error-box" ref={errorBox}>
               <p class="error" role="alert">{error}</p>
               {inMm(error) ? engineNote() : null}
-              {suggestedGap(error) && lastFiles.length && !busy ? (
-                <button type="button" onClick={() => {
-                  const limit = suggestedGap(error)!;
-                  setCloseGaps(true); setGapLimit(limit);
-                  void importDrawings(lastFiles, importChoices, limit);
-                }}>Close gaps up to {withUnit(suggestedGap(error)!, unit)} and import again</button>
-              ) : null}
               {!request.quick_start && !countSearch && /allow more time|within \d+/i.test(error) ? (
                 <button type="button" onClick={() => {
                   const next = { ...request, quick_start: true };

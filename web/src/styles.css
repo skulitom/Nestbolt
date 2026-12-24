@@ -106,6 +106,7 @@ figcaption button { padding: 1px 8px; }
 .quote-totals { margin: 6px 0; }
 .quote-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .large-job-hint { font-size: 13px; margin: 0; }
+.error details { margin-top: 4px; font-size: 13px; color: var(--muted); }
 .error-box { display: flex; flex-direction: column; gap: 6px; }
 .sheet { width: 100%; height: auto; display: block; max-height: var(--sheet-max); }
 .sheet .stock { fill: var(--stock); stroke: var(--margin); stroke-width: 0.5; vector-effect: non-scaling-stroke; }
@@ -115,7 +116,7 @@ figcaption button { padding: 1px 8px; }
 .sheet .grip { outline: none; touch-action: none; }
 .engraving { fill: none; stroke: #1a1a1a; stroke-width: 1; pointer-events: none; }
 .parts .thumb .engraving { stroke-width: 0.4; }
-.guessed-size .choices { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.guessed-size .choices, .error-box .choices { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .engrave, .guessed-size { background: #fff7e0; border: 1px solid #e6cf8f; border-radius: 6px; padding: 8px 10px; margin: 8px 0; }
 .engrave p, .guessed-size p { margin: 0 0 6px; }
 .sheet .part.editable { cursor: grab; }
