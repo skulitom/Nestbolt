@@ -52,6 +52,42 @@ test('stopping a search keeps the layout on screen, checked and ready to downloa
   await expect(page.getByRole('button', { name: 'Download all sheets (ZIP)' })).toBeEnabled();
 });
 
+test('a layout that still lacks parts is not offered for use, and the button says Cancel', async ({ page }) => {
+  // The real engine, its progress held back by one part until `whole()`: around locked parts a search can show such layouts.
+  await page.addInitScript(() => {
+    const Engine = window.Worker;
+    window.Worker = class extends Engine {
+      set onmessage(handler: ((event: MessageEvent) => void) | null) {
+        super.onmessage = (event: MessageEvent) => {
+          if (event.data.type !== 'progress' || !event.data.layout) return handler?.(event);
+          const layout = JSON.parse(event.data.layout);
+          layout.placements.pop();
+          (window as unknown as { whole: () => void }).whole = () => handler?.(event);
+          handler?.(new MessageEvent('message', { data: { ...event.data, layout: JSON.stringify(layout) } }));
+        };
+      }
+    };
+  });
+  const use = page.getByRole('button', { name: 'Stop and use this layout' });
+  const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Try an example: two finger-jointed boxes' }).click();
+  await expect(page.locator('.live')).toBeVisible({ timeout: 60_000 });
+  await expect(use).toHaveCount(0);
+  await expect(page.locator('.live')).toContainText('11 of 12 parts placed so far');
+  await expect(page.locator('.run')).toContainText('searching…');
+  await cancel.click();
+  await expect(page.getByRole('alert')).toContainText('Cancelled.');
+  // The first layout with every part brings the offer, and pressing it keeps that layout.
+  await page.getByRole('button', { name: 'Nest', exact: true }).click({ timeout: 10_000 });
+  await expect(page.locator('.live')).toContainText('11 of 12 parts', { timeout: 60_000 });
+  await page.evaluate(() => (window as unknown as { whole: () => void }).whole());
+  await use.click({ timeout: 10_000 });
+  await expect(page.locator('.summary')).toContainText('12/12', { timeout: 10_000 });
+  await expect(page.locator('.summary')).toContainText('valid');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 test('a search that fails after showing a layout keeps that layout', async ({ page }) => {
   // The real engine, with its finished search turned into the failure a short budget can end in.
   await page.addInitScript(() => {

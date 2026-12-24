@@ -33,3 +33,9 @@ export function replacesShown(candidate: { layout: Layout; material: number }, s
   }
   return candidate.material <= shown.material;
 }
+
+/** How many copies a layout still lacks when every part is to be placed; 0 for a fill, which may leave some out. */
+export function missingCopies(layout: Layout, request: NestRequest): number {
+  if (request.mode !== 'all') return 0;
+  return Math.max(0, request.parts.reduce((sum, p) => sum + p.quantity, 0) - layout.placements.length);
+}
