@@ -970,6 +970,13 @@
       },
       "type": "array"
     },
+    "guessed_sizes": {
+      "description": "Drawings that do not say how big they are, read at the default scale:\ntheir parts may have the wrong size.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "lead_in": {
       "anyOf": [
         {
@@ -1046,7 +1053,8 @@
     "work_version",
     "parts_in_holes",
     "files",
-    "validation"
+    "validation",
+    "guessed_sizes"
   ],
   "title": "NestReport",
   "type": "object"

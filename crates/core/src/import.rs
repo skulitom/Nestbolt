@@ -1232,6 +1232,21 @@ fn svg_shape(
     })
 }
 
+/// A message about a guessed scale with the option that settles it, as a
+/// program calls it.
+pub fn with_unit_options(warning: &str, svg: &str, dxf: &str) -> String {
+    warning
+        .replace(
+            "set the SVG user unit to",
+            &format!("import again with {svg}"),
+        )
+        .replace(" 0.352778 mm, or save", " 0.352778, or save")
+        .replace(
+            "Choose inches (25.4 mm per unit) if appropriate",
+            &format!("If so, import again with {dxf} 25.4"),
+        )
+}
+
 /// Import closed outlines from an SVG document. Text and images are ignored.
 pub fn import_svg(text: &str, options: &Options) -> Result<Import> {
     read_svg(text, options, false)
@@ -1276,6 +1291,11 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
     )];
     while let Some((node, parent, depth, parent_style)) = stack.pop() {
         if !node.is_element() {
+            continue;
+        }
+        // Meant for one program only, and drawn by no other: Illustrator puts an
+        // empty placeholder for its private data beside the drawing.
+        if (node.attribute("requiredExtensions")).is_some_and(|e| !e.trim().is_empty()) {
             continue;
         }
         let name = node.tag_name().name();
@@ -2217,7 +2237,12 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         warnings.push(
             ImportEntry::UnitsMissing,
             format!(
-                "no drawing units; assuming {} mm per unit",
+                "no drawing units; {} {} mm per unit",
+                if options.dxf_unit == 1.0 {
+                    "assuming"
+                } else {
+                    "using the chosen"
+                },
                 options.dxf_unit
             ),
         );

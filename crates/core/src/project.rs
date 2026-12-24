@@ -166,6 +166,30 @@ impl Library {
             .collect()
     }
 
+    /// The drawings of the requested parts whose size is a guess: SVGs without
+    /// a real page size and small DXFs without units, read at the default scale.
+    pub fn guessed_sizes(&self, request: &Request) -> Vec<String> {
+        use crate::import::ImportEntry;
+        let guessed = |f: &&FileImportReport| {
+            (f.report.entries.iter()).any(|e| {
+                matches!(
+                    e,
+                    ImportEntry::PageSizeMissing | ImportEntry::PossibleInches
+                )
+            })
+        };
+        let used = |file: &str| {
+            self.parts.iter().any(|part| {
+                part.source.rsplit_once('#').is_some_and(|(f, _)| f == file)
+                    && request.parts.iter().any(|p| p.id == part.id)
+            })
+        };
+        (self.imports.iter().filter(guessed))
+            .map(|f| f.file.clone())
+            .filter(|file| used(file))
+            .collect()
+    }
+
     /// What the DXF files of a layout engrave, and what they leave out. Sheets
     /// of `request` that are already cut have no files.
     pub fn engraving(
@@ -417,6 +441,27 @@ impl LibraryPart {
     pub fn hole_count(&self) -> usize {
         self.geometry().iter().map(|p| p.holes.len()).sum()
     }
+
+    /// Width, height and number of its holes that are alike to 0.01 mm, the most frequent first.
+    pub fn hole_sizes_mm(&self) -> Vec<(f64, f64, usize)> {
+        let mut sizes: Vec<(f64, f64, usize)> = vec![];
+        for hole in self.geometry().iter().flat_map(|p| &p.holes) {
+            let side = |axis: usize| {
+                let (low, high) = hole.iter().fold((f64::MAX, f64::MIN), |(l, h), p| {
+                    (l.min(p[axis]), h.max(p[axis]))
+                });
+                high - low
+            };
+            let (w, h) = (side(0), side(1));
+            // By distance, not by rounding: 1/8 inch, 3.175 mm, lies on an edge of that.
+            match (sizes.iter_mut()).find(|s| (s.0 - w).abs() < 0.01 && (s.1 - h).abs() < 0.01) {
+                Some(size) => size.2 += 1,
+                None => sizes.push((w, h, 1)),
+            }
+        }
+        sizes.sort_by_key(|s| std::cmp::Reverse(s.2));
+        sizes
+    }
 }
 
 /// What the DXF files of a layout engrave.
@@ -497,6 +542,31 @@ pub struct NestReport {
     /// Engraving layers of the DXF files, and what those files leave out.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub engraving: Option<EngravingReport>,
+    /// Drawings that do not say how big they are, read at the default scale:
+    /// their parts may have the wrong size.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub guessed_sizes: Vec<String>,
+}
+
+/// `NestReport::guessed_sizes` in words, for a summary.
+pub fn guessed_sizes_note(files: &[String]) -> String {
+    if files.is_empty() {
+        return String::new();
+    }
+    format!(
+        " CHECK THE SIZE before cutting: {} not say how big {}, so the scale of {} parts is a guess. If it is wrong, import again with the right one.",
+        match files {
+            [file] => format!("{file} does"),
+            [files @ .., last] => format!("{} and {last} do", files.join(", ")),
+            [] => unreachable!(),
+        },
+        if files.len() == 1 {
+            "it is"
+        } else {
+            "they are"
+        },
+        if files.len() == 1 { "its" } else { "their" },
+    )
 }
 
 impl NestReport {
@@ -518,6 +588,7 @@ impl NestReport {
             lead_in: None,
             placement_anchor: None,
             engraving: None,
+            guessed_sizes: vec![],
         }
     }
 }

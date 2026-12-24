@@ -271,12 +271,19 @@ impl Source {
         };
         if !from_library && !library.warnings.is_empty() {
             note(
-                &json!({"stage": "import", "warnings": library.warnings}),
-                || library.warnings.join("\n"),
+                &json!({"stage": "import", "warnings": import_messages(&library)}),
+                || import_messages(&library).join("\n"),
             );
         }
         Ok((library, text, request, name))
     }
+}
+
+/// The import messages, naming the options that settle a guessed scale.
+pub fn import_messages(library: &Library) -> Vec<String> {
+    (library.warnings.iter())
+        .map(|w| nestbolt_core::import::with_unit_options(w, "--svg-user-unit-mm", "--dxf-unit-mm"))
+        .collect()
 }
 
 /// A part's name in its drawing, when that differs from its id.

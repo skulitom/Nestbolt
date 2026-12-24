@@ -438,7 +438,7 @@ fn main() -> Result<()> {
                 "{}",
                 serde_json::to_string_pretty(
                     &serde_json::json!({"library": output, "parts": summary,
-                    "warnings": library.warnings,"imports":library.imports,
+                    "warnings": quick::import_messages(&library),"imports":library.imports,
                     "lightburn": library.lightburn.as_ref().map(|p| p.summary()),
                     "sheet_outlines": library.sheet_outlines.iter().map(|s| serde_json::json!({
                         "id":s.id,"source":s.source,"width_mm":s.width_mm,"height_mm":s.height_mm,
@@ -605,7 +605,10 @@ fn main() -> Result<()> {
             report.common_line = cutting.common_line;
             report.lead_in = cutting.lead_in;
             report.placement_anchor = cutting.placement_anchor;
-            let summary = summary + &engraving.as_ref().map(|e| e.note()).unwrap_or_default();
+            report.guessed_sizes = library.guessed_sizes(&request);
+            let summary = summary
+                + &nestbolt_core::project::guessed_sizes_note(&report.guessed_sizes)
+                + &engraving.as_ref().map(|e| e.note()).unwrap_or_default();
             report.engraving = engraving;
             write_new(
                 &out_dir.join("report.json"),

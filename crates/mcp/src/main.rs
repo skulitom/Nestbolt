@@ -489,6 +489,13 @@ impl Nestbolt {
                     let mut part = json!({"id": q.id, "source": q.source,
                     "width_mm": short(b[2] - b[0]), "height_mm": short(b[3] - b[1]),
                     "area_mm2": q.area_mm2, "bounds_mm": b, "holes": q.hole_count()});
+                    let holes = q.hole_sizes_mm();
+                    if !holes.is_empty() {
+                        // Bolt holes and slots give a wrong scale away sooner than an outline.
+                        part["hole_sizes_mm"] = json!((holes.iter().take(6))
+                            .map(|(w, h, n)| json!({"width": short(*w), "height": short(*h), "count": n}))
+                            .collect::<Vec<_>>());
+                    }
                     if let Some(sheet) = library.same_as_sheet(q) {
                         part["same_as_sheet_outline"] = json!(sheet.id);
                     }
@@ -500,7 +507,9 @@ impl Nestbolt {
                 "part_count": library.parts.len(),
                 "parts": parts,
                 "parts_truncated": library.parts.len() > part_limit,
-                "warnings": library.warnings.iter().take(50).collect::<Vec<_>>(),
+                "warnings": library.warnings.iter().take(50)
+                    .map(|w| nestbolt_core::import::with_unit_options(w, "svg_user_unit_mm", "dxf_unit_mm"))
+                    .collect::<Vec<_>>(),
                 "imports": library.imports,
                 "lightburn": library.lightburn.as_ref().map(|p| p.summary()),
                 "sheet_outlines": library.sheet_outlines.iter().take(sheet_limit).map(|s| json!({
@@ -899,6 +908,7 @@ impl Nestbolt {
         report.placement_anchor = cutting.placement_anchor;
         report.engraving = library.engraving(&request, &layout);
         let engraving = report.engraving.as_ref().map(|e| e.note());
+        report.guessed_sizes = library.guessed_sizes(&request);
         Self::write_new(
             &dir.join("report.json"),
             serde_json::to_string_pretty(&report)?.as_bytes(),
@@ -919,7 +929,10 @@ impl Nestbolt {
 
         let mut reply = serde_json::to_value(&report)?;
         reply["summary"] = json!(
-            outcome(&job, &layout, &report.validation) + &cut_note + &engraving.unwrap_or_default()
+            outcome(&job, &layout, &report.validation)
+                + &nestbolt_core::project::guessed_sizes_note(&report.guessed_sizes)
+                + &cut_note
+                + &engraving.unwrap_or_default()
         );
         // Which of the engine's searches ran means nothing to a caller; report.json has it.
         if let Some(reply) = reply.as_object_mut() {

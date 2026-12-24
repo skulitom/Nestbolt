@@ -84,6 +84,7 @@ pub(super) fn repaint(svg: &mut String, color: &str) {
 }
 
 /// The length a part engraves, in mm: its lines, not live text.
+#[cfg(feature = "search")]
 pub(crate) fn length(element: &ArtworkElement) -> f64 {
     match mark(element) {
         Ok(Some(Engraved {
@@ -281,6 +282,7 @@ pub(crate) fn dxf_layer(layer: &str) -> &str {
 
 /// Each drawing chose its engraving colours without the others. If one meets a
 /// cut colour of another drawing, choose them again against every cut.
+#[cfg(feature = "search")]
 pub(crate) fn separate(options: &Options, artworks: &mut [&mut PartArtwork]) {
     let cut: BTreeSet<String> = artworks
         .iter()

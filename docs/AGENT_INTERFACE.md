@@ -224,7 +224,8 @@ settings, and counts the parts whose marks are missing from the DXF. See
 
 An SVG without a real page size is read at 96 units to the inch, while Adobe Illustrator counts 72. The first import
 warning then gives the largest part at both scales; if nothing in the job settles it, ask. `"svg_user_unit_mm": 0.352778`
-sets 72. It applies to every file of the call, but never to a file with a real size.
+sets 72. It applies to every file of the call, but never to a file with a real size. `hole_sizes_mm` of each part helps to
+tell: a bolt hole or a cutout has a known size. `nest` says again, in `summary` and `guessed_sizes`, when a size is a guess.
 
 `import_parts` discovers the `SHEET` layer independently of cut selection.
 `sheet_layers` chooses other stock layers. Its reply includes `sheet_outlines`

@@ -459,3 +459,48 @@ fn other_kinds_of_files_name_the_way_to_a_drawing() {
         assert!(error.to_string().contains(way), "{error}");
     }
 }
+
+#[test]
+#[cfg(feature = "search")]
+fn a_guessed_scale_follows_its_parts_into_the_result() {
+    use nestbolt_core::project::{Library, guessed_sizes_note};
+    let sized = r#"<svg width="50mm" viewBox="0 0 50 50"><rect width="50" height="50"/></svg>"#;
+    // Illustrator's placeholder for private data is no lost artwork.
+    let guess = r#"<svg viewBox="0 0 90 90"><switch><foreignObject requiredExtensions="http://ns.adobe.com/AdobeIllustrator/10.0/" width="1" height="1"/><g><path fill-rule="evenodd" d="M0 0H72V72H0ZM9 9H27V27H9ZM36 9H54V27H36ZM9 45H18V54H9Z"/></g></switch></svg>"#;
+    let files = [
+        ("a.svg".to_owned(), sized.to_owned()),
+        ("b.svg".to_owned(), guess.to_owned()),
+    ];
+    let request = |id: &str| {
+        serde_json::from_value(serde_json::json!({"parts": [{"id": id, "quantity": 1}],
+            "sheets": [{"width_mm": 200, "height_mm": 200}]}))
+        .unwrap()
+    };
+    let library = Library::import(&files, &Options::default()).unwrap();
+    assert_eq!(library.warnings.len(), 1, "{:?}", library.warnings);
+    let said = nestbolt_core::import::with_unit_options(&library.warnings[0], "--svg", "--dxf");
+    assert!(
+        said.contains("import again with --svg 0.352778, or save"),
+        "{said}"
+    );
+    assert!(library.guessed_sizes(&request("a-1")).is_empty());
+    let guessed = library.guessed_sizes(&request("b-1"));
+    assert_eq!(guessed, ["b.svg"]);
+    assert!(guessed_sizes_note(&guessed).contains("CHECK THE SIZE before cutting: b.svg does not"));
+
+    let illustrator = Options {
+        svg_user_unit: 25.4 / 72.0,
+        ..Default::default()
+    };
+    let library = Library::import(&files, &illustrator).unwrap();
+    assert!(library.guessed_sizes(&request("b-1")).is_empty());
+    let part = library.parts.iter().find(|p| p.id == "b-1").unwrap();
+    let sizes = part.hole_sizes_mm();
+    let near = |size: (f64, f64, usize), side: f64, count| {
+        (size.0 - side).abs() < 1e-6 && (size.1 - side).abs() < 1e-6 && size.2 == count
+    };
+    assert!(
+        sizes.len() == 2 && near(sizes[0], 6.35, 2) && near(sizes[1], 3.175, 1),
+        "{sizes:?}"
+    );
+}

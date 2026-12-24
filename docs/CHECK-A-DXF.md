@@ -46,7 +46,8 @@ plates-r12-nounit.dxf: drawing units are missing and the largest selected dimens
 
 With the unit given (`nestbolt import plates-r12-nounit.dxf --output lib.json --dxf-unit-mm 25.4`) the same file gave the
 drawn size, `80 × 50 mm` and the others; the report still says `declared: false` and `possible_inches: true`. The first
-warning now names 25.4 mm per unit, and after v0.5.0 the second is gone.
+warning now names 25.4 mm per unit, and after v0.5.0 the second is gone. Until you give the unit, versions after v0.5.0
+name the option to use in that second warning, and repeat in the result of `nestbolt nest` that the size is a guess.
 
 The inches hint comes only when the largest dimension is under 60 units. `mm-no-unit.dxf` (`plates-mm.dxf` with `$INSUNITS`
 set to 0, so 250 units across) got `possible_inches: false` and one warning, `no drawing units; assuming 1 mm per unit`.

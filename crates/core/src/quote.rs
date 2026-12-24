@@ -569,11 +569,19 @@ impl JobQuote {
         let _ = writeln!(out, "# Nestbolt Job Quote: {}\n", self.job_name);
         let _ = writeln!(
             out,
-            "- **Sheets used:** {} | **Placed parts:** {}/{} | **Utilization:** {:.1}%",
+            "- **Sheets used:** {} | **Placed parts:** {}/{} | **Utilization:** {:.1}%{}",
             self.sheets_used,
             self.placed_parts,
             self.requested_parts,
-            self.utilization * 100.0
+            100.0 * self.placed_area_mm2 / self.full_stock_area_mm2.max(f64::MIN_POSITIVE),
+            if self.trailing_offcut_area_mm2 > 0.0 {
+                format!(
+                    " of the sheets, {:.1}% without the offcut above the last parts",
+                    self.utilization * 100.0
+                )
+            } else {
+                String::new()
+            }
         );
         let _ = writeln!(
             out,
