@@ -934,10 +934,17 @@
       ]
     },
     "repeatable": {
-      "description": "Whether the same inputs and seed reproduce this layout exactly: true\nonly for a deterministic work budget that finished before the real-time\nlimit.",
+      "description": "Whether the same inputs, seed and number of searches reproduce this layout exactly: true\nonly for a deterministic work budget that finished before the real-time\nlimit.",
       "type": "boolean"
     },
+    "searches": {
+      "description": "Searches run side by side, with this many seeds from the requested one on.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
     "seed": {
+      "description": "The seed of this layout: of several searches, the best one's.",
       "format": "uint64",
       "minimum": 0,
       "type": "integer"
@@ -969,6 +976,7 @@
     "version",
     "algorithm",
     "seed",
+    "searches",
     "time_budget_s",
     "elapsed_s",
     "repeatable",

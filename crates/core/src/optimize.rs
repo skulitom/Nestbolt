@@ -93,7 +93,7 @@ fn initial_construction(
     }
 }
 
-fn better(candidate: &Metrics, incumbent: &Metrics, mode: Mode) -> bool {
+pub(crate) fn better(candidate: &Metrics, incumbent: &Metrics, mode: Mode) -> bool {
     match mode {
         Mode::All => {
             candidate.sheets_used < incumbent.sheets_used

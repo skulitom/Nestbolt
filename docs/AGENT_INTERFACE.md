@@ -6,7 +6,7 @@ same core as the CLI. It needs no network, account or credentials.
 | Tool | What it does |
 | --- | --- |
 | `import_parts` | Reads SVG/DXF files or one LightBurn project, writes a part library (exact curves plus nesting polygons, mm) and returns part ids, areas, bounds, import warnings and separate stock-outline summaries |
-| `nest` | Nests library parts on fixed sheets with a repeatable budget (`time_budget_s` ≤ 300, optional `time_limit_s` ≤ 600, `seed`); writes `job.json`, `layout.json`, `report.json`, `run.json`, `preview.png` and per-sheet SVG/DXF or preserving LBRN2 files; replies with a `summary` sentence and each sheet's part counts; sends progress notifications |
+| `nest` | Nests library parts on fixed sheets with a repeatable budget (`time_budget_s` ≤ 300, optional `time_limit_s` ≤ 600, `seed`, `threads`); writes `job.json`, `layout.json`, `report.json`, `run.json`, `preview.png` and per-sheet SVG/DXF or preserving LBRN2 files; replies with a `summary` sentence and each sheet's part counts; sends progress notifications |
 | `validate_layout` | Checks a layout file against a request with the independent validator; each violation has a `code`, a `message` and, for one about particular parts, `placements` (indexes into the layout's placements) |
 | `export_layout` | Writes per-sheet SVG/DXF or preserving LBRN2 files from a valid layout; arcs and splines stay curves |
 | `export_offcut` | Extracts reusable rectangular (guillotine) or exact (true-shape) leftover remnants from a valid layout and writes `SHEET`-layer SVG/DXF files ready to re-import as stock outlines in future jobs |
@@ -118,7 +118,10 @@ its own directory; the `nest` reply lists them relative to the workspace.
 - **Small replies.** Geometry stays in files; the combined part/stock summary is
   capped at 200 entries, with separate total counts and truncation flags.
 - **Repeatable.** `nest` measures its budget in deterministic work, so the same
-  library, request, budget and seed give the same layout on the same build. If
+  library, request, budget, seed and `threads` give the same layout on the same build.
+  `threads` searches run at the same time, each with its own seed, and the best is kept
+  (newer than v0.5.0). The default is half of the computer's threads, at most 4, so set it
+  for the same layout on every computer. The reply's `seed` is the best search's. If
   the real-time limit (`time_budget_s`) arrives first, the reply says
   `"repeatable": false` and explains that a larger budget repeats. See the
   [search contract](SEARCH_CONTRACT.md).

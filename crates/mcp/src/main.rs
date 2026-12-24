@@ -77,8 +77,12 @@ struct NestParams {
     /// Real-time limit in seconds, from time_budget_s to 600, so a slower computer can
     /// finish the same repeatable work.
     time_limit_s: Option<f64>,
-    /// Random seed (default 0). The same inputs, budget and seed repeat exactly.
+    /// Random seed (default 0). The same inputs, budget, seed and threads repeat exactly.
     seed: Option<u64>,
+    /// Searches run at the same time, each with its own seed; the best layout is kept
+    /// (default: half of the computer's threads, at most 4; 1 gives the same layout on
+    /// computers with fewer).
+    threads: Option<u32>,
     /// New output directory; `nestbolt/runs/<name>` by default.
     out_dir: Option<String>,
     /// An earlier run's layout.json: its placements stay where they are and the
@@ -766,8 +770,15 @@ impl Nestbolt {
         );
         let dir = self.new_dir(p.out_dir.as_deref(), &stamp)?;
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(f64, f64)>();
+        ensure!(
+            p.threads.is_none_or(|n| (1..=64).contains(&n)),
+            "threads must be between 1 and 64"
+        );
+        let searches = p
+            .threads
+            .map_or_else(|| prepared.default_searches(), |n| n as usize);
         let handle = tokio::task::spawn_blocking(move || {
-            prepared.optimize(
+            prepared.optimize_best(
                 nestbolt_core::sheets::Options {
                     seconds: budget,
                     seed,
@@ -775,7 +786,8 @@ impl Nestbolt {
                     time_limit,
                     ..Default::default()
                 },
-                |progress, _| {
+                searches,
+                |progress| {
                     let _ = tx.send((progress.elapsed_seconds, progress.material));
                 },
             )
@@ -841,6 +853,7 @@ impl Nestbolt {
             .collect();
         let repeatable = result.repeatable;
         let mut report = nestbolt_core::project::NestReport::new(result, budget, names);
+        report.searches = searches as u32;
         report.common_line = cutting.common_line;
         report.lead_in = cutting.lead_in;
         report.placement_anchor = cutting.placement_anchor;

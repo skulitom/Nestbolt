@@ -185,8 +185,8 @@ per-job number, tool revision, seed and the hardware; `python scripts/reproduce.
   [browser gate evidence](benchmarks/results/h4-depth-complete-20261016.md).
 - **MCP server** with `import_parts`, `nest`, `validate_layout`, `export_layout`,
   `estimate_sheets`, `export_offcut` and `quote_layout`, tested with Claude Code.
-  Its budgets are repeatable (`nestbolt-work-v6`; v0.4.0 had `nestbolt-work-v5`): same build, inputs, work budget
-  and seed give the same layout unless the real-time limit (`time_limit_s`) is
+  Its budgets are repeatable (`nestbolt-work-v6`; v0.4.0 had `nestbolt-work-v5`): same build, inputs, work budget,
+  seed and `threads` give the same layout unless the real-time limit (`time_limit_s`) is
   reached, which is reported explicitly. See
   [the agent interface](docs/AGENT_INTERFACE.md).
 
@@ -287,9 +287,16 @@ layout; `nestbolt validate` checks a polygon job and layout; `nestbolt offcut`
 extracts reusable rectangular or exact remnant SVG/DXF files on the `SHEET`
 layer; `nestbolt quote` computes exact curve cut length, pierce count, run time
 and shop cost (JSON, CSV or Markdown); and `nestbolt lightburn-send` sends a
-file to a local LightBurn 2.2+ REST listener (`127.0.0.1:19520`). Add `--repeatable`
+file to a local LightBurn 2.2+ REST listener (`127.0.0.1:19520`).
+
+`nestbolt nest` runs several searches at the same time, each on one processor thread with its own
+seed, and keeps the best layout: half of the computer's threads, at most four, or as many as
+`--threads <n>` says (newer than v0.5.0, which runs one). The `seed` in `report.json` is the best one's.
+
+Add `--repeatable`
 to `nestbolt nest` or `nestbolt sheets` for a deterministic work budget instead of
-wall-clock time: the same inputs, budget and seed then give the same layout. On a
+wall-clock time: the same inputs, budget and seed then give the same layout, with one search
+unless you add `--threads`. On a
 machine much slower than the reference PC, `--time-limit <seconds>` allows more real
 time for the same work (the default is `--seconds`).
 The optional `--quick-start` setting tries a conservative initial arrangement

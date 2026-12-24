@@ -1433,6 +1433,62 @@ fn repeatable_budgets_give_the_same_layout() {
 }
 
 #[test]
+fn several_searches_keep_the_best_seed() {
+    let dir = temp("threads");
+    let library = import(&dir, &[example("parts.svg")]);
+    let run = |name: &str, seed: &str, more: &[&str]| {
+        let out_dir = dir.join(name);
+        let request = example("nest-request.json");
+        let mut args: Vec<&std::ffi::OsStr> = vec![
+            "nest".as_ref(),
+            "--library".as_ref(),
+            library.as_os_str(),
+            "--request".as_ref(),
+            request.as_os_str(),
+            "--out-dir".as_ref(),
+            out_dir.as_os_str(),
+            "--seconds".as_ref(),
+            "1".as_ref(),
+            "--time-limit".as_ref(),
+            "120".as_ref(),
+            "--repeatable".as_ref(),
+            "--seed".as_ref(),
+            seed.as_ref(),
+        ];
+        args.extend(more.iter().map(std::ffi::OsStr::new));
+        let out = nestbolt(&args);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let read = |file: &str| -> Value {
+            serde_json::from_slice(&fs::read(out_dir.join(file)).unwrap()).unwrap()
+        };
+        (read("layout.json"), read("report.json"))
+    };
+    let material = |report: &Value| {
+        report["validation"]["metrics"]["material_area"]
+            .as_f64()
+            .unwrap()
+    };
+    let alone: Vec<_> = ["5", "6", "7"].iter().map(|s| run(s, s, &[])).collect();
+    let (layout, report) = run("together", "5", &["--threads", "3"]);
+    assert_eq!(
+        (&report["searches"], &alone[0].1["searches"]),
+        (&3.into(), &1.into())
+    );
+    assert_eq!(report["repeatable"], true);
+    // The first of the best ones, exactly as it is alone.
+    let best = alone
+        .iter()
+        .map(|(_, r)| material(r))
+        .fold(f64::MAX, f64::min);
+    let first = alone.iter().find(|(_, r)| material(r) == best).unwrap();
+    assert_eq!((&report["seed"], &layout), (&first.1["seed"], &first.0));
+}
+
+#[test]
 fn version_names_the_command() {
     let out = nestbolt(&["--version".as_ref()]);
     assert!(out.status.success());

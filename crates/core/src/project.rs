@@ -27,6 +27,8 @@ pub use shorthand::read_request;
 mod keep;
 mod lightburn;
 pub use anchor::{AnchorMove, AnchorReason, PlacementAnchor};
+#[cfg(not(target_family = "wasm"))]
+pub use cutting::limit_threads;
 pub use cutting::{CuttingReport, PreparedRequest};
 mod sheet;
 pub use lightburn::{ExportFile, LightBurnProject};
@@ -313,10 +315,13 @@ impl LibraryPart {
 pub struct NestReport {
     pub version: u32,
     pub algorithm: String,
+    /// The seed of this layout: of several searches, the best one's.
     pub seed: u64,
+    /// Searches run side by side, with this many seeds from the requested one on.
+    pub searches: u32,
     pub time_budget_s: f64,
     pub elapsed_s: f64,
-    /// Whether the same inputs and seed reproduce this layout exactly: true
+    /// Whether the same inputs, seed and number of searches reproduce this layout exactly: true
     /// only for a deterministic work budget that finished before the real-time
     /// limit.
     pub repeatable: bool,
@@ -343,6 +348,7 @@ impl NestReport {
             version: 1,
             algorithm: result.algorithm.to_owned(),
             seed: result.seed,
+            searches: 1,
             time_budget_s,
             elapsed_s: result.elapsed_seconds,
             repeatable: result.repeatable,

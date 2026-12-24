@@ -7,6 +7,15 @@ use std::collections::HashSet;
 pub(super) type ProgressCallback<'a> =
     dyn FnMut(&crate::sheets::Progress, &dyn Fn() -> Option<Layout>) + 'a;
 
+/// Hold the engine's shared helper threads, used for parts inside holes, to
+/// `threads`. Only the first call in a program counts.
+#[cfg(not(target_family = "wasm"))]
+pub fn limit_threads(threads: usize) {
+    let _ = rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .build_global();
+}
+
 pub struct PreparedRequest {
     pub job: Job,
     pub outlines: HashMap<String, Outline>,
@@ -146,6 +155,110 @@ impl PreparedRequest {
     ) -> Result<(crate::sheets::SheetResult, CuttingReport)> {
         self.run(options, progress)
             .map_err(|error| explain::failure(&self.job, error))
+    }
+
+    /// Several independent searches side by side, one thread and one seed each
+    /// (`options.seed` and the ones after it), keeping the best result. It
+    /// equals `optimize` with the seed it reports. `repeatable` then says that
+    /// every search finished its work, so that the choice repeats too.
+    #[cfg(not(target_family = "wasm"))]
+    pub fn optimize_best(
+        &self,
+        options: crate::sheets::Options,
+        searches: usize,
+        mut progress: impl FnMut(&crate::sheets::Progress),
+    ) -> Result<(crate::sheets::SheetResult, CuttingReport)> {
+        if searches <= 1 {
+            return self.optimize(options, |p, _| progress(p));
+        }
+        let results: Vec<_> = std::thread::scope(|scope| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let running: Vec<_> = (0..searches as u64)
+                .map(|i| {
+                    let (tx, mut options) = (tx.clone(), options);
+                    options.seed = options.seed.wrapping_add(i);
+                    scope.spawn(move || {
+                        self.optimize(options, |p, _| {
+                            let _ = tx.send((i, *p));
+                        })
+                    })
+                })
+                .collect();
+            drop(tx);
+            // Report as one search does. In a fill, more material can be better
+            // or worse, so there the first search speaks for all.
+            let mut best: Option<(usize, f64)> = None;
+            for (i, p) in rx {
+                let now = (p.sheets, p.material);
+                if self.job.mode != Mode::All {
+                    if i == 0 {
+                        progress(&p);
+                    }
+                } else if best.is_none_or(|b| now < b) {
+                    best = Some(now);
+                    progress(&p);
+                }
+            }
+            running
+                .into_iter()
+                .map(|r| r.join().unwrap_or_else(|p| std::panic::resume_unwind(p)))
+                .collect()
+        });
+        let repeatable = results
+            .iter()
+            .all(|r| r.as_ref().is_ok_and(|(found, _)| found.repeatable));
+        let mut best = None;
+        let mut failure = None;
+        for result in results {
+            match result {
+                Ok(found) => {
+                    let metrics =
+                        |r: &(crate::sheets::SheetResult, _)| r.0.validation.metrics.clone();
+                    let replaces =
+                        best.as_ref()
+                            .is_none_or(|b| match (metrics(&found), metrics(b)) {
+                                (Some(new), Some(old)) => {
+                                    crate::optimize::better(&new, &old, self.job.mode)
+                                }
+                                (new, old) => new.is_some() && old.is_none(),
+                            });
+                    if replaces {
+                        best = Some(found);
+                    }
+                }
+                Err(error) => failure = failure.or(Some(error)),
+            }
+        }
+        let (mut result, report) = best.ok_or_else(|| failure.expect("a search ended"))?;
+        result.repeatable = repeatable;
+        Ok((result, report))
+    }
+
+    /// How many searches to run side by side unless told: half the logical
+    /// processors, at most four, and fewer for jobs whose collision data is
+    /// large, as in the browser.
+    #[cfg(not(target_family = "wasm"))]
+    pub fn default_searches(&self) -> usize {
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get() / 2);
+        let copies: u64 = self.job.parts.iter().map(|p| u64::from(p.quantity)).sum();
+        let vertices: u64 = self
+            .job
+            .parts
+            .iter()
+            .map(|p| {
+                let points = p
+                    .geometry
+                    .iter()
+                    .map(|g| g.outer.len() + g.holes.iter().map(Vec::len).sum::<usize>());
+                points.sum::<usize>() as u64 * u64::from(p.quantity)
+            })
+            .sum();
+        let most = match (vertices, copies) {
+            (500_000.., _) => 1,
+            (_, 1001..) => 2,
+            _ => 4,
+        };
+        cores.clamp(1, most)
     }
 
     fn run(

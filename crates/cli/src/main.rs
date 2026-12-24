@@ -57,6 +57,11 @@ enum Command {
         /// How long to search.
         #[arg(long, default_value_t = 60.0)]
         seconds: f64,
+        /// Searches to run at the same time, each on a processor thread with a seed of its
+        /// own; the best layout is kept [default: half the threads, at most 4; 1 with
+        /// --repeatable].
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=64))]
+        threads: Option<u32>,
         #[arg(long, default_value_t = 0)]
         seed: u64,
         /// Draw sheet boundaries in exports (in their own group/layer).
@@ -441,6 +446,7 @@ fn main() -> Result<()> {
             source,
             out_dir,
             seconds,
+            threads,
             seed,
             sheet_outline,
             repeatable,
@@ -513,8 +519,16 @@ fn main() -> Result<()> {
             let job = &prepared.job;
             let folder = OutDir::new(out_dir, &name, library_path.as_deref())?;
             let out_dir = &folder.path;
+            let searches = match threads {
+                Some(n) => {
+                    nestbolt_core::project::limit_threads(n as usize);
+                    n as usize
+                }
+                None if repeatable => 1,
+                None => prepared.default_searches(),
+            };
             let (result, cutting) = prepared
-                .optimize(
+                .optimize_best(
                     nestbolt_core::sheets::Options {
                         seconds,
                         seed,
@@ -526,7 +540,8 @@ fn main() -> Result<()> {
                         time_limit,
                         ..Default::default()
                     },
-                    |p, _| {
+                    searches,
+                    |p| {
                         note(&serde_json::json!(p), || {
                             format!(
                                 "{:6.1} s  {} sheet{}, {:.3} sheets of material",
@@ -577,6 +592,7 @@ fn main() -> Result<()> {
                 .map(|f| f.to_string_lossy().into_owned())
                 .collect();
             let mut report = nestbolt_core::project::NestReport::new(result, seconds, names);
+            report.searches = searches as u32;
             report.common_line = cutting.common_line;
             report.lead_in = cutting.lead_in;
             report.placement_anchor = cutting.placement_anchor;

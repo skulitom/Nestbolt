@@ -103,7 +103,7 @@ def nest(drawing, copies, seconds, seed):
         'spacing_mm': 1.0, 'edge_spacing_mm': 1.0,
     }
     (work/'request.json').write_text(json.dumps(request, indent=1), encoding='utf-8')
-    done = subprocess.run([str(cli), 'nest', '--library', str(work/'library.json'),
+    done = subprocess.run([str(cli), 'nest', '--threads', '1', '--library', str(work/'library.json'),
                            '--request', str(work/'request.json'), '--out-dir', str(work/'run'),
                            '--seconds', str(seconds), '--seed', str(seed)], capture_output=True, text=True)
     if done.returncode:
