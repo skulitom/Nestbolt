@@ -460,6 +460,10 @@ SVG groups and DXF layers use the locally verified LightBurn palette:
 | LEADIN | C02 | `#ff0000` | 1 |
 | SHEET | T1 | `#f36926` | 30 |
 
+*Newer than v0.5.0.* An outline of lines and circular arcs is one polyline (`LWPOLYLINE`), so CAM software does not
+have to join its edges, and a full circle is one `CIRCLE`. Outlines with splines or elliptical arcs are still written
+piece by piece, with ends that meet.
+
 DXF export is now AutoCAD 2007 (`AC1021`), in millimetres. Entities use BYLAYER
 colour; each layer records both its exact RGB and an ACI fallback. SVG uses the
 same RGB strokes. True-size closed part outlines remain on CUT, except that an

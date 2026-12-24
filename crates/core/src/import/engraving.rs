@@ -629,7 +629,7 @@ pub(crate) struct Engraved {
 
 /// A circle or ellipse in one piece: SVG paths need two arcs or more for it, and
 /// a drilling cycle looks for DXF circles.
-fn whole(contour: Contour) -> Contour {
+pub(crate) fn whole(contour: Contour) -> Contour {
     let mut from = contour.start;
     let mut arcs = vec![];
     for segment in &contour.segments {

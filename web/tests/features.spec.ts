@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { zip } from '../src/zip.js';
 import type { Project } from '../src/types.js';
 import { nest } from './nest.js';
+import { zipEntry } from './zip-entry.js';
 
 // One end-to-end test per v1 feature through the browser app (the CLI has the
 // same set in crates/cli/tests/features.rs). examples/parts.svg imports as
@@ -16,21 +17,6 @@ type Layout = { sheets: { id: string; stock_id: string }[];
   placements: { part_id: string; transform: { rotation_radians: number; mirrored: boolean } }[] };
 type ProjectFile = { request: Project['request'];
   result: { layout: Layout; validation: { valid: boolean } } };
-
-/** Read one entry of the app's stored (uncompressed) ZIP. */
-function zipEntry(path: string, wanted: string): string {
-  const bytes = readFileSync(path);
-  for (let at = 0; bytes.readUInt32LE(at) === 0x04034b50;) {
-    const size = bytes.readUInt32LE(at + 18);
-    const nameLength = bytes.readUInt16LE(at + 26);
-    const extra = bytes.readUInt16LE(at + 28);
-    const name = bytes.subarray(at + 30, at + 30 + nameLength).toString('utf8');
-    const start = at + 30 + nameLength + extra;
-    if (name === wanted) return bytes.subarray(start, start + size).toString('utf8');
-    at = start + size;
-  }
-  throw new Error(`${wanted} not in ${path}`);
-}
 
 async function project(page: Page): Promise<ProjectFile> {
   const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);

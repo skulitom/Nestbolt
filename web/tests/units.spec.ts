@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { fromMm, lengthText, nudgeStep, toMm, unitFromAddress } from '../src/units.js';
 import { nest } from './nest.js';
+import { zipEntry } from './zip-entry.js';
 
 // Display units: the app shows and takes lengths in millimetres or inches, chosen by the address's
 // `units` (LightBurn's {units}), else the switch's saved choice, else millimetres. Requests, nests,
@@ -12,21 +13,6 @@ const coreFixture = (name: string) => fileURLToPath(new URL(`../../crates/core/t
 const firstSheet = (page: Page) => page.locator('fieldset.sheet-row').first();
 const units = (page: Page) => page.getByRole('radiogroup', { name: 'Units' });
 const radio = (page: Page, unit: 'mm' | 'in') => units(page).getByRole('radio', { name: unit, exact: true });
-
-/** Read one entry of the app's stored (uncompressed) ZIP. */
-function zipEntry(path: string, wanted: string): string {
-  const bytes = readFileSync(path);
-  for (let at = 0; bytes.readUInt32LE(at) === 0x04034b50;) {
-    const size = bytes.readUInt32LE(at + 18);
-    const nameLength = bytes.readUInt16LE(at + 26);
-    const extra = bytes.readUInt16LE(at + 28);
-    const name = bytes.subarray(at + 30, at + 30 + nameLength).toString('utf8');
-    const start = at + 30 + nameLength + extra;
-    if (name === wanted) return bytes.subarray(start, start + size).toString('utf8');
-    at = start + size;
-  }
-  throw new Error(`${wanted} not in ${path}`);
-}
 
 async function download(page: Page, button: string) {
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: button, exact: true }).first().click()]);

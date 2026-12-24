@@ -1,8 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { fitting, keptLayout, nextRotation, placementKey, problems, reoriented, usedSheets, violating, withTransform } from '../src/edit.js';
 import type { Layout, Library, Placement, Project } from '../src/types.js';
+import { zipEntry } from './zip-entry.js';
 
 // Editing a nested layout in the browser app: lock parts and nest the rest
 // again, move a part by hand with the validator checking as it moves, and add
@@ -73,21 +73,6 @@ test('violations name the parts once, in plain words', () => {
   ]);
   expect([...violating(all, violations)].sort()).toEqual(['a#0', 'a#1', 'b#0']);
 });
-
-/** Read one entry of the app's stored (uncompressed) ZIP. */
-function zipEntry(path: string, wanted: string): string {
-  const bytes = readFileSync(path);
-  for (let at = 0; bytes.readUInt32LE(at) === 0x04034b50;) {
-    const size = bytes.readUInt32LE(at + 18);
-    const nameLength = bytes.readUInt16LE(at + 26);
-    const extra = bytes.readUInt16LE(at + 28);
-    const name = bytes.subarray(at + 30, at + 30 + nameLength).toString('utf8');
-    const start = at + 30 + nameLength + extra;
-    if (name === wanted) return bytes.subarray(start, start + size).toString('utf8');
-    at = start + size;
-  }
-  throw new Error(`${wanted} not in ${path}`);
-}
 
 async function project(page: Page): Promise<Project> {
   const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);

@@ -600,7 +600,7 @@ fn tool_paths_cut_a_shared_edge_once_on_the_drawn_line() {
     }
 }
 
-/// Total length of the LINE entities on `layer` of a DXF.
+/// Total length of the lines on `layer` of a DXF, alone or in open polylines.
 fn dxf_line_length(dxf: &str, layer: &str) -> f64 {
     let lines: Vec<&str> = dxf.lines().collect();
     let pairs: Vec<(&str, &str)> = lines.chunks(2).map(|p| (p[0].trim(), p[1])).collect();
@@ -614,17 +614,21 @@ fn dxf_line_length(dxf: &str, layer: &str) -> f64 {
         .filter(|entity| {
             entity
                 .iter()
-                .any(|&(code, value)| code == "100" && value == "AcDbLine")
+                .any(|&(code, value)| code == "100" && matches!(value, "AcDbLine" | "AcDbPolyline"))
         })
         .map(|entity| {
-            let get = |wanted| {
-                entity
-                    .iter()
-                    .find(|&&(code, _)| code == wanted)
-                    .map(|&(_, value)| value.parse::<f64>().unwrap())
-                    .unwrap()
+            let all = |x: &str, line_end: &str| -> Vec<f64> {
+                let coordinates = entity.iter().filter(|(c, _)| *c == x || *c == line_end);
+                coordinates
+                    .map(|(_, value)| value.parse().unwrap())
+                    .collect()
             };
-            (get("11") - get("10")).hypot(get("21") - get("20"))
+            assert!(!entity.contains(&("70", "1")), "a closed cut: {entity:?}");
+            let points: Vec<_> = std::iter::zip(all("10", "11"), all("20", "21")).collect();
+            let steps = points.windows(2);
+            steps
+                .map(|p| (p[1].0 - p[0].0).hypot(p[1].1 - p[0].1))
+                .sum::<f64>()
         })
         .sum()
 }

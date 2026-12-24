@@ -41,7 +41,7 @@ async function setUp(page: Page, keep: string[]) {
 
 test('the count search is told in its own words, and the general search in its own', () => {
   expect(searchNote('sheet separation supports one rectangular stock size'))
-    .toBe('The fixed-sheet search did not apply (sheet separation supports one rectangular stock size), so the general search ran instead.');
+    .toBe('The fixed-sheet search did not apply (sheet separation supports one rectangular stock size), so the general search ran instead. The layout is checked the same way.');
   for (const reason of ['the count search stopped: invalid count-search warm start', 'rotation step exceeds 65,536 angles']) {
     const note = searchNote(reason, FILL_COUNT);
     expect(note).not.toContain('general search');

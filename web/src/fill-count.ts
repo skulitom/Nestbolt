@@ -45,7 +45,7 @@ export function searchNote(reason: string, algorithm?: string): string {
   if (reason.startsWith(stopped)) {
     return `The count search stopped (${reason.slice(stopped.length)}), so the layout keeps the last count it checked.`;
   }
-  if (algorithm !== FILL_COUNT) return `The fixed-sheet search did not apply (${reason}), so the general search ran instead.`;
+  if (algorithm !== FILL_COUNT) return `The fixed-sheet search did not apply (${reason}), so the general search ran instead. The layout is checked the same way.`;
   return `The count search could not add copies (${reason}), so the layout keeps the copies it had checked.`;
 }
 

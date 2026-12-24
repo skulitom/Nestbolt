@@ -644,16 +644,14 @@ impl Dxf {
         }
     }
     /// A mark of the part placed by `a`, on its engraving layer.
-    fn engraving(&mut self, mark: &Mark, layer: &str, a: &Affine) {
+    fn engraving(&mut self, mark: &Mark, layer: &str, a: &Affine) -> Result<()> {
         match mark {
             Mark::Lines(paths) => {
                 for path in paths {
                     let path = path.transformed(a);
-                    let mut from = path.start;
-                    for segment in &path.segments {
-                        self.segment(layer, from, segment);
-                        from = segment.end();
-                    }
+                    let last = path.segments.last().map_or(path.start, Segment::end);
+                    let closed = same_as_written(path.start, last);
+                    self.path(layer, &path, closed)?;
                 }
             }
             Mark::Text {
@@ -685,6 +683,7 @@ impl Dxf {
                 self.pair(100, "AcDbText");
             }
         }
+        Ok(())
     }
     fn pair(&mut self, code: i32, value: impl std::fmt::Display) {
         writeln!(self.text, "{code}\n{value}").expect("string write");
@@ -885,18 +884,14 @@ pub fn dxf_with_review_paths(
             edges.push(Outline::from_polygon(&whole).outer);
         }
         for edge in &edges {
-            let mut from = edge.start;
-            for segment in &edge.segments {
-                w.segment("SHEET", from, segment);
-                from = segment.end();
-            }
+            w.path("SHEET", edge, true)?;
         }
     }
     // Engraving comes first: a part can move once it is cut out.
     for p in layout.placements.iter().filter(|p| p.sheet_id == sheet_id) {
         let a = Affine::placement(&p.transform).then(Affine::scale(job.units.to_mm()));
         for m in &engraved[p.part_id.as_str()] {
-            w.engraving(&m.mark, &engraving_layers[&m.layer.to_lowercase()].0, &a);
+            w.engraving(&m.mark, &engraving_layers[&m.layer.to_lowercase()].0, &a)?;
         }
     }
     inner_parts_first(&mut parts);
@@ -917,11 +912,9 @@ pub fn dxf_with_review_paths(
                 w.ordered_contour("CUT", c)?;
                 continue;
             }
-            let mut from = c.start;
-            for s in &c.segments {
-                w.segment("CUT", from, s);
-                from = s.end();
-            }
+            // A kept cutting path can be open.
+            let cuts = review.original_cuts.get(&id);
+            w.path("CUT", c, cuts.is_none_or(|p| p[index].closed))?;
         }
     }
     for (layer, paths) in [
@@ -1008,11 +1001,7 @@ pub fn remnant_dxf(polygons: &[nestbolt_validator::Polygon]) -> Result<String> {
     for poly in polygons {
         let outline = Outline::from_polygon(poly);
         for contour in std::iter::once(&outline.outer).chain(&outline.holes) {
-            let mut from = contour.start;
-            for segment in &contour.segments {
-                w.segment("SHEET", from, segment);
-                from = segment.end();
-            }
+            w.path("SHEET", contour, true)?;
         }
     }
     w.pair(0, "ENDSEC");

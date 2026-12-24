@@ -175,9 +175,8 @@ fn a_dxf_cuts_what_lies_in_a_hole_before_the_hole() {
         .split("\nENTITIES\n")
         .nth(1)
         .unwrap()
-        .split("\nLINE\n")
+        .split("\nLWPOLYLINE\n")
         .skip(1)
-        .step_by(4)
         .map(|line| line.split("\n10\n").nth(1).unwrap())
         .map(|line| line.lines().next().unwrap().parse().unwrap())
         .collect();

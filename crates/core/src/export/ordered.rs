@@ -1,4 +1,5 @@
-//! Closed polylines or B-splines when a start point must survive DXF.
+//! Outlines in one piece: polylines for lines and arcs, so that CAM need not
+//! join them, and B-splines where a start point must survive DXF.
 //! A mixed contour starting on a line uses an open spline followed by that
 //! line: LightBurn joins them at the requested seam. A closed spline alone
 //! loses the seam when its first and last spans are collinear.
@@ -8,6 +9,7 @@ use anyhow::{Result, ensure};
 
 use super::{Contour, Dxf, PI, Segment, num, same_as_written};
 use crate::curves::Point;
+use crate::import::engraving::whole;
 
 type Cubic = [Point; 4];
 
@@ -91,11 +93,40 @@ fn cubics(from: Point, segment: &Segment) -> Result<Vec<Cubic>> {
 }
 
 impl Dxf {
-    fn polyline_contour(&mut self, layer: &str, contour: &Contour) -> Result<bool> {
+    /// A path as one polyline if it is all lines and circular arcs, or one
+    /// circle; otherwise, and for a single line or arc, segment by segment.
+    pub(super) fn path(&mut self, layer: &str, path: &Contour, closed: bool) -> Result<()> {
+        let mut from = path.start;
+        let mut written = 0;
+        for segment in &path.segments {
+            let to = segment.end();
+            let empty = matches!(segment, Segment::Line { .. }) && same_as_written(from, to);
+            written += usize::from(!empty);
+            from = to;
+        }
+        if written > 1 {
+            let circle = whole(path.clone());
+            if circle.segments.len() == 1 {
+                self.segment(layer, circle.start, &circle.segments[0]);
+                return Ok(());
+            }
+            if self.polyline(layer, path, closed)? {
+                return Ok(());
+            }
+        }
+        let mut from = path.start;
+        for segment in &path.segments {
+            self.segment(layer, from, segment);
+            from = segment.end();
+        }
+        Ok(())
+    }
+
+    fn polyline(&mut self, layer: &str, contour: &Contour, closed: bool) -> Result<bool> {
         if !contour.segments.iter().all(|s| match s {
             Segment::Line { .. } => true,
             Segment::Arc { radii, .. } => {
-                (radii[0] - radii[1]).abs() <= 1e-12 * radii[0].max(radii[1])
+                (radii[0] - radii[1]).abs() <= 1e-9 * radii[0].max(radii[1])
             }
             _ => false,
         }) {
@@ -139,10 +170,13 @@ impl Dxf {
             }
             from = s.end();
         }
+        if !closed {
+            vertices.push((from, 0.0));
+        }
         self.entity("LWPOLYLINE", layer);
         self.pair(100, "AcDbPolyline");
         self.pair(90, vertices.len());
-        self.pair(70, 1);
+        self.pair(70, u8::from(closed));
         for (p, bulge) in vertices {
             self.pair(10, num(p[0]));
             self.pair(20, num(p[1]));
@@ -152,7 +186,7 @@ impl Dxf {
     }
 
     pub(super) fn ordered_contour(&mut self, layer: &str, contour: &Contour) -> Result<()> {
-        if self.polyline_contour(layer, contour)? {
+        if self.polyline(layer, contour, true)? {
             return Ok(());
         }
         if let Some(Segment::Line { to }) = contour.segments.first() {
@@ -249,6 +283,87 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn written(path: &Contour, closed: bool) -> (Vec<String>, String) {
+        let mut w = Dxf {
+            text: String::new(),
+            handle: 0,
+        };
+        w.path("CUT", path, closed).unwrap();
+        let lines: Vec<_> = w.text.lines().collect();
+        let kinds = lines.as_chunks::<2>().0.iter().filter(|p| p[0] == "0");
+        (kinds.map(|p| p[1].to_string()).collect(), w.text)
+    }
+
+    #[test]
+    fn a_path_of_lines_and_arcs_is_one_entity() {
+        let arc = |center: Point, start: f64, sweep: f64| Segment::Arc {
+            center,
+            radii: [5.0, 5.0],
+            rotation: 0.0,
+            start,
+            sweep,
+        };
+        let line = |x: f64, y: f64| Segment::Line { to: [x, y] };
+        // 100 x 60 with one rounded corner, drawn clockwise.
+        let plate = Contour {
+            start: [0.0, 0.0],
+            segments: vec![
+                line(0.0, 60.0),
+                line(95.0, 60.0),
+                arc([95.0, 55.0], PI / 2.0, -PI / 2.0),
+                line(100.0, 0.0),
+                line(0.0, 0.0),
+            ],
+        };
+        let (kinds, text) = written(&plate, true);
+        assert_eq!(kinds, ["LWPOLYLINE"]);
+        assert!(text.contains("\n90\n5\n70\n1\n"), "{text}");
+        let dxf = format!("0\nSECTION\n2\nENTITIES\n{text}0\nENDSEC\n0\nEOF\n");
+        let back = import_dxf(
+            &dxf,
+            &ImportOptions {
+                tolerance: 0.0001,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let area = 6000.0 - (25.0 - 25.0 * PI / 4.0);
+        assert!((back.parts[0].area - area).abs() < 1e-2);
+
+        // Open, it ends where it ends.
+        let open = Contour {
+            start: plate.start,
+            segments: plate.segments[..2].to_vec(),
+        };
+        let (kinds, text) = written(&open, false);
+        assert_eq!(kinds, ["LWPOLYLINE"]);
+        assert!(text.contains("\n90\n3\n70\n0\n"), "{text}");
+        assert!(text.ends_with("10\n95\n20\n60\n42\n0.0000000000000000\n"));
+
+        let circle = Contour {
+            start: [15.0, 10.0],
+            segments: vec![arc([10.0, 10.0], 0.0, PI), arc([10.0, 10.0], PI, PI)],
+        };
+        assert_eq!(written(&circle, true).0, ["CIRCLE"]);
+        let one = Contour {
+            start: [0.0, 0.0],
+            segments: vec![line(5.0, 0.0)],
+        };
+        assert_eq!(written(&one, false).0, ["LINE"]);
+        // Curves of other kinds stay as they are drawn.
+        let curved = Contour {
+            start: [0.0, 0.0],
+            segments: vec![
+                line(10.0, 0.0),
+                Segment::Quad {
+                    control: [5.0, 9.0],
+                    to: [0.0, 0.0],
+                },
+            ],
+        };
+        assert_eq!(written(&curved, true).0, ["LINE", "SPLINE"]);
     }
 
     proptest! {

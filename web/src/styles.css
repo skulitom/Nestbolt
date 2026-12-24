@@ -51,6 +51,7 @@ td.row-actions { text-align: right; }
   table.parts td, table.parts th { padding-left: 3px; padding-right: 3px; }
   table.parts input[type=number], table.parts input[type=text], table.parts input:not([type]) { width: 52px; }
   table.parts select { width: 92px; }
+  table.parts td:nth-child(2) { overflow-wrap: anywhere; min-width: 64px; }
 }
 button.icon { padding: 0 6px; border: none; background: none; font-size: 18px; line-height: 1; }
 .drop { display: block; border: 2px dashed var(--line); border-radius: 6px; padding: 14px; text-align: center; cursor: pointer; color: var(--muted); }
@@ -86,8 +87,11 @@ button.icon { padding: 0 6px; border: none; background: none; font-size: 18px; l
 .quote-actions .hint { flex-basis: 100%; margin: 0; }
 .sheet-row { border: 1px solid var(--line); border-radius: 6px; margin: 0 0 8px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
 .sheet-row legend { font-size: 13px; color: var(--muted); }
-.defect-form { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.defect-form { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; }
+.defect-form label { display: flex; gap: 4px; align-items: center; }
 .defect-form input { width: 4.5em; }
+.left-layers { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 4px; }
+.left-layers button { max-width: 100%; overflow-wrap: anywhere; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px 12px; }
 .check { display: flex; gap: 6px; align-items: center; }
 .fill-count-action { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; margin: 8px 0 0; font-size: 13px; }

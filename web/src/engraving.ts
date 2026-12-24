@@ -3,6 +3,32 @@ import type { ImportReport, LibraryPart } from './types';
 /** What a drawing has on its parts that is neither cut nor chosen for engraving, so that DXF files miss it. */
 export interface Unengraved { file: string; texts: number; lines: number }
 
+/** Layers that were not taken as cut outlines, such as pockets and drilling, with their number of shapes. */
+export interface LeftLayers { file: string; layers: { name: string; count: number }[] }
+
+/** Null once someone has chosen the cut layers or colours: what is left out then is their choice. */
+export function leftLayers(file: string, report: ImportReport,
+  choice: { layers?: string[]; colors?: string[]; sheetLayers?: string[]; engraveLayers?: string[] } = {}): LeftLayers | null {
+  if (choice.layers || choice.colors) return null;
+  const used = new Set([...(choice.engraveLayers ?? []), ...(choice.sheetLayers ?? [])]);
+  // Nestbolt writes its own lines on the last four, and a layer that is cut in part has one use already.
+  const cut = new Set((report.layers ?? []).filter((l) => l.selected_entities > 0).map((l) => l.name));
+  const counts = new Map<string, number>();
+  for (const e of report.entries ?? []) {
+    if (e.kind !== 'not_selected' || !e.layer || used.has(e.layer) || cut.has(e.layer)
+      || ['CUT', 'COMMON', 'LEADIN', 'SHEET'].includes(e.layer.toUpperCase())) continue;
+    counts.set(e.layer, (counts.get(e.layer) ?? 0) + e.count);
+  }
+  return counts.size ? { file, layers: [...counts].map(([name, count]) => ({ name, count })) } : null;
+}
+
+/** Whether an import message says only that one of the layers in `left` is not cut. */
+export const isLeftLayer = (warning: string, left: LeftLayers[]): boolean => left.some(({ file, layers }) =>
+  layers.some(({ name }) => {
+    const [head, tail] = [`${file}: ignored `, ` geometry on layer ${JSON.stringify(name)}, colour `];
+    return warning.startsWith(head) && warning.includes(tail) && warning.endsWith(': excluded by cut selection');
+  }));
+
 /** `chosen` are the file's engraving choices, as the engine's `engrave_layers`. */
 export function unengraved(file: string, report: ImportReport, chosen: string[] = []): Unengraved | null {
   const entries = report.entries ?? [];

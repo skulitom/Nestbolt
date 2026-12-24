@@ -4,7 +4,7 @@ import { fitting, keptLayout, keysOn, nextRotation, placementKey, problems, reor
 import { exportArchive, exportFilename, exportOffcut, exportSheet, extractOffcuts, importFiles, importSheet, inspectFiles, mirroredId, mirrorPart, quoteLayout, readDrawingFile, validate, Portfolio } from './engine';
 import { SheetCanvas } from './canvas';
 import { ILLUSTRATOR_MM, PIXEL_MM, guessedSize, isUnitMessage, sizeQuestions, unitChosen, withSvgOrDxfUnit } from './drawing-size';
-import { describe, isCovered, unengraved } from './engraving';
+import { describe, isCovered, unengraved, isLeftLayer, leftLayers } from './engraving';
 import { PALETTE, PartThumb, SheetPreview, sheetUsage } from './preview';
 import type { SheetEdit } from './preview';
 import { betterResult, missingCopies, replacesShown } from './scoring';
@@ -26,10 +26,12 @@ import { unzip } from './zip';
 const ROTATIONS: { label: string; value: Rotations }[] = [
   { label: '0/90/180/270°', value: { kind: 'list', degrees: [0, 90, 180, 270] } },
   { label: '0/180° (grain)', value: { kind: 'list', degrees: [0, 180] } },
+  { label: '90/270° (grain)', value: { kind: 'list', degrees: [90, 270] } },
   { label: 'Fixed 0°', value: { kind: 'list', degrees: [0] } },
   { label: 'Every 15°', value: { kind: 'step', degrees: 15 } },
   { label: 'Free', value: { kind: 'free' } },
 ];
+const isGrain = (r: Rotations) => /grain/.test(rotationLabel(r));
 const rotationLabel = (r: Rotations) =>
   ROTATIONS.find((o) => JSON.stringify(o.value) === JSON.stringify(r))?.label ?? 'Custom';
 
@@ -151,6 +153,7 @@ export function App() {
   const [failures, setFailures] = useState<ImportFailure[]>([]);
   const [lastFiles, setLastFiles] = useState<{ name: string; text: string }[]>([]);
   const [importChoices, setImportChoices] = useState<Record<string, ImportSelection>>({});
+  const [opened, setOpened] = useState(0);
   const [importInventory, setImportInventory] = useState<NonNullable<Library['imports']>>([]);
   // A message with lengths is a function of the unit, so the switch changes it too.
   const [sheetMessages, setSheetMessages] = useState<(string | ((unit: Unit) => string))[]>([]);
@@ -579,6 +582,8 @@ export function App() {
     ...(result && cut.size ? { cutSheets: [...cut] } : {}), savedAt: new Date().toISOString() });
 
   function open(p: Project) {
+    // What was typed or picked for the last project, such as a file name, goes with it.
+    setOpened((n) => n + 1);
     setLightburnOutline(p.lightburnOutline ?? true);
     setLastFiles([]); setFailures([]);
     setImportChoices({}); setImportInventory([]);
@@ -756,17 +761,26 @@ export function App() {
     && (!common || (!toolPaths && kerf === lead.kerf_mm)));
   const marks = library?.lightburn ? [] : (library?.imports ?? [])
     .flatMap(({ file, report }) => unengraved(file, report, importChoices[file]?.engraveLayers) ?? []);
+  const leftOut = library?.lightburn ? [] : (library?.imports ?? []).filter(({ file }) => lastFiles.some((f) => f.name === file))
+    .flatMap(({ file, report }) => leftLayers(file, report, importChoices[file]) ?? []);
   // Asked only where the answer can be applied: the drawing itself is at hand.
   const sizes = library?.lightburn ? [] : (library?.imports ?? []).filter(({ file }) => lastFiles.some((f) => f.name === file))
     .flatMap(({ file, report }) => guessedSize(file, report, importChoices[file]) ?? []);
   const unitSettled = (library?.imports ?? []).map(({ file }) => file)
     .filter((file) => sizes.some((s) => s.file === file) || unitChosen(file, importChoices[file]));
-  const importMessages = (library?.warnings ?? []).filter((w) => !isCovered(w, marks) && !unitSettled.some((file) => isUnitMessage(w, file)));
+  const importMessages = (library?.warnings ?? []).filter((w) => !isCovered(w, marks) && !isLeftLayer(w, leftOut) && !unitSettled.some((file) => isUnitMessage(w, file)));
   function settleUnit(files: string[], mm: number, apply: boolean) {
     const choices = { ...importChoices };
     for (const file of files) choices[file] = withSvgOrDxfUnit(file, choices[file], mm);
     setImportChoices(choices);
     if (apply) void importDrawings(lastFiles, choices);
+  }
+  /** Keep layers that are not cut, such as pockets and drilling, on their parts. */
+  function keepLayers(file: string, names: string[]) {
+    const choices = { ...importChoices, [file]: { ...importChoices[file],
+      engraveLayers: [...new Set([...(importChoices[file]?.engraveLayers ?? []), ...names])] } };
+    setImportChoices(choices);
+    void importDrawings(lastFiles, choices);
   }
   function engraveMarks() {
     const choices = { ...importChoices };
@@ -819,7 +833,7 @@ export function App() {
             {host && !library?.lightburn ? <p class="hint">In {host.product}, use <strong>Send Design to Web Tool</strong> to put your selection in Parts.
               After nesting, use the sheet’s <strong>SVG</strong> button to return it to your open project (enable <strong>Keep the file's coordinates</strong> to keep the sheet positions).</p> : null}
             <label class={`drop${dropping ? ' dropping' : ''}`}>
-              <input type="file" accept=".svg,.dxf,.lbrn,.lbrn2" multiple onChange={(e) => onFiles((e.target as HTMLInputElement).files)} />
+              <input key={opened} type="file" accept=".svg,.dxf,.lbrn,.lbrn2" multiple onChange={(e) => onFiles((e.target as HTMLInputElement).files)} />
               <span>Import SVG, DXF or LightBurn, or drop files anywhere</span>
             </label>
             {!library && examples.length ? (
@@ -852,6 +866,13 @@ export function App() {
                 <small class="hint">{s.svg ? `${withUnit(s.otherMm, unit, 1)} if it comes from Illustrator.` : `${withUnit(s.otherMm, unit, 1)} if it was drawn in inches.`}</small>
               </div>
             </div>)}
+            {leftOut.map(({ file, layers }) => <div key={file} class="engrave" role="group" aria-label={`Other layers in ${file}`}>
+              <p>{layers.length === 1 ? 'One layer' : `${layers.length} layers`} in {file} {layers.length === 1 ? 'is' : 'are'} not cut, and will be missing from the DXF files. Keep pockets, drilling and engraving:</p>
+              <ul class="left-layers">{layers.slice(0, 8).map(({ name, count }) => <li key={name}>
+                <button disabled={!!busy} onClick={() => keepLayers(file, [name])}>Keep {name}</button> <small class="hint">{count} {count === 1 ? 'shape' : 'shapes'}</small></li>)}</ul>
+              {layers.length > 8 ? <p class="hint">And {layers.length - 8} more under Layers and colours, below.</p> : null}
+              <small class="hint">A kept layer moves with its part and stays a layer of its own.</small>
+            </div>)}
             {marks.length ? <div class="engrave" role="group" aria-label="Engraving">
               {marks.map((u) => <p key={u.file}>{describe(u)} in {u.file} {u.texts + u.lines === 1 ? 'is' : 'are'} not cut, and will be missing from the DXF files.</p>)}
               {marks.some((u) => lastFiles.some((f) => f.name === u.file))
@@ -864,7 +885,7 @@ export function App() {
             {importMessages.length > 5 ? <details><summary>Show all import messages ({importMessages.length})</summary>
               <ul class="warnings">{importMessages.map((w) => <li>{w}</li>)}</ul></details> : null}
             {request.parts.length ? <table class="parts">
-              <thead><tr><th></th><th>Part</th><th>Qty</th><th>Rotation</th><th title="Allow mirroring">Mirror</th>{request.mode === 'fill_priority' ? <th>Priority</th> : null}<th></th></tr></thead>
+              <thead><tr><th></th><th>Part</th><th>Qty</th><th>Rotation</th><th title="Lets the nest turn a part over. Only for parts whose two faces are alike; for a right side to a left one, use ⇋.">Mirror</th>{request.mode === 'fill_priority' ? <th>Priority</th> : null}<th></th></tr></thead>
               <tbody>
                 {request.parts.map((p, i) => {
                   const lp = part(p.id);
@@ -893,6 +914,7 @@ export function App() {
                 })}
               </tbody>
             </table> : null}
+            {request.parts.some((p) => isGrain(p.rotations)) ? <p class="hint">Grain: 0/180° keeps a part the way it is drawn. 90/270° turns it a quarter, for a part drawn across the others.</p> : null}
             {busy === 'Importing…' && !request.parts.length
               ? <div class="parts-loading" aria-hidden="true">{[0, 1, 2].map((k) => <div key={k} class="skeleton line" />)}</div>
               : null}
@@ -945,7 +967,7 @@ export function App() {
                   </label>)}
                 </fieldset>
                 {engravable(report, importChoices[file]?.engraveLayers).length ? <fieldset>
-                  <legend>Engraving</legend>
+                  <legend>Engraving, pockets and drilling</legend>
                   <p class="hint">Lines and text on a ticked layer or in a ticked colour are not cut. They move with their part and get a layer of their own in the DXF files. Text is drawn as single lines.</p>
                   {engravable(report, importChoices[file]?.engraveLayers).map(({ name, kind }) => <label key={`${kind} ${name}`}>
                     <input type="checkbox" disabled={!!busy} aria-label={kind === 'text' ? `Engrave all text in ${file}` : kind === 'open' ? `Engrave open lines in ${file}` : `Engraving ${kind} ${name} in ${file}`}
@@ -980,7 +1002,7 @@ export function App() {
             {sheetMessages.length ? <ul class="sheet-messages">{sheetMessages.map((message) => <li>{typeof message === 'string' ? message : message(unit)}</li>)}</ul> : null}
             {sheetMessages.some((m) => typeof m === 'string' && inMm(m)) ? engineNote() : null}
             {request.sheets.map((s, i) => (
-              <fieldset key={i} class="sheet-row">
+              <fieldset key={`${opened} ${i}`} class="sheet-row">
                 <legend>Sheet size {i + 1}</legend>
                 <label>Width <LengthInput limits={LIMITS.sheet} unit={unit} mm={s.width_mm} onMm={(v) => updateSheet(i, { width_mm: v })} /> {unit}</label>
                 <label>Height <LengthInput limits={LIMITS.sheet} unit={unit} mm={s.height_mm} onMm={(v) => updateSheet(i, { height_mm: v })} /> {unit}</label>
@@ -991,6 +1013,8 @@ export function App() {
                     onChange={(e) => updateSheet(i, (e.target as HTMLInputElement).checked ? { use_first: true, count: s.count ?? 1 } : { use_first: undefined })} /> Use first</label> : null}
                 <label>Margin <LengthInput limits={LIMITS.margin} unit={unit} mm={s.margins_mm.left}
                   onMm={(m) => updateSheet(i, { margins_mm: { left: m, right: m, top: m, bottom: m } })} /> {unit}</label>
+                {!s.outline_mm?.length && s.margins_mm.left > 0 && request.edge_spacing_mm > 0
+                  ? <span class="hint">Parts stay {withUnit(s.margins_mm.left + request.edge_spacing_mm, unit)} from the sheet edge: this margin plus Edge spacing.</span> : null}
                 {s.outline_mm?.length && s.margins_mm.left > request.edge_spacing_mm
                   ? <span class="hint">Margin counts from the rectangle around this outline. Edge spacing keeps parts off the outline itself.</span> : null}
                 {s.outline_mm?.length ? (
@@ -1018,6 +1042,7 @@ export function App() {
                     return <div key={k} class="defect-row">{`${at(Math.min(...xs))}, ${at(Math.min(...ys))} → ${at(Math.max(...xs))}, ${at(Math.max(...ys))} ${unit}`}
                       <button class="icon" aria-label="Remove defect" onClick={() => updateSheet(i, { defects_mm: s.defects_mm.filter((_, j) => j !== k) })}>×</button></div>;
                   })}
+                  <p class="hint">Parts keep off a defect. Measure it from the bottom left corner of the sheet, as the preview shows it.</p>
                   <form key={unit} class="defect-form" onSubmit={(e) => {
                     e.preventDefault();
                     const f = new FormData(e.target as HTMLFormElement);
@@ -1026,7 +1051,8 @@ export function App() {
                     const c = (v: number) => toMm(v, unit);
                     if (w > 0 && h > 0) updateSheet(i, { defects_mm: [...s.defects_mm, { outer: [[c(x), c(y)], [c(x + w), c(y)], [c(x + w), c(y + h)], [c(x), c(y + h)]], holes: [] }] });
                   }}>
-                    {['x', 'y', 'w', 'h'].map((k) => <input key={k} name={k} type="number" step="any" placeholder={unit === 'mm' ? k : `${k} (in)`} aria-label={`Defect ${k}`} />)}
+                    {([['x', 'x, from left', 'From left'], ['y', 'y, from bottom', 'From bottom'], ['w', 'w, wide', 'Wide'], ['h', 'h, high', 'High']] as const).map(([k, title, text]) => <label key={k}>
+                      {text} <input name={k} type="number" step="any" aria-label={`Defect ${title}`} /> {unit}</label>)}
                     <button type="submit">Add defect</button>
                   </form>
                 </details>
