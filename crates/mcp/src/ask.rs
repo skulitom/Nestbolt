@@ -56,14 +56,14 @@ impl JsonSchema for Ask {
                 "name": {"type": "string"},
                 "parts": {
                     "type": "array",
-                    "description": "Leave out to place one of every library part (not a sheet outline used in sheets).",
+                    "description": "Leave out to nest what the imported parts list asks for (listed_quantity), or without a list one of every library part (not a sheet outline used in sheets).",
                     "items": {
                         "type": "object",
                         "additionalProperties": false,
                         "required": ["id"],
                         "properties": {
                             "id": {"type": "string", "description": "A part id from import_parts."},
-                            "quantity": {"type": "integer", "minimum": 1, "default": 1},
+                            "quantity": {"type": "integer", "minimum": 0, "default": 1, "description": "0 leaves it out."},
                             "rotations": {
                                 "description": "Allowed turns: a list of degrees such as [0, 180] to keep a grain direction, \"free\" for any angle, \"none\", or {\"kind\": \"step\", \"degrees\": 15}. Default [0, 90, 180, 270].",
                                 "anyOf": [

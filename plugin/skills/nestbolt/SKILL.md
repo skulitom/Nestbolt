@@ -45,7 +45,9 @@ Nestbolt never overwrites a file: outputs go to new files and new or empty folde
    on other layers can become parts: one inside another is its hole, and one inside a hole is a part again.
    Hidden ones are skipped with a warning. An outline on a layer named SHEET is read too, so name the
    part layers in `layers` when the drawing has a stock outline. Check the part count and the holes.
-   `dxf_unit_mm`, `layers` and `close_gaps_mm` set the rest.
+   `dxf_unit_mm`, `layers` and `close_gaps_mm` set the rest. Servers newer than v0.5.0 also read a cut list:
+   give the CSV with the drawings, or type rectangles as `list_text` ("name,length,width,quantity", then a row
+   for each), and leave `parts` out of the request. Never leave out rows with `skip_rows` without telling the user.
 2. **Nest.** `nest` with the `library_path` and a `request`: parts by id with quantities, the sheets
    in mm, and spacing. For example:
 

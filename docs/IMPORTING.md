@@ -167,6 +167,51 @@ file. The structured `units` report records whether units were declared, the
 applied millimetres per unit, the largest selected dimension in drawing units
 and the possible-inches flag.
 
+## Parts lists
+
+A parts list says how many of each part to cut, and adds rectangles and discs
+that have no drawing. It is the CSV, TSV or text file that a spreadsheet saves, one row
+for each part (newer than v0.5.0):
+
+```csv
+Part;Length;Width;Quantity;Material;Thickness;Grain
+Side;720;560;4;Birch;18;length
+Shelf;562;540;4;Birch;18;
+bracket.dxf;;;12;Birch;18;
+Back;710;590;2;HDF;3;
+```
+
+```powershell
+nestbolt nest bracket.dxf cabinet.csv --material birch --sheet 1220x2440 --spacing 6
+```
+
+- **Columns** are found by their titles, in any order, in English and a few other
+  languages. A list without titles is read as a name and a quantity, or a name, two sides
+  and a quantity; where that is not certain, the list is refused with the title row to add.
+  Lines such as `600x300 4` and `4 x bracket` work too.
+- **A name** may be a part's id, its name in the drawing, or a file's name, which means all its
+  parts. Case, spaces, `-` and `_` make no difference. A row that names a drawn part takes its shape from the drawing;
+  a row with a size and an unknown name becomes a rectangle, or a disc for a diameter.
+- **Sizes** are millimetres unless the title or the cell names another unit: `Length (in)`,
+  `23 1/2"`, `60 cm`. For a list in inches without units, use `--list-unit-mm 25.4`. A decimal
+  comma and a semicolon between cells are understood.
+- **Grain** along the length runs along the longer side of the first sheet; `width` turns the part. An empty
+  cell leaves the part free to turn.
+- **Material and thickness** keep parts apart, since they need sheets of their own: a list with several is
+  nested one at a time, chosen with `--material`.
+- **Sets**: `--sets 3` makes everything on the list three times.
+
+A row that cannot be used stops the import and is named, so that no part goes missing
+unnoticed. `--skip-rows` leaves such rows out and names them in the messages, as it does
+imported parts that no row asks for. The list's quantities stay in the library: a request
+without `parts` nests them. Excel workbooks are not read: save the sheet as CSV.
+
+Without a list, `--quantity` takes a file's name for all its parts, and `--quantity names` takes
+the number in each file's name, such as `bracket_x4.dxf` or `4x lid.svg`.
+
+MCP `import_parts` takes the list in `paths`, or its rows in `list_text`, with `material`,
+`sets`, `list_unit_mm` and `skip_rows`; each part in the reply then has a `listed_quantity`.
+
 ## Duplicate and overlap cleanup
 
 Before joining paths, the importer removes exact duplicate segments (including

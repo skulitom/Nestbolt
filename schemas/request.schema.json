@@ -215,6 +215,7 @@
         },
         "quantity": {
           "default": 1,
+          "description": "Copies to place. 0 leaves the part out this time; releases up to v0.5.0\nrefuse it.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -489,7 +490,7 @@
     },
     "parts": {
       "default": [],
-      "description": "Parts to place; all library parts with default settings when empty.",
+      "description": "Parts to place. Without any: what the library's parts list asks for, or\nevery library part once.",
       "items": {
         "$ref": "#/$defs/RequestPart"
       },

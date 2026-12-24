@@ -200,6 +200,7 @@ impl Library {
             warnings,
             imports: vec![],
             sheet_outlines: vec![],
+            listed: vec![],
         })
     }
 

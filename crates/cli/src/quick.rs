@@ -8,7 +8,10 @@ use std::{
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
-use nestbolt_core::project::{Library, LibraryPart, Request, read_request};
+use nestbolt_core::project::{
+    Library, LibraryPart, ListOptions, ListRefused, Request, decode_list, is_list,
+    quantity_in_name, read_request,
+};
 use nestbolt_validator::job::Layout;
 use serde_json::{Value, json};
 
@@ -51,6 +54,20 @@ pub struct ImportArgs {
     /// to a left one, with its engraving, pockets and holes.
     #[arg(long, value_delimiter = ',')]
     mirrored_copies: Option<Vec<String>>,
+    /// Millimetres per unit of the sizes in a parts list that name none, such as 25.4 for
+    /// inches [default: 1].
+    #[arg(long)]
+    list_unit_mm: Option<f64>,
+    /// Take only the rows of this material from a parts list with several, by some of its
+    /// words: 'birch', or '18 mm' for a thickness.
+    #[arg(long)]
+    material: Option<String>,
+    /// Make everything on the parts list this many times.
+    #[arg(long, value_name = "N")]
+    sets: Option<u32>,
+    /// Leave out rows of a parts list that cannot be used, and name them, instead of stopping.
+    #[arg(long)]
+    skip_rows: bool,
 }
 
 impl ImportArgs {
@@ -65,6 +82,10 @@ impl ImportArgs {
             && self.engrave_layers.is_none()
             && !self.live_text
             && self.mirrored_copies.is_none()
+            && self.list_unit_mm.is_none()
+            && self.material.is_none()
+            && self.sets.is_none()
+            && !self.skip_rows
     }
 
     pub fn import(self, inputs: &[PathBuf]) -> Result<Library> {
@@ -87,7 +108,24 @@ impl ImportArgs {
         if let Some(u) = self.dxf_unit_mm {
             options.dxf_unit = u;
         }
-        let files = inputs
+        let (lists, drawings): (Vec<_>, Vec<_>) = (inputs.iter())
+            .partition(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(is_list));
+        ensure!(
+            lists.len() < 2,
+            "give one parts list at a time: {} and {} are two",
+            lists[0].display(),
+            lists[1].display()
+        );
+        let list = lists.first();
+        ensure!(
+            list.is_some()
+                || self.list_unit_mm.is_none()
+                    && self.material.is_none()
+                    && self.sets.is_none()
+                    && !self.skip_rows,
+            "--list-unit-mm, --material, --sets and --skip-rows are for a parts list: add its .csv file"
+        );
+        let files = drawings
             .iter()
             .map(|p| {
                 let name = p
@@ -101,7 +139,7 @@ impl ImportArgs {
                 Ok((name, text))
             })
             .collect::<Result<Vec<_>>>()?;
-        Library::import(&files, &options).map_err(|error| {
+        let mut library = Library::import(&files, &options).map_err(|error| {
             // The message names the browser's setting; here it is an option.
             let text = format!("{error:#}");
             let gap = text
@@ -114,14 +152,40 @@ impl ImportArgs {
             } else {
                 error
             }
-        })
+        })?;
+        if let Some(path) = list {
+            let name = path.file_name().and_then(|n| n.to_str());
+            let name = name.context("the parts list's file name")?;
+            let bytes =
+                fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
+            let options = ListOptions {
+                unit_mm: self.list_unit_mm.unwrap_or(1.0),
+                material: self.material,
+                sets: self.sets.unwrap_or(1),
+            };
+            let text = decode_list(&bytes).with_context(|| format!("cannot read {name}"))?;
+            library
+                .set_list(name, &text, &options, self.skip_rows)
+                .map_err(|error| match error.downcast_ref() {
+                    Some(ListRefused::Rows(text)) => {
+                        anyhow::anyhow!("{text}\nTo nest the others without them, add --skip-rows")
+                    }
+                    Some(ListRefused::Materials(text)) => anyhow::anyhow!(
+                        "{text}\nNest one material at a time, chosen with --material"
+                    ),
+                    _ => error,
+                })?;
+        }
+        Ok(library)
     }
 }
 
 /// What to nest: drawings or a library, with flags or a request.
 #[derive(Args)]
 pub struct Source {
-    /// SVG, DXF or LightBurn drawings to nest.
+    /// SVG, DXF or LightBurn drawings to nest, and a parts list if there is one: a CSV file
+    /// with a row for each part's name and quantity, or for a rectangle's name, length, width
+    /// and quantity.
     #[arg(required_unless_present = "library", conflicts_with = "library")]
     drawings: Vec<PathBuf>,
     /// A library from `import`, or a LightBurn project, in place of drawings.
@@ -143,10 +207,12 @@ pub struct Source {
     /// Smallest gap between parts; include the kerf [default: 1].
     #[arg(long, value_parser = length, conflicts_with = "request")]
     spacing: Option<f64>,
-    /// Copies of every part, or of one as parts-1=4 or by its name in the
-    /// drawing as frame=4 (repeatable). Naming parts nests only those, unless a
-    /// number for every part is given too [default: 1].
-    #[arg(long, value_name = "N|ID=N", conflicts_with = "request")]
+    /// Copies of every part, or of one as parts-1=4, by its name in the drawing as
+    /// frame=4, or by its file as parts=4 for all of its parts (repeatable). Naming parts
+    /// nests only those, unless a number for every part is given too, or a parts list, whose
+    /// numbers they change. `names` takes the numbers in file names such as
+    /// frame_x4.dxf [default: 1].
+    #[arg(long, value_name = "N|ID=N|names", conflicts_with = "request")]
     quantity: Vec<String>,
     /// Allowed turns: free, none, or degrees such as 0,180 [default: 0,90,180,270].
     #[arg(long, allow_hyphen_values = true, conflicts_with = "request")]
@@ -263,7 +329,15 @@ impl Source {
             serde_json::from_str(&text)?
         };
         let request = match &self.request {
-            Some(path) => load_request(path)?,
+            Some(path) => {
+                let request = load_request(path)?;
+                ensure!(
+                    request.parts.is_empty() || library.listed.is_empty() || from_library,
+                    "{} names its parts, and so does the parts list: leave out one of them",
+                    path.display()
+                );
+                request
+            }
             None => flags(
                 &name,
                 &library,
@@ -351,29 +425,65 @@ fn flags(
                 .context("--rotations takes free, none or degrees such as 0,180")?
         )),
     };
-    let mut copies: Vec<(&str, u32)> = library.parts.iter().map(|p| (p.id.as_str(), 1)).collect();
+    // The parts and their numbers; those of a list keep its order and grain.
+    let upright = sheets.first().is_some_and(|s| s.height > s.width);
+    let listed = &library.listed;
+    let mut copies: Vec<(&str, u32)> = listed.iter().map(|p| (p.id.as_str(), p.quantity)).collect();
+    let unlisted = library.parts.iter().map(|p| p.id.as_str());
+    let unlisted = unlisted.filter(|id| !listed.iter().any(|l| l.id == *id));
+    copies.extend(unlisted.map(|id| (id, u32::from(listed.is_empty()))));
     let (named, every): (Vec<_>, Vec<_>) = quantity.iter().partition(|q| q.contains('='));
     let number = |text: &str| {
         text.trim()
             .parse::<u32>()
             .ok()
-            .with_context(|| format!("--quantity takes a number or ID=number, not {text:?}"))
+            .with_context(|| format!("--quantity takes a number, ID=number or names, not {text:?}"))
     };
-    if every.is_empty() && !named.is_empty() {
+    ensure!(
+        every.len() < 2,
+        "--quantity has two values for every part: {} and {}",
+        every[0],
+        every[1]
+    );
+    if every.is_empty() && !named.is_empty() && listed.is_empty() {
         copies.iter_mut().for_each(|c| c.1 = 0);
     }
-    for q in every {
-        let n = number(q)?;
-        copies.iter_mut().for_each(|c| c.1 = n);
+    if let Some(every) = every.first() {
+        ensure!(
+            listed.is_empty(),
+            "the parts list says how many of each part; to change one, use --quantity ID={every}"
+        );
+        let file = |id: &str| {
+            let part = library.parts.iter().find(|p| p.id == id);
+            part.and_then(|p| p.source.split('#').next()).unwrap_or("")
+        };
+        let same = match every.as_str() {
+            "names" => None,
+            text => Some(number(text)?),
+        };
+        for c in &mut copies {
+            c.1 = same.or(quantity_in_name(file(c.0))).unwrap_or(1);
+        }
     }
+    let mut set = std::collections::HashSet::new();
     for q in named {
-        let (id, n) = q.rsplit_once('=').expect("contains =");
+        let (name, n) = q.rsplit_once('=').expect("contains =");
         let n = number(n)?;
-        copies[find(library, id)?].1 = n;
+        let mut parts: Vec<_> = library.named(name).iter().map(|p| p.id.as_str()).collect();
+        if parts.is_empty() || library.parts.iter().any(|p| p.id == name) {
+            parts = vec![library.parts[find(library, name)?].id.as_str()];
+        }
+        for id in parts {
+            // Two orders for one part would leave the first out unnoticed.
+            ensure!(
+                set.insert(id),
+                "--quantity names {id} twice; give the number of all its copies once"
+            );
+            copies.iter_mut().find(|c| c.0 == id).expect("a part").1 = n;
+        }
     }
     if let Some(id) = fill.filter(|id| !id.is_empty()) {
-        let one = find(library, id)?;
-        copies = vec![copies[one]];
+        copies = vec![(library.parts[find(library, id)?].id.as_str(), 1)];
     }
     copies.retain(|c| c.1 > 0);
     ensure!(!copies.is_empty(), "--quantity leaves no parts to nest");
@@ -393,7 +503,10 @@ fn flags(
         .iter()
         .map(|(id, n)| {
             let mut part = json!({"id": id, "quantity": n});
-            if let Some(rotations) = &rotations {
+            // The grain in a list is stricter than what holds for every part.
+            if let Some(grained) = listed.iter().find(|p| p.id == *id && p.grain.is_some()) {
+                part["rotations"] = json!(grained.wanted(upright).rotations);
+            } else if let Some(rotations) = &rotations {
                 part["rotations"] = rotations.clone();
             }
             part

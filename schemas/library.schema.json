@@ -173,6 +173,21 @@
       ],
       "type": "object"
     },
+    "Grain": {
+      "description": "Which side of a part its grain runs along.",
+      "oneOf": [
+        {
+          "const": "length",
+          "description": "Along its length: across, as a rectangle of a list is made.",
+          "type": "string"
+        },
+        {
+          "const": "width",
+          "description": "Along its width: up.",
+          "type": "string"
+        }
+      ]
+    },
     "ImportEntry": {
       "description": "Structured counterpart to one entry in the ordered warning list.",
       "oneOf": [
@@ -887,6 +902,37 @@
       ],
       "type": "object"
     },
+    "ListedPart": {
+      "additionalProperties": false,
+      "description": "A part as a list asks for it.",
+      "properties": {
+        "grain": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Grain"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Absent when it may turn any way."
+        },
+        "id": {
+          "description": "A library part id.",
+          "type": "string"
+        },
+        "quantity": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "quantity"
+      ],
+      "type": "object"
+    },
     "OpenContour": {
       "properties": {
         "end_gap_mm": {
@@ -1265,6 +1311,13 @@
         }
       ],
       "description": "Original editable project, used for preserving LightBurn exports."
+    },
+    "listed": {
+      "description": "What a parts list read with the drawings asks for: a request without\n`parts` nests these. Releases up to v0.5.0 refuse this field as unknown.",
+      "items": {
+        "$ref": "#/$defs/ListedPart"
+      },
+      "type": "array"
     },
     "parts": {
       "items": {

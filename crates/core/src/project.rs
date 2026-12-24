@@ -19,9 +19,14 @@ use crate::import::{Import, Options as ImportOptions, import_dxf, import_svg};
 mod anchor;
 mod cutting;
 mod explain;
+mod list;
 mod outcome;
 mod shorthand;
 
+pub use list::{
+    Grain, ListBoard, ListOptions, ListProblem, ListRefused, ListReport, ListedPart, decode_list,
+    is_list, quantity_in_name,
+};
 pub use outcome::outcome;
 pub use shorthand::read_request;
 mod keep;
@@ -52,6 +57,10 @@ pub struct Library {
     /// Original editable project, used for preserving LightBurn exports.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lightburn: Option<LightBurnProject>,
+    /// What a parts list read with the drawings asks for: a request without
+    /// `parts` nests these. Releases up to v0.5.0 refuse this field as unknown.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub listed: Vec<ListedPart>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -178,10 +187,11 @@ impl Library {
                 )
             })
         };
+        let wanted = self.wanted(request);
         let used = |file: &str| {
             self.parts.iter().any(|part| {
                 part.source.rsplit_once('#').is_some_and(|(f, _)| f == file)
-                    && request.parts.iter().any(|p| p.id == part.id)
+                    && wanted.iter().any(|p| p.id == part.id)
             })
         };
         (self.imports.iter().filter(guessed))
@@ -333,17 +343,12 @@ impl Library {
                 report: import.report,
             });
             for (i, p) in import.parts.into_iter().enumerate() {
-                parts.push(LibraryPart {
-                    id: format!("{stem}-{}", i + 1),
-                    source: format!("{name}#{}", p.source),
-                    outer: p.outer,
-                    holes: p.holes,
-                    polygon: p.polygon,
-                    components: vec![],
-                    area_mm2: p.area,
-                    bounds_mm: p.bounds,
-                    artwork: p.artwork,
-                });
+                let source = format!("{name}#{}", p.source);
+                parts.push(LibraryPart::imported(
+                    format!("{stem}-{}", i + 1),
+                    source,
+                    p,
+                ));
             }
         }
         let mut artworks: Vec<_> = parts
@@ -400,7 +405,44 @@ impl Library {
             imports,
             sheet_outlines,
             lightburn: None,
+            listed: vec![],
         })
+    }
+
+    /// The parts that a request nests. Without any of its own: what the parts list
+    /// asks for, or every part once. A drawing of a leftover is a sheet and no
+    /// part, unless there is nothing else.
+    pub fn wanted(&self, request: &Request) -> Vec<RequestPart> {
+        if !request.parts.is_empty() {
+            let asked = request.parts.iter().filter(|p| p.quantity > 0);
+            return asked.cloned().collect();
+        }
+        if !self.listed.is_empty() {
+            let upright = request.sheets.first().is_some_and(|sheet| {
+                let outline = (sheet.from_import.as_ref())
+                    .and_then(|id| self.sheet_outlines.iter().find(|s| s.id == *id));
+                outline.map_or(sheet.height_mm > sheet.width_mm, |s| {
+                    s.height_mm > s.width_mm
+                })
+            });
+            return self.listed.iter().map(|p| p.wanted(upright)).collect();
+        }
+        let once = |p: &LibraryPart| {
+            let listed = ListedPart {
+                id: p.id.clone(),
+                quantity: 1,
+                grain: None,
+            };
+            listed.wanted(false)
+        };
+        let parts = || self.parts.iter();
+        if parts().all(|p| self.same_as_sheet(p).is_some()) {
+            return parts().map(once).collect();
+        }
+        parts()
+            .filter(|p| self.same_as_sheet(p).is_none())
+            .map(once)
+            .collect()
     }
 }
 
@@ -446,6 +488,20 @@ impl<'de> Deserialize<'de> for LibraryPart {
 }
 
 impl LibraryPart {
+    fn imported(id: String, source: String, part: crate::import::ImportedPart) -> Self {
+        Self {
+            id,
+            source,
+            outer: part.outer,
+            holes: part.holes,
+            polygon: part.polygon,
+            components: vec![],
+            area_mm2: part.area,
+            bounds_mm: part.bounds,
+            artwork: part.artwork,
+        }
+    }
+
     pub fn geometry(&self) -> &[nestbolt_validator::Polygon] {
         if self.components.is_empty() {
             std::slice::from_ref(&self.polygon)
@@ -674,6 +730,8 @@ fn default_priority() -> f64 {
 pub struct RequestPart {
     /// A library part id.
     pub id: String,
+    /// Copies to place. 0 leaves the part out this time; releases up to v0.5.0
+    /// refuse it.
     #[serde(default = "default_quantity")]
     pub quantity: u32,
     #[serde(default = "default_rotations")]
@@ -740,7 +798,8 @@ pub struct Request {
     /// checking its anchor. Releases up to v0.2.0 refuse this field as unknown.
     #[serde(default, skip_serializing_if = "PlacementAnchor::is_none")]
     pub placement_anchor: PlacementAnchor,
-    /// Parts to place; all library parts with default settings when empty.
+    /// Parts to place. Without any: what the library's parts list asks for, or
+    /// every library part once.
     #[serde(default)]
     pub parts: Vec<RequestPart>,
     pub sheets: Vec<RequestSheet>,
@@ -882,26 +941,11 @@ impl Request {
         // Original project XML is authoritative for both solver geometry and
         // preserving exports, even when a library JSON has been edited.
         let lightburn_geometry = library.lightburn_geometry()?;
-        let wanted: Vec<RequestPart> = if self.parts.is_empty() {
-            let every_part_is_a_sheet = library
-                .parts
-                .iter()
-                .all(|p| library.same_as_sheet(p).is_some());
-            library
-                .parts
-                .iter()
-                .filter(|p| every_part_is_a_sheet || library.same_as_sheet(p).is_none())
-                .map(|p| RequestPart {
-                    id: p.id.clone(),
-                    quantity: 1,
-                    rotations: default_rotations(),
-                    allow_mirror: false,
-                    priority: 1.0,
-                })
-                .collect()
-        } else {
-            self.parts.clone()
-        };
+        let wanted = library.wanted(self);
+        ensure!(
+            !wanted.is_empty(),
+            "nothing to nest: every part's quantity is 0"
+        );
         let mut parts = vec![];
         let mut outlines = HashMap::new();
         for w in &wanted {
@@ -927,11 +971,6 @@ impl Request {
                     }
                 )
             })?;
-            ensure!(
-                w.quantity >= 1,
-                "part {} needs a quantity of at least 1",
-                w.id
-            );
             ensure!(
                 !w.allow_mirror || p.artwork.as_ref().is_none_or(|a| a.elements.is_empty()),
                 "part {}: mirroring would put its scores, engraves and text on the back face, \

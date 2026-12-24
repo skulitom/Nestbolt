@@ -1032,3 +1032,62 @@ fn version_and_help_answer_without_a_client() {
         assert!(run(arg).contains("NESTBOLT_WORKSPACE"));
     }
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_parts_list_sets_quantities_and_adds_rectangles_over_stdio() {
+    let workspace = std::env::temp_dir().join(format!("nestbolt-mcp-list-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&workspace);
+    std::fs::create_dir_all(&workspace).unwrap();
+    std::fs::copy(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/parts.svg"),
+        workspace.join("parts.svg"),
+    )
+    .unwrap();
+    std::fs::write(
+        workspace.join("order.csv"),
+        "Part,Length,Width,Qty\nframe,,,1\nSpacer,30,20,2\ngusset,,,4\n",
+    )
+    .unwrap();
+    timeout(Duration::from_secs(90), async {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nestbolt-mcp"));
+        command.env("NESTBOLT_WORKSPACE", &workspace);
+        let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
+        let call = |name: &'static str, value: Value| {
+            let client = &client;
+            async move {
+                client
+                    .call_tool(CallToolRequestParams::new(name).with_arguments(args(value)))
+                    .await
+            }
+        };
+        let missing = refusal(call("import_parts", json!({"paths": ["parts.svg", "order.csv"]})).await);
+        assert!(missing.contains("line 4 (gusset, 4)") && missing.contains("skip_rows"), "{missing}");
+        let listed = call("import_parts", json!({"paths": ["parts.svg", "order.csv"], "skip_rows": true, "sets": 2}));
+        let listed = listed.await.unwrap().structured_content.unwrap();
+        let quantities: Vec<_> = listed["parts"].as_array().unwrap().iter()
+            .map(|p| (p["id"].as_str().unwrap(), p["listed_quantity"].as_u64())).collect();
+        assert_eq!(quantities, [("parts-1", Some(2)), ("parts-2", None), ("parts-3", None), ("parts-4", None), ("Spacer", Some(4))]);
+        assert!(listed["warnings"].to_string().contains("LEFT OUT line 4 (gusset, 4)"), "{listed}");
+
+        // Without parts, a request nests the list; rows can also be typed in the call.
+        let request = json!({"sheets": [{"width_mm": 600, "height_mm": 400}], "spacing_mm": 1});
+        let nested = call("nest", json!({"library_path": listed["library_path"], "request": request, "time_budget_s": 1}));
+        let nested = nested.await.unwrap().structured_content.unwrap();
+        assert_eq!(nested["validation"]["metrics"]["placed_parts"], 6, "{nested}");
+        let typed = json!({"list_text": "name,length,width,quantity\nShelf,20,10,6\nFoot,Ø1,,4\n", "list_unit_mm": 25.4});
+        let refused = refusal(call("import_parts", typed).await);
+        assert!(refused.contains("a size needs two sides"), "{refused}");
+        let typed = json!({"list_text": "name,length,width,quantity\nShelf,20,10,6\n", "list_unit_mm": 25.4});
+        let typed = call("import_parts", typed).await.unwrap().structured_content.unwrap();
+        assert_eq!((&typed["parts"][0]["width_mm"], &typed["parts"][0]["listed_quantity"]), (&json!(508.0), &json!(6)));
+        assert_eq!(typed["library_path"], "nestbolt/list-library-1.json");
+        let nothing = refusal(call("import_parts", json!({})).await);
+        assert!(nothing.contains("or list_text"), "{nothing}");
+        let no_list = refusal(call("import_parts", json!({"paths": ["parts.svg"], "sets": 2})).await);
+        assert!(no_list.contains("are for a parts list"), "{no_list}");
+        client.cancel().await.unwrap();
+    })
+    .await
+    .unwrap();
+    std::fs::remove_dir_all(&workspace).unwrap();
+}

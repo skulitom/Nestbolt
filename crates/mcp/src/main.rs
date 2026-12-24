@@ -17,7 +17,9 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use ask::{Ask, SameAsk};
-use nestbolt_core::project::{Library, Request, outcome};
+use nestbolt_core::project::{
+    Library, ListOptions, ListRefused, Request, decode_list, is_list, outcome,
+};
 use nestbolt_validator::job::Layout;
 use rmcp::{
     ErrorData, Peer, RoleServer, ServerHandler, ServiceExt,
@@ -33,6 +35,49 @@ use rmcp::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+/// Every tool's schema goes into the model's context, so it says nothing twice:
+/// an optional parameter is one that is not required, and need not say that it may
+/// be null too, nor how many bits its number has.
+fn compact(schema: &mut Value) {
+    match schema {
+        Value::Object(map) => {
+            map.remove("$schema");
+            // A keyword here, but the name of a parameter under `properties`.
+            for noise in ["format", "title"] {
+                if map.get(noise).is_some_and(Value::is_string) {
+                    map.remove(noise);
+                }
+            }
+            // Left out is what these defaults mean.
+            if matches!(map.get("default"), Some(Value::Null | Value::Object(_))) {
+                map.remove("default");
+            }
+            if let Some(Value::Array(types)) = map.get_mut("type") {
+                types.retain(|t| t != "null");
+                if let [one] = &types[..] {
+                    map["type"] = one.clone();
+                }
+            }
+            map.values_mut().for_each(compact);
+        }
+        Value::Array(items) => items.iter_mut().for_each(compact),
+        _ => {}
+    }
+}
+
+/// The tools with their schemas made short.
+fn tools() -> ToolRouter<Nestbolt> {
+    let mut router = Nestbolt::tool_router();
+    for route in router.map.values_mut() {
+        let mut schema = Value::Object((*route.attr.input_schema).clone());
+        compact(&mut schema);
+        if let Value::Object(schema) = schema {
+            route.attr.input_schema = std::sync::Arc::new(schema);
+        }
+    }
+    router
+}
+
 /// Largest list returned inline; longer lists are summarised.
 const LIST_LIMIT: usize = 200;
 
@@ -44,8 +89,22 @@ struct Nestbolt {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 struct ImportParams {
-    /// SVG/DXF files or one .lbrn/.lbrn2 project, inside the workspace.
+    /// SVG/DXF files or one LightBurn project, inside the workspace, and a parts list (.csv, .tsv, .txt) if
+    /// there is one: name and quantity for drawn parts (id, name in the drawing, or file for all its parts);
+    /// name, length, width and quantity for rectangles.
+    #[serde(default)]
     paths: Vec<String>,
+    /// The list's rows in place of a file: "name,length,width,quantity", then "Shelf,600,300,6". Lengths are mm
+    /// unless they say "24in".
+    list_text: Option<String>,
+    /// Of a list with several materials, take the one with these words ("18 mm birch"). Each needs its own nest.
+    material: Option<String>,
+    /// Make the whole list this many times.
+    sets: Option<u32>,
+    /// Millimetres per unit of the list's sizes that name none (default 1).
+    list_unit_mm: Option<f64>,
+    /// Leave out the list's rows that cannot be used, and tell the user which (default false: refuse the list).
+    skip_rows: Option<bool>,
     /// Where to write the part library JSON; a new file under `nestbolt/` by default.
     library_path: Option<String>,
     /// Maximum distance between exact curves and nesting polygons, in mm (default 0.005).
@@ -207,7 +266,7 @@ impl Nestbolt {
     fn new(root: PathBuf) -> Self {
         Self {
             root,
-            tool_router: Self::tool_router(),
+            tool_router: tools(),
         }
     }
 
@@ -428,6 +487,7 @@ impl Nestbolt {
         ),
         description = "Import SVG/DXF outlines or one LightBurn lbrn2/lbrn project into a part library (mm). \
         LightBurn groups stay rigid and original artwork/settings are retained for lbrn2 export. \
+        A parts list sets quantities and adds rectangles without a drawing. \
         Writes the library to a file and returns part ids, areas, bounds, layer kerf and import warnings. \
         Use the ids in nest requests."
     )]
@@ -436,7 +496,10 @@ impl Nestbolt {
         Parameters(p): Parameters<ImportParams>,
     ) -> Result<CallToolResult, ErrorData> {
         (|| -> Result<CallToolResult> {
-            ensure!(!p.paths.is_empty(), "give an SVG, DXF or LightBurn path");
+            ensure!(
+                !p.paths.is_empty() || p.list_text.is_some(),
+                "give an SVG, DXF or LightBurn path, a parts list, or list_text"
+            );
             let mut options = nestbolt_core::import::Options {
                 close_gaps_mm: p.close_gaps_mm,
                 layers: p.layers,
@@ -458,6 +521,7 @@ impl Nestbolt {
                 options.dxf_unit = u;
             }
             let mut files = vec![];
+            let mut lists: Vec<_> = p.list_text.map(|t| ("list".to_owned(), t)).into_iter().collect();
             for path in &p.paths {
                 let full = self.inside(path)?;
                 let name = full
@@ -471,20 +535,50 @@ impl Nestbolt {
                     self.drawings_near(&full)
                 );
                 let bytes = std::fs::read(&full).with_context(|| format!("cannot read {path}"))?;
+                if is_list(&name) {
+                    let text = decode_list(&bytes).with_context(|| format!("cannot read {path}"))?;
+                    lists.push((name, text));
+                    continue;
+                }
                 let text = nestbolt_core::import::decode_drawing(&name, &bytes)
                     .with_context(|| format!("cannot decode {path}"))?;
                 files.push((name, text));
             }
-            let library = Library::import(&files, &options)?;
+            ensure!(lists.len() < 2, "give one parts list for each import");
+            let mut library = Library::import(&files, &options)?;
+            if let Some((name, text)) = lists.first() {
+                let options = ListOptions {
+                    unit_mm: p.list_unit_mm.unwrap_or(1.0),
+                    material: p.material,
+                    sets: p.sets.unwrap_or(1),
+                };
+                library
+                    .set_list(name, text, &options, p.skip_rows.unwrap_or(false))
+                    .map_err(|error| match error.downcast_ref() {
+                        Some(ListRefused::Rows(text)) => anyhow::anyhow!(
+                            "{text}. Correct them, or leave them out with skip_rows and tell the user"
+                        ),
+                        Some(ListRefused::Materials(text)) => anyhow::anyhow!(
+                            "{text}. Import and nest one material at a time, chosen with material"
+                        ),
+                        _ => error,
+                    })?;
+            } else {
+                ensure!(
+                    p.material.is_none()
+                        && p.sets.is_none()
+                        && p.list_unit_mm.is_none()
+                        && p.skip_rows.is_none(),
+                    "material, sets, list_unit_mm and skip_rows are for a parts list: add its .csv file to paths, or give list_text"
+                );
+            }
             let out = match &p.library_path {
                 Some(l) => self.inside(l)?,
                 None => {
                     let dir = self.root.join("nestbolt");
                     std::fs::create_dir_all(&dir)?;
-                    let stem = files[0]
-                        .0
-                        .rsplit_once('.')
-                        .map_or(files[0].0.as_str(), |(s, _)| s);
+                    let first = &files.first().or(lists.first()).expect("a file").0;
+                    let stem = first.rsplit_once('.').map_or(first.as_str(), |(s, _)| s);
                     (1..)
                         .map(|i| dir.join(format!("{stem}-library-{i}.json")))
                         .find(|f| !f.exists())
@@ -517,6 +611,9 @@ impl Nestbolt {
                     }
                     if let Some(sheet) = library.same_as_sheet(q) {
                         part["same_as_sheet_outline"] = json!(sheet.id);
+                    }
+                    if let Some(listed) = library.listed.iter().find(|l| l.id == q.id) {
+                        part["listed_quantity"] = json!(listed.quantity);
                     }
                     part
                 })

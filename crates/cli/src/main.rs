@@ -25,6 +25,10 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Import SVG/DXF outlines or one editable LightBurn project into a library (mm).
+    ///
+    /// A parts list (.csv, .tsv or .txt) beside the drawings, or alone, says how many of each part
+    /// to cut and adds plain rectangles and discs: a row for each part's name and quantity, or
+    /// name, length, width and quantity.
     Import {
         #[arg(required = true)]
         inputs: Vec<PathBuf>,
@@ -47,6 +51,7 @@ enum Command {
   nestbolt nest parts.svg --sheet 600x400
   nestbolt nest lid.dxf base.dxf --sheet 24x12in --spacing 2 --quantity 4 --seconds 30
   nestbolt nest tag.svg --sheet 300x300 --fill
+  nestbolt nest bracket.dxf cut-list.csv --sheet 1220x2440 --material birch
   nestbolt nest --library library.json --request request.json --out-dir run")]
     Nest {
         #[command(flatten)]
