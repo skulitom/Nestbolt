@@ -6,6 +6,7 @@ import { SheetCanvas } from './canvas';
 import { PALETTE, PartThumb, SheetPreview, sheetUsage } from './preview';
 import type { SheetEdit } from './preview';
 import { betterResult, replacesShown } from './scoring';
+import { fileStem, UNTITLED } from './export-names';
 import { fillCountBlocker, fillCountLine, fillQuantity, searchNote } from './fill-count';
 import { fitsNoSheet, partSize, suggestedGap } from './fit';
 import { LengthInput } from './length-input';
@@ -97,7 +98,7 @@ function Pending(props: { sheet: RequestSheet; label: string }) {
 }
 
 export function App() {
-  const [name, setName] = useState('Untitled project');
+  const [name, setName] = useState(UNTITLED);
   const [library, setLibrary] = useState<Library | null>(null);
   const [request, setRequest] = useState<NestRequest>(() => {
     const bed = parseBedSize(location.search);
@@ -199,6 +200,13 @@ export function App() {
     saveSheetPresets(next);
   };
 
+  /** A download's name, with the project's name in front once it has one. */
+  const named = (file: string) => { const stem = fileStem(name, ''); return stem ? `${stem}-${file}` : file; };
+  /** LightBurn's own names already start with its project file's. */
+  const cutName = (sheet: string, format: 'svg' | 'dxf') => {
+    const file = exportFilename(library!, result!.layout, sheet, format);
+    return library!.lightburn ? file : named(file);
+  };
   async function downloadOffcut(sheetId: string, mode: OffcutMode, format: 'svg' | 'dxf') {
     if (!library || !result) return;
     const report = await extractOffcuts(library, request, result.layout, sheetId, { mode });
@@ -207,7 +215,7 @@ export function App() {
     }
     const primary = report.remnants.reduce((a, b) => (b.area_mm2 > a.area_mm2 ? b : a));
     const text = await exportOffcut(primary, format);
-    download(`${primary.id}.${format}`, text, format === 'svg' ? 'image/svg+xml' : 'application/dxf');
+    download(named(`${primary.id}.${format}`), text, format === 'svg' ? 'image/svg+xml' : 'application/dxf');
   }
 
   const colors = useMemo(() => new Map((library?.parts ?? []).map((p, i) => [p.id, PALETTE[i % PALETTE.length]])), [library]);
@@ -631,7 +639,7 @@ export function App() {
   }
 
   async function saveZip() {
-    download(`${name.replace(/[^\w.-]+/g, '_') || 'nestbolt'}.zip`, await exportArchive(project(), true), 'application/zip');
+    download(`${fileStem(name, 'nestbolt')}.zip`, await exportArchive(project(), true), 'application/zip');
   }
 
   async function openZip(list: FileList | null) {
@@ -707,7 +715,7 @@ export function App() {
         <button onClick={guarded(saveZip)}>Project ZIP</button>
         <button onClick={() => zipInput.current?.click()}>Open ZIP</button>
         <input ref={zipInput} type="file" accept=".zip" hidden onChange={(e) => openZip((e.target as HTMLInputElement).files)} />
-        <button onClick={() => open({ version: 1, name: 'Untitled project', library: null, request: emptyRequest(), result: null, savedAt: '' })}>New</button>
+        <button onClick={() => open({ version: 1, name: UNTITLED, library: null, request: emptyRequest(), result: null, savedAt: '' })}>New</button>
       </header>
       <p class="privacy">Free, open-source nesting for laser, CNC and other sheet cutting. Everything runs in this browser; files are never uploaded.</p>
       <main>
@@ -1121,7 +1129,7 @@ export function App() {
                 <p class="hint">LEADIN is a red review layer. Assign separate cut settings to contours with different angles or shortened lengths before enabling LightBurn’s own leads.</p>
               </div> : null}
               <div class="result-bar">
-                <button disabled={blocked} onClick={guarded(async () => download('sheets.zip', await exportArchive(project(), false), 'application/zip'))}>{cut.size ? 'Download sheets not cut yet (ZIP)' : 'Download all sheets (ZIP)'}</button>
+                <button disabled={blocked} onClick={guarded(async () => download(named('sheets.zip'), await exportArchive(project(), false), 'application/zip'))}>{cut.size ? 'Download sheets not cut yet (ZIP)' : 'Download all sheets (ZIP)'}</button>
                 {quote ? <details class="quote-report">
                   <summary>
                     Cut summary &amp; quote — {cutLengthText(quote.quote.net_cut_length_mm, unit)} cut · {quote.quote.total_pierces} pierces
@@ -1153,8 +1161,8 @@ export function App() {
                     {quote.quote.costs.cost_per_part !== undefined ? ` (${quote.quote.costs.currency} ${quote.quote.costs.cost_per_part.toFixed(2)}/part)` : ''}
                   </p> : null}
                   <div class="quote-actions">
-                    <button type="button" onClick={() => download(`${name.replace(/[^\w.-]+/g, '_') || 'nestbolt'}-quote.csv`, quote.csv, 'text/csv')}>Download quote CSV</button>
-                    <button type="button" onClick={() => download(`${name.replace(/[^\w.-]+/g, '_') || 'nestbolt'}-quote.md`, quote.markdown, 'text/markdown')}>Download quote Markdown</button>
+                    <button type="button" onClick={() => download(`${fileStem(name, 'nestbolt')}-quote.csv`, quote.csv, 'text/csv')}>Download quote CSV</button>
+                    <button type="button" onClick={() => download(`${fileStem(name, 'nestbolt')}-quote.md`, quote.markdown, 'text/markdown')}>Download quote Markdown</button>
                     {unit === 'in' ? <p class="hint">The quote CSV and Markdown stay metric (mm, m and cm²), as the engine writes them.</p> : null}
                   </div>
                 </details> : null}
@@ -1188,8 +1196,8 @@ export function App() {
                       <button type="button" disabled={blocked} title="Download exact true-shape leftover remnant on the SHEET layer" onClick={guarded(() => downloadOffcut(s.id, 'exact', 'svg'))}>Remnant SVG</button>
                       {library.lightburn && !cut.has(s.id) ? <button disabled={blocked} onClick={guarded(async () => download(exportFilename(library, result.layout, s.id, 'lbrn2'), await exportSheet(library, request, result.layout, s.id, 'lbrn2', lightburnOutline), 'application/xml'))}>LightBurn</button> : null}
                       {(!library.lightburn || lead) && !cut.has(s.id) ? <>
-                        <button disabled={blocked} onClick={guarded(async () => download(exportFilename(library, result.layout, s.id, 'svg'), await exportSheet(library, request, result.layout, s.id, 'svg'), 'image/svg+xml'))}>{library.lightburn ? 'Cutting SVG' : 'SVG'}</button>
-                        <button disabled={blocked} onClick={guarded(async () => download(exportFilename(library, result.layout, s.id, 'dxf'), await exportSheet(library, request, result.layout, s.id, 'dxf'), 'application/dxf'))}>{library.lightburn ? 'Cutting DXF' : 'DXF'}</button>
+                        <button disabled={blocked} onClick={guarded(async () => download(cutName(s.id, 'svg'), await exportSheet(library, request, result.layout, s.id, 'svg'), 'image/svg+xml'))}>{library.lightburn ? 'Cutting SVG' : 'SVG'}</button>
+                        <button disabled={blocked} onClick={guarded(async () => download(cutName(s.id, 'dxf'), await exportSheet(library, request, result.layout, s.id, 'dxf'), 'application/dxf'))}>{library.lightburn ? 'Cutting DXF' : 'DXF'}</button>
                       </> : null}
                     </figcaption>
                   </figure>

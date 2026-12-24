@@ -1,5 +1,15 @@
 import type { Layout, Library } from './types.js';
 
+/** What a new project is called until someone names it. */
+export const UNTITLED = 'Untitled project';
+
+/** The project's name as the start of a file name, or `fallback` while it has none. Every job has a sheet-0,
+ * and browsers save them all in one folder. */
+export function fileStem(project: string, fallback: string): string {
+  const safe = project.trim().replace(/[^\p{L}\p{N}_.-]+/gu, '_').replace(/^[_.]+|[_.]+$/g, '');
+  return safe && project.trim() !== UNTITLED ? safe : fallback;
+}
+
 /** Same source-stem and sheet-order naming as the native preserving exporter. */
 export function exportFilename(library: Library, layout: Layout, sheet: string, format: 'svg' | 'dxf' | 'lbrn2'): string {
   if (!library.lightburn) return `${sheet}.${format}`;

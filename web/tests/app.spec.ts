@@ -94,6 +94,28 @@ test('projects save to the browser and to a ZIP', async ({ page }) => {
   await expect(page.locator('table.parts tbody tr')).toHaveCount(4);
 });
 
+test('downloads carry the project name, so two jobs do not both save sheet-0', async ({ page }) => {
+  await importAndConfigure(page);
+  await page.getByRole('button', { name: 'Nest', exact: true }).click();
+  await expect(page.locator('.summary')).toContainText('valid', { timeout: 60_000 });
+  const saved = async (button: string) => {
+    const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: button, exact: true }).first().click()]);
+    return file.suggestedFilename();
+  };
+  expect(await saved('DXF')).toBe('sheet-0.dxf');
+  // Chromium holds back downloads after ten quick ones, so each name is tried on one or two buttons.
+  await page.getByLabel('Project name').fill('Bracket run / v2');
+  expect(await saved('DXF')).toBe('Bracket_run_v2-sheet-0.dxf');
+  expect(await saved('SVG')).toBe('Bracket_run_v2-sheet-0.svg');
+  expect(await saved('Download all sheets (ZIP)')).toBe('Bracket_run_v2-sheets.zip');
+  await page.getByLabel('Project name').fill('棚板 6mm');
+  expect(await saved('DXF')).toBe('棚板_6mm-sheet-0.dxf');
+  expect(await saved('Project ZIP')).toBe('棚板_6mm.zip');
+  await page.getByLabel('Project name').fill('..');
+  expect(await saved('DXF')).toBe('sheet-0.dxf');
+  expect(await saved('Project ZIP')).toBe('nestbolt.zip');
+});
+
 test('a project the browser cannot save says so', async ({ page }) => {
   await page.addInitScript(() => {
     const put = IDBObjectStore.prototype.put;
