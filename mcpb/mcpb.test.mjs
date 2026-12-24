@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { readFile, writeFile, mkdir, mkdtemp, rm, access, link } from 'node:fs/promises';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { archive, DOCUMENTS, smoke } from './archive.mjs';
+import { archive, DOCUMENTS, smoke, START_HERE } from './archive.mjs';
 import { root, cargoVersion, assembleMcpb, buildMcpb, registryEntry, BUNDLE_NAME, SERVER, VERSION, json, mergeTools } from './build.mjs';
 import { releasePolicy } from './release.mjs';
 import { readZip, writeZip, sha256 } from './zip.mjs';
@@ -30,6 +30,7 @@ before(async () => {
   await writeJSON(path.join(base, 'server.json'), metadata);
   await writeFile(path.join(base, 'Cargo.toml'), cargo(version));
   for (const name of DOCUMENTS) await writeFile(path.join(base, name), `Fixture ${name}\r\n`);
+  await writeFile(path.join(base, 'mcpb', START_HERE), await readFile(path.join(root, 'mcpb', START_HERE)));
   binary = path.join(base, 'stand-in.exe');
   await writeFile(binary, Buffer.from([77, 90, 0, 13, 10, 255]));
   build = await buildFixture({ base, binary, out: path.join(temp, 'first') });
@@ -192,10 +193,18 @@ test('native archives are deterministic and carry both binaries, docs and licens
         at += 512 + Math.ceil(size / 512) * 512;
       }
     }
-    assert.deepEqual([...entries.keys()].sort(), [...DOCUMENTS, `nestbolt${suffix}`, `nestbolt-mcp${suffix}`].sort());
+    assert.deepEqual([...entries.keys()].sort(), [...DOCUMENTS, ...(isWindows ? [START_HERE] : []), `nestbolt${suffix}`, `nestbolt-mcp${suffix}`].sort());
     assert.deepEqual(entries.get(`nestbolt${suffix}`), await readFile(binary));
     assert.deepEqual(entries.get(`nestbolt-mcp${suffix}`), await readFile(server));
     assert.equal(entries.get('README.md').toString(), 'Fixture README.md\n');
+    if (isWindows) {
+      const start = entries.get(START_HERE).toString();
+      assert.match(start, /^ {4}https:\/\/skulitom\.github\.io\/Nestbolt\/$/m);
+      // It describes the programs and the guide that lie beside it, and no others.
+      const named = new Set(start.match(/\b[\w-]+\.(?:exe|md|txt)\b/g));
+      assert.deepEqual([...named].sort(), ['README.md', 'nestbolt-mcp.exe', 'nestbolt.exe']);
+      for (const name of named) assert.ok(entries.has(name), name);
+    }
   }
 });
 
