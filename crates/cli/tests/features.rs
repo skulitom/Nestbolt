@@ -1489,6 +1489,56 @@ fn several_searches_keep_the_best_seed() {
 }
 
 #[test]
+fn a_failure_counts_the_parts_of_the_search_that_placed_the_most() {
+    let dir = temp("fullest");
+    let library = import(&dir, &[example("parts.svg")]);
+    let mut job: Value =
+        serde_json::from_slice(&fs::read(example("nest-request.json")).unwrap()).unwrap();
+    // An offcut with room for most of the 32 parts.
+    let outline = [
+        [0, 0],
+        [230, 0],
+        [230, 110],
+        [138, 110],
+        [138, 200],
+        [0, 200],
+    ];
+    job["sheets"] = json!([{"width_mm": 230, "height_mm": 200, "count": 1,
+        "outline_mm": [{"outer": outline}]}]);
+    let request = dir.join("offcut.json");
+    fs::write(&request, job.to_string()).unwrap();
+    let held = |seed: &str, threads: &str| -> u32 {
+        let out = nestbolt(&[
+            "nest".as_ref(),
+            "--library".as_ref(),
+            library.as_os_str(),
+            "--request".as_ref(),
+            request.as_os_str(),
+            "--out-dir".as_ref(),
+            dir.join(format!("out-{seed}-{threads}")).as_os_str(),
+            "--seconds".as_ref(),
+            "1".as_ref(),
+            "--time-limit".as_ref(),
+            "120".as_ref(),
+            "--repeatable".as_ref(),
+            "--seed".as_ref(),
+            seed.as_ref(),
+            "--threads".as_ref(),
+            threads.as_ref(),
+        ]);
+        let errors = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success());
+        let (_, count) = errors.split_once("The best layout found holds ").unwrap();
+        count.split_once(" of 32 parts").unwrap().0.parse().unwrap()
+    };
+    let alone = ["5", "6", "7"].map(|seed| held(seed, "1"));
+    let most = *alone.iter().max().unwrap();
+    // The first search is not the one to quote.
+    assert!(alone[0] < most, "{alone:?}");
+    assert_eq!(held("5", "3"), most);
+}
+
+#[test]
 fn version_names_the_command() {
     let out = nestbolt(&["--version".as_ref()]);
     assert!(out.status.success());

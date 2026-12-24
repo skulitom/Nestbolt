@@ -186,7 +186,7 @@ impl PreparedRequest {
                     let (tx, mut options) = (tx.clone(), options);
                     options.seed = options.seed.wrapping_add(i);
                     scope.spawn(move || {
-                        self.optimize(options, |p, _| {
+                        self.run(options, |p, _| {
                             let _ = tx.send((i, *p));
                         })
                     })
@@ -216,7 +216,11 @@ impl PreparedRequest {
             .iter()
             .all(|r| r.as_ref().is_ok_and(|(found, _)| found.repeatable));
         let mut best = None;
-        let mut failure = None;
+        let mut failure: Option<anyhow::Error> = None;
+        let placed = |error: &anyhow::Error| {
+            let incomplete = error.downcast_ref::<crate::sheets::Incomplete>();
+            incomplete.map_or(0, |i| i.placed.len())
+        };
         for result in results {
             match result {
                 Ok(found) => {
@@ -234,10 +238,16 @@ impl PreparedRequest {
                         best = Some(found);
                     }
                 }
-                Err(error) => failure = failure.or(Some(error)),
+                // The search that placed the most parts says how many fit.
+                Err(error) => {
+                    if (failure.as_ref()).is_none_or(|f| placed(&error) > placed(f)) {
+                        failure = Some(error);
+                    }
+                }
             }
         }
-        let (mut result, report) = best.ok_or_else(|| failure.expect("a search ended"))?;
+        let (mut result, report) =
+            best.ok_or_else(|| explain::failure(&self.job, failure.expect("a search ended")))?;
         result.repeatable = repeatable;
         Ok((result, report))
     }

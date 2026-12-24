@@ -295,6 +295,9 @@ pub(crate) fn optimize_controlled_scored(
         }
         Ok(())
     };
+    // The trial with the most parts while none is complete. It stays apart until
+    // the search ends, so that it changes no pass.
+    let mut fullest: Option<(Construction, Report)> = None;
     for pass in 0..options.passes {
         // Pass zero records the completed initial construction. After that,
         // interruption leaves its complete, validated incumbent untouched.
@@ -439,12 +442,29 @@ pub(crate) fn optimize_controlled_scored(
         if pass > 0 && accepted {
             best = candidate.take().expect("later pass has candidate");
             validation = checked.expect("candidate checked");
+        } else if !validation.valid
+            && let (Some(trial), Some(check)) = (candidate, checked)
+            && check.violations.iter().all(|v| v.code == "quantity")
+            && trial.layout.placements.len()
+                > fullest
+                    .as_ref()
+                    .map_or(&best, |(trial, _)| trial)
+                    .layout
+                    .placements
+                    .len()
+        {
+            fullest = Some((trial, check));
         }
         progress(&entry, &best, &validation);
         history.push(entry);
         if options.passes >= 6 && ((pass + 1) % 64 == 0 || pass + 1 == options.passes) {
             finish(&mut best, &mut validation, pass + 1, control, &mut progress)?;
         }
+    }
+    if !validation.valid
+        && let Some(trial) = fullest
+    {
+        (best, validation) = trial;
     }
     Ok(SearchResult {
         algorithm: "nestbolt-repack-v18",
