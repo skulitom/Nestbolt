@@ -2322,7 +2322,8 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
     });
     let largest = extent.map(|b| (b[2] - b[0]).max(b[3] - b[1]) / scale);
     let possible_inches = unit.is_none() && largest.is_some_and(|size| size < 60.0);
-    if possible_inches {
+    // The warning is for the default: a caller who chose a unit has decided.
+    if possible_inches && options.dxf_unit == 1.0 {
         imported.report.entries.push(ImportEntry::PossibleInches);
         imported.warnings.push(format!("drawing units are missing and the largest selected dimension is {:.6} units (under 60); this may be an inches drawing. Choose inches (25.4 mm per unit) if appropriate; current scale is {scale} mm per unit. No automatic rescaling was applied",largest.unwrap()));
     }

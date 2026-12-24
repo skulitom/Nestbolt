@@ -118,6 +118,31 @@ fn undefined_layers(
 }
 
 impl Library {
+    /// The sheet outline that a part repeats: a drawing of a leftover alone
+    /// gives both, and its outline is stock, not something to cut out.
+    pub fn same_as_sheet(&self, part: &LibraryPart) -> Option<&SheetOutline> {
+        let file = |source: &str| source.split('#').next().map(str::to_owned);
+        let [x0, y0, x1, y1] = part.bounds_mm;
+        self.sheet_outlines.iter().find(|s| {
+            let area: f64 = s.outline_mm.iter().map(crate::curves::polygon_area).sum();
+            file(&s.source) == file(&part.source)
+                && (s.width_mm - (x1 - x0)).abs() < 0.01
+                && (s.height_mm - (y1 - y0)).abs() < 0.01
+                && (area - part.area_mm2).abs() <= 1e-4 * part.area_mm2
+        })
+    }
+
+    /// Whether a layout has parts with engraving, which quotes do not time.
+    pub fn engraves(&self, layout: &nestbolt_validator::job::Layout) -> bool {
+        let engraved = |id: &str| {
+            self.parts.iter().any(|p| {
+                let mut elements = p.artwork.iter().flat_map(|a| &a.elements);
+                p.id == id && elements.any(|e| e.layer.is_some())
+            })
+        };
+        layout.placements.iter().any(|p| engraved(&p.part_id))
+    }
+
     /// Import SVG and DXF files; part ids are `<file stem>-<n>`.
     pub fn import(files: &[(String, String)], options: &ImportOptions) -> Result<Self> {
         Self::read(files, options, true)
@@ -480,6 +505,11 @@ pub struct Request {
     /// Releases up to v0.2.0 refuse this field as unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keep: Option<nestbolt_validator::job::Layout>,
+    /// Sheets of `keep` that are already cut, by sheet id: nothing is added to
+    /// them, and no cut files are written for them. Releases up to v0.5.0
+    /// refuse this field as unknown.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cut_sheets: Vec<String>,
 }
 
 fn default_mode() -> Mode {
@@ -491,6 +521,44 @@ pub(crate) fn is_false(value: &bool) -> bool {
 }
 
 impl Request {
+    /// Keep only the sheets of `layout` that are already cut. Copies on its
+    /// other sheets are nested again.
+    pub fn keep_cut_sheets(
+        &mut self,
+        mut layout: nestbolt_validator::job::Layout,
+        cut: Vec<String>,
+    ) -> Result<()> {
+        for id in &cut {
+            ensure!(
+                layout.sheets.iter().any(|s| s.id == *id),
+                "the layout has no sheet {id:?}; it has {}",
+                layout
+                    .sheets
+                    .iter()
+                    .map(|s| s.id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
+        layout.sheets.retain(|s| cut.contains(&s.id));
+        layout.placements.retain(|p| cut.contains(&p.sheet_id));
+        self.keep = Some(layout);
+        self.cut_sheets = cut;
+        Ok(())
+    }
+
+    /// What to add to a result's summary about sheets that are already cut.
+    pub fn cut_sheets_note(&self) -> String {
+        match self.cut_sheets.len() {
+            0 => String::new(),
+            n => format!(
+                " Already cut, so unchanged and without new cut files: {}{}.",
+                self.cut_sheets[..n.min(8)].join(", "),
+                if n > 8 { " and others" } else { "" }
+            ),
+        }
+    }
+
     pub fn common_line_reports(
         &self,
         library: &Library,
@@ -549,9 +617,14 @@ impl Request {
         // preserving exports, even when a library JSON has been edited.
         let lightburn_geometry = library.lightburn_geometry()?;
         let wanted: Vec<RequestPart> = if self.parts.is_empty() {
+            let every_part_is_a_sheet = library
+                .parts
+                .iter()
+                .all(|p| library.same_as_sheet(p).is_some());
             library
                 .parts
                 .iter()
+                .filter(|p| every_part_is_a_sheet || library.same_as_sheet(p).is_none())
                 .map(|p| RequestPart {
                     id: p.id.clone(),
                     quantity: 1,

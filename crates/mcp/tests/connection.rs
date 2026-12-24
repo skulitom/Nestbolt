@@ -886,6 +886,32 @@ async fn kept_placements_stay_while_more_parts_are_nested_over_stdio() {
         assert_eq!(again["validation"]["metrics"]["placed_parts"], 4);
         stays(&one["placements"][0], &read("locked/layout.json"));
 
+        // The first sheet has room for a third panel, so plain keeping uses it. Once the
+        // sheet is cut it stays as it is, and only the new sheet gets files.
+        let on_first = |path: &str| read(path)["placements"].as_array().unwrap().iter()
+            .filter(|p| p["sheet_id"] == "sheet-0").count();
+        assert!(on_first("more/layout.json") > 2);
+        let cut = call("nest", json!({"library_path":library,"request":request(6),"out_dir":"cut","time_budget_s":1,
+            "keep_layout_path":"first/layout.json","cut_sheets":["sheet-0"]})).await.unwrap().structured_content.unwrap();
+        assert_eq!(cut["validation"]["metrics"]["placed_parts"], 6);
+        assert_eq!(on_first("cut/layout.json"), 2);
+        assert!(cut["summary"].as_str().unwrap().contains("Already cut, so unchanged and without new cut files: sheet-0."), "{cut}");
+        assert!(!workspace.join("cut/sheet-0.dxf").exists() && workspace.join("cut/sheet-1.dxf").exists());
+        let alone = refusal(call("nest", json!({"library_path":library,"request":request(6),"out_dir":"alone","cut_sheets":["sheet-0"]})).await);
+        assert!(alone.contains("cut_sheets needs keep_layout_path"), "{alone}");
+
+        // The leftover's own outline is a sheet, so leaving `parts` out does not nest it.
+        let left = call("export_offcut", json!({"layout_path":"cut/layout.json","out_dir":"left","sheet_id":"sheet-1"})).await.unwrap().structured_content.unwrap();
+        let drawing = left["files"].as_array().unwrap().iter().find(|f| f.as_str().unwrap().ends_with(".dxf")).unwrap();
+        let next = call("import_parts", json!({"paths":["panel.svg", drawing],"library_path":"new/folder/next.json"})).await.unwrap().structured_content.unwrap();
+        assert!(next["parts"][0]["same_as_sheet_outline"].is_null(), "{next}");
+        assert_eq!(next["parts"][1]["same_as_sheet_outline"], next["sheet_outlines"][0]["id"], "{next}");
+        let every = call("nest", json!({"library_path":"new/folder/next.json","out_dir":"every","time_budget_s":1,
+            "request":{"sheets":[{"width_mm":400,"height_mm":400}]}})).await.unwrap().structured_content.unwrap();
+        assert_eq!(every["validation"]["metrics"]["placed_parts"], 1, "{every}");
+        let again = refusal(call("import_parts", json!({"paths":["panel.svg"],"library_path":"new/folder/next.json"})).await);
+        assert!(again.contains("already exists"), "{again}");
+
         // Both sources at once, or kept parts that overlap, are refused with the reason.
         let both = refusal(call("nest", json!({"library_path":library,"request":locked,"out_dir":"both","time_budget_s":1,
             "keep_layout_path":"first/layout.json"})).await);

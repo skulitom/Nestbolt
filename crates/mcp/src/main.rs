@@ -86,8 +86,12 @@ struct NestParams {
     /// New output directory; `nestbolt/runs/<name>` by default.
     out_dir: Option<String>,
     /// An earlier run's layout.json: its placements stay where they are and the
-    /// request's other copies are nested around them. Quantities include the kept copies.
+    /// request's other copies are nested around them, on the same sheets too. Quantities include the kept copies.
     keep_layout_path: Option<String>,
+    /// Sheets of keep_layout_path that are already cut, such as ["sheet-0"]. Only these
+    /// stay as they are: nothing is added to them, they get no new cut files, and the
+    /// copies on the other sheets are nested again.
+    cut_sheets: Option<Vec<String>>,
     /// Also return a picture of the layout (default false). `preview.png` is written either way.
     show_layout: Option<bool>,
 }
@@ -349,7 +353,10 @@ impl Nestbolt {
             .write(true)
             .create_new(true)
             .open(path)
-            .with_context(|| format!("{} already exists", path.display()))?
+            .with_context(|| match path.exists() {
+                true => format!("{} already exists", path.display()),
+                false => format!("cannot create {}", path.display()),
+            })?
             .write_all(bytes)?;
         Ok(())
     }
@@ -453,6 +460,9 @@ impl Nestbolt {
                         .expect("a free name")
                 }
             };
+            if let Some(folder) = out.parent() {
+                std::fs::create_dir_all(folder)?;
+            }
             Self::write_new(&out, serde_json::to_string(&library)?.as_bytes())?;
             // Keep the combined part/stock summary bounded; complete geometry
             // and ids remain in the library file.
@@ -464,9 +474,13 @@ impl Nestbolt {
                 .take(part_limit)
                 .map(|q| {
                     let b = q.bounds_mm;
-                    json!({"id": q.id, "source": q.source,
+                    let mut part = json!({"id": q.id, "source": q.source,
                     "width_mm": short(b[2] - b[0]), "height_mm": short(b[3] - b[1]),
-                    "area_mm2": q.area_mm2, "bounds_mm": b, "holes": q.hole_count()})
+                    "area_mm2": q.area_mm2, "bounds_mm": b, "holes": q.hole_count()});
+                    if let Some(sheet) = library.same_as_sheet(q) {
+                        part["same_as_sheet_outline"] = json!(sheet.id);
+                    }
+                    part
                 })
                 .collect();
             Ok(CallToolResult::structured(json!({
@@ -496,7 +510,10 @@ impl Nestbolt {
         description = "Nest library parts on fixed sheets. Writes one SVG and DXF cut file per sheet \
         (LBRN2 for LightBurn), layout.json, preview.png and reports into a new folder, and returns a \
         summary, each sheet's part counts and the independently checked figures. In mode all, small \
-        parts may go inside the holes of larger ones. The same inputs repeat the same layout. The other layout tools need only the returned layout_path."
+        parts may go inside the holes of larger ones. The same inputs repeat the same layout. \
+        Part outlines in the cut files stay as drawn, without kerf compensation: unless the drawing \
+        already includes the kerf, tell the user to set it in the laser software (COMMON lines of a \
+        common_line job already have it). The other layout tools need only the returned layout_path."
     )]
     async fn nest(
         &self,
@@ -630,7 +647,7 @@ impl Nestbolt {
         ),
         description = "Extract reusable rectangular (guillotine) or exact (true-shape) leftover \
         remnants from a valid layout and write SHEET-layer SVG/DXF files ready to re-import as \
-        stock outlines in future jobs."
+        stock outlines in future jobs. The cut that separates a leftover is not in the sheet's cut file: tell the user where it goes."
     )]
     async fn export_offcut(
         &self,
@@ -717,10 +734,11 @@ impl Nestbolt {
             } = self.finished(&p.layout_path, p.library_path.as_deref(), p.request)?;
             let quote = nestbolt_core::quote::for_request(&request, &library, &layout, &p.pricing)?;
             let markdown = quote.to_markdown();
-            Ok(CallToolResult::structured(json!({
-                "quote": quote,
-                "markdown": markdown,
-            })))
+            let mut reply = json!({"quote": quote, "markdown": markdown});
+            if library.engraves(&layout) {
+                reply["note"] = json!("engraving is not timed or priced; setup_cost can hold it");
+            }
+            Ok(CallToolResult::structured(reply))
         })()
         .or_else(refused)
     }
@@ -740,12 +758,18 @@ impl Nestbolt {
                 "keep_layout_path and request.keep both name placements to keep; use one"
             );
             let path = self.inside(path)?;
-            request.keep = Some(
-                serde_json::from_slice(
-                    &std::fs::read(&path)
-                        .with_context(|| format!("cannot read {}", path.display()))?,
-                )
-                .context("invalid keep layout JSON")?,
+            let layout = serde_json::from_slice(
+                &std::fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?,
+            )
+            .context("invalid keep layout JSON")?;
+            match p.cut_sheets {
+                Some(cut) if !cut.is_empty() => request.keep_cut_sheets(layout, cut)?,
+                _ => request.keep = Some(layout),
+            }
+        } else {
+            ensure!(
+                p.cut_sheets.is_none_or(|cut| cut.is_empty()),
+                "cut_sheets needs keep_layout_path, the layout those sheets are in"
             );
         }
         let budget = p.time_budget_s.unwrap_or(10.0);
@@ -861,6 +885,7 @@ impl Nestbolt {
             &dir.join("report.json"),
             serde_json::to_string_pretty(&report)?.as_bytes(),
         )?;
+        let cut_note = request.cut_sheets_note();
         let run = Run {
             version: 1,
             library_path: self.rel(&self.inside(&p.library_path)?),
@@ -875,7 +900,11 @@ impl Nestbolt {
         Self::write_new(&picture_path, &picture)?;
 
         let mut reply = serde_json::to_value(&report)?;
-        reply["summary"] = json!(outcome(&job, &layout, &report.validation));
+        reply["summary"] = json!(outcome(&job, &layout, &report.validation) + &cut_note);
+        // Which of the engine's searches ran means nothing to a caller; report.json has it.
+        if let Some(reply) = reply.as_object_mut() {
+            reply.remove("unsupported");
+        }
         reply["sheets"] = json!(contents(&layout));
         reply["validation"] = Self::summary(&report.validation);
         reply["out_dir"] = json!(self.rel(&dir));

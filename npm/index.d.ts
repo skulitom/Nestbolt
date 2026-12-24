@@ -168,6 +168,8 @@ export interface NestRequest {
    * the kept sheets first. Not combined with `placement_anchor`.
    */
   keep?: Layout | null;
+  /** Ids of sheets in `keep` that are already cut: nothing is added to them. */
+  cut_sheets?: string[];
 }
 export type PlacementAnchor = 'none' | 'bottom-left' | 'bottom-right';
 /** The translation applied to one layout sheet by a placement anchor, or why it stayed. */

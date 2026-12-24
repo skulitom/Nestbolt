@@ -351,6 +351,31 @@ impl Run<'_, '_> {
     }
 }
 
+/// Give kept copies numbered past the requested quantity free numbers below
+/// it: part of an earlier layout may keep only its later copies.
+fn renumber(job: &Job, keep: &mut Layout) -> Result<()> {
+    for part in &job.parts {
+        let mut mine: Vec<_> = keep
+            .placements
+            .iter_mut()
+            .filter(|p| p.part_id == part.id)
+            .collect();
+        ensure!(
+            mine.len() <= part.quantity as usize,
+            "keep has {} copies of {}, but the request asks for {}; quantities include the kept copies",
+            mine.len(),
+            part.id,
+            part.quantity
+        );
+        let taken: HashSet<u32> = mine.iter().map(|p| p.copy_index).collect();
+        let mut free = (0..part.quantity).filter(|i| !taken.contains(i));
+        for p in mine.iter_mut().filter(|p| p.copy_index >= part.quantity) {
+            p.copy_index = free.next().context("keep repeats a copy")?;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn optimize(
     prepared: &PreparedRequest,
     keep: &Layout,
@@ -370,6 +395,13 @@ pub(super) fn optimize(
     let mut keep = keep.clone();
     keep.sheets
         .retain(|s| keep.placements.iter().any(|p| p.sheet_id == s.id));
+    for id in &prepared.cut {
+        ensure!(
+            keep.sheets.iter().any(|s| s.id == *id),
+            "cut_sheets names {id:?}, but keep has no parts on a sheet of that name"
+        );
+    }
+    renumber(job, &mut keep)?;
     // Every rule of a layout except completeness: the rest is still to place.
     let mut partial = job.clone();
     partial.mode = Mode::FillArea;
@@ -406,6 +438,9 @@ pub(super) fn optimize(
     let mut kept = HashMap::new();
     let mut kept_free_area = vec![];
     for (i, sheet) in keep.sheets.iter().enumerate() {
+        if prepared.cut.contains(&sheet.id) {
+            continue;
+        }
         let mut stock = shapes
             .stocks
             .iter()
@@ -706,6 +741,65 @@ mod tests {
             "sheets": [sheet], "spacing_mm": 2, "edge_spacing_mm": 1
         }));
         (library, request)
+    }
+
+    #[test]
+    fn nothing_is_added_to_a_sheet_that_is_already_cut() {
+        let sheet = json!({"id": "sheet", "width_mm": 100, "height_mm": 50});
+        let (library, first) = squares(1, sheet.clone());
+        let (done, _) = nest(&library, &first).unwrap();
+        for mode in ["all", "fill_area"] {
+            let (_, mut request) = squares(3, sheet.clone());
+            request.mode = serde_json::from_value(json!(mode)).unwrap();
+            if mode == "fill_area" {
+                request.sheets[0].count = Some(2);
+            }
+            request.keep = Some(done.layout.clone());
+            let on_first = |request: &Request| {
+                let (found, _) = nest(&library, request).unwrap();
+                assert_eq!(found.layout.placements.len(), 3, "{mode}");
+                assert_kept(&done.layout, &found.layout);
+                let on = |p: &&Placement| p.sheet_id == done.layout.sheets[0].id;
+                found.layout.placements.iter().filter(on).count()
+            };
+            // Without the setting they join the kept part.
+            assert_eq!(on_first(&request), 3, "{mode}");
+            let cut = vec![done.layout.sheets[0].id.clone()];
+            request.keep_cut_sheets(done.layout.clone(), cut).unwrap();
+            assert_eq!(on_first(&request), 1, "{mode}");
+        }
+        let (_, mut request) = squares(3, sheet);
+        let wrong = request.keep_cut_sheets(done.layout.clone(), vec!["sheet-7".into()]);
+        assert!(wrong.unwrap_err().to_string().contains("it has sheet-0"));
+        request.cut_sheets = vec!["sheet-0".into()];
+        let error = nest(&library, &request).unwrap_err().to_string();
+        assert!(error.contains("cut_sheets needs keep"), "{error}");
+    }
+
+    #[test]
+    fn a_later_sheet_can_be_the_cut_one() {
+        // Two squares fill a sheet. Keeping only the second one's copies, 2 and 3,
+        // in a request for three leaves copy 3 without a number of its own.
+        let sheet = json!({"id": "sheet", "width_mm": 46, "height_mm": 24});
+        let (library, first) = squares(4, sheet.clone());
+        let (done, _) = nest(&library, &first).unwrap();
+        assert_eq!(done.layout.sheets.len(), 2);
+        let last = done.layout.placements.iter().find(|p| p.copy_index == 3);
+        let cut = last.unwrap().sheet_id.clone();
+        let (_, mut request) = squares(3, sheet);
+        request
+            .keep_cut_sheets(done.layout.clone(), vec![cut.clone()])
+            .unwrap();
+        let (found, _) = nest(&library, &request).unwrap();
+        let on_cut = found.layout.placements.iter().filter(|p| p.sheet_id == cut);
+        assert_eq!((on_cut.count(), found.layout.placements.len()), (2, 3));
+        let files = library.export_files(&request, &found.layout, Some("dxf"), None);
+        let names: Vec<_> = files.unwrap().into_iter().map(|f| f.name).collect();
+        assert_eq!(names.len(), 1);
+        assert_ne!(names[0], format!("{cut}.dxf"));
+        request.parts[0].quantity = 1;
+        let error = nest(&library, &request).unwrap_err().to_string();
+        assert!(error.contains("keep has 2 copies of part-1"), "{error}");
     }
 
     #[test]

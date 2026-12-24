@@ -94,6 +94,8 @@ export interface NestRequest {
   mode: Mode;
   /** Placements that stay where they are; the remaining copies are nested around them. */
   keep?: Layout;
+  /** Ids of sheets in `keep` that are already cut: nothing is added to them. */
+  cut_sheets?: string[];
 }
 
 export interface Transform { translation: Point; rotation_radians: number; mirrored: boolean }

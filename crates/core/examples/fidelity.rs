@@ -144,6 +144,7 @@ fn measure(task: &Task) -> Result<serde_json::Value> {
         .fold(0.0, f64::max);
     let request = Request {
         keep: None,
+        cut_sheets: vec![],
         quick_start: false,
         placement_anchor: Default::default(),
         lead_in: None,

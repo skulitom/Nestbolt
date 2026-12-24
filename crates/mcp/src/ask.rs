@@ -131,7 +131,8 @@ impl JsonSchema for Ask {
                         "hole_angle_degrees": {"type": "number", "default": 90}
                     }
                 },
-                "keep": {"type": "object", "description": "Placements that must stay: part of an earlier layout.json. To keep all of one, use keep_layout_path instead."}
+                "keep": {"type": "object", "description": "Placements that must stay: an earlier layout.json with only the sheets and placements to keep. Other copies may be added to those sheets. To keep all of a layout, or the sheets already cut, use keep_layout_path instead."},
+                "cut_sheets": {"type": "array", "items": {"type": "string"}, "description": "Sheet ids in keep that are already cut: nothing is added to them. Set by the cut_sheets argument beside keep_layout_path."}
             }
         })
     }
