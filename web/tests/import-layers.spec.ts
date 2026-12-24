@@ -97,7 +97,7 @@ test('an engraving layer has one use, and its lines and text stay with the part'
   await page.locator('.drop input[type=file]').setInputFiles({ name: 'plate.dxf', mimeType: 'application/dxf',
     buffer: readFileSync(new URL('../../crates/core/tests/fixtures/engraved-plate.dxf', import.meta.url)) });
   await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
-  await expect(page.locator('.warnings').last()).toContainText('for engraving if it is engraved');
+  await expect(page.getByRole('group', { name: 'Engraving' })).toContainText('in plate.dxf are not cut, and will be missing from the DXF files.');
   await page.getByText('Layers and colours — plate.dxf').click();
   await expect(page.getByLabel('Engraving layer CUT in plate.dxf', { exact: true })).toHaveCount(0);
   const etch = page.getByLabel('Engraving layer ETCH in plate.dxf', { exact: true });
@@ -123,7 +123,9 @@ test('a drawing without layers is engraved by colour, and all of its text by one
   await page.locator('.drop input[type=file]').setInputFiles({ name: 'tag.svg', mimeType: 'image/svg+xml',
     buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="70mm" height="30mm" viewBox="0 0 70 30"><rect x="1" y="1" width="68" height="28" fill="none" stroke="#000"/><path d="M10 24H60" stroke="#f00"/><text x="16" y="19" font-size="9">No. 12</text></svg>') });
   await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
-  await expect(page.locator('.warnings').last()).toContainText('1 text element(s) will be missing from DXF exports');
+  const missing = page.getByRole('group', { name: 'Engraving' });
+  await expect(missing).toContainText('1 text and 1 open line in tag.svg are not cut, and will be missing from the DXF files.');
+  await expect(page.locator('.warnings')).toHaveCount(0);
   await page.getByText(/^Layers and colours — tag\.svg/).click();
   await page.getByLabel('Engraving colour #ff0000 in tag.svg', { exact: true }).check();
   await expect(page.getByLabel('Engrave open lines in tag.svg', { exact: true })).not.toBeChecked();
@@ -131,12 +133,36 @@ test('a drawing without layers is engraved by colour, and all of its text by one
   await text.check();
   await page.getByRole('button', { name: 'Apply import options' }).click();
   await expect(page.locator('.warnings').last()).toContainText('2 of them on engraving layers in DXF exports too');
-  await expect(page.locator('.warnings').last()).not.toContainText('missing from DXF exports');
   await expect(text).toBeChecked();
   const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
   const project = new TextDecoder().decode(unzip(readFileSync(await archive.path())).get('project.json'));
   expect(project).toMatch(/"layer": ?"ENGRAVE-TEXT"/);
   expect(project).toMatch(/"layer": ?"ENGRAVE-WAS-FF0000"/);
+});
+
+test('one button engraves the text and lines of a drawing, keeps the quantity and draws them', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.drop input[type=file]').setInputFiles({ name: 'plate.svg', mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="40mm" viewBox="0 0 80 40"><rect x="1" y="1" width="78" height="38" fill="none" stroke="#000"/><path d="M20 24H70" fill="none" stroke="#000"/><text x="20" y="18" font-size="8">No. 3</text></svg>') });
+  await page.getByLabel('Quantity of plate-1').fill('4');
+  await page.getByLabel('Allow mirroring plate-1').check();
+  await expect(page.locator('.engraving path')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Engrave them' }).click();
+  await expect(page.getByRole('group', { name: 'Engraving' })).toHaveCount(0);
+  await expect(page.getByLabel('Quantity of plate-1')).toHaveValue('4');
+  await expect(page.getByLabel('Allow mirroring plate-1')).not.toBeChecked();
+  // In the list and beside "4 parts ready".
+  await expect(page.locator('.thumb .engraving path')).toHaveCount(4);
+  await page.getByRole('button', { name: 'Nest', exact: true }).click();
+  await expect(page.locator('svg.sheet use.engraving')).toHaveCount(4, { timeout: 30_000 });
+  // The lettering lies on its part, whatever way that is turned.
+  const inside = await page.locator('svg.sheet').first().evaluate((svg) => {
+    const box = (e: Element) => e.getBoundingClientRect();
+    const parts = [...svg.querySelectorAll('use.part')].map(box);
+    return [...svg.querySelectorAll('use.engraving')].map(box).every((m) => m.width > 0
+      && parts.some((p) => m.left >= p.left && m.right <= p.right && m.top >= p.top && m.bottom <= p.bottom));
+  });
+  expect(inside).toBe(true);
 });
 
 test('a sheet marked Use first gets a count and is filled before the others', async ({ page }) => {

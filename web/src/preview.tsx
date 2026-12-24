@@ -1,7 +1,8 @@
 import { useId, useRef, useState } from 'preact/hooks';
 import { placementKey } from './edit';
+import { engravedPaths } from './engraving';
 import { layoutBounds, previewParts, svgMatrix } from './preview-geometry';
-import type { Layout, LeadReport, Library, NestRequest, Placement, Point, Polygon, Transform } from './types';
+import type { Layout, LeadReport, Library, LibraryPart, NestRequest, Placement, Point, Polygon, Transform } from './types';
 import { lengthText, withUnit } from './units';
 import type { Unit } from './units';
 
@@ -140,11 +141,17 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
   const color = new Map(library.parts.map((p, i) => [p.id, PALETTE[i % PALETTE.length]]));
   const parts = previewParts(library);
   const ids = new Map(library.parts.map((p, i) => [p.id, `${id}-part-${i}`]));
+  const engraved = new Map(library.parts.flatMap((p, i) => {
+    const lines = engravedPaths(p);
+    return lines.length ? [[p.id, { id: `${id}-engraving-${i}`, lines }] as const] : [];
+  }));
   const m = stock.margins_mm;
   const usage = sheetUsage(library, request, layout, sheet, leads);
   return (
     <svg class="sheet" viewBox={`-1 -1 ${width + 2} ${height + 2}`} role="img" aria-label={`Layout of ${sheet}`}>
-      <defs>{Array.from(parts, ([key, part]) => <path key={key} id={ids.get(key)} d={part.path} vector-effect="non-scaling-stroke" />)}</defs>
+      <defs>{Array.from(parts, ([key, part]) => <path key={key} id={ids.get(key)} d={part.path} vector-effect="non-scaling-stroke" />)}
+        {Array.from(engraved.values(), (e) => <g key={e.id} id={e.id}>{e.lines.map(({ d, matrix: [a, b, c, f, x, y] }, i) =>
+          <path key={i} d={d} transform={`matrix(${a} ${-b} ${c} ${-f} ${x} ${-y})`} vector-effect="non-scaling-stroke" />)}</g>)}</defs>
       {stock.outline_mm?.length
         ? stock.outline_mm.map((o, i) => <path key={`o${i}`} d={pathData(o, null, height)} class="stock" fill-rule="evenodd" />)
         : <rect x={0} y={0} width={width} height={height} class="stock" onPointerDown={editable ? () => edit!.onSelect?.(null) : undefined} />}
@@ -165,8 +172,11 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
             </use>
           );
           if (!parts.has(p.part_id)) return null;
+          const lines = engraved.get(p.part_id);
+          const marked = lines ? <use key={`engraving-${p.part_id}#${p.copy_index}`} href={`#${lines.id}`} class="engraving" aria-hidden="true"
+            transform={`matrix(${svgMatrix(shown(p), height).join(' ')})`} /> : null;
           // A group takes keyboard focus in every browser; a bare <use> does not.
-          return editable ? <g key={`${p.part_id}#${p.copy_index}`} class="grip" {...handlers(p)}>{drawn}</g> : drawn;
+          return editable ? <g key={`${p.part_id}#${p.copy_index}`} class="grip" {...handlers(p)}>{drawn}{marked}</g> : [drawn, marked];
         })}
       {/* Outlines on top of every part, so a mark is never hidden by a neighbour. */}
       {edit ? layout.placements
@@ -198,7 +208,7 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
   );
 }
 
-export function PartThumb(props: { polygons: Polygon[]; color: string }) {
+export function PartThumb(props: { polygons: Polygon[]; color: string; part?: LibraryPart }) {
   const xs = props.polygons.flatMap(p => p.outer).map((p) => p[0]);
   const ys = props.polygons.flatMap(p => p.outer).map((p) => p[1]);
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
@@ -208,6 +218,8 @@ export function PartThumb(props: { polygons: Polygon[]; color: string }) {
   return (
     <svg class="thumb" viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
       <path d={props.polygons.map(p => pathData(p, t, h)).join(' ')} fill={props.color} fill-rule="evenodd" />
+      {props.part ? <g class="engraving">{engravedPaths(props.part).map(({ d, matrix: [a, b, c, f, x, y] }, i) =>
+        <path key={i} d={d} transform={`matrix(${a} ${-b} ${c} ${-f} ${x - x0} ${h + y0 - y})`} vector-effect="non-scaling-stroke" />)}</g> : null}
     </svg>
   );
 }

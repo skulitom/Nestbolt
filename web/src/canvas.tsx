@@ -1,5 +1,6 @@
 import { partGeometry } from './types';
 import { useEffect, useMemo, useRef } from 'preact/hooks';
+import { engravedPaths } from './engraving';
 import { PALETTE, sheetUsage } from './preview';
 import type { Layout, Library, NestRequest, Point } from './types';
 
@@ -19,7 +20,9 @@ export function SheetCanvas(props: { library: Library; request: NestRequest; lay
   const paths = useMemo(() => new Map(library.parts.map((p, i) => {
     const path = new Path2D();
     for (const polygon of partGeometry(p)) for (const r of [polygon.outer, ...polygon.holes]) ring(path, r);
-    return [p.id, { path, color: PALETTE[i % PALETTE.length] }];
+    const engraving = new Path2D();
+    for (const { d, matrix } of engravedPaths(p)) engraving.addPath(new Path2D(d), new DOMMatrix(matrix));
+    return [p.id, { path, engraving, color: PALETTE[i % PALETTE.length] }];
   })), [library]);
   const usage = sheetUsage(library, request, layout, sheet);
   const width = usage?.width ?? request.sheets[0].width_mm;
@@ -62,6 +65,8 @@ export function SheetCanvas(props: { library: Library; request: NestRequest; lay
       ctx.fillStyle = part.color;
       ctx.fill(part.path, 'evenodd');
       ctx.stroke(part.path);
+      ctx.strokeStyle = '#1a1a1a';
+      ctx.stroke(part.engraving);
       ctx.restore();
     }
     if (usage) {

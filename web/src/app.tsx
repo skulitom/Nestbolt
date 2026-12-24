@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fitting, keptLayout, keysOn, nextRotation, placementKey, problems, reoriented, usedSheets, violating, withTransform } from './edit';
 import { exportArchive, exportFilename, exportOffcut, exportSheet, extractOffcuts, importFiles, importSheet, inspectFiles, quoteLayout, readDrawingFile, validate, Portfolio } from './engine';
 import { SheetCanvas } from './canvas';
+import { describe, isCovered, unengraved } from './engraving';
 import { PALETTE, PartThumb, SheetPreview, sheetUsage } from './preview';
 import type { SheetEdit } from './preview';
 import { betterResult, replacesShown } from './scoring';
@@ -379,7 +380,12 @@ export function App() {
       update({
         parts: [
           ...request.parts.filter((p) => retainedIds.has(p.id)),
-          ...merged.parts.map((p) => ({ id: p.id, quantity: 1, rotations: ROTATIONS[0].value, allow_mirror: false, priority: 1 })),
+          // The same drawing again keeps what was typed for its parts; engraving cannot be mirrored.
+          ...merged.parts.map((p) => {
+            const known = request.parts.find((q) => q.id === p.id);
+            return known ? { ...known, allow_mirror: known.allow_mirror && !p.artwork?.elements?.length }
+              : { id: p.id, quantity: 1, rotations: ROTATIONS[0].value, allow_mirror: false, priority: 1 };
+          }),
         ],
       });
     } catch (e) {
@@ -698,6 +704,18 @@ export function App() {
     && lead.length_mm >= 0.5 && lead.length_mm <= 50
     && [lead.outer_angle_degrees, lead.hole_angle_degrees].every(a => Number.isFinite(a) && a >= 0 && a <= 90 && Math.abs(a * 100 - Math.round(a * 100)) <= 1e-9)
     && (!common || (!toolPaths && kerf === lead.kerf_mm)));
+  const marks = library?.lightburn ? [] : (library?.imports ?? [])
+    .flatMap(({ file, report }) => unengraved(file, report, importChoices[file]?.engraveLayers) ?? []);
+  const importMessages = (library?.warnings ?? []).filter((w) => !isCovered(w, marks));
+  function engraveMarks() {
+    const choices = { ...importChoices };
+    for (const { file, texts, lines } of marks) {
+      choices[file] = { ...choices[file], engraveLayers: [...new Set([...(choices[file]?.engraveLayers ?? []),
+        ...(texts ? ['text'] : []), ...(lines ? ['open'] : [])])] };
+    }
+    setImportChoices(choices);
+    void importDrawings(lastFiles, choices);
+  }
   /** Open the layer choices only when a file needs one: no units in it, or nothing taken from it. */
   const needsChoices = (file: string, report: NonNullable<Library['imports']>[number]['report']) =>
     (!!report.units && !report.units.declared) || !library?.parts.some((p) => p.source.startsWith(`${file}#`));
@@ -763,10 +781,17 @@ export function App() {
                 </tr>)}</tbody></table>
               <label><input type="checkbox" checked={lightburnOutline} onChange={e => setLightburnOutline((e.target as HTMLInputElement).checked)} />Include sheet outline on T1</label>
             </details> : null}
-            {library?.warnings.length ? <ul class="warnings">{library.warnings.slice(0, 5).map((w) => <li>{w}</li>)}</ul> : null}
+            {marks.length ? <div class="engrave" role="group" aria-label="Engraving">
+              {marks.map((u) => <p key={u.file}>{describe(u)} in {u.file} {u.texts + u.lines === 1 ? 'is' : 'are'} not cut, and will be missing from the DXF files.</p>)}
+              {marks.some((u) => lastFiles.some((f) => f.name === u.file))
+                ? <><button disabled={!!busy} onClick={engraveMarks}>Engrave {marks.reduce((n, u) => n + u.texts + u.lines, 0) === 1 ? 'it' : 'them'}</button>
+                  <small class="hint"> on layers of their own. Text becomes plain single lines.</small></>
+                : <small class="hint">To engrave them, open the drawing again.</small>}
+            </div> : null}
+            {importMessages.length ? <ul class="warnings">{importMessages.slice(0, 5).map((w) => <li>{w}</li>)}</ul> : null}
             {library?.warnings.some((w) => inMm(w)) ? engineNote() : null}
-            {(library?.warnings.length ?? 0) > 5 ? <details><summary>Show all import messages ({library!.warnings.length})</summary>
-              <ul class="warnings">{library!.warnings.map((w) => <li>{w}</li>)}</ul></details> : null}
+            {importMessages.length > 5 ? <details><summary>Show all import messages ({importMessages.length})</summary>
+              <ul class="warnings">{importMessages.map((w) => <li>{w}</li>)}</ul></details> : null}
             {request.parts.length ? <table class="parts">
               <thead><tr><th></th><th>Part</th><th>Qty</th><th>Rotation</th><th title="Allow mirroring">Mirror</th>{request.mode === 'fill_priority' ? <th>Priority</th> : null}<th></th></tr></thead>
               <tbody>
@@ -774,7 +799,7 @@ export function App() {
                   const lp = part(p.id);
                   return (
                     <tr key={p.id}>
-                      <td>{lp ? <PartThumb polygons={partGeometry(lp)} color={colors.get(p.id) ?? '#888'} /> : null}</td>
+                      <td>{lp ? <PartThumb polygons={partGeometry(lp)} color={colors.get(p.id) ?? '#888'} part={lp} /> : null}</td>
                       <td title={lp?.source}>{label(p.id)}<small>{lp ? `${sizeText(lp)} · ${areaText(lp.area_mm2, unit)}` : ''}</small>
                         {lp && fitsNoSheet(lp, p, request.sheets) ? <small class="too-large">Larger than every sheet</small> : null}</td>
                       <td><NumberInput min={1} max={10000} value={p.quantity} aria-label={`Quantity of ${p.id}`}
@@ -1091,7 +1116,7 @@ export function App() {
                 {request.parts.slice(0, 24).map((p) => {
                   const lp = part(p.id);
                   return lp ? <li key={p.id}>
-                    <PartThumb polygons={partGeometry(lp)} color={colors.get(p.id) ?? '#888'} />
+                    <PartThumb polygons={partGeometry(lp)} color={colors.get(p.id) ?? '#888'} part={lp} />
                     <small>{sizeText(lp)}{p.quantity > 1 ? ` · ${p.quantity}×` : ''}</small>
                     {fitsNoSheet(lp, p, request.sheets) ? <small class="too-large">Larger than every sheet</small> : null}
                   </li> : null;
