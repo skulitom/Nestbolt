@@ -1,4 +1,4 @@
-import type { CheckReport, ImportSelection, Layout, Library, NestRequest, NestResult, OffcutOptions, OffcutReport, Pricing, Project, QuoteResult, Remnant, SheetImport } from './types';
+import type { CheckReport, ImportSelection, Layout, Library, LibraryPart, NestRequest, NestResult, OffcutOptions, OffcutReport, Pricing, Project, QuoteResult, Remnant, SheetImport } from './types';
 import { betterResult } from './scoring';
 
 type Progress = (t: number, material: number, layout?: Layout) => void;
@@ -53,6 +53,13 @@ const tool = () => (utility ??= new EngineWorker());
 
 export async function importFiles(files: { name: string; text: string }[], tolerance = 0, closeGapsMm?: number, selection: ImportSelection = {}): Promise<Library> {
   return JSON.parse(await tool().call('import', { files, tolerance, closeGapsMm, ...selection }));
+}
+
+export const mirroredId = (id: string) => `${id}-mirrored`;
+
+/** The mirror image of a part, with its engraving, pockets and holes. */
+export async function mirrorPart(part: LibraryPart): Promise<LibraryPart> {
+  return JSON.parse(await tool().call('mirror_part', { part }));
 }
 
 export async function inspectFiles(files: { name: string; text: string }[]): Promise<NonNullable<Library['imports']>> {

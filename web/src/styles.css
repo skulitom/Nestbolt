@@ -45,6 +45,13 @@ input[type='number'] { width: 5.5em; }
 button { background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 4px 10px; cursor: pointer; }
 button:disabled { opacity: 0.5; cursor: default; }
 button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; padding: 8px 22px; }
+td.row-actions { text-align: right; }
+@media (min-width: 700px) { td.row-actions { white-space: nowrap; } }
+@media (max-width: 480px) {
+  table.parts td, table.parts th { padding-left: 3px; padding-right: 3px; }
+  table.parts input[type=number], table.parts input[type=text], table.parts input:not([type]) { width: 52px; }
+  table.parts select { width: 92px; }
+}
 button.icon { padding: 0 6px; border: none; background: none; font-size: 18px; line-height: 1; }
 .drop { display: block; border: 2px dashed var(--line); border-radius: 6px; padding: 14px; text-align: center; cursor: pointer; color: var(--muted); }
 .drop.dropping { border-color: var(--accent); color: var(--text); }

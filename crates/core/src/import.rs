@@ -69,6 +69,10 @@ pub struct Options {
     /// font of its own. Otherwise it is drawn as single lines, which every
     /// program reads alike.
     pub live_text: bool,
+    /// Part ids (`<file stem>-<n>`) to add a mirror image of, as the part
+    /// `<id>-mirrored`: a left side also gives the right one. For a
+    /// [`Library`](crate::project::Library); importing one file ignores it.
+    pub mirrored_copies: Option<Vec<String>>,
 }
 
 impl Default for Options {
@@ -83,6 +87,7 @@ impl Default for Options {
             sheet_layers: None,
             engrave_layers: None,
             live_text: false,
+            mirrored_copies: None,
         }
     }
 }

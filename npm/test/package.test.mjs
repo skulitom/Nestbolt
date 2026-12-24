@@ -40,7 +40,8 @@ test('every generated operation has a public wrapper or an explicit legacy exemp
     nest: 'nest', nest_job: 'nestJob', validate: 'validate', export_sheet: 'exportSheet',
     extract_offcuts: 'extractOffcuts', export_offcut: 'exportOffcut', quote_layout: 'quoteLayout', memory_bytes: 'memoryBytes',
   };
-  const deliberatelyUnwrapped = ['import_files'];
+  // The browser app calls mirror_part; importFiles has the mirrored_copies option.
+  const deliberatelyUnwrapped = ['import_files', 'mirror_part'];
   const operations = Object.keys(raw).filter(name => !['default', 'initSync'].includes(name));
   assert.deepEqual(operations.sort(), [...Object.keys(wrappers), ...deliberatelyUnwrapped].sort());
   assert.deepEqual(Object.keys(api).sort(), ['init', 'NestboltError', ...Object.values(wrappers)].sort());

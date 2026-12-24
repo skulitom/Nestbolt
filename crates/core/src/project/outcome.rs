@@ -72,6 +72,15 @@ pub fn outcome(job: &Job, layout: &Layout, report: &Report) -> String {
             format!("{} × {} mm", short(s.width), short(s.height))
         })
     };
+    // Two kinds of one size, such as a whole sheet and a damaged one, need their names.
+    let kind = |id: &str| {
+        let alike = sizes.keys().filter(|other| size(other) == size(id)).count();
+        if alike > 1 {
+            format!("{} ({id})", size(id))
+        } else {
+            size(id)
+        }
+    };
     let sheets = match sizes.len() {
         1 => format!(
             "{} sheet{} of {}",
@@ -84,7 +93,7 @@ pub fn outcome(job: &Job, layout: &Layout, report: &Report) -> String {
             m.sheets_used,
             sizes
                 .iter()
-                .map(|(id, n)| format!("{n} of {}", size(id)))
+                .map(|(id, n)| format!("{n} of {}", kind(id)))
                 .collect::<Vec<_>>()
                 .join(", ")
         ),

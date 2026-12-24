@@ -285,7 +285,7 @@ impl Drawing {
                         .map(|p| (p.start, p.segments.clone()))
                         .collect();
                     let layer = engraving_layer.clone().unwrap_or_default();
-                    engravings.push((layer, pieces, e.texts));
+                    engravings.push((layer, color.clone(), pieces, e.texts));
                 }
                 let needed = eligible
                     && (!selected
@@ -408,11 +408,19 @@ impl Drawing {
                 self.artwork_rule == ArtworkRule::Svg || engraving::engraves_open(options),
             )?
         };
+        // The colours of the engraving layers in a DXF, for them to keep.
+        let mut engraved_colors = engraving::Drawn::new();
         if self.artwork_rule == ArtworkRule::Dxf {
             let cut = unmark_cut_colors(&mut roles, &mut drawn);
             let mut live = BTreeMap::<String, (char, usize)>::new();
-            for (layer, pieces, texts) in engravings {
-                let color = engraving::color(options, &layer, &cut);
+            let own = engravings.iter().filter_map(|(layer, color, ..)| {
+                Some((layer.to_lowercase(), artwork::hex_color(color)?))
+            });
+            for (layer, color) in own {
+                engraved_colors.entry(layer).or_insert(color);
+            }
+            for (layer, _, pieces, texts) in engravings {
+                let color = engraving::color(options, &layer, &cut, &engraved_colors);
                 let items = (!pieces.is_empty())
                     .then(|| artwork::Item::drawn(pieces, color))
                     .into_iter()
@@ -470,6 +478,7 @@ impl Drawing {
                 &roles,
                 self.artwork_rule,
                 options,
+                &engraved_colors,
                 &mut warnings,
             );
         }

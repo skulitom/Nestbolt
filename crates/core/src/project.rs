@@ -348,9 +348,25 @@ impl Library {
         }
         let mut artworks: Vec<_> = parts
             .iter_mut()
-            .filter_map(|p| p.artwork.as_mut())
+            .filter_map(|p| {
+                let file = p.source.split('#').next().unwrap_or("");
+                let dxf = file.to_ascii_lowercase().ends_with(".dxf");
+                p.artwork.as_mut().map(|a| (a, dxf))
+            })
             .collect();
         crate::import::engraving::separate(options, &mut artworks);
+        for id in options.mirrored_copies.iter().flatten() {
+            let at = parts.iter().position(|p| p.id == *id).with_context(|| {
+                let known: Vec<_> = parts.iter().take(20).map(|p| p.id.as_str()).collect();
+                format!(
+                    "mirrored_copies: unknown part id {id:?}; these files have: {}",
+                    known.join(", ")
+                )
+            })?;
+            let copy = parts[at].mirrored()?;
+            // Beside its original, unless that was already copied: then the ids clash below.
+            parts.insert(at + 1, copy);
+        }
         // A layer of one file need not be in the others, but a misspelt one is in none.
         let layers = || imports.iter().flat_map(|f| &f.report.layers);
         let colors = || imports.iter().flat_map(|f| &f.report.colors);
@@ -374,7 +390,7 @@ impl Library {
         let mut seen = std::collections::HashSet::new();
         ensure!(
             parts.iter().all(|p| seen.insert(p.id.clone())),
-            "two imported files share a name; rename one so part ids are unique"
+            "two parts have the same id; rename a file if two share a name, and name each part once in mirrored_copies"
         );
         Ok(Self {
             version: 1,
@@ -438,6 +454,52 @@ impl LibraryPart {
         }
     }
 
+    /// The part's mirror image as a part of its own, such as the right side to a
+    /// left one: `<id>-mirrored`, with the engraving, pockets and holes of its
+    /// layers in place. Lettering keeps its place and stays readable; text that
+    /// the drawing has as shapes is reversed.
+    pub fn mirrored(&self) -> Result<Self> {
+        ensure!(
+            self.components.is_empty(),
+            "part {}: copies of LightBurn groups cannot be mirrored here; mirror them in LightBurn",
+            self.id
+        );
+        // Left and right change places within the same bounds.
+        let mirror = crate::curves::Affine {
+            m: [[-1.0, 0.0], [0.0, 1.0]],
+            t: [self.bounds_mm[0] + self.bounds_mm[2], 0.0],
+        };
+        // Reversed too, which keeps outer rings counter-clockwise and holes clockwise.
+        let ring = |ring: &Vec<[f64; 2]>| ring.iter().rev().map(|p| mirror.apply(*p)).collect();
+        let artwork = (self.artwork.as_ref())
+            .map(|a| -> Result<_> {
+                Ok(crate::import::PartArtwork {
+                    contour_colors: a.contour_colors.clone(),
+                    elements: (a.elements.iter())
+                        .map(|e| crate::import::engraving::mirrored(e, &mirror))
+                        .collect::<Result<_, _>>()
+                        .map_err(|why| {
+                            anyhow::anyhow!("part {} cannot be mirrored: {why}", self.id)
+                        })?,
+                })
+            })
+            .transpose()?;
+        Ok(Self {
+            id: format!("{}-mirrored", self.id),
+            source: format!("{} (mirrored)", self.source),
+            outer: self.outer.transformed(&mirror),
+            holes: self.holes.iter().map(|h| h.transformed(&mirror)).collect(),
+            polygon: nestbolt_validator::Polygon {
+                outer: ring(&self.polygon.outer),
+                holes: self.polygon.holes.iter().map(ring).collect(),
+            },
+            components: vec![],
+            area_mm2: self.area_mm2,
+            bounds_mm: self.bounds_mm,
+            artwork,
+        })
+    }
+
     pub fn hole_count(&self) -> usize {
         self.geometry().iter().map(|p| p.holes.len()).sum()
     }
@@ -494,7 +556,7 @@ impl EngravingReport {
                 .map(|l| format!("{} ({}) on {} part(s)", l.layer, l.color, l.copies))
                 .collect();
             out = format!(
-                " Engraved, not cut, in the DXF files: {}.",
+                " Engraved, not cut, in the DXF files: {}. Go by the layer names: a colour may differ from the drawing's.",
                 layers.join(", ")
             );
         }
@@ -873,7 +935,10 @@ impl Request {
             ensure!(
                 !w.allow_mirror || p.artwork.as_ref().is_none_or(|a| a.elements.is_empty()),
                 "part {}: mirroring would put its scores, engraves and text on the back face, \
-                 reversed; set allow_mirror to false for it",
+                 reversed; set allow_mirror to false for it. If you want its mirror image, such as the right side to a \
+                 left one, import again with {:?} in mirrored_copies and nest {}-mirrored",
+                w.id,
+                w.id,
                 w.id
             );
             parts.push(Part {

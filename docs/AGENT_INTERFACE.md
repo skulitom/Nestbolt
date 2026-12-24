@@ -217,7 +217,11 @@ Text and marks are left out of DXF exports, with an import warning, unless `impo
 `"engrave_layers": ["ENGRAVE"]`: layer names, colours such as `"#0000ff"` for an SVG without layers, `"text"` for all text and `"open"` for open lines lying on a part. They are then never cut, move with their part, and are on a layer of their own in
 the DXF files. The reply of `nest` lists these layers with their colours under `engraving`, for the user's laser
 settings, and counts the parts whose marks are missing from the DXF. See
-[what is kept](IMPORTING.md#engraving-in-dxf-files).
+[what is kept](IMPORTING.md#engraving-in-dxf-files). Pockets and drill holes of a CNC job work the same way.
+
+If only one of a left and right pair is drawn, `"mirrored_copies": ["side-1"]` in `import_parts` adds its mirror image as
+the part `side-1-mirrored`, with its pockets, holes and engraving. `allow_mirror` in a request is something else: it lets
+the search turn copies over to save material, and is refused for a part with engraving.
 
 
 ## Imported sheet boundaries

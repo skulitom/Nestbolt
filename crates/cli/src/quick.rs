@@ -47,6 +47,10 @@ pub struct ImportArgs {
     /// Without it the text is drawn as single lines, which every program reads alike.
     #[arg(long, requires = "engrave_layers")]
     live_text: bool,
+    /// Comma-separated part ids to add a mirror image of, as `<id>-mirrored`: the right side
+    /// to a left one, with its engraving, pockets and holes.
+    #[arg(long, value_delimiter = ',')]
+    mirrored_copies: Option<Vec<String>>,
 }
 
 impl ImportArgs {
@@ -60,6 +64,7 @@ impl ImportArgs {
             && self.sheet_layers.is_none()
             && self.engrave_layers.is_none()
             && !self.live_text
+            && self.mirrored_copies.is_none()
     }
 
     pub fn import(self, inputs: &[PathBuf]) -> Result<Library> {
@@ -70,6 +75,7 @@ impl ImportArgs {
             sheet_layers: self.sheet_layers,
             engrave_layers: self.engrave_layers,
             live_text: self.live_text,
+            mirrored_copies: self.mirrored_copies,
             ..Default::default()
         };
         if let Some(t) = self.tolerance {

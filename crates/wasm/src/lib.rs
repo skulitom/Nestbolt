@@ -63,6 +63,14 @@ pub fn import_sheet(name: &str, text: &str, options_json: &str) -> Result<String
     serde_json::to_string(&imported).map_err(fail)
 }
 
+/// The mirror image of one library part, as `mirrored_copies` adds on import.
+#[wasm_bindgen]
+pub fn mirror_part(part_json: &str) -> Result<String, JsValue> {
+    let part: nestbolt_core::project::LibraryPart = parse(part_json, "part")?;
+    let copy = part.mirrored().map_err(|e| fail(format!("{e:#}")))?;
+    serde_json::to_string(&copy).map_err(fail)
+}
+
 /// Decode file bytes using the same DXF/XML rules as the native tools.
 #[wasm_bindgen]
 pub fn decode_drawing(name: &str, bytes: &[u8]) -> Result<String, JsValue> {

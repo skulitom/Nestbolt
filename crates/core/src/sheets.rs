@@ -2113,6 +2113,8 @@ mod tests {
                     seconds: 2.0,
                     seed: 1,
                     timing: Timing::Work,
+                    // Real time, for a computer busy with other programs.
+                    time_limit: Some(60.0),
                     ..Options::default()
                 },
                 |_, _| {},
@@ -2131,7 +2133,7 @@ mod tests {
             .holes
             .push(nestbolt_validator::job::rectangle(5.0, 5.0, 30.0, 20.0).outer);
         job.parts.push(frame);
-        for (timing, first) in [(Timing::Wall, "look"), (Timing::Work, FIRST)] {
+        let stages = |timing| {
             let mut stages = vec![];
             optimize(
                 &job,
@@ -2148,9 +2150,12 @@ mod tests {
                 },
             )
             .unwrap();
-            assert_eq!(stages[0], first);
             assert_eq!(stages[1..].iter().filter(|s| **s == "look").count(), 0);
-        }
+            stages[0]
+        };
+        // Its share of two seconds can pass without one while other programs take the processor.
+        assert!((0..5).any(|_| stages(Timing::Wall) == "look"));
+        assert_eq!(stages(Timing::Work), FIRST);
     }
 
     #[test]

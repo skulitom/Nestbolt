@@ -60,6 +60,9 @@ pub struct ArtworkElement {
     /// `Options::engrave_layers`. An element without one is in SVG exports only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layer: Option<String>,
+    /// Text drawn as lines, which a mirrored copy of the part keeps readable.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lettering: bool,
 }
 
 impl PartArtwork {
@@ -80,6 +83,7 @@ impl PartArtwork {
                     svg: e.svg.clone(),
                     transform: e.transform,
                     layer: e.layer.clone(),
+                    lettering: e.lettering,
                 })
                 .collect(),
         }
@@ -103,6 +107,8 @@ struct StoredElement {
     transform: [f64; 6],
     #[serde(default)]
     layer: Option<String>,
+    #[serde(default)]
+    lettering: bool,
 }
 
 impl StoredArtwork {
@@ -141,6 +147,7 @@ impl StoredArtwork {
                     svg,
                     transform: e.transform,
                     layer: e.layer,
+                    lettering: e.lettering,
                 };
                 super::engraving::mark(&element)
                     .map_err(|why| format!("artwork element {}: {why}", i + 1))?;
@@ -481,6 +488,7 @@ impl Item {
             svg: clean(&svg).ok()?,
             transform: [a.m[0][0], a.m[1][0], a.m[0][1], a.m[1][1], a.t[0], a.t[1]],
             layer: None,
+            lettering: self.is_lettering(),
         })
     }
 
@@ -1118,6 +1126,7 @@ pub(super) fn attach(
     roles: &[Role],
     rule: ArtworkRule,
     options: &Options,
+    open_drawn: &engraving::Drawn,
     warnings: &mut Diagnostics,
 ) {
     let tolerance = options.tolerance;
@@ -1253,7 +1262,7 @@ pub(super) fn attach(
                 engraving::repaint(&mut element.svg, &color);
             }
         } else if element.layer.as_deref() == Some(engraving::OPEN_LAYER) {
-            let color = engraving::color(options, engraving::OPEN_LAYER, &cut);
+            let color = engraving::color(options, engraving::OPEN_LAYER, &cut, open_drawn);
             engraving::repaint(&mut element.svg, color);
         }
     }

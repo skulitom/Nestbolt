@@ -8,7 +8,7 @@ use anyhow::{Result, ensure};
 use super::artwork::{ArtworkElement, DRAWN_STROKE_MM, PartArtwork, escape, hex_color};
 use super::selection::color_key;
 use super::{Affine, Entity, Options, Origin, Point, lettering, svg_path};
-use crate::curves::Contour;
+use crate::curves::{Contour, Segment};
 use crate::export::num;
 
 /// Capital height per font size: DXF gives the first, SVG the second. Arial's.
@@ -189,19 +189,41 @@ fn clearance(color: &str, cut: &BTreeSet<String>) -> f64 {
 /// DXF green, #00ff00, runs with #00e000. Marks stay this far from every cut.
 const APART: f64 = 100.0;
 
+/// The colours that engraving layers have in the drawing, by lowercase name.
+pub(super) type Drawn = BTreeMap<String, String>;
+
+/// The palette's version of a colour: DXF green, #00ff00, is its #00e000.
+fn nearest(color: &str) -> Option<&'static str> {
+    const ALIKE: f64 = 70.0;
+    PALETTE
+        .iter()
+        .filter_map(|(c, _)| distance(color, c).map(|d| (d, *c)))
+        .filter(|(d, _)| *d < ALIKE)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, c)| c)
+}
+
+/// Whether an entry of `Options::engrave_layers` is behind this layer.
+fn entry_of(entry: &str, layer: &str) -> bool {
+    entry.to_lowercase() == layer.to_lowercase()
+        || named_color(entry).is_some_and(|key| color_layer(&key).eq_ignore_ascii_case(layer))
+        || (entry.eq_ignore_ascii_case(TEXT) && layer.eq_ignore_ascii_case(TEXT_LAYER))
+        || (entry.eq_ignore_ascii_case(OPEN) && layer.eq_ignore_ascii_case(OPEN_LAYER))
+}
+
 /// The colour of an engraving layer, not one of the cut colours nor close to
 /// one: laser software runs one step per colour and would cut the marks too.
-pub(super) fn color(options: &Options, layer: &str, cut: &BTreeSet<String>) -> &'static str {
-    let index = options
-        .engrave_layers
-        .iter()
-        .flatten()
-        .position(|s| {
-            s.to_lowercase() == layer.to_lowercase()
-                || named_color(s).is_some_and(|key| color_layer(&key) == layer)
-                || (s.eq_ignore_ascii_case(TEXT) && layer == TEXT_LAYER)
-                || (s.eq_ignore_ascii_case(OPEN) && layer == OPEN_LAYER)
-        })
+/// Layers keep the colour they were drawn in if they can, and no other layer
+/// gets it: a program that goes by colour would drill the pockets.
+pub(super) fn color(
+    options: &Options,
+    layer: &str,
+    cut: &BTreeSet<String>,
+    drawn: &Drawn,
+) -> &'static str {
+    let entries: Vec<_> = options.engrave_layers.iter().flatten().collect();
+    let index = (entries.iter())
+        .position(|s| entry_of(s, layer))
         .unwrap_or(0);
     let mut free: Vec<_> = PALETTE
         .iter()
@@ -212,16 +234,37 @@ pub(super) fn color(options: &Options, layer: &str, cut: &BTreeSet<String>) -> &
         free = PALETTE.iter().collect();
         free.sort_by(|(a, _), (b, _)| clearance(b, cut).total_cmp(&clearance(a, cut)));
     }
-    free[index % free.len()].0
+    let mut chosen = vec![None; entries.len()];
+    for (i, entry) in entries.iter().enumerate() {
+        chosen[i] = (drawn.iter())
+            .find(|(name, _)| entry_of(entry, name))
+            .and_then(|(_, own)| nearest(own))
+            .filter(|c| free.iter().any(|(f, _)| f == c) && !chosen.contains(&Some(*c)));
+    }
+    let mut rest = (free.iter().map(|(c, _)| *c))
+        .filter(|c| !chosen.contains(&Some(*c)))
+        .collect::<Vec<_>>()
+        .into_iter();
+    for color in chosen.iter_mut().filter(|c| c.is_none()) {
+        *color = rest.next();
+    }
+    let color = chosen.get(index).copied().flatten();
+    color.unwrap_or(free[index % free.len()].0)
 }
 
-/// The palette colour an engraving element has, if it has one.
-fn palette_color(element: &ArtworkElement) -> Option<&'static str> {
+/// The colour an engraving element has.
+fn paint(element: &ArtworkElement) -> Option<String> {
     element.layer.as_ref()?;
     let doc = roxmltree::Document::parse(&element.svg).ok()?;
     let node = doc.root_element();
     let paint = |key| node.attribute(key).filter(|v| *v != "none");
-    let color = paint("stroke").or(paint("fill"))?;
+    paint("stroke").or(paint("fill")).map(str::to_owned)
+}
+
+/// The palette colour an engraving element has, if it has one.
+#[cfg(feature = "search")]
+fn palette_color(element: &ArtworkElement) -> Option<&'static str> {
+    let color = paint(element)?;
     PALETTE.iter().find(|(c, _)| *c == color).map(|(c, _)| *c)
 }
 
@@ -235,29 +278,33 @@ pub(super) fn safe_color(
 ) -> String {
     match hex_color(own) {
         Some(own) if clearance(&own, cut) >= APART => own,
-        _ => color(options, layer, cut).to_owned(),
+        _ => color(options, layer, cut, &Drawn::new()).to_owned(),
     }
 }
 
 /// The colours of the engraving layers in DXF exports, by lowercase layer name,
-/// with their DXF colour numbers. Elements from a DXF bring a palette colour;
-/// the layers of an SVG take those that are left.
+/// with their DXF colour numbers. Elements from a DXF bring a palette colour,
+/// as those of an SVG may, or one like it; other layers take those that are left.
 pub(crate) fn layer_colors<'a>(
     artworks: impl Iterator<Item = &'a PartArtwork>,
 ) -> BTreeMap<String, (&'static str, u8)> {
-    let mut own = BTreeMap::<String, Option<&'static str>>::new();
+    let mut own = BTreeMap::<String, BTreeSet<&'static str>>::new();
     for element in artworks.flat_map(|a| &a.elements) {
         let Some(layer) = &element.layer else {
             continue;
         };
-        let color = own.entry(dxf_layer(layer).to_lowercase()).or_default();
-        // The lowest one, whatever order the parts come in.
-        *color = match (*color, palette_color(element)) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
+        let colors = own.entry(dxf_layer(layer).to_lowercase()).or_default();
+        colors.extend(paint(element).as_deref().and_then(nearest));
     }
-    let used: BTreeSet<_> = own.values().flatten().copied().collect();
+    // The lowest one, whatever order the parts come in, that no layer has yet.
+    let mut used = BTreeSet::new();
+    let own: Vec<_> = (own.into_iter())
+        .map(|(layer, colors)| {
+            let color = colors.into_iter().find(|c| !used.contains(c));
+            used.extend(color);
+            (layer, color)
+        })
+        .collect();
     let mut free: Vec<_> = PALETTE.iter().filter(|(c, _)| !used.contains(c)).collect();
     if free.is_empty() {
         free = PALETTE.iter().collect();
@@ -281,22 +328,39 @@ pub(crate) fn dxf_layer(layer: &str) -> &str {
 }
 
 /// Each drawing chose its engraving colours without the others. If one meets a
-/// cut colour of another drawing, choose them again against every cut.
+/// cut colour of another drawing, or two DXF drawings gave one colour to different
+/// layers, choose them again for all. The flags tell which artworks are from a DXF.
 #[cfg(feature = "search")]
-pub(crate) fn separate(options: &Options, artworks: &mut [&mut PartArtwork]) {
+pub(crate) fn separate(options: &Options, artworks: &mut [(&mut PartArtwork, bool)]) {
     let cut: BTreeSet<String> = artworks
         .iter()
-        .flat_map(|a| a.contour_colors.iter().cloned())
+        .flat_map(|(a, _)| a.contour_colors.iter().cloned())
         .collect();
-    let meets = |e: &ArtworkElement| palette_color(e).is_some_and(|c| clearance(c, &cut) < APART);
-    if !artworks.iter().any(|a| a.elements.iter().any(meets)) {
+    let meets = |c: &str| clearance(c, &cut) < APART;
+    let mut again = false;
+    let mut layers = BTreeMap::<&'static str, String>::new();
+    let mut drawn = Drawn::new();
+    for (artwork, dxf) in artworks.iter() {
+        for element in &artwork.elements {
+            let (Some(color), Some(layer)) = (palette_color(element), &element.layer) else {
+                continue;
+            };
+            let layer = layer.to_lowercase();
+            again |= meets(color)
+                || (*dxf && *layers.entry(color).or_insert_with(|| layer.clone()) != layer);
+            if !meets(color) {
+                drawn.entry(layer).or_insert_with(|| color.to_owned());
+            }
+        }
+    }
+    if !again {
         return;
     }
-    for element in artworks.iter_mut().flat_map(|a| &mut a.elements) {
+    for element in artworks.iter_mut().flat_map(|(a, _)| &mut a.elements) {
         let (Some(old), Some(layer)) = (palette_color(element), &element.layer) else {
             continue;
         };
-        let new = color(options, layer, &cut);
+        let new = color(options, layer, &cut, &drawn);
         // The paint comes before any text, whose quotes are escaped.
         let quoted = |c: &str| format!("\"{c}\"");
         element.svg = element.svg.replacen(&quoted(old), &quoted(new), 1);
@@ -563,6 +627,145 @@ pub(crate) struct Engraved {
     pub mark: Mark,
 }
 
+/// A circle or ellipse in one piece: SVG paths need two arcs or more for it, and
+/// a drilling cycle looks for DXF circles.
+fn whole(contour: Contour) -> Contour {
+    let mut from = contour.start;
+    let mut arcs = vec![];
+    for segment in &contour.segments {
+        let to = segment.end();
+        match segment {
+            Segment::Arc { .. } => arcs.push(segment),
+            // The line that closes a path which already is.
+            Segment::Line { .. } if (to[0] - from[0]).hypot(to[1] - from[1]) < 1e-6 => {}
+            _ => return contour,
+        }
+        from = to;
+    }
+    let Some(Segment::Arc {
+        center,
+        radii,
+        rotation,
+        start,
+        sweep: first,
+    }) = arcs.first()
+    else {
+        return contour;
+    };
+    let near = |a: f64, b: f64| (a - b).abs() <= 1e-6 * radii[0].max(radii[1]).max(1.0);
+    let mut turned = 0.0;
+    for arc in &arcs {
+        let Segment::Arc {
+            center: c,
+            radii: r,
+            rotation: turn,
+            sweep,
+            ..
+        } = arc
+        else {
+            return contour;
+        };
+        let same = std::iter::zip(
+            [c[0], c[1], r[0], r[1]],
+            [center[0], center[1], radii[0], radii[1]],
+        )
+        .all(|(a, b)| near(a, b));
+        if !same || (turn - rotation).abs() > 1e-9 || sweep.signum() != first.signum() {
+            return contour;
+        }
+        turned += sweep;
+    }
+    if (turned.abs() - std::f64::consts::TAU).abs() > 1e-6 {
+        return contour;
+    }
+    Contour {
+        start: contour.start,
+        segments: vec![Segment::Arc {
+            center: *center,
+            radii: *radii,
+            rotation: *rotation,
+            start: *start,
+            sweep: std::f64::consts::TAU.copysign(*first),
+        }],
+    }
+}
+
+/// An element of a part's mirror image, whose frame `mirror` makes from the
+/// part's. Lettering keeps its place and stays readable.
+#[cfg(feature = "search")]
+pub(crate) fn mirrored(
+    element: &ArtworkElement,
+    mirror: &Affine,
+) -> Result<ArtworkElement, String> {
+    let [a, b, c, d, e, f] = element.transform;
+    let transform = Affine {
+        m: [[a, c], [b, d]],
+        t: [e, f],
+    };
+    let across = |x: f64| Affine {
+        m: [[-1.0, 0.0], [0.0, 1.0]],
+        t: [2.0 * x, 0.0],
+    };
+    let mut svg = element.svg.clone();
+    let mut transform = transform;
+    let doc = roxmltree::Document::parse(&element.svg).map_err(|e| e.to_string())?;
+    let node = doc.root_element();
+    if element.lettering {
+        let source = Origin::dxf("", "path");
+        let pieces =
+            svg_path(node.attribute("d").unwrap_or(""), &source).map_err(|e| e.to_string())?;
+        let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
+        for piece in &pieces {
+            let mut points = vec![piece.start];
+            let mut from = piece.start;
+            for segment in &piece.segments {
+                segment
+                    .flatten(from, 0.01, &mut points)
+                    .map_err(|e| e.to_string())?;
+                from = segment.end();
+            }
+            for p in points {
+                (low, high) = (low.min(p[0]), high.max(p[0]));
+            }
+        }
+        if low <= high {
+            transform = across((low + high) / 2.0).then(transform);
+        }
+    } else if element.svg.contains("<text") {
+        if element.layer.is_none() || node.tag_name().name() != "text" {
+            return Err("its text would be reversed; engrave it (\"text\" in engrave_layers) or convert it to paths".into());
+        }
+        let x = node
+            .attribute("x")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0.0);
+        transform = across(x).then(transform);
+        // What ran to the right of its point now ends there.
+        let anchor = node.attribute("text-anchor").unwrap_or("start");
+        let turned = match anchor {
+            "middle" => "middle",
+            "end" => "start",
+            _ => "end",
+        };
+        svg = if node.attribute("text-anchor").is_some() {
+            svg.replacen(
+                &format!("text-anchor=\"{anchor}\""),
+                &format!("text-anchor=\"{turned}\""),
+                1,
+            )
+        } else {
+            svg.replacen("<text", &format!("<text text-anchor=\"{turned}\""), 1)
+        };
+    }
+    let t = transform.then(*mirror);
+    Ok(ArtworkElement {
+        svg,
+        transform: [t.m[0][0], t.m[1][0], t.m[0][1], t.m[1][1], t.t[0], t.t[1]],
+        layer: element.layer.clone(),
+        lettering: element.lettering,
+    })
+}
+
 /// How DXF exports write an element, or None when it stays out of them.
 pub(crate) fn mark(element: &ArtworkElement) -> Result<Option<Engraved>, String> {
     let Some(layer) = &element.layer else {
@@ -589,10 +792,10 @@ pub(crate) fn mark(element: &ArtworkElement) -> Result<Option<Engraved>, String>
                 pieces
                     .into_iter()
                     .map(|p| {
-                        Contour {
+                        whole(Contour {
                             start: p.start,
                             segments: p.segments,
-                        }
+                        })
                         .transformed(&transform)
                     })
                     .collect(),

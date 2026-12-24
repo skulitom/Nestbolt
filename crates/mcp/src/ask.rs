@@ -72,7 +72,7 @@ impl JsonSchema for Ask {
                                     {"type": "object"}
                                 ]
                             },
-                            "allow_mirror": {"type": "boolean", "default": false},
+                            "allow_mirror": {"type": "boolean", "default": false, "description": "Copies may be turned over to save material. For left and right pairs use mirrored_copies in import_parts."},
                             "priority": {"type": "number", "default": 1, "description": "For mode fill_priority."}
                         }
                     }
@@ -94,14 +94,14 @@ impl JsonSchema for Ask {
                             },
                             "from_import": {"type": "string", "description": "A sheet_outlines id from import_parts, in place of width and height."},
                             "id": {"type": "string", "description": "Your name for this size."},
-                            "defects_mm": {"type": "array", "items": {"type": "object"}, "description": "Areas to keep clear: polygons {\"outer\": [[x, y], ...]}, origin at the sheet's bottom left."},
+                            "defects_mm": {"type": "array", "items": {"type": "object"}, "description": "Areas to keep clear, by edge_spacing_mm too: polygons {\"outer\": [[x, y], ...]}, origin at the sheet's bottom left. List one damaged sheet as its own entry: count 1, an id, use_first."},
                             "outline_mm": {"type": "array", "items": {"type": "object"}, "description": "An irregular sheet's outline, as polygons like defects_mm."},
                             "outline_tolerance_mm": {"type": "number", "default": 0}
                         }
                     }
                 },
                 "spacing_mm": {"type": "number", "default": 0, "description": "Minimum gap between parts, kerf included."},
-                "edge_spacing_mm": {"type": "number", "default": 0, "description": "Extra gap between parts and the sheet's edge or outline, on top of margins_mm."},
+                "edge_spacing_mm": {"type": "number", "default": 0, "description": "Extra gap between parts and the sheet's edge, outline or defects, on top of margins_mm."},
                 "mode": {"type": "string", "enum": ["all", "fill_area", "fill_priority"], "default": "all",
                     "description": "all: place every copy or fail; small parts may go inside larger parts' holes (under a larger part with free rotation, only small parts with free rotation), which the fill modes do not use. fill_area: place as many as fit on the sheets given (set count). fill_priority: highest total priority first."},
                 "quick_start": {"type": "boolean", "default": false, "description": "Quicker first layout for large jobs; may use more material."},

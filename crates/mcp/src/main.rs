@@ -64,7 +64,7 @@ struct ImportParams {
     colors: Option<Vec<String>>,
     /// Stock-outline layers offered separately from parts (defaults to SHEET).
     sheet_layers: Option<Vec<String>>,
-    /// What to engrave instead of cut: layer names, or colours such as "#0000ff" for an SVG
+    /// What to engrave, pocket or drill instead of cut out: layer names, or colours such as "#0000ff" for an SVG
     /// without layers, "text" for all text, or "open" for open lines lying on a part, even in the colour of
     /// the cuts. Its lines and text move with their part and get a layer and colour of
     /// their own in DXF exports. Anything on a part that isn't named here is missing from the DXF.
@@ -72,6 +72,9 @@ struct ImportParams {
     /// Keep engraved text as text (an SVG's then stays out of DXF files) for the laser software's own font (default false:
     /// drawn as single lines, which every program reads alike).
     live_text: Option<bool>,
+    /// Part ids to add a mirror image of, such as ["side-1"] when only the left side is drawn: adds
+    /// "side-1-mirrored", with its engraving, pockets and holes. Import once first to see the ids.
+    mirrored_copies: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -90,7 +93,7 @@ struct NestParams {
     /// (default: half of the computer's threads, at most 4; 1 gives the same layout on
     /// computers with fewer).
     threads: Option<u32>,
-    /// New output directory; `nestbolt/runs/<name>` by default.
+    /// New output directory; by default `nestbolt/runs/` and the request's name, or the time without one.
     out_dir: Option<String>,
     /// An earlier run's layout.json: its placements stay where they are and the
     /// request's other copies are nested around them, on the same sheets too. Quantities include the kept copies.
@@ -400,6 +403,21 @@ impl Nestbolt {
     }
 }
 
+/// A request's name as a folder name, if anything is left of it.
+fn run_name(name: &str) -> Option<String> {
+    let words: Vec<String> = name
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    let name: String = words.join("-").chars().take(60).collect();
+    let name = name.trim_end_matches('-');
+    // Windows keeps these for devices.
+    let device = matches!(name, "con" | "prn" | "aux" | "nul")
+        || (name.len() == 4 && (name.starts_with("com") || name.starts_with("lpt")));
+    (!name.is_empty() && !device).then(|| name.to_owned())
+}
+
 #[tool_router]
 impl Nestbolt {
     #[tool(
@@ -426,6 +444,7 @@ impl Nestbolt {
                 sheet_layers: p.sheet_layers,
                 engrave_layers: p.engrave_layers,
                 live_text: p.live_text.unwrap_or(false),
+                mirrored_copies: p.mirrored_copies,
                 ..Default::default()
             };
             if let Some(t) = p.tolerance_mm {
@@ -811,12 +830,13 @@ impl Nestbolt {
         let library = self.library(&p.library_path)?;
         let prepared = request.prepare(&library)?;
         let job = prepared.job.clone();
-        let stamp = format!(
-            "{}-seed{seed}",
-            std::time::SystemTime::now()
+        let named = request.name.as_deref().and_then(run_name);
+        let stamp = named.unwrap_or_else(|| {
+            let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs())
-        );
+                .map_or(0, |d| d.as_secs());
+            format!("{now}-seed{seed}")
+        });
         let dir = self.new_dir(p.out_dir.as_deref(), &stamp)?;
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(f64, f64)>();
         ensure!(

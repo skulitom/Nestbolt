@@ -43,6 +43,8 @@ export interface ImportOptions {
   engrave_layers?: string[] | null;
   /** Keep engraved text as text; an SVG's then stays out of DXF exports. By default it is drawn as single lines, which every laser program reads alike. */
   live_text?: boolean;
+  /** Part ids to add a mirror image of, as the part `<id>-mirrored`: the right side to a left one. */
+  mirrored_copies?: string[] | null;
 }
 
 /** File-level importer details inside report are not promised. */
@@ -76,6 +78,8 @@ export interface ArtworkElement {
   transform: [number, number, number, number, number, number];
   /** Layer of the element in DXF exports, from `engrave_layers`. */
   layer?: string | null;
+  /** Text drawn as lines. */
+  lettering?: boolean;
 }
 export interface PartArtwork { contour_colors: string[]; elements?: ArtworkElement[] }
 export interface Library {

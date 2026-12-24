@@ -1,7 +1,7 @@
 import { partGeometry } from './types';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fitting, keptLayout, keysOn, nextRotation, placementKey, problems, reoriented, usedSheets, violating, withTransform } from './edit';
-import { exportArchive, exportFilename, exportOffcut, exportSheet, extractOffcuts, importFiles, importSheet, inspectFiles, quoteLayout, readDrawingFile, validate, Portfolio } from './engine';
+import { exportArchive, exportFilename, exportOffcut, exportSheet, extractOffcuts, importFiles, importSheet, inspectFiles, mirroredId, mirrorPart, quoteLayout, readDrawingFile, validate, Portfolio } from './engine';
 import { SheetCanvas } from './canvas';
 import { ILLUSTRATOR_MM, PIXEL_MM, guessedSize, isUnitMessage, sizeQuestions, unitChosen, withSvgOrDxfUnit } from './drawing-size';
 import { describe, isCovered, unengraved } from './engraving';
@@ -394,6 +394,13 @@ export function App() {
       // The layers of a file that failed stay listed, since leaving one out may be the repair.
       setImportInventory((current) => files.flatMap((f) => merged.imports!.find((r) => r.file === f.name) ?? current.find((r) => r.file === f.name) ?? []));
       const retained = (library?.parts ?? []).filter((p) => !named.some((f) => p.source.startsWith(`${f}#`)));
+      // Mirror images were added in the app, so the drawing does not bring them back.
+      for (const original of [...merged.parts]) {
+        const copy = mirroredId(original.id);
+        if (!request.parts.some((p) => p.id === copy) || merged.parts.some((p) => p.id === copy)) continue;
+        try { merged.parts.splice(merged.parts.indexOf(original) + 1, 0, await mirrorPart(original)); }
+        catch (e) { merged.warnings.unshift(`${original.source.split('#')[0]}: ${messageOf(e)}`); }
+      }
       const parts = [...retained, ...merged.parts];
       const retainedIds = new Set(retained.map((p) => p.id));
       const next: Library = { version: 1, tolerance: merged.tolerance, parts,
@@ -415,6 +422,22 @@ export function App() {
     } catch (e) {
       discardFailedImport(files);
       setError(`${messageOf(e)}. No parts from this import were kept. Correct the drawing or options and apply again.`);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** Add the right side to a left one, as many as there are of it. */
+  async function addMirrored(id: string) {
+    const original = part(id);
+    if (!library || !original) return;
+    setError(null); setAside(); setBusy('Mirroring…');
+    try {
+      const copy = await mirrorPart(original);
+      setLibrary({ ...library, parts: library.parts.flatMap((p) => (p.id === id ? [p, copy] : p.id === copy.id ? [] : [p])) });
+      update({ parts: request.parts.flatMap((p) => (p.id === id ? [p, { ...p, id: copy.id }] : [p])) });
+    } catch (e) {
+      setError(messageOf(e));
     } finally {
       setBusy(null);
     }
@@ -860,7 +883,11 @@ export function App() {
                         onChange={(e) => updatePart(i, { allow_mirror: (e.target as HTMLInputElement).checked })} /></td>
                       {request.mode === 'fill_priority' ? <td><NumberInput min={0} value={p.priority} aria-label={`Priority of ${p.id}`}
                         toValue={(t) => Number(t)} onValue={(v) => updatePart(i, { priority: v })} /></td> : null}
-                      <td><button class="icon" aria-label={`Remove ${p.id}`} onClick={() => update({ parts: request.parts.filter((_, j) => j !== i) })}>×</button></td>
+                      <td class="row-actions">
+                        {lp && !library?.lightburn && !p.id.endsWith('-mirrored') && !request.parts.some((q) => q.id === mirroredId(p.id))
+                          ? <button class="icon" disabled={!!busy} aria-label={`Add the mirror image of ${p.id}`}
+                              title="Add its mirror image as another part, such as the right side to a left one" onClick={() => addMirrored(p.id)}>⇋</button> : null}
+                        <button class="icon" aria-label={`Remove ${p.id}`} onClick={() => update({ parts: request.parts.filter((_, j) => j !== i) })}>×</button></td>
                     </tr>
                   );
                 })}

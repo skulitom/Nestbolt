@@ -369,8 +369,9 @@ are holes: give them another colour in the drawing to engrave them.
 Lines, curves and text named this way are never cut. They move and turn with the part they lie on, by the rule above, and are
 written to a layer of the same name in DXF exports, before the cuts, and to the
 `ARTWORK` group in SVG exports. Each engraving layer gets a colour of its own that no cut has,
-so check that your laser software marks that layer or colour and does not cut it. It need not be the colour
-of the drawing: DXF exports have shared cuts in blue and lead-ins in red.
+so check that your laser software marks that layer or colour and does not cut it. A layer keeps the colour of
+the drawing, in a standard shade, if it can. It gets another if a cut has one like it, or if it was blue or red:
+DXF exports have shared cuts in blue and lead-ins in red. It never gets the drawing colour of another engraving layer.
 Things to know:
 
 - Text is drawn as single lines, with its position, height, angle and alignment: `TEXT` and plain
@@ -388,7 +389,23 @@ Things to know:
   ones. The import warns about text, and the summary of a nest counts the parts concerned.
 - Contents of drawing layer `0` are written to `ENGRAVE`. A layer called `CUT`, `COMMON`, `LEADIN` or
   `SHEET` cannot be engraved, since exports write cuts and sheets there.
-- A part with engraving is never mirrored. `quote` does not count engraving time.
+- The search never turns a part with engraving over. `quote` does not count engraving time.
+
+The same option is for pockets and drill holes on a CNC router: name their layers, and they stay on layers of their
+own, apart from the cut-out, for your CAM program to give each its tool and depth. Circles stay circles.
+
+### Left and right pairs
+
+*Newer than v0.5.0.* When only the left side of a cabinet is drawn, name its part id to get the right one too:
+
+```sh
+nestbolt import cabinet.dxf --engrave-layers POCKET,DRILL --mirrored-copies cabinet-1 --output library.json
+```
+
+MCP's `import_parts` and the npm package call this `mirrored_copies`. It adds the part `cabinet-1-mirrored`, with its
+own quantity in the request, and with the pockets, drill holes and engraving where they belong. Text that Nestbolt
+draws stays readable; text that is shapes in the drawing is reversed. Import once without the option to see the ids.
+This is not `allow_mirror`, which lets the search turn copies of a part over to save material, in any number.
 
 ### SVG export of parts with artwork
 
