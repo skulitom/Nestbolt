@@ -222,6 +222,10 @@ settings, and counts the parts whose marks are missing from the DXF. See
 
 ## Imported sheet boundaries
 
+An SVG without a real page size is read at 96 units to the inch, while Adobe Illustrator counts 72. The first import
+warning then gives the largest part at both scales; if nothing in the job settles it, ask. `"svg_user_unit_mm": 0.352778`
+sets 72. It applies to every file of the call, but never to a file with a real size.
+
 `import_parts` discovers the `SHEET` layer independently of cut selection.
 `sheet_layers` chooses other stock layers. Its reply includes `sheet_outlines`
 summaries and a `sheet_outline_count`; actual polygons stay in the library.

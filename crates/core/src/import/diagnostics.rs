@@ -105,6 +105,8 @@ pub enum ImportEntry {
     },
     UnitsMissing,
     PossibleInches,
+    /// An SVG whose page is in pixels or has no size at all.
+    PageSizeMissing,
     SvgSliceNotClipped,
     /// Open SVG paths of the selected colours lying on a part: kept as
     /// artwork that moves with the part, not as cut outlines or holes.

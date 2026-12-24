@@ -32,6 +32,7 @@ export interface Contour { start: Point; segments: Segment[] }
 export interface DrawingFile { name: string; text: string }
 export interface ImportOptions {
   tolerance?: number;
+  /** Millimetres per SVG unit or pixel when the page has no real size: 25.4 / 96 by default; Adobe Illustrator counts 25.4 / 72. */
   svg_user_unit?: number;
   dxf_unit?: number;
   close_gaps_mm?: number | null;

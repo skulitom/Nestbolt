@@ -42,7 +42,7 @@ test('legacy DXF text keeps layer names and offers an explicit inches choice', a
   await page.locator('.drop input[type=file]').setInputFiles({ name: 'legacy.dxf', mimeType: 'application/dxf', buffer: Buffer.from(dxf, 'latin1') });
   await expect(page.getByLabel('Layer CUT_Ø in legacy.dxf', { exact: true })).toBeChecked();
   await expect(page.locator('table.parts tbody tr')).toContainText('2.0 cm²');
-  await expect(page.locator('.warnings')).toContainText('this may be an inches drawing');
+  await expect(page.getByRole('group', { name: 'Size of legacy.dxf' })).toContainText('if it was drawn in inches');
   await page.getByLabel('DXF units when missing — legacy.dxf').selectOption('25.4');
   await page.getByRole('button', { name: 'Apply import options' }).click();
   await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
@@ -188,4 +188,49 @@ test('a sheet marked Use first gets a count and is filled before the others', as
   await second.getByLabel('Count').fill('');
   await second.getByLabel('Count').blur();
   await expect(second.getByLabel('Use sheet size 2 first')).not.toBeChecked();
+});
+
+test('a drawing without a real size asks for it, and one click sets it', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.drop input[type=file]').setInputFiles([
+    { name: 'plate.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg id="a" data-name="Layer 1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200"><rect width="288" height="144"/></svg>') },
+    { name: 'sized.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="30mm" height="20mm" viewBox="0 0 30 20"><rect width="30" height="20"/></svg>') },
+  ]);
+  const size = page.getByRole('group', { name: 'Size of plate.svg' });
+  await expect(size).toContainText('It looks like an Adobe Illustrator drawing');
+  await expect(page.getByRole('group', { name: 'Size of sized.svg' })).toHaveCount(0);
+  await expect(page.locator('.warnings')).toHaveCount(0);
+  await expect(page.locator('table.parts')).toContainText('76.2 × 38.1 mm');
+  await page.getByLabel('Quantity of plate-1').fill('3');
+  await size.getByRole('button', { name: '101.6 mm' }).click();
+  await expect(size).toHaveCount(0);
+  await expect(page.locator('table.parts')).toContainText('101.6 × 50.8 mm');
+  await expect(page.locator('table.parts')).toContainText('30 × 20 mm');
+  await expect(page.getByLabel('Quantity of plate-1')).toHaveValue('3');
+  // Keeping the size as read only settles the question.
+  await page.locator('.drop input[type=file]').setInputFiles({ name: 'plate.svg', mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="300px" viewBox="0 0 300 200"><rect width="288" height="144"/></svg>') });
+  await size.getByRole('button', { name: '76.2 mm' }).click();
+  await expect(size).toHaveCount(0);
+  await expect(page.locator('table.parts')).toContainText('76.2 × 38.1 mm');
+});
+
+test('drawings made alike share one question about their size', async ({ page }) => {
+  await page.goto('/');
+  const drawing = (name: string, width: number) => ({ name, mimeType: 'image/svg+xml',
+    buffer: Buffer.from(`<svg data-name="Layer 1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200"><rect width="${width}" height="144"/></svg>`) });
+  await page.locator('.drop input[type=file]').setInputFiles([drawing('small.svg', 180), drawing('large.svg', 288)]);
+  await expect(page.locator('.guessed-size')).toHaveCount(1);
+  await expect(page.locator('.guessed-size')).toContainText('2 drawings do not say how big they are. They look like Adobe Illustrator drawings');
+  await expect(page.locator('.guessed-size')).toContainText('How long is the largest part in large.svg?');
+  await page.getByRole('button', { name: '101.6 mm' }).click();
+  await expect(page.locator('table.parts')).toContainText('101.6 × 50.8 mm');
+  await expect(page.locator('table.parts')).toContainText('63.5 × 50.8 mm');
+  await expect(page.locator('.guessed-size')).toHaveCount(0);
+});
+
+test('a file of another kind says how to get a drawing out of it', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.drop input[type=file]').setInputFiles({ name: 'part.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
+  await expect(page.getByRole('alert')).toContainText('save it as SVG with its page size in mm');
 });

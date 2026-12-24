@@ -50,7 +50,9 @@ struct ImportParams {
     library_path: Option<String>,
     /// Maximum distance between exact curves and nesting polygons, in mm (default 0.005).
     tolerance_mm: Option<f64>,
-    /// Millimetres per SVG user unit when a document has no absolute size (default 25.4/96).
+    /// Millimetres per SVG user unit when a document has no size in mm or another real unit, only pixels or none
+    /// (default 25.4/96; Adobe Illustrator counts 25.4/72 = 0.352778). A message then gives both sizes: check
+    /// which is right, with the user if nothing in the job says so. Applies to every file of the call.
     svg_user_unit_mm: Option<f64>,
     /// Millimetres per DXF unit when `$INSUNITS` is missing (default 1).
     dxf_unit_mm: Option<f64>,

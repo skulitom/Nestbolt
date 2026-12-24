@@ -36,15 +36,16 @@ pub use artwork::{ArtworkElement, PartArtwork};
 pub use cleanup::Cleanup;
 pub use selection::Channel;
 use selection::{Drawing, DrawingEntity};
-pub use text::decode_drawing;
+pub use text::{decode_drawing, other_format};
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Options {
     /// Maximum distance between an exact curve and its nesting polygon, in mm.
     pub tolerance: f64,
-    /// Millimetres per SVG user unit when the document gives no absolute size.
-    /// CSS pixels (25.4 / 96 mm) by default.
+    /// Millimetres per SVG user unit, and pixel, when the document gives no size
+    /// in mm or another real unit. CSS pixels (25.4 / 96 mm) by default; Adobe
+    /// Illustrator counts 25.4 / 72 mm.
     pub svg_user_unit: f64,
     /// Millimetres per DXF drawing unit when `$INSUNITS` is absent or unitless.
     pub dxf_unit: f64,
@@ -188,6 +189,10 @@ pub struct UnitReport {
     pub mm_per_unit: f64,
     pub largest_dimension_in_drawing_units: Option<f64>,
     pub possible_inches: bool,
+    /// The scale the drawing more likely has when it declares none: inches for
+    /// a small DXF, 72 units to the inch for an SVG from Adobe Illustrator.
+    #[serde(default)]
+    pub likely_mm_per_unit: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -1405,7 +1410,11 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         drawing.artwork = Some(items);
         drawing.artwork_rule = artwork::ArtworkRule::Svg;
     }
-    drawing.finish(options, warnings, report, inspect_only)
+    let mut import = drawing.finish(options, warnings, report, inspect_only)?;
+    if !page.sized {
+        svg_viewport::note_guessed_size(&mut import, text, options);
+    }
+    Ok(import)
 }
 
 impl Affine {
@@ -2221,6 +2230,7 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         mm_per_unit: scale,
         largest_dimension_in_drawing_units: None,
         possible_inches: false,
+        likely_mm_per_unit: None,
     });
     let mut blocks = HashMap::new();
     if let Some(section) = sections.get("BLOCKS") {
@@ -2352,6 +2362,7 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         mm_per_unit: scale,
         largest_dimension_in_drawing_units: largest,
         possible_inches,
+        likely_mm_per_unit: possible_inches.then_some(25.4),
     });
     Ok(imported)
 }

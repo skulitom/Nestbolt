@@ -23,6 +23,7 @@ self.onmessage = async (event: MessageEvent) => {
           ...(args.layers !== undefined ? { layers: args.layers } : {}),
           ...(args.colors !== undefined ? { colors: args.colors } : {}),
           ...(args.dxfUnitMm !== undefined ? { dxf_unit: args.dxfUnitMm } : {}),
+          ...(args.svgUnitMm !== undefined ? { svg_user_unit: args.svgUnitMm } : {}),
           ...(args.sheetLayers !== undefined ? { sheet_layers: args.sheetLayers } : {}),
           ...(args.engraveLayers?.length ? { engrave_layers: args.engraveLayers } : {}),
         });

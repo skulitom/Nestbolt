@@ -256,10 +256,32 @@ fn binary_dxf_text(bytes: &[u8]) -> Result<Vec<u8>> {
     )
 }
 
+/// How to get a drawing out of a file of a format that people try, but that is not read here.
+pub fn other_format(name: &str) -> Option<&'static str> {
+    let (_, extension) = name.rsplit_once('.')?;
+    Some(match extension.to_ascii_lowercase().as_str() {
+        "pdf" | "ai" | "eps" | "cdr" => {
+            "open it in the drawing program it came from, or in Inkscape, and save it as SVG with its page size in mm"
+        }
+        "dwg" => "open it in a CAD program and save it as DXF",
+        "stl" | "step" | "stp" | "3mf" | "obj" | "iges" | "igs" | "f3d" | "sldprt" | "ipt"
+        | "fcstd" | "skp" => {
+            "it is a 3D model; in the CAD program, export the flat face or sketch to cut as DXF"
+        }
+        "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" | "tif" | "tiff" | "heic" => {
+            "it is a picture without cutting lines; trace it, for example with Trace Bitmap in Inkscape, and save it as SVG"
+        }
+        _ => return None,
+    })
+}
+
 /// R2004 and earlier use $DWGCODEPAGE (default ANSI_1252); R2007+ use UTF-8.
 /// XML follows its BOM/declaration. Invalid input never gets replacement chars.
 /// A binary DXF becomes its ASCII group-code text first, under the same rules.
 pub fn decode_drawing(name: &str, bytes: &[u8]) -> Result<String> {
+    if let Some(way) = other_format(name) {
+        bail!("this kind of file cannot be read: {way}");
+    }
     let binary = bytes.starts_with(b"AutoCAD Binary DXF");
     let dxf = binary || name.to_ascii_lowercase().ends_with(".dxf");
     let ascii;

@@ -1,6 +1,6 @@
 //! Standalone SVG page coordinates, per SVG 2 sections 8.2 and 8.6.
 //! <https://www.w3.org/TR/SVG2/coords.html#ComputingAViewportsTransform>
-use super::{Affine, Diagnostics, ImportEntry, Options, svg_transform};
+use super::{Affine, Diagnostics, Import, ImportEntry, Options, svg_transform};
 use anyhow::{Context, Result, ensure};
 use svgtypes::{Align, AspectRatio, Length, LengthUnit, ViewBox};
 
@@ -24,14 +24,60 @@ pub(super) struct Page {
     // Percentages use the viewBox dimensions, or the viewport size in its absence.
     width: Option<f64>,
     height: Option<f64>,
+    /// Whether the page has a size in mm, inches or another real unit.
+    pub sized: bool,
+}
+
+/// Adobe Illustrator counts 72 units to the inch, not 96 as CSS does.
+const ILLUSTRATOR_UNIT: f64 = 25.4 / 72.0;
+
+/// Says that the size of a drawing is a guess, before every other message.
+pub(super) fn note_guessed_size(import: &mut Import, text: &str, options: &Options) {
+    let unit = options.svg_user_unit;
+    let extent = import.parts.iter().map(|p| p.bounds);
+    let largest = extent
+        .map(|b| (b[2] - b[0]).max(b[3] - b[1]))
+        .reduce(f64::max);
+    // Its SVGs name it, or name their layers in `data-name`.
+    let illustrator = [
+        "Adobe Illustrator",
+        "ns.adobe.com/AdobeIllustrator",
+        " data-name=\"",
+    ]
+    .iter()
+    .any(|mark| text.contains(mark));
+    import.report.units = Some(super::UnitReport {
+        declared: false,
+        mm_per_unit: unit,
+        largest_dimension_in_drawing_units: largest.map(|mm| mm / unit),
+        possible_inches: false,
+        likely_mm_per_unit: illustrator.then_some(ILLUSTRATOR_UNIT),
+    });
+    // The message is for the default: a caller who chose a unit has decided.
+    let Some(largest) = largest.filter(|_| unit == Options::default().svg_user_unit) else {
+        return;
+    };
+    let other = largest * ILLUSTRATOR_UNIT / unit;
+    let source = if illustrator {
+        "This looks like an Adobe Illustrator drawing, which counts 72 to the inch"
+    } else {
+        "Adobe Illustrator counts 72 to the inch"
+    };
+    import
+        .report
+        .entries
+        .insert(0, ImportEntry::PageSizeMissing);
+    import.warnings.insert(0, format!(
+        "no real size in the drawing; assuming 96 units to the inch, which makes its largest part {largest:.1} mm. {source}: that part would be {other:.1} mm. If so, set the SVG user unit to {ILLUSTRATOR_UNIT:.6} mm, or save the drawing with its page size in mm"
+    ));
 }
 
 fn length_mm(length: Length, user_unit: f64) -> Option<f64> {
     use LengthUnit as U;
     let n = length.number;
     Some(match length.unit {
-        U::None if user_unit != 25.4 / 96.0 => n * user_unit,
-        U::None | U::Px => n * 25.4 / 96.0,
+        // Neither is a real size, so a chosen unit applies to both.
+        U::None | U::Px => n * user_unit,
         U::Mm => n,
         U::Cm => n * 10.0,
         U::In => n * 25.4,
@@ -92,8 +138,22 @@ pub(super) fn page(
 ) -> Result<Page> {
     let view = root.attribute("viewBox").map(str::parse::<ViewBox>).transpose()
         .context("invalid SVG viewBox; set four finite values with positive width and height or re-export as plain SVG")?;
+    let length = |name| {
+        let value = root.attribute(name)?;
+        // A share of the window, as web pages use it, leaves the viewBox to give the size.
+        let relative = |len: Length| len.unit == LengthUnit::Percent && view.is_some();
+        let auto = value.trim().eq_ignore_ascii_case("auto") && view.is_some();
+        (!auto && !parse_length(value).is_some_and(relative)).then_some(value)
+    };
+    let sized = ["width", "height"]
+        .into_iter()
+        .filter_map(length)
+        .any(|value| {
+            parse_length(value)
+                .is_some_and(|len| !matches!(len.unit, LengthUnit::None | LengthUnit::Px))
+        });
     let dimension = |name| -> Result<Option<f64>> {
-        root.attribute(name).map(|value| {
+        length(name).map(|value| {
             let mm = parse_length(value).and_then(|len| length_mm(len, options.svg_user_unit))
                 .with_context(|| format!("SVG {name} {value:?} has no absolute size; set page width and height in mm or pixels before importing"))?;
             ensure!(mm.is_finite() && mm > 0.0,
@@ -166,5 +226,6 @@ pub(super) fn page(
         transform: page,
         width: view.map(|v| v.w).or(width),
         height: view.map(|v| v.h).or(height),
+        sized,
     })
 }

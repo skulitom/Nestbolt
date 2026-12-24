@@ -18,7 +18,8 @@ pub struct ImportArgs {
     /// Maximum distance between exact curves and nesting polygons, in mm [default: 0.005].
     #[arg(long)]
     tolerance: Option<f64>,
-    /// Millimetres per SVG user unit when a document has no absolute size.
+    /// Millimetres per SVG user unit when a document has no size in mm or another real unit
+    /// [default: 0.264583, 96 to the inch; Adobe Illustrator counts 72: 0.352778].
     #[arg(long)]
     svg_user_unit_mm: Option<f64>,
     /// Millimetres per DXF unit when $INSUNITS is missing.

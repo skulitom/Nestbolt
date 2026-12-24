@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fitting, keptLayout, keysOn, nextRotation, placementKey, problems, reoriented, usedSheets, violating, withTransform } from './edit';
 import { exportArchive, exportFilename, exportOffcut, exportSheet, extractOffcuts, importFiles, importSheet, inspectFiles, quoteLayout, readDrawingFile, validate, Portfolio } from './engine';
 import { SheetCanvas } from './canvas';
+import { ILLUSTRATOR_MM, PIXEL_MM, guessedSize, isUnitMessage, sizeQuestions, unitChosen, withSvgOrDxfUnit } from './drawing-size';
 import { describe, isCovered, unengraved } from './engraving';
 import { PALETTE, PartThumb, SheetPreview, sheetUsage } from './preview';
 import type { SheetEdit } from './preview';
@@ -408,7 +409,7 @@ export function App() {
     setError(null); setAside(); setBusy('Importing sheet outline…');
     try {
       const result = await importSheet(await readDrawingFile(list[0]), closeGaps ? gapLimit : undefined,
-        { dxfUnitMm: importChoices[list[0].name]?.dxfUnitMm });
+        { dxfUnitMm: importChoices[list[0].name]?.dxfUnitMm, svgUnitMm: importChoices[list[0].name]?.svgUnitMm });
       if (result.outlines.length !== 1) throw new Error(`${list[0].name} contains ${result.outlines.length} separate sheet outlines. Import it as a drawing and choose its sheet outline by name, or save the desired outline in a separate file.`);
       useSheetOutline(i, result.outlines[0]);
       setSheetMessages([`Sheet size ${i + 1}: ${result.outlines[0].source}, moved to the sheet origin.`, ...result.warnings]);
@@ -709,7 +710,18 @@ export function App() {
     && (!common || (!toolPaths && kerf === lead.kerf_mm)));
   const marks = library?.lightburn ? [] : (library?.imports ?? [])
     .flatMap(({ file, report }) => unengraved(file, report, importChoices[file]?.engraveLayers) ?? []);
-  const importMessages = (library?.warnings ?? []).filter((w) => !isCovered(w, marks));
+  // Asked only where the answer can be applied: the drawing itself is at hand.
+  const sizes = library?.lightburn ? [] : (library?.imports ?? []).filter(({ file }) => lastFiles.some((f) => f.name === file))
+    .flatMap(({ file, report }) => guessedSize(file, report, importChoices[file]) ?? []);
+  const unitSettled = (library?.imports ?? []).map(({ file }) => file)
+    .filter((file) => sizes.some((s) => s.file === file) || unitChosen(file, importChoices[file]));
+  const importMessages = (library?.warnings ?? []).filter((w) => !isCovered(w, marks) && !unitSettled.some((file) => isUnitMessage(w, file)));
+  function settleUnit(files: string[], mm: number, apply: boolean) {
+    const choices = { ...importChoices };
+    for (const file of files) choices[file] = withSvgOrDxfUnit(file, choices[file], mm);
+    setImportChoices(choices);
+    if (apply) void importDrawings(lastFiles, choices);
+  }
   function engraveMarks() {
     const choices = { ...importChoices };
     for (const { file, texts, lines } of marks) {
@@ -784,6 +796,16 @@ export function App() {
                 </tr>)}</tbody></table>
               <label><input type="checkbox" checked={lightburnOutline} onChange={e => setLightburnOutline((e.target as HTMLInputElement).checked)} />Include sheet outline on T1</label>
             </details> : null}
+            {sizeQuestions(sizes).map(({ ask: s, files }) => <div key={s.file} class="guessed-size" role="group" aria-label={`Size of ${s.file}`}>
+              <p>{files.length > 1 ? `${files.length} drawings do not say ${s.svg ? 'how big they are' : 'their units'}. ` : `${s.file} does not say ${s.svg ? 'how big it is' : 'its units'}. `}
+                {s.svg && s.likely ? `${files.length > 1 ? 'They look' : 'It looks'} like ${files.length > 1 ? '' : 'an '}Adobe Illustrator drawing${files.length > 1 ? 's' : ''}, which most programs read too small. ` : ''}
+                How long is the largest part{files.length > 1 ? ` in ${s.file}` : ''}?</p>
+              <div class="choices">
+                <button disabled={!!busy} onClick={() => settleUnit(files, s.unit, false)}>{withUnit(s.mm, unit, 1)}</button>
+                <button disabled={!!busy} onClick={() => settleUnit(files, s.otherUnit, true)}>{withUnit(s.otherMm, unit, 1)}</button>
+                <small class="hint">{s.svg ? `${withUnit(s.otherMm, unit, 1)} if it comes from Illustrator.` : `${withUnit(s.otherMm, unit, 1)} if it was drawn in inches.`}</small>
+              </div>
+            </div>)}
             {marks.length ? <div class="engrave" role="group" aria-label="Engraving">
               {marks.map((u) => <p key={u.file}>{describe(u)} in {u.file} {u.texts + u.lines === 1 ? 'is' : 'are'} not cut, and will be missing from the DXF files.</p>)}
               {marks.some((u) => lastFiles.some((f) => f.name === u.file))
@@ -834,7 +856,11 @@ export function App() {
               {importInventory.map(({ file, report }) => <details open={needsChoices(file, report)} key={file} class="import-channels">
                 <summary>Layers and colours — {file}{(report.layers?.length ?? 0) > 1 || (report.colors?.length ?? 0) > 1
                   ? ` (${report.layers?.length ?? 0} layer${report.layers?.length === 1 ? '' : 's'}, ${report.colors?.length ?? 0} colour${report.colors?.length === 1 ? '' : 's'})` : ''}</summary>
-                {report.units && !report.units.declared ? <label>DXF units when missing — {file}
+                {report.units && !report.units.declared && /\.svg$/i.test(file) ? <label>SVG units per inch — {file}
+                  <select value={importChoices[file]?.svgUnitMm ?? PIXEL_MM} disabled={!!busy}
+                    onChange={(e) => setImportChoices((current) => ({ ...current, [file]: { ...current[file], svgUnitMm: num(e) } }))}>
+                    <option value={PIXEL_MM}>96 (most programs)</option><option value={ILLUSTRATOR_MM}>72 (Adobe Illustrator)</option><option value={1}>25.4 (1 unit = 1 mm)</option>
+                  </select></label> : report.units && !report.units.declared ? <label>DXF units when missing — {file}
                   <select value={importChoices[file]?.dxfUnitMm ?? 1} disabled={!!busy}
                     onChange={(e) => setImportChoices((current) => ({ ...current, [file]: { ...current[file], dxfUnitMm: num(e) } }))}>
                     <option value={1}>Millimetres</option><option value={25.4}>Inches</option><option value={10}>Centimetres</option>
@@ -887,7 +913,7 @@ export function App() {
                       }} /> {kind === 'text' ? 'All text' : kind === 'open' ? 'Open lines on parts' : name}
                   </label>)}
                 </fieldset> : null}
-                <button disabled={!!busy} onClick={() => setImportChoices((current) => ({ ...current, [file]: { dxfUnitMm: current[file]?.dxfUnitMm } }))}>Use automatic selection for {file}</button>
+                <button disabled={!!busy} onClick={() => setImportChoices((current) => ({ ...current, [file]: { dxfUnitMm: current[file]?.dxfUnitMm, svgUnitMm: current[file]?.svgUnitMm } }))}>Use automatic selection for {file}</button>
               </details>)}
               {lastFiles.length ? <button disabled={!!busy} onClick={() => importDrawings(lastFiles)}>Apply import options</button> : null}
             </div> : null}

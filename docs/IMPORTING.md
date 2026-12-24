@@ -62,8 +62,20 @@ scales, and `slice` fills the page. All nine alignment choices and the root
 `transform` are applied before converting to millimetres and Y-up coordinates,
 following the [SVG viewport transform specification](https://www.w3.org/TR/SVG2/coords.html#ComputingAViewportsTransform).
 If only width or height is provided, the other dimension inherits the viewBox
-aspect ratio. With neither, the configured SVG user-unit scale applies (96 DPI
-by default). Invalid or relative page sizes need an absolute size in mm or pixels.
+aspect ratio.
+
+An SVG without a real size, with its page in pixels, in percent or without a
+`width` and `height`, is read at 96 units to the inch. **Adobe Illustrator counts
+72**, so its drawings then come out at 75% of their size: 13.80 mm cutouts at
+10.35 mm. The import says when a size is a guess and gives the largest part at both
+scales; the browser asks which is right. To choose 72 yourself, use
+`--svg-user-unit-mm 0.352778` (MCP `svg_user_unit_mm`, npm `svg_user_unit`), or save
+the drawing with its page size in mm. A page size in mm, inches or another real unit
+is always used as it is. In the report, `units.likely_mm_per_unit` is the other scale
+when the drawing looks like one from Illustrator, or like a DXF in inches. Versions up
+to v0.5.0 do not warn, and do not apply the option to a page in pixels.
+
+Page sizes that cannot be read need a size in mm.
 Nested SVG viewports must be flattened into a single page first.
 
 SVG rectangles, circles, ellipses, lines and `<use>` offsets accept unitless

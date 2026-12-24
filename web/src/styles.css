@@ -115,8 +115,9 @@ figcaption button { padding: 1px 8px; }
 .sheet .grip { outline: none; touch-action: none; }
 .engraving { fill: none; stroke: #1a1a1a; stroke-width: 1; pointer-events: none; }
 .parts .thumb .engraving { stroke-width: 0.4; }
-.engrave { background: #fff7e0; border: 1px solid #e6cf8f; border-radius: 6px; padding: 8px 10px; margin: 8px 0; }
-.engrave p { margin: 0 0 6px; }
+.guessed-size .choices { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.engrave, .guessed-size { background: #fff7e0; border: 1px solid #e6cf8f; border-radius: 6px; padding: 8px 10px; margin: 8px 0; }
+.engrave p, .guessed-size p { margin: 0 0 6px; }
 .sheet .part.editable { cursor: grab; }
 .sheet .part.editable.locked { cursor: default; }
 .sheet .part.dragging { cursor: grabbing; opacity: 0.8; }

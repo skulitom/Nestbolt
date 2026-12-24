@@ -507,6 +507,19 @@
           "type": "object"
         },
         {
+          "description": "An SVG whose page is in pixels or has no size at all.",
+          "properties": {
+            "kind": {
+              "const": "page_size_missing",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
           "properties": {
             "kind": {
               "const": "svg_slice_not_clipped",
@@ -1196,6 +1209,15 @@
           "type": "boolean"
         },
         "largest_dimension_in_drawing_units": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "likely_mm_per_unit": {
+          "default": null,
+          "description": "The scale the drawing more likely has when it declares none: inches for\na small DXF, 72 units to the inch for an SVG from Adobe Illustrator.",
           "format": "double",
           "type": [
             "number",

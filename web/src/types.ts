@@ -28,7 +28,7 @@ export interface ImportReport {
   colors?: ImportChannel[];
   selection_mode?: string;
   cleanup?: { duplicate_segments_removed: number; zero_length_segments_removed: number; overlapping_segments_merged: number; closed_path_overlaps_preserved?: number };
-  units?: { declared: boolean; mm_per_unit: number; largest_dimension_in_drawing_units: number | null; possible_inches: boolean } | null;
+  units?: { declared: boolean; mm_per_unit: number; largest_dimension_in_drawing_units: number | null; possible_inches: boolean; likely_mm_per_unit?: number | null } | null;
 }
 export interface ImportSource { layer: string; entity: string; id?: string | null }
 export type SkipReason =
@@ -53,13 +53,14 @@ export type ImportEntry =
   | { kind: 'undefined_layer'; layer: string; count: number }
   | { kind: 'units_missing' }
   | { kind: 'possible_inches' }
+  | { kind: 'page_size_missing' }
   | { kind: 'svg_slice_not_clipped' }
   | { kind: 'open_artwork'; sources: ImportSource[] }
   | { kind: 'text_kept'; layer: string; character: string; count: number }
   | { kind: 'svg_text'; count: number }
   | { kind: 'artwork'; kept: number; parts: number; left_out: number };
 export interface ImportChannel { name: string; entities: number; geometry_entities: number; selected_entities: number }
-export interface ImportSelection { layers?: string[]; colors?: string[]; dxfUnitMm?: number; sheetLayers?: string[]; engraveLayers?: string[] }
+export interface ImportSelection { layers?: string[]; colors?: string[]; dxfUnitMm?: number; svgUnitMm?: number; sheetLayers?: string[]; engraveLayers?: string[] }
 
 export type Rotations =
   | { kind: 'free' }

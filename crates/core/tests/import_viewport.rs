@@ -358,3 +358,104 @@ fn modern_and_legacy_polyline_widths_warn_without_expanding_cut_centrelines() {
             .any(|w| w.contains("polyline widths ignored"))
     );
 }
+
+#[test]
+fn a_page_without_a_real_size_is_said_to_be_a_guess() {
+    let read = |head: &str, options: &Options| {
+        let svg = format!(r#"<svg {head}><rect width="72" height="36"/></svg>"#);
+        import_svg(&svg, options).unwrap()
+    };
+    let width = |import: &nestbolt_core::import::Import| {
+        let b = import.parts[0].bounds;
+        b[2] - b[0]
+    };
+    let illustrator = Options {
+        svg_user_unit: 25.4 / 72.0,
+        ..Default::default()
+    };
+    for head in [
+        r#"viewBox="0 0 100 50""#,
+        r#"width="100px" height="50px" viewBox="0 0 100 50""#,
+        r#"width="100" height="50" viewBox="0 0 100 50""#,
+        r#"width="100%" height="100%" viewBox="0 0 100 50""#,
+        r#"width="100px""#,
+        "",
+    ] {
+        let import = read(head, &Options::default());
+        assert!((width(&import) - 19.05).abs() < 1e-9, "{head}");
+        let said = "largest part 19.1 mm. Adobe Illustrator counts 72 to the inch: that part would be 25.4 mm";
+        assert!(import.warnings[0].contains(said), "{:?}", import.warnings);
+        assert_eq!(import.warnings.len(), import.report.entries.len());
+        let units = import.report.units.unwrap();
+        assert!(!units.declared && units.likely_mm_per_unit.is_none());
+        assert!((units.largest_dimension_in_drawing_units.unwrap() - 72.0).abs() < 1e-9);
+
+        // A chosen unit settles it, for pixels too, and is not questioned.
+        let import = read(head, &illustrator);
+        assert!((width(&import) - 25.4).abs() < 1e-9, "{head}");
+        assert!(import.warnings.is_empty(), "{:?}", import.warnings);
+    }
+    let import = read(
+        r#"data-name="Layer 1" viewBox="0 0 9 9""#,
+        &Options::default(),
+    );
+    assert!(import.warnings[0].contains("looks like an Adobe Illustrator"));
+    assert_eq!(
+        import.report.units.unwrap().likely_mm_per_unit,
+        Some(25.4 / 72.0)
+    );
+    // A real size is never overruled by the option.
+    for options in [&Options::default(), &illustrator] {
+        let import = read(r#"width="100mm" viewBox="0 0 100 50""#, options);
+        assert!((width(&import) - 72.0).abs() < 1e-9);
+        assert!(import.warnings.is_empty() && import.report.units.is_none());
+    }
+}
+
+#[test]
+fn a_real_illustrator_plate_gets_its_switch_cutouts_back() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../benchmarks/datasets/shop/real/keebio--iris-case/c015ff3e-iris-switch-plate-choc.svg"
+    );
+    let plate = std::fs::read_to_string(path).unwrap();
+    // The cutouts of its low-profile switches are 13.8 mm; two of 28 are turned.
+    let square = |unit: f64| {
+        let options = Options {
+            svg_user_unit: unit,
+            ..Default::default()
+        };
+        let import = import_svg(&plate, &options).unwrap();
+        let count = import.parts[0]
+            .polygon
+            .holes
+            .iter()
+            .filter(|hole| {
+                let side = |axis: usize| {
+                    let (low, high) = hole.iter().fold((f64::MAX, f64::MIN), |(l, h), p| {
+                        (l.min(p[axis]), h.max(p[axis]))
+                    });
+                    high - low
+                };
+                (side(0) - 13.8).abs() < 0.01 && (side(1) - 13.8).abs() < 0.01
+            })
+            .count();
+        (count, import.report.units.unwrap().likely_mm_per_unit)
+    };
+    let (none, likely) = square(25.4 / 96.0);
+    assert_eq!((none, likely), (0, Some(25.4 / 72.0)));
+    assert_eq!(square(likely.unwrap()).0, 26);
+}
+
+#[test]
+fn other_kinds_of_files_name_the_way_to_a_drawing() {
+    for (name, way) in [
+        ("part.PDF", "save it as SVG"),
+        ("part.dwg", "save it as DXF"),
+        ("part.step", "flat face"),
+        ("logo.png", "Trace Bitmap"),
+    ] {
+        let error = nestbolt_core::import::decode_drawing(name, b"\x89\xff\x00").unwrap_err();
+        assert!(error.to_string().contains(way), "{error}");
+    }
+}
