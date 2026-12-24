@@ -72,6 +72,10 @@ export function keptLayout(layout: Layout, keys: ReadonlySet<string>): Layout {
   return { ...layout, sheets: layout.sheets.filter((s) => used.has(s.id)), placements };
 }
 
+/** Keys of the placements on the given sheets. */
+export const keysOn = (layout: Layout, sheets: ReadonlySet<string>): string[] =>
+  layout.placements.filter((p) => sheets.has(p.sheet_id)).map(placementKey);
+
 /** Keys of the placements a report's violations name. */
 export function violating(layout: Layout, violations: { placements?: number[] }[]): Set<string> {
   const keys = new Set<string>();

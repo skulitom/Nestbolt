@@ -175,6 +175,44 @@ test('locked parts stay where they are when the others are nested again', async 
   await expect(page.locator('.keep-note')).toHaveCount(0);
 });
 
+test('nothing is added to a sheet that is marked as already cut', async ({ page }) => {
+  await setUp(page, { 'parts-3': 1, 'parts-4': 1 }, 220, 160);
+  await nest(page);
+  const before = await project(page);
+  expect(before.result!.layout.sheets).toHaveLength(1);
+  await page.getByLabel('sheet-0 is already cut').check();
+  await expect(status(page)).toHaveText('2 of 2 parts locked.');
+  // Its parts cannot be unlocked, and its cut files are no longer offered.
+  await expect(page.getByRole('button', { name: 'Unlock all', exact: true })).toBeDisabled();
+  await part(page, 'parts-4', 1, true).focus();
+  await page.keyboard.press('l');
+  await expect(part(page, 'parts-4', 1, true)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'DXF', exact: true })).toHaveCount(0);
+
+  // The sheet has room, but the new parts go on a new one.
+  await page.getByLabel('Quantity of parts-4').fill('3');
+  await expect(page.locator('.kept figcaption')).toHaveText('sheet-0 · already cut');
+  await expect(page.locator('.kept').getByRole('button', { name: 'Unlock all' })).toHaveCount(0);
+  await nest(page);
+  await expect(page.locator('.summary')).toContainText('4/4');
+  const after = await project(page);
+  expect(after.cutSheets).toEqual(['sheet-0']);
+  expect(after.request.cut_sheets).toBeUndefined();
+  for (const p of before.result!.layout.placements) expect(placed(after, placementKey(p))).toEqual(p);
+  expect(after.result!.layout.placements.filter((p) => p.sheet_id === 'sheet-0')).toHaveLength(2);
+  await expect(page.getByLabel('sheet-0 is already cut')).toBeChecked();
+  await expect(page.getByRole('button', { name: 'DXF', exact: true })).toHaveCount(1);
+  const [zip] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download sheets not cut yet (ZIP)' }).click()]);
+  const zipPath = await zip.path();
+  expect(() => zipEntry(zipPath, 'sheets/sheet-0.dxf')).toThrow('not in');
+  expect(zipEntry(zipPath, 'sheets/sheet-1.dxf')).toContain('ENTITIES');
+
+  // Taking the mark back offers the files again and leaves the parts locked.
+  await page.getByLabel('sheet-0 is already cut').uncheck();
+  await expect(page.getByRole('button', { name: 'DXF', exact: true })).toHaveCount(2);
+  await expect(status(page)).toHaveText('2 of 4 parts locked.');
+});
+
 test('a part moved or turned by hand is checked by the validator as it moves', async ({ page }) => {
   await setUp(page, { 'parts-4': 2 }, 200, 150);
   await nest(page);

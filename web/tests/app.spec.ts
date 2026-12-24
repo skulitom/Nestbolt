@@ -78,6 +78,8 @@ test('projects save to the browser and to a ZIP', async ({ page }) => {
   await importAndConfigure(page);
   await page.getByLabel('Project name').fill('Bracket run');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
+  // The list names the project once it is stored; a reload before that loses it.
+  await expect(page.getByLabel('Open saved project').locator('option', { hasText: 'Bracket run' })).toHaveCount(1);
   const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
   const zipPath = await archive.path();
 
@@ -90,6 +92,22 @@ test('projects save to the browser and to a ZIP', async ({ page }) => {
   await page.locator('input[type=file][accept=".zip"]').setInputFiles(zipPath);
   await expect(page.getByLabel('Project name')).toHaveValue('Bracket run');
   await expect(page.locator('table.parts tbody tr')).toHaveCount(4);
+});
+
+test('a project the browser cannot save says so', async ({ page }) => {
+  await page.addInitScript(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args: Parameters<typeof put>) {
+      const request = put.apply(this, args);
+      request.addEventListener('success', () => this.transaction.abort());
+      return request;
+    };
+  });
+  await importAndConfigure(page);
+  await page.getByLabel('Project name').fill('Bracket run');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Use Project ZIP to keep it.');
+  await expect(page.getByLabel('Open saved project').locator('option')).toHaveCount(1);
 });
 
 test('defects, several sheet sizes and fill mode reach the solver', async ({ page }) => {

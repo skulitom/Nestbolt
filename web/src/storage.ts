@@ -19,8 +19,9 @@ async function run<T>(mode: IDBTransactionMode, body: (store: IDBObjectStore) =>
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, mode);
     const request = body(tx.objectStore(STORE));
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    // Stored only once the transaction completes: a full disk can still abort it after the request succeeds.
+    tx.oncomplete = () => { db.close(); resolve(request.result); };
+    tx.onabort = () => { db.close(); reject(tx.error ?? new Error('the browser stopped saving')); };
   });
 }
 

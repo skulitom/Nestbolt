@@ -1,6 +1,6 @@
 import { partGeometry } from './types';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { fitting, keptLayout, nextRotation, placementKey, problems, reoriented, usedSheets, violating, withTransform } from './edit';
+import { fitting, keptLayout, keysOn, nextRotation, placementKey, problems, reoriented, usedSheets, violating, withTransform } from './edit';
 import { exportArchive, exportFilename, exportOffcut, exportSheet, extractOffcuts, importFiles, importSheet, inspectFiles, quoteLayout, readDrawingFile, validate, Portfolio } from './engine';
 import { SheetCanvas } from './canvas';
 import { PALETTE, PartThumb, SheetPreview, sheetUsage } from './preview';
@@ -149,6 +149,8 @@ export function App() {
   // Nest; `kept` holds them while a changed request has no result yet.
   const [locked, setLocked] = useState<ReadonlySet<string>>(new Set());
   const [kept, setKept] = useState<Layout | null>(null);
+  /** Sheets marked as already cut. Their parts are always locked, and Nest adds nothing to them. */
+  const [cut, setCut] = useState<ReadonlySet<string>>(new Set());
   const [selected, setSelected] = useState<string | null>(null);
   const [undo, setUndo] = useState<Layout[]>([]);
   const [checking, setChecking] = useState(false);
@@ -223,7 +225,7 @@ export function App() {
   };
   /** Drop the result and every lock: another project, or another drawing in place of this one. */
   const forget = () => {
-    setResult(null); setKept(null); setLocked(new Set()); setSelected(null); setUndo([]); setEditNote(null); setDraft(null);
+    setResult(null); setKept(null); setLocked(new Set()); setCut(new Set()); setSelected(null); setUndo([]); setEditNote(null); setDraft(null);
   };
   const update = (change: Partial<NestRequest>) => { setRequest((r) => ({ ...r, ...change })); setAside(); };
   /** "As many as fit" for the one design on the one sheet size: Fill the sheets, Count 1, and a quantity above what
@@ -392,7 +394,8 @@ export function App() {
     const before = fresh ? null : result;
     const base = fresh ? null : before && locked.size ? keptLayout(before.layout, locked) : kept;
     const keep = base ? fitting(base, req) : null;
-    const asked: NestRequest = keep?.placements.length ? { ...req, keep } : req;
+    const done = keep?.sheets.filter((s) => cut.has(s.id)).map((s) => s.id) ?? [];
+    const asked: NestRequest = keep?.placements.length ? { ...req, keep, ...(done.length ? { cut_sheets: done } : {}) } : req;
     setError(null);
     setEditNote(null);
     setResult(null); setSelected(null); setUndo([]); setDraft(null);
@@ -442,6 +445,7 @@ export function App() {
       } else setResult(r);
       setKept(null);
       setLocked(new Set((asked.keep?.placements ?? []).map(placementKey)));
+      setCut(new Set(done));
     } catch (e) {
       if (String(e).includes('cancelled')) setError('Cancelled.');
       else setError(messageOf(e));
@@ -492,7 +496,8 @@ export function App() {
   }
 
   const project = (): Project => ({ lightburnOutline, version: 1, name, library, request, result,
-    ...(result && locked.size ? { locked: [...locked] } : {}), savedAt: new Date().toISOString() });
+    ...(result && locked.size ? { locked: [...locked] } : {}),
+    ...(result && cut.size ? { cutSheets: [...cut] } : {}), savedAt: new Date().toISOString() });
 
   function open(p: Project) {
     setLightburnOutline(p.lightburnOutline ?? true);
@@ -506,7 +511,9 @@ export function App() {
     setRequest(p.request);
     forget();
     setResult(p.result);
-    setLocked(new Set(p.result ? p.locked ?? [] : []));
+    const done = new Set(p.result ? p.cutSheets ?? [] : []);
+    setCut(done);
+    setLocked(new Set(p.result ? [...p.locked ?? [], ...keysOn(p.result.layout, done)] : []));
     setError(null);
   }
 
@@ -565,11 +572,25 @@ export function App() {
   });
   const flip = (key: string) => change(key, (p) => (
     library && wanted(p.part_id)?.allow_mirror ? reoriented(library, p, p.transform.rotation_radians, !p.transform.mirrored) : null));
-  const toggleLock = (key: string) => setLocked((s) => {
-    const next = new Set(s);
-    if (!next.delete(key)) next.add(key);
-    return next;
-  });
+  const isCut = (key: string | null) => cut.has(placed(key)?.sheet_id ?? '');
+  const toggleLock = (key: string) => {
+    if (isCut(key)) return;
+    setLocked((s) => {
+      const next = new Set(s);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  };
+  /** Mark a sheet as cut, or take the mark back; its parts stay locked either way. */
+  function toggleCut(sheet: string) {
+    if (!result) return;
+    const next = new Set(cut);
+    if (!next.delete(sheet)) next.add(sheet);
+    setCut(next);
+    setLocked(new Set([...locked, ...keysOn(result.layout, next)]));
+    // Undo could move a part that is cut by now.
+    setUndo([]);
+  }
   const moveToSheet = (key: string, sheet: string) => {
     if (!result || locked.has(key)) return;
     edit(usedSheets({ ...result.layout, placements: result.layout.placements.map((p) => (placementKey(p) === key ? { ...p, sheet_id: sheet } : p)) }));
@@ -670,7 +691,10 @@ export function App() {
       <header>
         <h1>Nestbolt</h1>
         <input class="name" aria-label="Project name" value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
-        <button onClick={async () => { await saveProject(project()); setProjects(await listProjects()); }}>Save</button>
+        <button onClick={guarded(async () => {
+          await saveProject(project()).catch((e) => { throw new Error(`This browser could not save the project (${messageOf(e)}). Use Project ZIP to keep it.`); });
+          setProjects(await listProjects());
+        })}>Save</button>
         <select aria-label="Open saved project" value="" onChange={async (e) => {
           const n = (e.target as HTMLSelectElement).value;
           const p = n && (await loadProject(n));
@@ -679,7 +703,7 @@ export function App() {
           <option value="">Open saved…</option>
           {projects.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
         </select>
-        <button onClick={async () => { await deleteProject(name); setProjects(await listProjects()); }} disabled={!projects.some((p) => p.name === name)}>Delete</button>
+        <button onClick={guarded(async () => { await deleteProject(name); setProjects(await listProjects()); })} disabled={!projects.some((p) => p.name === name)}>Delete</button>
         <button onClick={guarded(saveZip)}>Project ZIP</button>
         <button onClick={() => zipInput.current?.click()}>Open ZIP</button>
         <input ref={zipInput} type="file" accept=".zip" hidden onChange={(e) => openZip((e.target as HTMLInputElement).files)} />
@@ -1000,17 +1024,17 @@ export function App() {
             <h2 id="results-title">Result</h2>
             {result && library ? <div class="edit-actions" role="group" aria-label="Edit layout">
               <button type="button" disabled={locked.size === result.layout.placements.length} onClick={() => setLocked(new Set(result.layout.placements.map(placementKey)))}>Lock all</button>
-              <button type="button" disabled={!locked.size} onClick={() => setLocked(new Set())}>Unlock all</button>
+              <button type="button" disabled={locked.size === keysOn(result.layout, cut).length} onClick={() => setLocked(new Set(keysOn(result.layout, cut)))}>Unlock all</button>
               <button type="button" disabled={!undo.length} onClick={undoEdit}>Undo</button>
               {chosen && selected ? <>
                 <span class="selected-name">{label(chosen.part_id)} #{chosen.copy_index + 1}</span>
-                <button type="button" aria-pressed={locked.has(selected)} onClick={() => toggleLock(selected)}>{locked.has(selected) ? 'Unlock' : 'Lock'}</button>
+                <button type="button" aria-pressed={locked.has(selected)} disabled={isCut(selected)} onClick={() => toggleLock(selected)}>{locked.has(selected) ? 'Unlock' : 'Lock'}</button>
                 <button type="button" disabled={locked.has(selected)} onClick={() => turn(selected, 1)}>Rotate left</button>
                 <button type="button" disabled={locked.has(selected)} onClick={() => turn(selected, -1)}>Rotate right</button>
                 {wanted(chosen.part_id)?.allow_mirror ? <button type="button" disabled={locked.has(selected)} onClick={() => flip(selected)}>Mirror</button> : null}
                 {result.layout.sheets.length > 1 ? <label>Sheet <select aria-label="Sheet of the selected part" disabled={locked.has(selected)} value={chosen.sheet_id}
                   onChange={(e) => moveToSheet(selected, (e.target as HTMLSelectElement).value)}>
-                  {result.layout.sheets.map((s) => <option key={s.id} value={s.id}>{s.id}</option>)}
+                  {result.layout.sheets.map((s) => <option key={s.id} value={s.id} disabled={cut.has(s.id)}>{s.id}{cut.has(s.id) ? ' (cut)' : ''}</option>)}
                 </select></label> : null}
               </> : null}
               <button type="button" aria-expanded={showHelp} aria-controls="edit-help" onClick={() => setShowHelp(!showHelp)}>Help</button>
@@ -1056,12 +1080,15 @@ export function App() {
           {!result && !busy && kept && library ? (
             <div class="kept">
               <p class="hint">{kept.placements.length} locked part{kept.placements.length === 1 ? ' is' : 's are'} kept in place. Press Nest to place the remaining parts around {kept.placements.length === 1 ? 'it' : 'them'}.</p>
-              <div class="edit-actions"><button type="button" onClick={() => { setKept(null); setLocked(new Set()); }}>Unlock all</button></div>
+              {kept.sheets.every((s) => cut.has(s.id)) ? null : <div class="edit-actions"><button type="button" onClick={() => {
+                const done = keptLayout(kept, new Set(keysOn(kept, cut)));
+                setKept(done.placements.length ? done : null); setLocked(new Set(keysOn(kept, cut)));
+              }}>Unlock all</button></div>}
               <div class="sheets">
                 {kept.sheets.map((s) => (
                   <figure key={s.id}>
                     <SheetPreview library={library} request={request} layout={kept} sheet={s.id} unit={unit} edit={{ selected: null, locked, bad: new Set() }} />
-                    <figcaption>{s.id}</figcaption>
+                    <figcaption>{s.id}{cut.has(s.id) ? ' · already cut' : ''}</figcaption>
                   </figure>
                 ))}
               </div>
@@ -1094,7 +1121,7 @@ export function App() {
                 <p class="hint">LEADIN is a red review layer. Assign separate cut settings to contours with different angles or shortened lengths before enabling LightBurn’s own leads.</p>
               </div> : null}
               <div class="result-bar">
-                <button disabled={blocked} onClick={guarded(async () => download('sheets.zip', await exportArchive(project(), false), 'application/zip'))}>Download all sheets (ZIP)</button>
+                <button disabled={blocked} onClick={guarded(async () => download('sheets.zip', await exportArchive(project(), false), 'application/zip'))}>{cut.size ? 'Download sheets not cut yet (ZIP)' : 'Download all sheets (ZIP)'}</button>
                 {quote ? <details class="quote-report">
                   <summary>
                     Cut summary &amp; quote — {cutLengthText(quote.quote.net_cut_length_mm, unit)} cut · {quote.quote.total_pierces} pierces
@@ -1133,7 +1160,7 @@ export function App() {
                 </details> : null}
               </div>
               {showHelp || editNote || (!checking && !result.validation.valid) ? <div class="edit-bar">
-                {showHelp ? <p class="hint" id="edit-help">Click a part to select it, then drag it or use the arrow keys to move it, R to rotate and L to lock. Locked parts stay where they are when you press Nest again. To add parts to this layout, lock all, change the parts list and press Nest.</p> : null}
+                {showHelp ? <p class="hint" id="edit-help">Click a part to select it, then drag it or use the arrow keys to move it, R to rotate and L to lock. Locked parts stay where they are when you press Nest again. To add parts to this layout, lock all, change the parts list and press Nest. If a sheet is already cut, tick <strong>Already cut</strong> under it: nothing is added to it, and the ZIP leaves it out.</p> : null}
                 {!checking && !result.validation.valid ? <ul class="violations">
                   {issues.slice(0, 5).map((text) => <li key={text}>{text}</li>)}
                   {issues.length > 5 ? <li>and {issues.length - 5} more</li> : null}
@@ -1146,6 +1173,8 @@ export function App() {
                     <SheetPreview library={library} request={request} layout={result.layout} sheet={s.id} unit={unit} leads={result.lead_in ?? undefined} edit={sheetEdit} />
                     <figcaption>
                       {s.id}
+                      <label class="check" title="Nest adds nothing to this sheet and leaves its parts where they are"><input type="checkbox" aria-label={`${s.id} is already cut`}
+                        checked={cut.has(s.id)} disabled={blocked && !cut.has(s.id)} onChange={() => toggleCut(s.id)} /> Already cut</label>
                       {(() => {
                         const u = sheetUsage(library, request, result.layout, s.id, result.lead_in ?? undefined);
                         return u && u.offcut > 0.01 * u.height
@@ -1157,8 +1186,8 @@ export function App() {
                           : null;
                       })()}
                       <button type="button" disabled={blocked} title="Download exact true-shape leftover remnant on the SHEET layer" onClick={guarded(() => downloadOffcut(s.id, 'exact', 'svg'))}>Remnant SVG</button>
-                      {library.lightburn ? <button disabled={blocked} onClick={guarded(async () => download(exportFilename(library, result.layout, s.id, 'lbrn2'), await exportSheet(library, request, result.layout, s.id, 'lbrn2', lightburnOutline), 'application/xml'))}>LightBurn</button> : null}
-                      {!library.lightburn || lead ? <>
+                      {library.lightburn && !cut.has(s.id) ? <button disabled={blocked} onClick={guarded(async () => download(exportFilename(library, result.layout, s.id, 'lbrn2'), await exportSheet(library, request, result.layout, s.id, 'lbrn2', lightburnOutline), 'application/xml'))}>LightBurn</button> : null}
+                      {(!library.lightburn || lead) && !cut.has(s.id) ? <>
                         <button disabled={blocked} onClick={guarded(async () => download(exportFilename(library, result.layout, s.id, 'svg'), await exportSheet(library, request, result.layout, s.id, 'svg'), 'image/svg+xml'))}>{library.lightburn ? 'Cutting SVG' : 'SVG'}</button>
                         <button disabled={blocked} onClick={guarded(async () => download(exportFilename(library, result.layout, s.id, 'dxf'), await exportSheet(library, request, result.layout, s.id, 'dxf'), 'application/dxf'))}>{library.lightburn ? 'Cutting DXF' : 'DXF'}</button>
                       </> : null}

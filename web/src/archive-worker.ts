@@ -20,7 +20,10 @@ self.onmessage = async (event: MessageEvent<{ project: Project; includeProject: 
       const lib = JSON.stringify(library), req = JSON.stringify(request), layout = JSON.stringify(result.layout);
       const formats: ('svg' | 'dxf' | 'lbrn2')[] = library.lightburn
         ? (request.lead_in ? ['lbrn2', 'svg', 'dxf'] : ['lbrn2']) : ['svg', 'dxf'];
-      for (const sheet of result.layout.sheets) for (const format of formats) {
+      // A second file for a sheet that is already cut would invite cutting it twice.
+      const sheets = result.layout.sheets.filter((s) => !project.cutSheets?.includes(s.id));
+      if (!sheets.length && !includeProject) throw new Error('Every sheet is marked as already cut, so there is nothing to download.');
+      for (const sheet of sheets) for (const format of formats) {
         archive.add(`sheets/${exportFilename(library, result.layout, sheet.id, format)}`,
           export_sheet(lib, req, layout, sheet.id, format, format === 'lbrn2' ? (project.lightburnOutline ?? true) : false));
       }

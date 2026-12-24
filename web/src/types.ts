@@ -150,6 +150,8 @@ export interface Project { lightburnOutline?: boolean;
   result: NestResult | null;
   /** Locked placements of the result, as `part_id#copy_index`. */
   locked?: string[];
+  /** Sheets of the result that are already cut: their parts are locked, nothing is added, and the ZIP leaves them out. */
+  cutSheets?: string[];
   savedAt: string;
 }
 
