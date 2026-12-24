@@ -61,8 +61,10 @@ const TEXT_LAYER: &str = "ENGRAVE-TEXT";
 /// if they have the layer and colour of the cuts; and their layer.
 pub(crate) const OPEN: &str = "open";
 pub(super) const OPEN_LAYER: &str = "ENGRAVE-OPEN";
-/// The layer that exports write the labels of the parts on.
-pub(crate) const LABEL: &str = "LABEL";
+/// The layer that exports write the labels of the parts on, unless a drawing has one
+/// of that name.
+#[cfg(feature = "search")]
+const LABEL: &str = "LABEL";
 /// The layer of the closed lines that `Options::solid_parts` makes marks of.
 pub(super) const INNER_LAYER: &str = "ENGRAVE-INNER";
 
@@ -127,12 +129,12 @@ fn check_layer(name: &str) -> Result<(), String> {
     {
         return Err(format!("{name:?} cannot be a DXF layer name"));
     }
-    if ["CUT", "COMMON", "LEADIN", "SHEET", LABEL]
+    if ["CUT", "COMMON", "LEADIN", "SHEET"]
         .iter()
         .any(|s| s.eq_ignore_ascii_case(name))
     {
         return Err(format!(
-            "exports write cuts, sheets or labels on layer {name:?}; rename the engraving layer"
+            "exports write cuts or sheets on layer {name:?}; rename the engraving layer"
         ));
     }
     Ok(())
@@ -330,12 +332,12 @@ pub(crate) fn layer_colors<'a>(
         .collect()
 }
 
-/// The colour of labels, with its DXF number: laser software takes it for none of
-/// the cuts, sheets and engravings of these parts.
+/// The layer of labels, with its colour and DXF colour number: nobody and no laser
+/// software takes it for one of the cuts, sheets and engravings of these parts.
 #[cfg(feature = "search")]
-pub(crate) fn label_color<'a>(
+pub(crate) fn label_layer<'a>(
     artworks: impl Iterator<Item = &'a PartArtwork> + Clone,
-) -> (&'static str, u8) {
+) -> (String, &'static str, u8) {
     const LABELS: [(&str, u8); 4] = [
         ("#00a0ff", 140),
         ("#808080", 8),
@@ -354,9 +356,14 @@ pub(crate) fn label_color<'a>(
     let candidates = || LABELS.iter().chain(&PALETTE);
     let farthest =
         || candidates().max_by(|a, b| clearance(a.0, &used).total_cmp(&clearance(b.0, &used)));
-    *(candidates().find(|c| clearance(c.0, &used) >= APART))
+    let (color, aci) = *(candidates().find(|c| clearance(c.0, &used) >= APART))
         .or_else(farthest)
-        .expect("there are colours for labels")
+        .expect("there are colours for labels");
+    let name = std::iter::once(LABEL.to_owned())
+        .chain((2..).map(|n| format!("{LABEL}-{n}")))
+        .find(|name| !layers.contains_key(&name.to_lowercase()))
+        .expect("there is always another number");
+    (name, color, aci)
 }
 
 /// What an element covers in the part's frame: filled areas, and lines. How far

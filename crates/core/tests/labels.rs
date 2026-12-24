@@ -308,6 +308,31 @@ fn a_label_stays_off_the_engraving() {
 }
 
 #[test]
+fn a_drawing_keeps_a_layer_label_of_its_own() {
+    let text = "0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n8\nCUT\n90\n4\n70\n1\n10\n0\n20\n0\n10\n80\n20\n0\n\
+        10\n80\n20\n40\n10\n0\n20\n40\n0\nLINE\n8\nLabel\n10\n5\n20\n35\n11\n75\n21\n35\n0\nENDSEC\n0\nEOF\n";
+    let options = Options {
+        engrave_layers: Some(vec!["Label".into()]),
+        ..Default::default()
+    };
+    let library = Library::import(&[("plate.dxf".into(), text.into())], &options).unwrap();
+    let request: Request = serde_json::from_value(json!({"labels": {},
+        "parts": [{"id": "plate-1"}], "sheets": [{"id": "stock", "width_mm": 100, "height_mm": 60}]}))
+    .unwrap();
+    let layout = layout(&[("plate-1", 0, 5.0, 5.0, 0.0, false)]);
+    let report = library.label_report(&request, &layout).unwrap().unwrap();
+    assert_eq!(report.layer, "LABEL-2");
+    let files = files(&library, &request, &layout);
+    let on = |layer: &str| {
+        let found = entities(&files["sheet-0.dxf"]);
+        found.iter().filter(|(l, _)| l == layer).count()
+    };
+    assert_eq!(on("Label"), 1);
+    assert!(on("LABEL-2") > 0 && on("LABEL") == 0);
+    assert!(files["sheet-0.svg"].contains("id=\"LABEL-2\""));
+}
+
+#[test]
 fn a_part_without_room_for_its_label_is_named() {
     let library = library(
         "kit.svg",
@@ -442,16 +467,6 @@ fn a_label_is_found_on_an_outline_of_thousands_of_points() {
     assert_eq!((label.text.as_str(), label.height_mm), ("gear", 9.0));
     let svg = &files(&library, &request, &layout)["sheet-0.svg"];
     assert!(air(&library, &layout, 200.0, svg) > 2.0);
-}
-
-#[test]
-fn an_engraving_layer_cannot_have_the_name_of_the_labels() {
-    let options = Options {
-        engrave_layers: Some(vec!["Label".into()]),
-        ..Options::default()
-    };
-    let refused = Library::import(&[("shop.svg".into(), svg(SHOP))], &options).unwrap_err();
-    assert!(format!("{refused:#}").contains("rename the engraving layer"));
 }
 
 #[test]

@@ -11,7 +11,7 @@ import type { Drawings } from './use-drawings';
  */
 const engravable = (report: NonNullable<Library['imports']>[number]['report'], chosen: string[] = []) => {
   const layers = (report.layers ?? [])
-    .filter((l) => l.entities > 0 && !['CUT', 'COMMON', 'LEADIN', 'SHEET', 'LABEL'].includes(l.name.toUpperCase())).map((l) => l.name);
+    .filter((l) => l.entities > 0 && !['CUT', 'COMMON', 'LEADIN', 'SHEET'].includes(l.name.toUpperCase())).map((l) => l.name);
   const colors = (report.colors ?? []).filter((c) => /^(#[0-9a-f]{6}|aci:\d+)$/.test(c.name)).map((c) => c.name);
   const text = chosen.includes('text') || (report.entries ?? []).some((e) => e.kind === 'svg_text'
     || (e.kind === 'skipped' && e.reason === 'not_cut_geometry' && ['text', 'TEXT', 'MTEXT'].includes(e.source.entity)));

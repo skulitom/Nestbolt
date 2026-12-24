@@ -16,6 +16,17 @@
           "description": "For people. Its wording can change.",
           "type": "string"
         },
+        "missing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Missing"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "With `part_too_large`, `parts_missing` and `no_layout_in_time` of a nest: the\nparts that have no place, and why."
+        },
         "part": {
           "description": "The part's id.",
           "type": [
@@ -50,7 +61,7 @@
         },
         {
           "const": "part_too_large",
-          "description": "`part` is larger than every sheet at the angles it may have.",
+          "description": "`part` is larger than every sheet at the angles it may have. `missing` names\nall such parts.",
           "type": "string"
         },
         {
@@ -89,6 +100,233 @@
           "type": "string"
         }
       ]
+    },
+    "Metrics": {
+      "properties": {
+        "full_stock_area": {
+          "format": "double",
+          "type": "number"
+        },
+        "last_sheet_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "last_sheet_used_height": {
+          "description": "In the job's declared coordinate units; measured in the +Y direction.",
+          "format": "double",
+          "type": "number"
+        },
+        "material_area": {
+          "format": "double",
+          "type": "number"
+        },
+        "normalized_material": {
+          "description": "Material area divided by the largest available stock outline's area.",
+          "format": "double",
+          "type": "number"
+        },
+        "placed_area": {
+          "description": "Area is mm² for physical jobs, squared model units for unitless jobs.",
+          "format": "double",
+          "type": "number"
+        },
+        "placed_parts": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "placed_priority": {
+          "description": "Sum of per-copy priorities, not an area-weighted score.",
+          "format": "double",
+          "type": "number"
+        },
+        "requested_parts": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sheets_used": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "trailing_offcut_area": {
+          "format": "double",
+          "type": "number"
+        },
+        "utilization": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "sheets_used",
+        "placed_parts",
+        "requested_parts",
+        "placed_area",
+        "placed_priority",
+        "full_stock_area",
+        "material_area",
+        "normalized_material",
+        "utilization",
+        "trailing_offcut_area",
+        "last_sheet_used_height"
+      ],
+      "type": "object"
+    },
+    "Missing": {
+      "description": "What a nest in mode `all` has no place for.",
+      "properties": {
+        "area": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Shortage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Only when the sheets are certainly too few."
+        },
+        "largest_sheet_mm": {
+          "description": "Width and height of the largest sheet inside its margins and edge spacing.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "message": {
+          "description": "The same in words, with what helps. A failure has them as its own message.",
+          "type": "string"
+        },
+        "metrics": {
+          "$ref": "#/$defs/Metrics",
+          "description": "The figures of what has a place. `validation` has none, because the layout\nis not complete."
+        },
+        "parts": {
+          "description": "The parts with copies that have no place, in the request's order.",
+          "items": {
+            "$ref": "#/$defs/MissingPart"
+          },
+          "type": "array"
+        },
+        "reason": {
+          "$ref": "#/$defs/MissingReason",
+          "description": "`too_large` when that holds for everything that is missing, otherwise\n`too_little_area` or `not_found`."
+        },
+        "searched": {
+          "description": "False for a nest that was refused at once, because it is certain that it\ncannot hold every part. Its layout holds only the kept parts, if any, and\n`parts` names only the parts that are too large.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "reason",
+        "searched",
+        "parts",
+        "largest_sheet_mm",
+        "metrics"
+      ],
+      "type": "object"
+    },
+    "MissingPart": {
+      "description": "A part with copies that have no place.",
+      "properties": {
+        "height_mm": {
+          "format": "double",
+          "type": "number"
+        },
+        "id": {
+          "type": "string"
+        },
+        "missing": {
+          "description": "Copies without a place.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reason": {
+          "$ref": "#/$defs/MissingReason"
+        },
+        "requested": {
+          "description": "Copies the request asks for.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "width_mm": {
+          "description": "The size of one copy as it is drawn.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "missing",
+        "requested",
+        "width_mm",
+        "height_mm",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "MissingReason": {
+      "description": "Why copies of a part have no place.",
+      "oneOf": [
+        {
+          "const": "too_large",
+          "description": "The part is larger than every sheet at the angles it may have. Certain.",
+          "type": "string"
+        },
+        {
+          "const": "too_little_area",
+          "description": "The parts cover more than the sheets have, so some must be missing. Certain.",
+          "type": "string"
+        },
+        {
+          "const": "not_found",
+          "description": "No place was found. That does not prove that there is none: more time, a\nsmaller spacing or one more sheet can help.",
+          "type": "string"
+        }
+      ]
+    },
+    "Shortage": {
+      "description": "Areas that show, before any search, that the sheets are too few.",
+      "properties": {
+        "parts_mm2": {
+          "description": "What the copies still to place cover at the least.",
+          "format": "double",
+          "type": "number"
+        },
+        "sheets": {
+          "description": "How many sheets that is.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sheets_mm2": {
+          "description": "What the sheets for them have inside their margins, less their defects.",
+          "format": "double",
+          "type": "number"
+        },
+        "sheets_needed": {
+          "description": "Sheets of the largest size that `parts_mm2` needs at the least.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "parts_mm2",
+        "sheets_mm2",
+        "sheets",
+        "sheets_needed"
+      ],
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",

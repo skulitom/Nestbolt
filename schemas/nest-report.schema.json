@@ -223,6 +223,46 @@
       ],
       "type": "object"
     },
+    "LabelReport": {
+      "description": "What a layout's files have as labels.",
+      "properties": {
+        "color": {
+          "description": "The layer's colour, `#rrggbb`.",
+          "type": "string"
+        },
+        "copies": {
+          "description": "Pieces with a label.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "layer": {
+          "type": "string"
+        },
+        "numbered": {
+          "description": "Parts with their number instead of their name: there is no room for the\nname, or the alphabet lacks its letters.",
+          "items": {
+            "$ref": "#/$defs/PartName"
+          },
+          "type": "array"
+        },
+        "without": {
+          "description": "Parts with no room for a label.",
+          "items": {
+            "$ref": "#/$defs/PartName"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "layer",
+        "color",
+        "copies",
+        "numbered",
+        "without"
+      ],
+      "type": "object"
+    },
     "LayoutPlan": {
       "properties": {
         "expected_contours": {
@@ -363,7 +403,7 @@
           "type": "array"
         },
         "message": {
-          "description": "The same in words, with what helps.",
+          "description": "The same in words, with what helps. A failure has them as its own message.",
           "type": "string"
         },
         "metrics": {
@@ -388,7 +428,6 @@
       },
       "required": [
         "reason",
-        "message",
         "searched",
         "parts",
         "largest_sheet_mm",

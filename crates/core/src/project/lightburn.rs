@@ -97,7 +97,7 @@ impl Library {
         format: Option<&str>,
         sheet_outline: Option<bool>,
     ) -> Result<Vec<ExportFile>> {
-        (report.cuttable()).context("the layout does not satisfy the request")?;
+        report.cuttable()?;
         let job = &*report.checked_job(&prepared.job);
         let outlines = &prepared.outlines;
         let sidecars = self.lightburn.is_some() && request.lead_in.is_some();

@@ -65,7 +65,15 @@
     "FileImportReport": {
       "properties": {
         "file": {
+          "description": "The file's name, with folders or a number where other files of the library\nhave the same one. Messages begin with it, and so do the sources of its parts.",
           "type": "string"
+        },
+        "given_name": {
+          "description": "The file's own name, where `file` has a number to tell it from another.\nNewer than v0.5.0.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "quantity_in_name": {
           "description": "How many of it the file's name seems to ask for, such as 4 for\n`bracket_x4.dxf`. Nothing uses it unasked.",
@@ -78,6 +86,13 @@
         },
         "report": {
           "$ref": "#/$defs/ImportReport"
+        },
+        "stem": {
+          "description": "What its part ids begin with, where that is not simply the file's name\nwithout its ending. Newer than v0.5.0.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -174,6 +189,88 @@
             "layer",
             "color",
             "count"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Cut layers were chosen by their names, but closed outlines on `layers`\nlie outside the parts of `cut_layers` or go round them, so these layers\nare cut too. `outlines` counts those outlines, not the holes in them.",
+          "properties": {
+            "cut_layers": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "outlines_taken",
+              "type": "string"
+            },
+            "layers": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "outlines": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "cut_layers",
+            "layers",
+            "outlines"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Closed lines on `layers` lie inside a sheet outline whose own layers were\nchosen, so they are no holes or bad spots in it.",
+          "properties": {
+            "kind": {
+              "const": "left_out_of_sheet",
+              "type": "string"
+            },
+            "layers": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "lines": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "layers",
+            "lines"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A rectangle on `layer` goes round finished parts, as the border of a page\ndoes. The layer, with this many closed outlines, is left out.",
+          "properties": {
+            "kind": {
+              "const": "border_left_out",
+              "type": "string"
+            },
+            "layer": {
+              "type": "string"
+            },
+            "outlines": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "layer",
+            "outlines"
           ],
           "type": "object"
         },
@@ -309,6 +406,29 @@
           "type": "object"
         },
         {
+          "description": "A part left out because its outline and holes have more `points` than can\nbe checked.",
+          "properties": {
+            "kind": {
+              "const": "too_many_points",
+              "type": "string"
+            },
+            "points": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "source": {
+              "$ref": "#/$defs/ImportSource"
+            }
+          },
+          "required": [
+            "kind",
+            "source",
+            "points"
+          ],
+          "type": "object"
+        },
+        {
           "properties": {
             "kind": {
               "const": "degenerate_contour",
@@ -436,6 +556,23 @@
           "type": "object"
         },
         {
+          "description": "The file lacks the ending that every DXF should have. If its list of\nshapes has no end either, it may have lost some, as a broken download has.",
+          "properties": {
+            "kind": {
+              "const": "end_missing",
+              "type": "string"
+            },
+            "shapes_complete": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "shapes_complete"
+          ],
+          "type": "object"
+        },
+        {
           "properties": {
             "kind": {
               "const": "units_missing",
@@ -469,6 +606,24 @@
           },
           "required": [
             "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Everything in the drawing is `factor` times the size that it was read at,\nas `scale` asks.",
+          "properties": {
+            "factor": {
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "scaled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "factor"
           ],
           "type": "object"
         },
@@ -547,6 +702,207 @@
           "required": [
             "kind",
             "count"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "`parts` come out as thin rings, `narrowest_mm` to `widest_mm` wide: a closed\nline follows the edge of each all round, a little inside it. If\n`drawn_twice`, it is so close that the outline was probably drawn or traced\ntwice; otherwise it may be a line to stitch, fold or engrave.\n`Options::solid_parts` makes such a part solid.",
+          "properties": {
+            "drawn_twice": {
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "thin_rings",
+              "type": "string"
+            },
+            "narrowest_mm": {
+              "format": "double",
+              "type": "number"
+            },
+            "parts": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "widest_mm": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "parts",
+            "drawn_twice",
+            "narrowest_mm",
+            "widest_mm"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Two parts with nearly the same outline lie on top of each other, at most\n`apart_mm` from line to line, as when a shape is pasted twice.",
+          "properties": {
+            "apart_mm": {
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "same_outline",
+              "type": "string"
+            },
+            "pairs": {
+              "items": {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "pairs",
+            "apart_mm"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Closed lines that lie exactly on another one, drawn in other pieces, such as a\ncircle and two arcs. They are left out.",
+          "properties": {
+            "kind": {
+              "const": "repeated_outlines",
+              "type": "string"
+            },
+            "sources": {
+              "items": {
+                "$ref": "#/$defs/ImportSource"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "sources"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The first part of each pair fills a hole of the second, at most `apart_mm`\nfrom line to line: that hole drawn twice, or an inlay.",
+          "properties": {
+            "apart_mm": {
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "fills_hole",
+              "type": "string"
+            },
+            "pairs": {
+              "items": {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "pairs",
+            "apart_mm"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Holes of `parts` are drawn twice, at most `apart_mm` from line to line, so that\nboth lines are cut.",
+          "properties": {
+            "apart_mm": {
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "holes_twice",
+              "type": "string"
+            },
+            "parts": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "parts",
+            "apart_mm"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "What `Options::solid_parts` did: of the closed lines inside `parts`,\n`left_out` were their edge drawn again, and `marks` are engraved now.\n`absorbed` lay in such a line and are parts no more, but holes or marks;\n`unchanged` had no line inside.",
+          "properties": {
+            "absorbed": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "made_solid",
+              "type": "string"
+            },
+            "left_out": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "marks": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "parts": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "unchanged": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "parts",
+            "left_out",
+            "marks"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The outline of a sheet is drawn twice, and its inner line left out.",
+          "properties": {
+            "apart_mm": {
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "sheet_edge_twice",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "apart_mm"
           ],
           "type": "object"
         },
@@ -634,6 +990,14 @@
           },
           "type": "array"
         },
+        "scale": {
+          "description": "The factor that the import put on the size of the drawing, if one was\nasked for. Newer than v0.5.0.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "selection_mode": {
           "default": "",
           "type": "string"
@@ -698,6 +1062,10 @@
           "minItems": 2,
           "type": "array"
         },
+        "layer": {
+          "description": "Newer than v0.5.0.",
+          "type": "string"
+        },
         "source": {
           "type": "string"
         },
@@ -711,7 +1079,7 @@
           "type": "array"
         },
         "suggested_close_gaps_mm": {
-          "description": "None means the endpoints exceed the 1 mm automatic repair limit.",
+          "description": "The gap limit that closes this contour, alone or with the next lines of its\noutline. None means that none up to the 1 mm automatic repair limit does.",
           "format": "double",
           "type": [
             "number",
@@ -857,8 +1225,17 @@
           ]
         },
         "mm_per_unit": {
+          "description": "As the drawing was read, with any scale on top of its own size.",
           "format": "double",
           "type": "number"
+        },
+        "other_mm_per_unit": {
+          "description": "Every other scale that a drawing without a size is worth asking about, the\nlikeliest first: 72 units to the inch, or units that are mm as in a\ndrawing written by hand; inches for a small DXF. Newer than v0.5.0.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
         },
         "possible_inches": {
           "type": "boolean"

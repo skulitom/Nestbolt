@@ -174,10 +174,10 @@ struct ImportParams {
     colors: Option<Vec<String>>,
     /// Stock-outline layers offered separately from parts (defaults to SHEET).
     sheet_layers: Option<Vec<String>>,
-    /// What to engrave, pocket or drill instead of cut out: layer names, or colours such as "#0000ff" for an SVG
-    /// without layers, "text" for all text, or "open" for open lines lying on a part, even in the colour of
-    /// the cuts. Its lines and text move with their part and get a layer and colour of
-    /// their own in DXF exports. Anything on a part that isn't named here is missing from the DXF.
+    /// What to engrave, pocket or drill instead of cut out: layer names, colours such as "#0000ff" for an SVG
+    /// without layers, "text" for all text, or "open" for open lines on a part, even in the colour of the
+    /// cuts. It moves with its part and has its own layer and colour in DXF files. What isn't named here is
+    /// missing from the DXF.
     engrave_layers: Option<Vec<String>>,
     /// Keep engraved text as text (an SVG's then stays out of DXF files) for the laser software's own font (default
     /// false: drawn as single lines).
@@ -215,9 +215,9 @@ struct NestParams {
     /// stay as they are: nothing is added to them, they get no new cut files (their earlier files stay good), and the
     /// copies on the other sheets are nested again.
     cut_sheets: Option<Vec<String>>,
-    /// Draw the sheet's edge on a SHEET layer of the cut files, not to be cut (default false for
-    /// SVG/DXF). For laser software that places a file by its bounding box, which else shifts the
-    /// parts on the sheet: it matters for a leftover or a second pass.
+    /// Draw the sheet's edge on a SHEET layer, not to be cut (default false for SVG/DXF). For laser software
+    /// that places a file by its bounding box, which else shifts the parts: it matters on a leftover and for
+    /// a second pass.
     sheet_outline: Option<bool>,
     /// Also return a picture of the layout (default false). `preview.png` is written either way.
     show_layout: Option<bool>,
@@ -233,7 +233,7 @@ struct OffcutParams {
     library_path: Option<String>,
     /// Only with library_path.
     request: Option<SameAsk>,
-    /// New output directory for SHEET-layer remnant SVG/DXF files and `offcut-report.json`.
+    /// New output directory.
     out_dir: String,
     /// One sheet's id; omit for all.
     sheet_id: Option<String>,
@@ -642,11 +642,10 @@ impl Nestbolt {
             destructive_hint = false,
             open_world_hint = false
         ),
-        description = "Import SVG/DXF outlines or one LightBurn lbrn2/lbrn project into a part library (mm). \
-        LightBurn groups stay rigid and original artwork/settings are retained for lbrn2 export. \
+        description = "Import SVG/DXF outlines or one LightBurn project into a part library (mm). \
+        A LightBurn project keeps its groups, artwork and settings for lbrn2 export. \
         A parts list sets quantities and adds rectangles without a drawing. \
-        Writes the library to a file and returns part ids, areas, bounds, layer kerf and import warnings. \
-        Use the ids in nest requests."
+        Writes the library file and returns part ids, areas, bounds, layer kerf and warnings."
     )]
     async fn import_parts(
         &self,
@@ -1033,9 +1032,9 @@ impl Nestbolt {
             destructive_hint = false,
             open_world_hint = false
         ),
-        description = "Extract reusable rectangular (guillotine) or exact (true-shape) leftover \
-        remnants from a valid layout and write SHEET-layer SVG/DXF files ready to re-import as \
-        stock outlines in future jobs. The cut that separates a leftover is not in the sheet's cut file: tell the user where it goes."
+        description = "Write what is left of the sheets as SVG/DXF outlines, to import as sheets in later jobs: \
+        rectangles, or the exact shape. The cut that separates a leftover is not in the sheet's cut file: \
+        tell the user where it goes."
     )]
     async fn export_offcut(
         &self,
@@ -1107,9 +1106,8 @@ impl Nestbolt {
 
     #[tool(
         annotations(read_only_hint = true, open_world_hint = false),
-        description = "Compute exact curve cut length (deducting verified common-line savings), \
-        pierce count, material utilization, trailing offcut area, estimated cut time and optional \
-        shop cost breakdown for a valid layout."
+        description = "Cut length (a common line counts once), pierces, material used, leftover, cut time \
+        and, with prices, the cost of a valid layout."
     )]
     async fn quote_layout(
         &self,

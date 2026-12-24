@@ -16,7 +16,7 @@ export function leftLayers(file: string, report: ImportReport,
   const counts = new Map<string, number>();
   for (const e of report.entries ?? []) {
     if (e.kind !== 'not_selected' || !e.layer || used.has(e.layer) || cut.has(e.layer)
-      || ['CUT', 'COMMON', 'LEADIN', 'SHEET', 'LABEL'].includes(e.layer.toUpperCase())) continue;
+      || ['CUT', 'COMMON', 'LEADIN', 'SHEET'].includes(e.layer.toUpperCase())) continue;
     counts.set(e.layer, (counts.get(e.layer) ?? 0) + e.count);
   }
   return counts.size ? { file, layers: [...counts].map(([name, count]) => ({ name, count })) } : null;

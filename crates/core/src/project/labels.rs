@@ -223,10 +223,10 @@ impl Library {
             return Ok(None);
         }
         let least = LEAST_HEIGHT_MM.min(options.height_mm);
-        let (color, aci) =
-            engraving::label_color(self.parts.iter().filter_map(|p| p.artwork.as_ref()));
+        let (layer, color, aci) =
+            engraving::label_layer(self.parts.iter().filter_map(|p| p.artwork.as_ref()));
         let mut found = PartLabels {
-            layer: engraving::LABEL.to_owned(),
+            layer,
             color: color.to_owned(),
             aci,
             labels: vec![],

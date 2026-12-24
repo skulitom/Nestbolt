@@ -18,24 +18,24 @@ use crate::export::{InvalidLayout, Outline};
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Pricing {
-    /// Default cost per full sheet (used when `stock_costs` has no override for a stock id).
+    /// Cost of a full sheet that is not in `stock_costs`.
     pub sheet_cost: Option<f64>,
-    /// Optional per-stock-id sheet cost overrides.
+    /// Costs of sheet sizes, by their id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub stock_costs: BTreeMap<String, f64>,
     /// Alternative material cost per square metre of sheet area.
     pub material_cost_per_m2: Option<f64>,
-    /// Credit usable trailing offcut area proportionally against material cost (default false).
+    /// Take the usable leftover off the material cost (default false).
     pub credit_offcut: bool,
-    /// Cutting speed in mm/min (for example 1200 for plywood laser or 3000 for plasma).
+    /// Cutting speed, for example 1200 for a laser in plywood.
     pub cut_speed_mm_per_min: Option<f64>,
-    /// Pierce dwell time per cutting contour in seconds (default 0).
+    /// Time to pierce, for each contour (default 0).
     pub pierce_seconds: f64,
-    /// Hourly machine + operator rate (requires `cut_speed_mm_per_min` or `pierce_seconds > 0`).
+    /// Machine and operator. Needs `cut_speed_mm_per_min` or `pierce_seconds`.
     pub machine_rate_per_hour: Option<f64>,
     /// Fixed setup fee per job (default 0).
     pub setup_cost: f64,
-    /// Optional currency code or symbol for display (for example "USD", "GBP", "EUR").
+    /// Shown with the prices, such as "EUR".
     pub currency: Option<String>,
 }
 

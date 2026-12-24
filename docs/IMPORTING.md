@@ -530,8 +530,8 @@ Things to know:
   inside the outline: lettering can come out wider or narrower than in the drawing.
 - Text, lines and images that you do not name stay in the SVG exports and are missing from the DXF
   ones. The import warns about text, and the summary of a nest counts the parts concerned.
-- Contents of drawing layer `0` are written to `ENGRAVE`. A layer called `CUT`, `COMMON`, `LEADIN`, `SHEET` or
-  `LABEL` cannot be engraved, since exports write cuts, sheets and [labels](#labels-on-the-pieces) there.
+- Contents of drawing layer `0` are written to `ENGRAVE`. A layer called `CUT`, `COMMON`, `LEADIN` or
+  `SHEET` cannot be engraved, since exports write cuts and sheets there.
 - The search never turns a part with engraving over. `quote` does not count engraving time.
 
 The same option is for pockets and drill holes on a CNC router: name their layers, and they stay on layers of their
@@ -688,7 +688,8 @@ nestbolt export parts-nested --labels number --out-dir parts-labelled
 In a request, for MCP or the npm package, they are `"labels": {"text": "name", "height_mm": 4}`.
 
 - **Set layer `LABEL` to engrave or draw, not to cut.** It comes before the cuts in both the SVG and the DXF files. The
-  cuts are the same as without labels.
+  cuts are the same as without labels. If a drawing has a layer `LABEL` of its own, the labels are on `LABEL-2`: the
+  summary and `report.json` name the layer.
 - A label lies on the part's own material, clear of its edges, holes and engraving, and reads the right way round on a
   copy that is turned over. A number that would read as another one upside down, such as 6 or 9, is underlined.
 - Capitals and digits are 5 mm high, or what `--label-height` says, from 1 to 100. They shrink to fit, down to 2 mm.
