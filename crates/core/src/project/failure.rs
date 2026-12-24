@@ -115,11 +115,11 @@ impl Failure {
     }
 
     /// An import that failed. Its words name the drawing, unless there is only one.
-    pub fn of_import(error: anyhow::Error, files: &[(String, String)]) -> Self {
+    pub fn of_import(error: anyhow::Error, files: &[DrawingFile]) -> Self {
         let message = format!("{error:#}");
-        let names = files.iter().map(|(name, _)| name.as_str());
+        let names = files.iter().map(|file| file.name.as_str());
         let file = match files {
-            [(name, _)] => Some(name.as_str()),
+            [file] => Some(file.name.as_str()),
             // The longest, since `lid.svg` is also in `tray-lid.svg`.
             _ => names
                 .filter(|name| message.contains(name))
@@ -227,9 +227,17 @@ mod tests {
         );
     }
 
+    fn drawing(name: &str, text: &str) -> DrawingFile {
+        DrawingFile {
+            name: name.into(),
+            text: text.into(),
+            ..Default::default()
+        }
+    }
+
     #[test]
     fn a_failed_import_names_the_drawing_it_is_about() {
-        let files = ["lid.svg", "tray-lid.svg", "tray.svg"].map(|n| (n.into(), String::new()));
+        let files = ["lid.svg", "tray-lid.svg", "tray.svg"].map(|n| drawing(n, ""));
         let failed = |words: &str, files| Failure::of_import(anyhow::anyhow!("{words}"), files);
         let named = failed("cannot import tray-lid.svg: no outline", &files);
         assert_eq!(named.file.as_deref(), Some("tray-lid.svg"));
@@ -239,23 +247,24 @@ mod tests {
     }
 
     #[test]
-    fn files_that_give_parts_of_one_name_are_named() {
+    fn files_of_one_name_keep_their_parts_and_a_copy_asked_for_twice_is_named() {
         let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="90mm" height="60mm" viewBox="0 0 90 60"><rect width="90" height="60"/></svg>"#;
-        let failed = |names: &[&str], copies: &[&str]| {
-            let files: Vec<_> = names.iter().map(|n| (n.to_string(), svg.into())).collect();
+        let import = |names: &[&str], copies: &[&str]| {
+            let files: Vec<_> = names.iter().map(|n| drawing(n, svg)).collect();
             let copies = copies.iter().map(|id| id.to_string()).collect();
             let options = ImportOptions {
                 mirrored_copies: Some(copies),
                 ..Default::default()
             };
-            let error = Library::import(&files, &options).unwrap_err();
-            Failure::of_import(error, &files).message
+            let library = Library::import_files(&files, &options);
+            let library = library.map_err(|error| Failure::of_import(error, &files).message)?;
+            Ok::<_, String>(library.parts.into_iter().map(|p| p.id).collect::<Vec<_>>())
         };
-        let same = failed(&["lid.svg", "side.svg", "side.svg"], &[]);
-        assert!(same.starts_with("two files are called side.svg"), "{same}");
-        let ending = failed(&["lid.svg", "lid.SVG"], &[]);
-        assert!(ending.starts_with("lid.svg and lid.SVG would"), "{ending}");
-        let twice = failed(&["lid.svg", "side.svg"], &["lid-1", "lid-1"]);
+        let same = import(&["lid.svg", "side.svg", "side.svg"], &[]).unwrap();
+        assert_eq!(same, ["lid-1", "side-1", "side (2)-1"]);
+        let ending = import(&["lid.svg", "lid.SVG"], &[]).unwrap();
+        assert_eq!(ending, ["lid.svg-1", "lid.SVG-1"]);
+        let twice = import(&["lid.svg", "side.svg"], &["lid-1", "lid-1"]).unwrap_err();
         assert!(
             twice.ends_with("mirrored_copies: lid-1-mirrored is there twice"),
             "{twice}"

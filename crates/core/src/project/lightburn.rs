@@ -179,8 +179,10 @@ impl Library {
                 && options.close_gaps_mm.is_none()
                 && options.sheet_layers.is_none()
                 && options.engrave_layers.is_none()
-                && options.mirrored_copies.is_none(),
-            "LightBurn imports preserve project layers and geometry; clear the SVG/DXF layer, colour, gap, sheet, engraving layer and mirrored copy overrides"
+                && options.mirrored_copies.is_none()
+                && options.scale.is_none()
+                && options.solid_parts.is_none(),
+            "LightBurn imports preserve project layers and geometry; clear the SVG/DXF layer, colour, gap, scale, sheet, engraving layer, solid part and mirrored copy overrides"
         );
         let document = Document::read(text, options.tolerance)
             .with_context(|| format!("cannot import {name}"))?;

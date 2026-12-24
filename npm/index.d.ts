@@ -28,13 +28,30 @@ export type Segment =
   | { kind: 'cubic'; controls: [Point, Point]; to: Point };
 export interface Contour { start: Point; segments: Segment[] }
 
+/** What a drawing is called among others: see `nameFiles`. */
+export interface FileName {
+  /** Its name in messages, sources and reports. */
+  name: string;
+  /** Its parts are called `<stem>-<n>`; the name without its ending by default. */
+  stem?: string;
+  /** The file's own name, if `name` has a number to tell it from another. */
+  given_name?: string;
+}
 /** A drawing's file name and decoded contents. */
-export interface DrawingFile { name: string; text: string }
+export interface DrawingFile extends FileName {
+  text: string;
+  /** A factor on its size, in place of `scale` in the options. */
+  scale?: number;
+  /** Its layers to cut, in place of `layers` in the options. */
+  layers?: string[];
+}
 export interface ImportOptions {
   tolerance?: number;
   /** Millimetres per SVG unit or pixel when the page has no real size: 25.4 / 96 by default; Adobe Illustrator counts 25.4 / 72. */
   svg_user_unit?: number;
   dxf_unit?: number;
+  /** A factor on top of the size that each drawing states or is given: 25.4 for inches read as mm. */
+  scale?: number | null;
   close_gaps_mm?: number | null;
   layers?: string[] | null;
   colors?: string[] | null;
@@ -45,11 +62,17 @@ export interface ImportOptions {
   live_text?: boolean;
   /** Part ids to add a mirror image of, as the part `<id>-mirrored`: the right side to a left one. */
   mirrored_copies?: string[] | null;
+  /** Part ids to read as solid pieces: an outline drawn twice counts once, and a line further inside the edge is engraved, not cut. */
+  solid_parts?: string[] | null;
 }
 
 /** File-level importer details inside report are not promised. */
 export interface FileReport {
   file: string;
+  /** What its part ids begin with, if that is not its name without the ending. */
+  stem?: string;
+  /** Its own name, if `file` has a number to tell it from another. */
+  given_name?: string;
   report: Record<string, unknown>;
   /** How many of it the file's name seems to ask for, such as 4 for `bracket_x4.dxf`. Nothing uses it unasked. */
   quantity_in_name?: number;
@@ -102,6 +125,13 @@ export interface Library {
   lightburn?: Record<string, unknown> | null;
 }
 
+/**
+ * Names for drawings, by their names or paths, so that each file and part id means one
+ * of them: two called part.dxf are told apart by their folders, or else by a number.
+ * `taken` has the files and ids of a library they are added to. Put the result into the
+ * files of `importFiles`.
+ */
+export function nameFiles(paths: string[], taken?: { files?: string[]; ids?: string[] }): (FileName & { stem: string })[];
 /** Import part contours and their collision geometry in millimetres. */
 export function importFiles(files: DrawingFile[], options?: Document<ImportOptions>): Library;
 /** Inspect SVG or DXF channel selection and warnings for each file. */

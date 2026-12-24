@@ -25,10 +25,12 @@ use anyhow::{Context, Result, ensure};
 use ask::{Ask, SameAsk};
 use nestbolt_core::{
     control::Stop,
+    import::{OptionNames, with_option_names},
     project::{
-        Draft, Failed, Failure, FailureCode, LengthUnit, Library, ListOptions, ListRefused,
-        ListText, PaperOptions, Place, Request, decode_list, discard_drafts, is_list, outcome,
-        papers_note, read_file, read_request, write_new,
+        Draft, DrawingFile, Failed, Failure, FailureCode, LengthUnit, Library, ListOptions,
+        ListRefused, ListText, PaperOptions, Place, Request, TakenNames, decode_list,
+        discard_drafts, is_list, name_files, outcome, papers_note, read_file, read_request,
+        write_new,
     },
 };
 use nestbolt_validator::job::Layout;
@@ -113,6 +115,14 @@ fn tools() -> ToolRouter<Nestbolt> {
     router
 }
 
+/// The parameters that messages of an import speak of.
+const OPTIONS: OptionNames = OptionNames {
+    svg_unit: "svg_user_unit_mm",
+    dxf_unit: "dxf_unit_mm",
+    layers: "layers",
+    solid: "solid_parts",
+};
+
 /// Largest list returned inline; longer lists are summarised.
 const LIST_LIMIT: usize = 200;
 
@@ -148,13 +158,15 @@ struct ImportParams {
     library_path: Option<String>,
     /// Maximum distance between exact curves and nesting polygons, in mm (default 0.005).
     tolerance_mm: Option<f64>,
-    /// Millimetres per SVG user unit when a document has no size in mm or another real unit, only pixels or none
-    /// (default 25.4/96; Adobe Illustrator counts 25.4/72 = 0.352778). A message then gives both sizes: check
-    /// which is right, with the user if nothing in the job says so. Applies to every file of the call.
+    /// Millimetres per SVG user unit when a document has no real size, only pixels or none (default 25.4/96;
+    /// Adobe Illustrator counts 25.4/72 = 0.352778, drawings by hand often 1). A message then gives the sizes:
+    /// check which is right, with the user if nothing in the job says so.
     svg_user_unit_mm: Option<f64>,
     /// Millimetres per DXF unit when `$INSUNITS` is missing (default 1).
     dxf_unit_mm: Option<f64>,
-    /// Explicitly close gaps up to this many mm (off by default, maximum 1).
+    /// Factor on the size of every drawing in the call: 25.4 for inches read as mm.
+    scale: Option<f64>,
+    /// Close gaps up to this many mm (off by default, maximum 1).
     close_gaps_mm: Option<f64>,
     /// Cut layer names; omit to prefer cut/outline/profile, then all closed contours.
     layers: Option<Vec<String>>,
@@ -167,12 +179,15 @@ struct ImportParams {
     /// the cuts. Its lines and text move with their part and get a layer and colour of
     /// their own in DXF exports. Anything on a part that isn't named here is missing from the DXF.
     engrave_layers: Option<Vec<String>>,
-    /// Keep engraved text as text (an SVG's then stays out of DXF files) for the laser software's own font (default false:
-    /// drawn as single lines, which every program reads alike).
+    /// Keep engraved text as text (an SVG's then stays out of DXF files) for the laser software's own font (default
+    /// false: drawn as single lines).
     live_text: Option<bool>,
     /// Part ids to add a mirror image of, such as ["side-1"] when only the left side is drawn: adds
-    /// "side-1-mirrored", with its engraving, pockets and holes. Import once first to see the ids.
+    /// "side-1-mirrored". Import once first to see the ids.
     mirrored_copies: Option<Vec<String>>,
+    /// Ids of parts that a message calls rings, but that are solid: an outline drawn twice then counts once,
+    /// and a line to stitch or fold is engraved.
+    solid_parts: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -615,6 +630,8 @@ impl Nestbolt {
                 engrave_layers: p.engrave_layers,
                 live_text: p.live_text.unwrap_or(false),
                 mirrored_copies: p.mirrored_copies,
+                solid_parts: p.solid_parts,
+                scale: p.scale,
                 ..Default::default()
             };
             if let Some(t) = p.tolerance_mm {
@@ -630,6 +647,7 @@ impl Nestbolt {
             let mut files = vec![];
             let mut lists: Vec<_> =
                 p.list_text.map(|t| ("list".to_owned(), ListText::from(t))).into_iter().collect();
+            let mut drawings = vec![];
             for path in &p.paths {
                 let full = self.inside(path)?;
                 let name = full
@@ -654,12 +672,40 @@ impl Nestbolt {
                     continue;
                 }
                 let text = nestbolt_core::import::decode_drawing(&name, &bytes)
-                    .with_context(|| refused("decode"))?;
-                files.push((name, text));
+                    .with_context(|| Failure::file(FailureCode::FileRefused, path, path))?;
+                let place = canonical(&full)?;
+                if drawings.contains(&place) {
+                    let message = format!(
+                        "{path} is given twice: give each drawing once; quantities in the request make more copies"
+                    );
+                    return Err(Failure::file(FailureCode::Refused, path, message).into());
+                }
+                files.push((name, path.clone(), text));
+                drawings.push(place);
             }
             ensure!(lists.len() < 2, "give one parts list for each import");
-            let mut library = Library::import(&files, &options)
-                .map_err(|error| Failure::of_import(error, &files))?;
+            // Two files of one name are told apart by their folders in the workspace.
+            let inside: Vec<_> = drawings.iter().map(|d| self.rel(d)).collect();
+            let called = name_files(&inside, &TakenNames::default());
+            let named: Vec<_> = (std::iter::zip(called, &mut files))
+                .map(|(called, (_, _, text))| DrawingFile {
+                    name: called.name,
+                    text: std::mem::take(text),
+                    stem: Some(called.stem),
+                    given_name: called.given_name,
+                    ..Default::default()
+                })
+                .collect();
+            let mut library = Library::import_files(&named, &options).map_err(|error| {
+                let mut failure = Failure::of_import(error, &named);
+                failure.message = with_option_names(&failure.message, &OPTIONS);
+                // As it was given.
+                let at = |name: &String| named.iter().position(|file| file.name == *name);
+                if let Some(at) = failure.file.as_ref().and_then(at) {
+                    failure.file = Some(files[at].1.clone());
+                }
+                failure
+            })?;
             if let Some((name, text)) = lists.first() {
                 let options = ListOptions {
                     unit_mm: p.list_unit_mm.unwrap_or(1.0),
@@ -744,7 +790,7 @@ impl Nestbolt {
                 "parts": parts,
                 "parts_truncated": library.parts.len() > part_limit,
                 "warnings": library.warnings.iter().take(50)
-                    .map(|w| nestbolt_core::import::with_unit_options(w, "svg_user_unit_mm", "dxf_unit_mm"))
+                    .map(|w| with_option_names(w, &OPTIONS))
                     .collect::<Vec<_>>(),
                 "warnings_truncated": library.warnings.len() > 50,
                 "imports": library.imports,
@@ -1190,7 +1236,7 @@ impl Nestbolt {
         report.labels = library.label_report(&request, &layout)?;
         let apart = papers_note(&library, &request, &layout, report.labels.as_ref());
         let names = library.names(&request);
-        report.warnings = library.import_warnings("svg_user_unit_mm", "dxf_unit_mm");
+        report.warnings = library.import_warnings(&OPTIONS);
         dir.write(
             "report.json",
             serde_json::to_string_pretty(&report)?.as_bytes(),

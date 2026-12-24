@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { access, constants, stat, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import {
-  init, importFiles, inspectFiles, importSheet, decodeDrawing, decodeList, addList, inspectJob, estimateSheets,
+  init, importFiles, nameFiles, inspectFiles, importSheet, decodeDrawing, decodeList, addList, inspectJob, estimateSheets,
   nest, nestJob, validate, exportSheet, partNames, partLabels, jobSheet, partsCsv, extractOffcuts, exportOffcut,
   quoteLayout, memoryBytes,
 } from 'nestbolt-wasm';
@@ -34,6 +34,51 @@ test('drawing bytes, import options and file inspection use the same drawing', (
   assert.deepEqual(importFiles(unsized, JSON.stringify(options)), scaled);
   assert.deepEqual(inspectFiles(files), library.imports);
   assert.deepEqual(inspectFiles(files, '{}'), library.imports);
+});
+
+test('drawings of one name are told apart, among themselves and beside a library', () => {
+  const paths = ['ada/part.svg', 'ben/part.svg', 'lid.svg'];
+  const called = nameFiles(paths);
+  assert.deepEqual(called.map(({ name, stem }) => [name, stem]), [
+    ['ada/part.svg', 'ada/part'], ['ben/part.svg', 'ben/part'], ['lid.svg', 'lid']]);
+  const text = svg('<rect width="60" height="30"/>');
+  const both = importFiles(called.map(file => ({ ...file, text })));
+  assert.deepEqual(both.parts.map(part => part.id), ['ada/part-1', 'ben/part-1', 'lid-1']);
+  assert.deepEqual(both.imports.map(file => file.stem), ['ada/part', 'ben/part', undefined]);
+  const taken = { files: both.imports.map(file => file.file), ids: both.parts.map(part => part.id) };
+  assert.deepEqual(nameFiles(['lid.svg'], taken), [{ name: 'lid (2).svg', stem: 'lid (2)', given_name: 'lid.svg' }]);
+  // Without their folders, and without names from nameFiles.
+  const alike = importFiles([{ name: 'part.svg', text }, { name: 'part.svg', text }]);
+  assert.deepEqual(alike.parts.map(part => part.id), ['part-1', 'part (2)-1']);
+});
+
+test('cut layers are chosen for one drawing or for all', () => {
+  const on = (layer, width) => `<g id="${layer}"><rect width="${width}" height="9"/></g>`;
+  const files = [
+    { name: 'door.svg', text: svg(on('PROFILE_THRU', 80) + on('Cut', 20)), layers: ['PROFILE_THRU'] },
+    { name: 'lid.svg', text: svg(on('0', 50) + on('Cut', 30)) },
+  ];
+  const areas = library => library.parts.map(part => part.area_mm2);
+  assert.deepEqual(areas(importFiles(files, { layers: ['0'] })), [80 * 9, 50 * 9]);
+  assert.throws(() => importFiles([files[1]], { layers: ['PROFILE_THRU'] }), /unknown layer/);
+});
+
+test('a scale corrects one drawing or all of them, and solid parts lose their inner lines', () => {
+  const text = svg('<rect width="60" height="30"/>');
+  const sized = importFiles([{ name: 'a.svg', text, scale: 2 }, { name: 'b.svg', text }], { scale: 0.5 });
+  assert.deepEqual(sized.parts.map(part => part.area_mm2), [120 * 60, 30 * 15]);
+  assert.deepEqual(sized.imports.map(file => file.report.scale), [2, 0.5]);
+  const twice = [{ name: 'door.svg', text: svg('<rect width="60" height="30"/><rect x=".3" y=".3" width="59.4" height="29.4"/>') }];
+  const ring = importFiles(twice);
+  assert.equal(ring.parts[0].holes.length, 1);
+  const [entry] = ring.imports[0].report.entries;
+  assert.deepEqual([entry.kind, entry.parts, entry.drawn_twice], ['thin_rings', ['door-1'], true]);
+  assert.equal(importFiles(twice, { solid_parts: entry.parts }).parts[0].holes.length, 0);
+});
+
+test('a file that is no drawing is refused with what it is', () => {
+  const photo = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16]);
+  assert.throws(() => decodeDrawing('logo.svg', photo), /logo\.svg: this is a photo, not a drawing/);
 });
 
 test('sheet import preserves the six-vertex L-shaped outline', () => {

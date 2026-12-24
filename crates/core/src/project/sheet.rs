@@ -1,5 +1,6 @@
 //! Stock outlines selected independently of cutting parts.
-use super::{FileImportReport, ImportOptions, Library};
+use super::{DrawingFile, FileImportReport, FileName, ImportOptions, Library};
+use crate::import::{ImportEntry, ImportReport};
 use anyhow::{Context, Result, ensure};
 use nestbolt_validator::{Footprint, Polygon, RigidTransform, Units};
 use schemars::JsonSchema;
@@ -25,11 +26,46 @@ pub struct SheetImport {
     pub imports: Vec<FileImportReport>,
 }
 
+/// The layers that draw a sheet: those given, or SHEET; and beside them those
+/// named for what must be kept clear, such as "Defects". None without a SHEET.
+pub(super) fn outline_layers(report: &ImportReport, given: Option<&[String]>) -> Vec<String> {
+    let with_lines = || (report.layers.iter()).filter(|l| l.geometry_entities > 0);
+    let mut layers = given.map_or_else(
+        || {
+            with_lines()
+                .filter(|l| l.name.eq_ignore_ascii_case("SHEET"))
+                .map(|l| l.name.clone())
+                .collect()
+        },
+        <[String]>::to_vec,
+    );
+    if !layers.is_empty() {
+        let defects = with_lines().filter(|l| crate::import::is_defect(&l.name));
+        layers.extend(defects.map(|l| l.name.clone()));
+    }
+    layers
+}
+
 impl SheetImport {
     /// Explicit layer/colour choices win. Otherwise prefer SHEET over the
     /// normal cutting selection, so pre-arranged cutting parts are not holes
-    /// in the stock. Plain remnant files retain normal outline selection.
+    /// in the stock. In other files every closed line counts: the outermost is
+    /// the outline, and those inside it are holes and bad spots.
     pub fn read(name: &str, text: &str, options: &ImportOptions) -> Result<Self> {
+        let called = FileName {
+            name: name.into(),
+            stem: super::drawing_names::plain_stem(name).into(),
+            given_name: None,
+        };
+        Self::read_called(&called, text, options)
+    }
+
+    pub(super) fn read_called(
+        called: &FileName,
+        text: &str,
+        options: &ImportOptions,
+    ) -> Result<Self> {
+        let name = &called.name;
         let mut options = options.clone();
         if options.layers.is_none() && options.colors.is_none() {
             let report = if name.to_ascii_lowercase().ends_with(".svg") {
@@ -39,17 +75,16 @@ impl SheetImport {
             } else {
                 anyhow::bail!("{name}: choose an SVG or DXF sheet outline");
             }?;
-            let layers: Vec<_> = report
-                .layers
-                .iter()
-                .filter(|l| l.name.eq_ignore_ascii_case("SHEET") && l.geometry_entities > 0)
-                .map(|l| l.name.clone())
-                .collect();
-            if !layers.is_empty() {
-                options.layers = Some(layers);
-            }
+            options.layers = Some(outline_layers(&report, None)).filter(|l| !l.is_empty());
         }
-        let library = Library::read(&[(name.into(), text.into())], &options, false)?;
+        let file = DrawingFile {
+            name: name.clone(),
+            text: text.into(),
+            stem: Some(called.stem.clone()),
+            given_name: called.given_name.clone(),
+            ..Default::default()
+        };
+        let library = Library::read(&[file], &options, false)?;
         let mut outlines = vec![];
         for (i, part) in library.parts.iter().enumerate() {
             // Part collision proxies may close self-touches outwards. Stock
@@ -73,12 +108,8 @@ impl SheetImport {
                     .iter()
                     .any(|s| !matches!(s, crate::curves::Segment::Line { .. }))
             });
-            let stem = std::path::Path::new(name)
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("drawing");
             outlines.push(SheetOutline {
-                id: format!("{stem}-sheet-{}", i + 1),
+                id: format!("{}-sheet-{}", called.stem, i + 1),
                 source: part.source.clone(),
                 width_mm: x1 - x0,
                 height_mm: y1 - y0,
@@ -99,5 +130,25 @@ impl SheetImport {
             warnings: library.warnings,
             imports: library.imports,
         })
+    }
+
+    /// Messages about closed lines in these outlines that are neither holes in
+    /// them nor parts of the same drawing, whose report is `cut`.
+    pub(super) fn left_out(&self, cut: &ImportReport) -> Vec<String> {
+        let parts = |name: &String| {
+            let mut layers = cut.layers.iter();
+            layers.any(|l| l.name == *name && l.selected_entities > 0)
+        };
+        let entries = self.imports.iter().flat_map(|f| &f.report.entries);
+        // Every message of a single file has its entry at the same position, but
+        // those about undefined layers are summed up at the end.
+        let entries = entries.filter(|e| !matches!(e, ImportEntry::UndefinedLayer { .. }));
+        std::iter::zip(&self.warnings, entries)
+            .filter(|(_, e)| match e {
+                ImportEntry::LeftOutOfSheet { layers, .. } => !layers.iter().all(parts),
+                _ => false,
+            })
+            .map(|(message, _)| message.clone())
+            .collect()
     }
 }

@@ -46,22 +46,34 @@ pub(super) fn note_guessed_size(import: &mut Import, text: &str, options: &Optio
     ]
     .iter()
     .any(|mark| text.contains(mark));
+    let unit = unit * options.scale.unwrap_or(1.0);
+    // Whoever gives a scale has looked at the size.
+    let settled = options.scale.is_some();
     import.report.units = Some(super::UnitReport {
         declared: false,
         mm_per_unit: unit,
         largest_dimension_in_drawing_units: largest.map(|mm| mm / unit),
         possible_inches: false,
-        likely_mm_per_unit: illustrator.then_some(ILLUSTRATOR_UNIT),
+        likely_mm_per_unit: (illustrator && !settled).then_some(ILLUSTRATOR_UNIT),
+        other_mm_per_unit: match (settled, illustrator) {
+            (true, _) => vec![],
+            (_, true) => vec![ILLUSTRATOR_UNIT],
+            _ => vec![ILLUSTRATOR_UNIT, 1.0],
+        },
     });
     // The message is for the default: a caller who chose a unit has decided.
-    let Some(largest) = largest.filter(|_| unit == Options::default().svg_user_unit) else {
+    let asked = |_: &f64| !settled && unit == Options::default().svg_user_unit;
+    let Some(largest) = largest.filter(asked) else {
         return;
     };
-    let other = largest * ILLUSTRATOR_UNIT / unit;
+    let units = largest / unit;
+    let other = units * ILLUSTRATOR_UNIT;
     let source = if illustrator {
-        "This looks like an Adobe Illustrator drawing, which counts 72 to the inch"
+        "This looks like an Adobe Illustrator drawing, which counts 72 to the inch".to_owned()
     } else {
-        "Adobe Illustrator counts 72 to the inch"
+        format!(
+            "A drawing written by hand is often in mm: then it is {units:.1} mm, so set the SVG user unit to 1 mm. Adobe Illustrator counts 72 to the inch"
+        )
     };
     import
         .report
@@ -209,9 +221,12 @@ pub(super) fn page(
     };
     let page = viewport
         .then(svg_transform(root.attribute("transform"))?)
-        .then(Affine {
-            m: [[options.svg_user_unit, 0.0], [0.0, -options.svg_user_unit]],
-            t: [0.0, 0.0],
+        .then({
+            let mm = options.svg_user_unit * options.scale.unwrap_or(1.0);
+            Affine {
+                m: [[mm, 0.0], [0.0, -mm]],
+                t: [0.0, 0.0],
+            }
         });
     ensure!(
         page.m

@@ -1,4 +1,4 @@
-import type { CheckReport, ImportSelection, Layout, Library, LibraryPart, ListText, NestRequest, NestResult, OffcutOptions, OffcutReport, PartsList, Pricing, Project, QuoteResult, Remnant, SheetImport } from './types';
+import type { CheckReport, DrawingFile, FileName, ImportSelection, Layout, Library, LibraryPart, ListText, NestRequest, NestResult, OffcutOptions, OffcutReport, PartsList, Pricing, Project, QuoteResult, Remnant, SheetImport } from './types';
 import type { ListReading } from './parts-list';
 import { betterResult } from './scoring';
 
@@ -69,7 +69,12 @@ let utility: EngineWorker | null = null;
 /** The engine for everything but searches: the same one until it breaks, and then a new one. */
 const tool = () => (utility && !utility.broken ? utility : (utility = new EngineWorker()));
 
-export async function importFiles(files: { name: string; text: string }[], tolerance = 0, closeGapsMm?: number, selection: ImportSelection = {}): Promise<Library> {
+/** Names for drawings added to a job that has `taken`, so that each file and part id means one of them. */
+export async function nameFiles(names: string[], taken: { files?: string[]; ids?: string[] } = {}): Promise<(FileName & { stem: string })[]> {
+  return JSON.parse(await tool().call('name_files', { names, taken }));
+}
+
+export async function importFiles(files: DrawingFile[], tolerance = 0, closeGapsMm?: number, selection: ImportSelection = {}): Promise<Library> {
   return JSON.parse(await tool().call('import', { files, tolerance, closeGapsMm, ...selection }));
 }
 

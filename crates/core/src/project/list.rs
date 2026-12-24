@@ -10,7 +10,9 @@ use nestbolt_validator::job::{MAX_COPIES, Rotations};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{Library, LibraryPart, RequestPart, default_rotations, workbook};
+use super::{
+    Library, LibraryPart, RequestPart, default_rotations, drawing_names::own_name, workbook,
+};
 use crate::export::num;
 use crate::import::{Options as ImportOptions, import_svg};
 
@@ -268,6 +270,8 @@ fn from_workbook(bytes: &[u8], wanted: Option<&str>) -> Result<ListText> {
 /// `bracket 4pcs.dxf`; none for `frame 2x4.dxf` and `bracket (4).dxf`, where the
 /// number is a size or a second download.
 pub fn quantity_in_name(file: &str) -> Option<u32> {
+    // "2x plates/part.dxf" says nothing about part.dxf.
+    let file = own_name(file);
     let stem = file
         .rsplit_once('.')
         .map_or(file, |(stem, _)| stem)
@@ -1009,7 +1013,11 @@ fn row(line: usize, cells: &[String], columns: &Columns, comma: bool, unit_mm: f
 /// The parts that a name in a list may mean, by how sure it is: an id, a name in
 /// a drawing, a file with all its parts, and the same without regard to case,
 /// ending or the marks between words.
-struct Names([HashMap<String, Vec<usize>>; 6]);
+struct Names {
+    levels: [HashMap<String, Vec<usize>>; 6],
+    /// Names that several files have, or several drawn parts: they mean none of them.
+    shared: [HashMap<String, Vec<usize>>; 6],
+}
 
 fn loose(name: &str) -> String {
     const ENDINGS: [&str; 10] = [
@@ -1031,7 +1039,8 @@ impl Names {
     fn new(library: &Library) -> Self {
         let mut levels: [HashMap<String, Vec<usize>>; 6] = Default::default();
         for (i, part) in library.parts.iter().enumerate() {
-            let (file, drawn) = part.source.split_once('#').unwrap_or((&part.source, ""));
+            let file = library.file_of(part);
+            let drawn = part.source.get(file.len() + 1..).unwrap_or("");
             let mut add = |level: usize, name: String| {
                 if !name.is_empty() {
                     let parts = levels[level].entry(name).or_default();
@@ -1050,27 +1059,97 @@ impl Names {
             }
             // A drawing of a leftover is stock, not something to cut out.
             if library.same_as_sheet(part).is_none() {
-                add(2, file.to_owned());
-                add(2, file.rsplit_once('.').map_or(file, |f| f.0).to_owned());
-                add(5, loose(file));
+                // Its name among the others here, and its own, which they may share.
+                let report = library.imports.iter().find(|f| f.file == file);
+                let given = report.and_then(|f| f.given_name.as_deref());
+                for name in [file, given.unwrap_or(own_name(file))] {
+                    add(2, name.to_owned());
+                    add(2, name.rsplit_once('.').map_or(name, |f| f.0).to_owned());
+                    add(5, loose(name));
+                }
             }
         }
-        // Several parts share a layer's name; a file's name means all its parts.
-        for level in [1, 3, 4] {
-            levels[level].retain(|_, parts| parts.len() == 1);
+        let mut shared: [HashMap<String, Vec<usize>>; 6] = Default::default();
+        let file = |i: usize| library.file_of(&library.parts[i]);
+        for (level, names) in levels.iter_mut().enumerate() {
+            // Several parts share a layer's name; a file's name means all its parts.
+            let one = |parts: &Vec<usize>| match level {
+                0 => true,
+                2 | 5 => parts.iter().all(|&i| file(i) == file(parts[0])),
+                _ => parts.len() == 1,
+            };
+            let several: Vec<_> = (names.iter())
+                .filter(|(_, parts)| !one(parts))
+                .map(|(name, _)| name.clone())
+                .collect();
+            for name in several {
+                let parts = names.remove(&name).unwrap_or_default();
+                shared[level].insert(name, parts);
+            }
         }
-        let file = |i: usize| library.parts[i].source.split('#').next();
-        levels[2].retain(|_, parts| parts.iter().all(|&i| file(i) == file(parts[0])));
-        levels[5].retain(|_, parts| parts.iter().all(|&i| file(i) == file(parts[0])));
-        Self(levels)
+        Self { levels, shared }
     }
 
     fn find(&self, name: &str) -> Option<&[usize]> {
         let (exact, loose) = (name.trim(), loose(name));
-        let mut levels = self.0.iter().enumerate();
-        levels
-            .find_map(|(i, level)| level.get(if i < 3 { exact } else { &loose }))
+        for (level, names) in self.levels.iter().enumerate() {
+            let name = if level < 3 { exact } else { &loose };
+            if let Some(parts) = names.get(name) {
+                return Some(parts);
+            }
+            // The name of several files, which a less exact reading would guess at.
+            if matches!(level, 2 | 5) && self.shared[level].contains_key(name) {
+                return None;
+            }
+        }
+        None
+    }
+
+    /// All parts of the files that share a name, where it means none of them.
+    fn of_files(&self, name: &str) -> Option<&[usize]> {
+        if self.find(name).is_some() {
+            return None;
+        }
+        let exact = self.shared[2].get(name.trim());
+        exact
+            .or_else(|| self.shared[5].get(&loose(name)))
             .map(Vec::as_slice)
+    }
+
+    /// Why a name that several files or parts have means none of them, and what to
+    /// write instead.
+    fn unclear(&self, library: &Library, name: &str) -> Option<String> {
+        if self.find(name).is_some() {
+            return None;
+        }
+        let ids = |parts: &[usize]| {
+            let ids: Vec<_> = parts.iter().map(|&i| library.parts[i].id.clone()).collect();
+            some(&ids)
+        };
+        if let Some(parts) = self.of_files(name) {
+            let mut files: Vec<String> = vec![];
+            for &i in parts {
+                let file = library.file_of(&library.parts[i]);
+                if !files.iter().any(|f| f == file) {
+                    files.push(file.to_owned());
+                }
+            }
+            let what = format!("{} drawings are called {name:?}", files.len());
+            return Some(if files.iter().all(|f| self.find(f).is_some()) {
+                format!("{what}; write which one: {}", some(&files))
+            } else {
+                format!("{what}; write the id of its part: {}", ids(parts))
+            });
+        }
+        let parts = self.shared[1].get(name.trim()).or_else(|| {
+            let loose = loose(name);
+            self.shared[3].get(&loose).or(self.shared[4].get(&loose))
+        })?;
+        Some(format!(
+            "{} parts are called {name:?}; write the id of one: {}",
+            parts.len(),
+            ids(parts)
+        ))
     }
 }
 
@@ -1102,6 +1181,7 @@ fn shape_part(id: String, source: String, shape: Shape, tolerance: f64) -> Resul
 impl Library {
     /// The parts that a name means: an id, a name in a drawing, or a file with all
     /// its parts, whatever the case, the file's ending and the marks between words.
+    /// None if several files share the name: [`Library::unclear`] says which.
     pub fn named(&self, name: &str) -> Vec<&LibraryPart> {
         let found = Names::new(self).find(name).map(<[usize]>::to_vec);
         found
@@ -1109,6 +1189,11 @@ impl Library {
             .flatten()
             .map(|i| &self.parts[i])
             .collect()
+    }
+
+    /// Why a name that several drawings or parts have means none of them, in words.
+    pub fn unclear(&self, name: &str) -> Option<String> {
+        Names::new(self).unclear(self, name)
     }
 
     /// Read the parts list of these drawings for requests that name no parts, and
@@ -1156,7 +1241,7 @@ impl Library {
         let own = format!("{file}#");
         self.parts.retain(|p| !p.source.starts_with(&own));
         let names = Names::new(self);
-        let drawn = |name: &str| names.find(name).is_some();
+        let drawn = |name: &str| names.find(name).is_some() || names.of_files(name).is_some();
         let (separator, mut table) = table(text);
         ensure!(!table.is_empty(), "{file} has no rows");
         ensure!(
@@ -1168,9 +1253,11 @@ impl Library {
         let titles = table.iter().take(20).position(|(_, cells)| {
             let known = cells.iter().filter(|c| title(c).is_some()).count();
             let filled = cells.iter().filter(|c| !c.is_empty()).count();
+            // "Part,Qty" are titles beside a drawing called part.dxf, too.
+            let only = known > 1 && known == filled;
             known > 0
                 && (known > 1 || filled == 1)
-                && !cells.iter().any(|c| drawn(c) || length(c, comma).is_some())
+                && (only || !cells.iter().any(|c| drawn(c) || length(c, comma).is_some()))
         });
         let head = titles.map(|at| table.drain(..=at).next_back().expect("the row found").1);
         let mut notes = vec![];
@@ -1288,8 +1375,15 @@ impl Library {
                     continue;
                 }
             };
-            let ids: Vec<String> = if let Some(parts) = row.names.iter().find_map(|n| names.find(n))
+            let meant = row.names.iter().find_map(|n| names.find(n));
+            if let Some(why) = (meant.is_none())
+                .then(|| row.names.iter().find_map(|n| names.unclear(self, n)))
+                .flatten()
             {
+                refuse(why);
+                continue;
+            }
+            let ids: Vec<String> = if let Some(parts) = meant {
                 parts.iter().map(|&i| self.parts[i].id.clone()).collect()
             } else {
                 let shape = match row.shape {
@@ -1813,6 +1907,25 @@ mod tests {
     }
 
     #[test]
+    fn titles_are_titles_also_beside_a_drawing_with_the_name_of_one() {
+        let files = [(
+            "part.svg".to_owned(),
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="50mm" height="50mm" viewBox="0 0 50 50"><rect width="40" height="20"/></svg>"#
+                .to_owned(),
+        )];
+        let mut library = Library::import(&files, &ImportOptions::default()).unwrap();
+        for text in [
+            "Part,Qty\npart,4\n",
+            "part;4\n",
+            "Part\tMaterial\tQty\npart\t\t4\n",
+        ] {
+            let report = read(&mut library, text);
+            assert_eq!(asked(&library, &report.parts), ["part-1 ×4"], "{text}");
+            assert_eq!(report.problems, [], "{text}");
+        }
+    }
+
+    #[test]
     fn a_request_without_parts_nests_what_the_list_asks_for() {
         let mut library = drawings();
         let list = "Part,L,W,Qty\nlid,,,2\nSpacer,30,20,6\nGusset,,,1\n";
@@ -2159,6 +2272,9 @@ mod tests {
             ("bracket-4.dxf", None),
             ("x4 bracket x2.dxf", None),
             ("box.dxf", None),
+            ("4x plates/bracket.dxf", None),
+            ("4x plates/bracket x2.dxf", Some(2)),
+            ("4x plates/x3", Some(3)),
         ] {
             assert_eq!(quantity_in_name(name), quantity, "{name}");
         }

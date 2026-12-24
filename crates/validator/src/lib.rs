@@ -18,7 +18,8 @@ mod distance_tests;
 const SCALE: f64 = 1_000_000.0;
 pub const GRID: f64 = 1.0 / SCALE;
 pub const MAX_COORDINATE: f64 = 10_000_000.0;
-const MAX_VERTICES: usize = 10_000;
+/// The most points that the outline and holes of one polygon may have.
+pub const MAX_VERTICES: usize = 10_000;
 pub const BACKEND: &str = "clipper2-rust 1.2.0";
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, JsonSchema)]

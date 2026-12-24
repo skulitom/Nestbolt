@@ -1,4 +1,5 @@
 //! Decode source bytes once, identically in native tools and the browser.
+use super::foreign;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use encoding_rs::{Encoding, UTF_8, UTF_16BE, UTF_16LE, WINDOWS_1252};
 
@@ -256,31 +257,14 @@ fn binary_dxf_text(bytes: &[u8]) -> Result<Vec<u8>> {
     )
 }
 
-/// How to get a drawing out of a file of a format that people try, but that is not read here.
-pub fn other_format(name: &str) -> Option<&'static str> {
-    let (_, extension) = name.rsplit_once('.')?;
-    Some(match extension.to_ascii_lowercase().as_str() {
-        "pdf" | "ai" | "eps" | "cdr" => {
-            "open it in the drawing program it came from, or in Inkscape, and save it as SVG with its page size in mm"
-        }
-        "dwg" => "open it in a CAD program and save it as DXF",
-        "stl" | "step" | "stp" | "3mf" | "obj" | "iges" | "igs" | "f3d" | "sldprt" | "ipt"
-        | "fcstd" | "skp" => {
-            "it is a 3D model; in the CAD program, export the flat face or sketch to cut as DXF"
-        }
-        "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" | "tif" | "tiff" | "heic" => {
-            "it is a picture without cutting lines; trace it, for example with Trace Bitmap in Inkscape, and save it as SVG"
-        }
-        _ => return None,
-    })
-}
-
 /// R2004 and earlier use $DWGCODEPAGE (default ANSI_1252); R2007+ use UTF-8.
 /// XML follows its BOM/declaration. Invalid input never gets replacement chars.
 /// A binary DXF becomes its ASCII group-code text first, under the same rules.
+/// A file that is no drawing is refused with what it is and what to do. The
+/// messages leave its name to the caller.
 pub fn decode_drawing(name: &str, bytes: &[u8]) -> Result<String> {
-    if let Some(way) = other_format(name) {
-        bail!("this kind of file cannot be read: {way}");
+    if let Some(said) = foreign::not_a_drawing(name, bytes) {
+        bail!(said);
     }
     let binary = bytes.starts_with(b"AutoCAD Binary DXF");
     let dxf = binary || name.to_ascii_lowercase().ends_with(".dxf");
@@ -303,12 +287,26 @@ pub fn decode_drawing(name: &str, bytes: &[u8]) -> Result<String> {
             0,
         )
     };
+    let mut bytes = &bytes[skip..];
+    // A file that breaks off within a character is read up to there, so that its
+    // reader can say that it is cut short.
+    if encoding == UTF_8
+        && let Err(error) = std::str::from_utf8(bytes)
+        && error.error_len().is_none()
+    {
+        bytes = &bytes[..error.valid_up_to()];
+    }
     let text = encoding
-        .decode_without_bom_handling_and_without_replacement(&bytes[skip..])
+        .decode_without_bom_handling_and_without_replacement(bytes)
         .with_context(|| {
-            format!(
-                "{name} has invalid {} bytes; re-export it as UTF-8 with a matching format/header",
-                encoding.name()
+            foreign::unreadable(bytes).map_or_else(
+                || {
+                    format!(
+                        "it has invalid {} bytes; re-export it as UTF-8 with a matching format/header",
+                        encoding.name()
+                    )
+                },
+                str::to_owned,
             )
         })?;
     if dxf {

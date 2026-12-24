@@ -1,5 +1,5 @@
 use nestbolt_core::{
-    import::Options,
+    import::{ImportEntry, Options},
     project::{Library, Request, SheetImport},
 };
 use serde_json::json;
@@ -212,4 +212,160 @@ fn curved_stock_error_is_reserved_at_edges_and_explicit_gap_repair_is_required()
     .unwrap();
     assert_eq!(repaired.outlines.len(), 1);
     assert_eq!(repaired.imports[0].report.closed_gaps.len(), 1);
+}
+
+/// A hide of 300 x 200 mm with two bad spots, by the names of its layers.
+fn hide(layers: [&str; 2], spots: &str) -> String {
+    let group = |name: &str, shapes: &str| {
+        format!(
+            r#"<g inkscape:groupmode="layer" inkscape:label="{name}" fill="none" stroke="black">{shapes}</g>"#
+        )
+    };
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="320mm" height="220mm" viewBox="0 0 320 220">{}{}</svg>"#,
+        group(
+            layers[0],
+            r#"<path id="hide" d="M10 10L310 15L300 205L160 210L15 200Z"/>"#
+        ),
+        group(layers[1], spots)
+    )
+}
+
+const SPOTS: &str =
+    r#"<circle id="scar" cx="80" cy="60" r="12"/><path id="brand" d="M200 120h30v25h-30z"/>"#;
+
+fn read_sheet(text: &str) -> SheetImport {
+    SheetImport::read("hide.svg", text, &Options::default()).unwrap()
+}
+
+#[test]
+fn bad_spots_on_another_layer_are_holes_in_the_sheet_whatever_the_layers_are_called() {
+    for layers in [
+        ["Hide outline", "Bad spots"],
+        ["Outline", "Defects"],
+        ["Outline", "Layer 2"],
+        ["SHEET", "Scars"],
+        ["Skin", "Marks"],
+        ["Cut", "Engrave"],
+    ] {
+        let sheet = read_sheet(&hide(layers, SPOTS));
+        let [outline] = &sheet.outlines[..] else {
+            panic!("{layers:?}: {:?}", sheet.warnings);
+        };
+        assert_eq!(outline.outline_mm[0].holes.len(), 2, "{layers:?}");
+        assert_eq!(sheet.warnings, [""; 0], "{layers:?}");
+    }
+    // One layer whose shapes alone have names.
+    let text = hide(["Layer 1", "Layer 1"], SPOTS).replace(r#"id="hide""#, r#"id="hide outline""#);
+    assert_eq!(read_sheet(&text).outlines[0].outline_mm[0].holes.len(), 2);
+}
+
+#[test]
+fn a_dxf_hide_keeps_its_bad_spots() {
+    let circle =
+        |layer: &str, x: f64, r: f64| format!("0\nCIRCLE\n8\n{layer}\n10\n{x}\n20\n0\n40\n{r}\n");
+    let text = format!(
+        "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{}{}{}0\nENDSEC\n0\nEOF\n",
+        circle("Outline", 0.0, 100.0),
+        circle("Flaws", 30.0, 10.0),
+        circle("Flaws", -30.0, 10.0),
+    );
+    let sheet = SheetImport::read("hide.dxf", &text, &Options::default()).unwrap();
+    assert_eq!(sheet.outlines[0].outline_mm[0].holes.len(), 2);
+}
+
+#[test]
+fn a_line_round_a_bad_spot_that_does_not_close_stops_the_import_of_its_sheet() {
+    let open = r#"<path id="scar" d="M80 60h20v20h-20v-14"/>"#;
+    let text = hide(["Hide outline", "Defects"], open);
+    let error = SheetImport::read("hide.svg", &text, &Options::default()).unwrap_err();
+    let error = format!("{error:#}");
+    assert!(error.contains("scar") && error.contains("open"), "{error}");
+}
+
+#[test]
+fn a_choice_of_layers_for_a_sheet_says_which_closed_lines_it_leaves_out() {
+    let text = hide(["Hide", "Holes"], SPOTS);
+    let chosen = |layers: &[&str]| {
+        let options = Options {
+            layers: Some(layers.iter().map(|l| l.to_string()).collect()),
+            ..Default::default()
+        };
+        SheetImport::read("hide.svg", &text, &options).unwrap()
+    };
+    let sheet = chosen(&["Hide"]);
+    assert_eq!(sheet.outlines[0].outline_mm[0].holes.len(), 0);
+    let left_out = sheet.imports[0]
+        .report
+        .entries
+        .iter()
+        .find_map(|e| match e {
+            ImportEntry::LeftOutOfSheet { layers, lines } => Some((layers.clone(), *lines)),
+            _ => None,
+        });
+    assert_eq!(
+        left_out,
+        Some((vec!["Holes".into()], 2)),
+        "{:?}",
+        sheet.warnings
+    );
+    assert!(sheet.warnings.iter().any(|w| w.contains(r#""Holes""#)));
+    let sheet = chosen(&["Hide", "Holes"]);
+    assert_eq!(sheet.outlines[0].outline_mm[0].holes.len(), 2);
+    assert_eq!(sheet.warnings, [""; 0]);
+}
+
+/// Beside parts, the layers SHEET and Defects make the sheet.
+#[test]
+fn a_sheet_among_parts_keeps_its_bad_spots() {
+    let with = |spots: &str| {
+        hide(["SHEET", spots], SPOTS).replace(
+            "</svg>",
+            r#"<g id="CUT" fill="none" stroke="red"><rect x="100" y="90" width="40" height="30"/></g></svg>"#,
+        )
+    };
+    let import = |text: &str| {
+        Library::import(&[("hide.svg".into(), text.into())], &Options::default()).unwrap()
+    };
+    let library = import(&with("Defects"));
+    assert_eq!(library.parts.len(), 1, "{:?}", library.warnings);
+    let holes = library.sheet_outlines[0].outline_mm[0].holes.len();
+    assert_eq!(holes, 2, "{:?}", library.warnings);
+    // Nothing says what the lines on this layer are, so they are parts, and said to be.
+    let library = import(&with("Layer 7"));
+    assert_eq!(library.parts.len(), 3, "{:?}", library.warnings);
+    assert_eq!(library.sheet_outlines[0].outline_mm[0].holes.len(), 0);
+    let taken = r#"2 closed outlines on "Layer 7" lie outside those parts"#;
+    assert!(
+        library.warnings.iter().any(|w| w.contains(taken)),
+        "{:?}",
+        library.warnings
+    );
+}
+
+#[test]
+fn an_outline_drawn_twice_makes_no_ring_of_a_sheet() {
+    let twice = r#"<path d="M10.5 10.5L309.5 15.5L299.5 204.5L160 209.5L15.5 199.5Z"/>"#;
+    let sheet = read_sheet(&hide(["Hide outline", "Hide outline"], twice));
+    let [outline] = &sheet.outlines[..] else {
+        panic!("{:?}", sheet.warnings);
+    };
+    assert!(outline.outline_mm[0].holes.is_empty());
+    assert!(
+        sheet.warnings[0].contains("the outline of the sheet is drawn twice"),
+        "{:?}",
+        sheet.warnings
+    );
+}
+
+#[test]
+fn a_scale_reaches_the_outline_of_a_sheet() {
+    let options = Options {
+        scale: Some(10.0),
+        ..Default::default()
+    };
+    let text = hide(["Outline", "Defects"], SPOTS);
+    let sheet = SheetImport::read("hide.svg", &text, &options).unwrap();
+    assert!((sheet.outlines[0].width_mm - 3000.0).abs() < 1e-6);
+    assert_eq!(sheet.imports[0].report.scale, Some(10.0));
 }

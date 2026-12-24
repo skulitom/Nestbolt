@@ -1,5 +1,5 @@
 // One Nestbolt engine per worker: the main thread never runs geometry.
-import init, { add_list, decode_drawing, decode_list, export_offcut, export_sheet, extract_offcuts, import_files_with_options, import_sheet, inspect_files, memory_bytes, mirror_part, nest, nest_job, quote_layout, validate } from './pkg/nestbolt_wasm.js';
+import init, { add_list, decode_drawing, decode_list, export_offcut, export_sheet, extract_offcuts, import_files_with_options, import_sheet, inspect_files, memory_bytes, mirror_part, name_files, nest, nest_job, quote_layout, validate } from './pkg/nestbolt_wasm.js';
 
 const ready = init();
 
@@ -26,6 +26,9 @@ self.onmessage = async (event: MessageEvent) => {
       case 'mirror_part':
         value = mirror_part(JSON.stringify(args.part));
         break;
+      case 'name_files':
+        value = name_files(JSON.stringify(args.names), JSON.stringify(args.taken));
+        break;
       case 'inspect':
         value = inspect_files(JSON.stringify(args.files), '{}');
         break;
@@ -40,6 +43,8 @@ self.onmessage = async (event: MessageEvent) => {
           ...(args.svgUnitMm !== undefined ? { svg_user_unit: args.svgUnitMm } : {}),
           ...(args.sheetLayers !== undefined ? { sheet_layers: args.sheetLayers } : {}),
           ...(args.engraveLayers?.length ? { engrave_layers: args.engraveLayers } : {}),
+          ...(args.scale !== undefined ? { scale: args.scale } : {}),
+          ...(args.solidParts?.length ? { solid_parts: args.solidParts } : {}),
         });
         value = type === 'import_sheet' ? import_sheet(args.file.name, args.file.text, options)
           : import_files_with_options(JSON.stringify(args.files), options);

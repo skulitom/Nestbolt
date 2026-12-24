@@ -178,6 +178,27 @@ fn nothing_to_cut_on_the_chosen_layer_reports_why() {
 }
 
 #[test]
+fn an_empty_drawing_and_a_file_that_is_no_drawing_are_called_that() {
+    let empty = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 30"/>"#;
+    for import in [
+        import_svg(empty, &Options::default()),
+        import_dxf(&dxf(&["CUT"], ""), &Options::default()),
+    ] {
+        let (message, failed) = failure(import);
+        assert_eq!(message, "the drawing is empty: it has no lines or shapes");
+        assert_eq!(failed.reason, FailureReason::NoCuttingGeometry);
+    }
+    for text in ["{\"parts\": 1}", "<note>Two plates</note>", "two plates"] {
+        let error = import_svg(text, &Options::default()).unwrap_err();
+        let error = error.to_string();
+        assert!(error.starts_with("this is no SVG drawing"), "{error}");
+        let error = import_dxf(text, &Options::default()).unwrap_err();
+        let error = error.to_string();
+        assert!(error.starts_with("this is no DXF drawing"), "{error}");
+    }
+}
+
+#[test]
 fn svg_failures_carry_the_report_too() {
     let (message, failed) = failure(import_svg(
         r#"<svg width="30mm" height="30mm" viewBox="0 0 30 30"><path id="open" d="M0 0 H20 V20 H0"/></svg>"#,

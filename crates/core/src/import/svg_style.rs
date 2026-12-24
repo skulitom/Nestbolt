@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use anyhow::{Result, ensure};
 use roxmltree::{Document, Node};
 
+use super::by_name::{Says, says};
 use super::selection::{color_key, cut_name, ignored_layer};
 
 /// Presentation properties carried with kept part artwork besides fill, stroke,
@@ -43,6 +44,12 @@ pub(super) const CARRIED: [&str; 26] = [
 #[derive(Clone)]
 pub(super) struct Style {
     pub layer: String,
+    /// The layer or group a shape is in, whatever the shape itself is called.
+    pub home: String,
+    /// What the names around it say, the innermost first, up to its layer; and
+    /// with the shape's own name before them. "Front" on a layer "Cut" is cut.
+    pub home_says: Says,
+    pub says: Says,
     stroke: String,
     fill: String,
     current_color: String,
@@ -56,6 +63,9 @@ impl Default for Style {
     fn default() -> Self {
         Self {
             layer: "0".into(),
+            home: "0".into(),
+            home_says: Says::Nothing,
+            says: Says::Nothing,
             stroke: "none".into(),
             fill: "black".into(),
             current_color: "black".into(),
@@ -168,6 +178,15 @@ impl Style {
             });
         if let Some(layer) = layer {
             next.layer = layer.into();
+            let said = says(layer);
+            let own = node.attribute(("http://www.inkscape.org/namespaces/inkscape", "groupmode"));
+            if said != Says::Nothing || own == Some("layer") {
+                next.says = said;
+            }
+            if matches!(node.tag_name().name(), "g" | "svg" | "a" | "switch" | "use") {
+                next.home = layer.into();
+                next.home_says = next.says;
+            }
         }
         let mut properties = vec![];
         for key in [
@@ -249,6 +268,12 @@ impl Style {
     /// laser software engraves such a shape rather than cutting it.
     pub fn fill_only(&self) -> bool {
         self.stroke == "none" && self.fill != "none"
+    }
+
+    /// Whether the line is drawn in dashes or dots.
+    pub fn dashed(&self) -> bool {
+        let dashes = self.property("stroke-dasharray").unwrap_or("none");
+        dashes.contains(|c: char| ('1'..='9').contains(&c))
     }
 
     /// The resolved paint and carried properties as presentation attributes,

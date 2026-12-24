@@ -1,6 +1,7 @@
 //! What the import said, with the file that each message is about: for the
 //! report of a nest, which can be all that anyone reads the next morning.
 use super::*;
+use crate::import::OptionNames;
 
 /// Something the import said about a drawing or a parts list.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
@@ -12,12 +13,11 @@ pub struct ImportWarning {
 }
 
 impl Library {
-    /// The import's messages in their order, file by file. `svg` and `dxf` are the
-    /// options that settle a guessed scale, as the calling program names them.
-    pub fn import_warnings(&self, svg: &str, dxf: &str) -> Vec<ImportWarning> {
+    /// The import's messages in their order, file by file, with the options that
+    /// settle them as the calling program calls them.
+    pub fn import_warnings(&self, options: &OptionNames) -> Vec<ImportWarning> {
         let drawings = self.imports.iter().map(|i| i.file.as_str());
-        let sources = self.parts.iter().map(|p| p.source.as_str());
-        let sources = sources.filter_map(|s| s.split('#').next());
+        let sources = self.parts.iter().map(|p| self.file_of(p));
         let files: std::collections::BTreeSet<_> = drawings.chain(sources).collect();
         let project = self.lightburn.as_ref().map(|p| p.file.as_str());
         let split = |warning: &str| {
@@ -35,7 +35,7 @@ impl Library {
             }
         };
         (self.warnings.iter())
-            .map(|w| split(&crate::import::with_unit_options(w, svg, dxf)))
+            .map(|w| split(&crate::import::with_option_names(w, options)))
             .collect()
     }
 }
@@ -60,7 +60,12 @@ mod tests {
         let list = ListOptions::default();
         library.set_list("order.csv", &rows, &list, true).unwrap();
         library.warnings.push("a note of another program".into());
-        let said = library.import_warnings("--svg-unit", "--dxf-unit");
+        let said = library.import_warnings(&OptionNames {
+            svg_unit: "--svg-unit",
+            dxf_unit: "--dxf-unit",
+            layers: "--layers",
+            solid: "--solid",
+        });
         assert_eq!(said.len(), library.warnings.len());
         let about = |file| said.iter().filter(move |w| w.file.as_deref() == file);
         for file in ["plate.svg", "plate.svg: old.svg"] {

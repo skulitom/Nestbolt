@@ -363,7 +363,6 @@ pub(super) struct Item {
     /// Sanitised text or image markup.
     markup: Option<String>,
     probe: Probe,
-    pub fill_only: bool,
 }
 
 /// How the cut selection treated an entity.
@@ -394,7 +393,6 @@ impl Item {
             pieces,
             markup: None,
             probe: Probe::Pieces,
-            fill_only: style.fill_only(),
         };
         let Some(transform) = transform else {
             return item;
@@ -431,7 +429,6 @@ impl Item {
             pieces,
             markup: None,
             probe: Probe::Pieces,
-            fill_only: false,
         }
     }
 
@@ -445,7 +442,6 @@ impl Item {
             pieces: vec![],
             markup: Some(markup),
             probe: Probe::Point(text.start()),
-            fill_only: false,
         }
     }
 
@@ -893,6 +889,8 @@ struct Region {
     material: Paths64,
     reach: Paths64,
     bands: Vec<Paths64>,
+    /// The same bands around the lines that a solid part has in place of holes.
+    inner: Vec<Paths64>,
     outer: Vec<Point>,
     holes: Vec<Vec<Point>>,
     bounds: [f64; 4],
@@ -939,6 +937,12 @@ impl Region {
             .iter()
             .map(|r| offset(&vec![r.clone()], eps, EndType::Joined))
             .collect::<Option<Vec<_>>>()?;
+        let inner = (part.inner.iter())
+            .map(|line| {
+                let ring = line.contour.flatten(tolerance).ok()?;
+                offset(&vec![to_path(&ring)], eps, EndType::Joined)
+            })
+            .collect::<Option<Vec<_>>>()?;
         let [x0, y0, x1, y1] = bounds(&outer);
         Some(Self {
             bounds: [x0 - slack, y0 - slack, x1 + slack, y1 + slack],
@@ -946,6 +950,7 @@ impl Region {
             material,
             reach,
             bands,
+            inner,
             outer,
             holes,
         })
@@ -1079,6 +1084,20 @@ impl Regions {
         found
     }
 
+    /// Whether the polyline runs along a line that a solid part has in place of a
+    /// hole: that is left out, or a mark already.
+    fn along_inner(&self, points: &[Point]) -> bool {
+        let along = |i: usize| {
+            let region = self.regions[i].as_ref();
+            region.is_some_and(|r| r.inner.iter().any(|band| covered(band, points)))
+        };
+        let first = points.first();
+        first.is_some_and(|p| {
+            let found = self.by_index.first_holding(*p, f64::NEG_INFINITY, along);
+            found.is_some()
+        })
+    }
+
     /// The part the polylines lie on: the smallest part whose material holds
     /// them all, or failing that the smallest that holds them within the
     /// artwork slack, so a neighbour within the slack never takes artwork from
@@ -1118,6 +1137,14 @@ impl Regions {
             self.regions[i].as_ref().is_some_and(&test)
         })
     }
+}
+
+/// A closed line engraved on a part, for its artwork.
+pub(super) fn drawn_mark(line: &Contour, color: &str, layer: &str) -> Option<ArtworkElement> {
+    let item = Item::drawn(vec![(line.start, line.segments.clone())], color);
+    let mut element = item.path(&[0])?;
+    element.layer = Some(layer.to_owned());
+    Some(element)
 }
 
 /// For each shape (its runs in mm), whether one part holds all of it. An open
@@ -1191,6 +1218,7 @@ pub(super) fn attach(
                     if let Some(PartRing { part, ring }) = regions.ring_along(points) {
                         colors[part][ring].get_or_insert_with(|| role.color.clone());
                     } else if (rule == ArtworkRule::Svg || open)
+                        && !regions.along_inner(points)
                         && let Some(part) = regions.owner(std::slice::from_ref(points))
                     {
                         on_part.entry(part).or_default().push(k);

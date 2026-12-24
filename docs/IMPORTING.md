@@ -23,9 +23,10 @@ are rejected with a corrective message.
 Every repaired gap over 0.005 mm is recorded with its source, endpoints and size
 in millimetres. Repair inserts a straight bridge so the original neighbouring
 curve endpoints remain intact. Open contours that remain unimported report their
-endpoints, endpoint gap and a suggested repair tolerance when it is within the
-1 mm limit. Larger gaps require editing the source drawing. If any selected
-contour remains open, the UI, CLI and MCP reject the import without producing a
+layer, endpoints, endpoint gap and a suggested repair tolerance when it is within
+the 1 mm limit. Of an outline drawn in several strokes, whose ends are far apart,
+that is the gap to the next stroke. Larger gaps require editing the source drawing.
+If any selected contour remains open, the UI, CLI and MCP reject the import without producing a
 partial library. Exclude score/construction layers or repair the cut outlines
 and import again. In an SVG, an open path lying on a part is not an error: it
 is [artwork that moves with the part](#svg-scores-engraves-and-text-move-with-their-part),
@@ -69,13 +70,16 @@ aspect ratio.
 An SVG without a real size, with its page in pixels, in percent or without a
 `width` and `height`, is read at 96 units to the inch. **Adobe Illustrator counts
 72**, so its drawings then come out at 75% of their size: 13.80 mm cutouts at
-10.35 mm. The import says when a size is a guess and gives the largest part at both
-scales; the browser asks which is right. To choose 72 yourself, use
-`--svg-user-unit-mm 0.352778` (MCP `svg_user_unit_mm`, npm `svg_user_unit`), or save
-the drawing with its page size in mm. A page size in mm, inches or another real unit
-is always used as it is. In the report, `units.likely_mm_per_unit` is the other scale
-when the drawing looks like one from Illustrator, or like a DXF in inches. Versions up
-to v0.5.0 do not warn, and do not apply the option to a page in pixels.
+10.35 mm. In a drawing written by hand or by a script, a unit is often 1 mm. The
+import says when a size is a guess and gives the largest part at each of these
+scales; the browser asks which is right. To choose yourself, use
+`--svg-user-unit-mm 0.352778` for 72 or `--svg-user-unit-mm 1` for mm (MCP
+`svg_user_unit_mm`, npm `svg_user_unit`), or save the drawing with its page size in
+mm. A page size in mm, inches or another real unit is always used as it is, unless
+you [correct it](#a-size-that-is-wrong). In the report, `units.likely_mm_per_unit` is
+the other scale when the drawing looks like one from Illustrator, or like a DXF in
+inches, and `units.other_mm_per_unit` has every scale worth asking about. Versions
+up to v0.5.0 do not warn, and do not apply the option to a page in pixels.
 
 Page sizes that cannot be read need a size in mm.
 Nested SVG viewports must be flattened into a single page first.
@@ -167,6 +171,48 @@ file. The structured `units` report records whether units were declared, the
 applied millimetres per unit, the largest selected dimension in drawing units
 and the possible-inches flag.
 
+### A size that is wrong
+
+*Newer than v0.5.0.* A drawing can state the wrong unit: millimetres saved as inches come out 25.4 times too large.
+`--scale` multiplies everything in it, whatever unit it states:
+
+```sh
+nestbolt import plate.dxf lid.svg --scale plate.dxf=1/25.4 --output library.json
+```
+
+`--scale 25.4` without a name is for every drawing. Holes, engraving, text and sheet outlines take part in it; tolerances
+and gaps stay in mm. MCP's `import_parts` has `scale` for all files of a call, and in the npm package each file can have
+its own. The import says how long the largest part is now, and the report keeps the factor as `scale`.
+
+### Drawings that are cut short
+
+*Newer than v0.5.0.* A broken download leaves half a drawing. A DXF that stops in the middle of a shape is refused, and
+so is an SVG that stops before its closing `</svg>`. A DXF that stops between two shapes may have lost some: it is read,
+and the first message says after how many shapes it stops. If only the last lines are missing, a message says that every
+shape is there.
+
+### Files that are no drawings
+
+*Newer than v0.5.0.* A photo renamed to `.svg`, a PDF, a Word file, a DWG, a ZIP and other common files are recognised by
+their first bytes. The message says what the file is and what to do with it.
+
+## Files with the same name
+
+*Newer than v0.5.0.* Part ids are `<file name>-<number>`, such as `bracket-1`. Files that share a name are all kept, and
+their ids tell them apart:
+
+| Files | Part ids |
+| --- | --- |
+| `bracket.svg` and `bracket.dxf` | `bracket.svg-1`, `bracket.dxf-1` |
+| `ada/part.dxf` and `ben/part.dxf` | `ada/part-1`, `ben/part-1` |
+| two files `part.dxf`, given without their folders | `part-1`, `part (2)-1` |
+
+The same names stand in messages, in the `source` of a part and in `imports[i].file`. `imports[i].stem` is what the ids
+begin with, where that is not simply the name, and `imports[i].given_name` the file's own name where a number was added.
+In `--quantity` and in a parts list, `ada/part` names all parts of that file. Plain `part` could mean either file, so it is
+refused, and the message lists both. A file given twice by mistake is refused too. In the npm package, `nameFiles` gives
+these names to files with folders, or to files that are added to a library.
+
 ## Parts lists
 
 A parts list says how many of each part to cut, and adds rectangles and discs
@@ -190,7 +236,8 @@ nestbolt nest bracket.dxf cabinet.csv --material birch --sheet 1220x2440 --spaci
   and a quantity; where that is not certain, the list is refused with the title row to add.
   Lines such as `600x300 4` and `4 x bracket` work too.
 - **A name** may be a part's id, its name in the drawing, or a file's name, which means all its
-  parts. Case, spaces, `-` and `_` make no difference. A row that names a drawn part takes its shape from the drawing;
+  parts. Case, spaces, `-` and `_` make no difference. A name that [several files share](#files-with-the-same-name)
+  needs its folder or ending. A row that names a drawn part takes its shape from the drawing;
   a row with a size and an unknown name becomes a rectangle, or a disc for a diameter.
 - **Sizes** are millimetres unless the title or the cell names another unit: `Length (in)`,
   `23 1/2"`, `60 cm`. For a list in inches without units, use `--list-unit-mm 25.4`. A decimal
@@ -247,8 +294,13 @@ not participate in cleanup of the chosen cutting geometry.
 
 The browser shows a per-file list of layers and colours with entity counts,
 including ignored entities. Automatic selection prefers layer names containing
-`cut`, `outline` or `profile`; otherwise it uses closed contours. Choose individual
-layers or colours and press **Apply import options**. Choices apply per file;
+`cut`, `outline` or `profile`; otherwise it uses closed contours. The names may leave
+out marks that lie on the parts, but no part: if a closed outline on another layer
+lies outside the chosen parts, or goes round them, that layer is cut too, and the
+first message names it (newer than v0.5.0). Layers with a name such as `Engrave`,
+`Stitch line` or `Title block` stay out, and so does the border of a page round
+finished parts. Choose individual layers or colours and press **Apply import
+options**. Choices apply per file;
 when both filters are set, an entity must match both. **Use automatic selection**
 clears the filters. The inventory is available even if every outline is open.
 
@@ -257,6 +309,11 @@ or `--colors '#000000'` for RGB black. MCP accepts `layers: ["CUT", "PROFILE"]`
 and `colors: ["7"]` or `colors: ["#000000"]`. DXF ACI entries are reported as
 `aci:7`; RGB colours are normalized to lowercase six-digit hex. Layer names match
 without case sensitivity. Unknown choices name the available alternatives.
+
+*Newer than v0.5.0.* Drawings of different customers have different layers: name the drawing to choose
+for it alone, as in `--layers door.dxf=PROFILE_THRU --layers lid.dxf=0`. The others keep their
+automatic selection, or a list that names no drawing. In the npm package, each file can have `layers`
+of its own.
 
 DXF counts include expanded block instances and each INSERT. Layer-0 children
 inherit the insertion layer; BYBLOCK and BYLAYER colours are resolved before
@@ -302,6 +359,35 @@ The browser can expand its import messages to show every warning. Its worker
 uses the same native import options and report model. The existing WebAssembly
 `import_files` entry point remains available; new integrations can pass JSON
 options to `import_files_with_options`.
+
+## Outlines drawn twice, and lines inside the edge
+
+*Newer than v0.5.0.* A closed line inside an outline is a hole. If it follows the edge all round, it may be something else:
+
+- the same line, drawn or traced twice, which leaves a ring a few tenths of a millimetre wide;
+- a line to stitch, fold or engrave, a few millimetres inside the edge.
+
+Both would be cut, and other parts could go into the "hole". The import says which parts are such rings and how wide they
+are, and changes nothing, since frames and gaskets are drawn the same way. If a part is one solid piece, say so:
+
+```sh
+nestbolt import wallet.svg --solid wallet-1,wallet-2 --output library.json
+```
+
+An inner line right beside the edge then counts as the edge drawn twice and is left out. One further inside is engraved
+on the layer `ENGRAVE-INNER`, not cut, and holes inside it stay holes. In a part without a line that follows the edge,
+every inner line is engraved. The option is `solid_parts` in MCP's `import_parts` and in the npm package. All other parts
+keep their ids.
+
+The import speaks of a ring if the inner line keeps an even distance all round of up to 0.6 mm (at most 7% of the part's
+smaller side), 1.5 mm (5%) or 2 mm (3%). A dashed line, or one in another layer or colour than the edge, is found further
+inside too, usually up to 15 mm, unless lines like it are real holes elsewhere in the drawing. Frames, washers and gaskets
+in one colour are left in peace.
+
+Two parts that lie on top of each other with nearly the same outline, as after pasting twice, are named too: set the
+quantity of one of them to 0. The same goes for a hole that is drawn twice a little off, whose second line comes out as a
+part that fills the hole. A closed line that lies exactly on another one counts once, also if it is drawn in other pieces,
+as a circle and two arcs are.
 
 ## SVG scores, engraves and text move with their part
 
@@ -627,6 +713,12 @@ name, tick it under **Sheet outline layers**, apply the import options, then
 choose the resulting outline. Several separate stock outlines are offered
 individually; the file picker asks you to choose rather than guessing.
 
+In a drawing of a sheet or hide alone, the outermost closed line is its edge, and every
+closed line inside it is a hole or a bad spot, whatever the layers are called. Beside a
+`SHEET` layer, layers named `Defects`, `Bad spots`, `Scars` or the like count as well. A
+line round a bad spot that does not close stops the import, and closed lines that your
+own choice of layers leaves out are named (newer than v0.5.0).
+
 CLI imports discover `SHEET` automatically, also when a DXF `SHEET` layer is
 off or frozen. Use `--sheet-layers MATERIAL` for a
 custom stock layer; MCP `import_parts` takes `sheet_layers: ["MATERIAL"]`.
@@ -694,7 +786,7 @@ nestbolt export --library drawing.lbrn2 --request request.json --layout nested/l
 keeps the source XML, and nesting/validation re-derive geometry from it rather
 than trusting editable cached preview polygons. Files from different projects
 cannot be combined because their layer settings may conflict. SVG/DXF layer,
-colour, gap, sheet and engraving layer overrides must be cleared for LightBurn imports.
+colour, gap, scale, sheet, engraving layer and solid part overrides must be cleared for LightBurn imports.
 The editable export is a LightBurn project. Enabling lead-in allowances also
 writes separate SVG/DXF cutting files with the selected contour starts and
 the LEADIN review paths. See [lead setup](LEAD_INS.md).
@@ -740,6 +832,26 @@ pairs carry one source per counted pair. The zero-based indices in
 `gap_closed` and `open_contour` refer to `closed_gaps` and `open_contours`
 in the same report. Drawing-level entries identify missing units, duplicate
 handles and undefined layers.
+
+These kinds are newer than v0.5.0. Each has what a program needs to offer the correction beside the message:
+
+| `kind` | Fields | What it says |
+| --- | --- | --- |
+| `outlines_taken` | `cut_layers`, `layers`, `outlines` | `layers` are cut too, though their names say nothing: `outlines` on them lie outside the parts of `cut_layers` or go round them |
+| `border_left_out` | `layer`, `outlines` | a rectangle round finished parts is taken for the border of a page |
+| `left_out_of_sheet` | `layers`, `lines` | closed lines inside a sheet outline that a choice of layers leaves out |
+| `end_missing` | `shapes_complete` | the file lacks its proper end; if `false`, shapes may be missing |
+| `thin_rings` | `parts`, `drawn_twice`, `narrowest_mm`, `widest_mm` | parts to offer `solid_parts` for |
+| `same_outline` | `pairs`, `apart_mm` | parts on top of each other with the same outline |
+| `fills_hole` | `pairs`, `apart_mm` | the first part of each pair fills a hole of the second: that hole drawn twice, or an inlay |
+| `holes_twice` | `parts`, `apart_mm` | parts with a hole that is drawn twice, so that both lines are cut |
+| `repeated_outlines` | `sources` | closed lines left out because they lie exactly on another one |
+| `made_solid` | `parts`, `left_out`, `marks`, `absorbed`, `unchanged` | what `solid_parts` did; `absorbed` are no parts any more |
+| `sheet_edge_twice` | `apart_mm` | the edge of a sheet is drawn twice, and its inner line left out |
+| `scaled` | `factor` | the drawing is read at `factor` times its size |
+| `too_many_points` | `source`, `points` | a part is left out, since it has more points than can be checked |
+
+In a library, `parts`, `pairs`, `absorbed` and `unchanged` hold the ids of its parts.
 
 Find each file's report at `imports[i].report` in the CLI library and MCP
 `import_parts` result. In a browser project ZIP, open `project.json` and read

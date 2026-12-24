@@ -38,6 +38,12 @@ export_offcut   {"layout_path": "nestbolt/runs/<run>/layout.json", "out_dir": "o
 - **Parts lists.** `import_parts` also reads quantities and plain rectangles from a CSV file or an Excel or
   LibreOffice workbook, or the same rows as `list_text` (newer than v0.5.0). `nest` without `parts` then
   nests what the list asks for. See [parts lists](IMPORTING.md#parts-lists).
+- **Drawings from other people** (newer than v0.5.0). Files that share a name are all kept, with ids such as
+  `bracket.svg-1` or `ada/part-1`. A message that a part is a thin ring, or has a line all round inside its edge, asks
+  for a decision: if the user says that it is one solid piece, import again with its id in
+  [`solid_parts`](IMPORTING.md#outlines-drawn-twice-and-lines-inside-the-edge). `scale` corrects a drawing that states
+  the wrong unit, for all files of the call. If a message says that a file stops before its proper end, get a whole
+  copy before you nest.
 - **A picture.** `"show_layout": true` also returns the layout as a PNG, up to six sheets side by
   side. The same picture is always saved as `preview.png`.
 - **Which piece is which** (newer than v0.5.0). Each run has a `job-sheet.html` to print, with the
@@ -244,10 +250,11 @@ the search turn copies over to save material, and is refused for a part with eng
 
 ## Imported sheet boundaries
 
-An SVG without a real page size is read at 96 units to the inch, while Adobe Illustrator counts 72. The first import
-warning then gives the largest part at both scales; if nothing in the job settles it, ask. `"svg_user_unit_mm": 0.352778`
-sets 72. It applies to every file of the call, but never to a file with a real size. `hole_sizes_mm` of each part helps to
-tell: a bolt hole or a cutout has a known size. `nest` says again, in `summary` and `guessed_sizes`, when a size is a guess.
+An SVG without a real page size is read at 96 units to the inch, while Adobe Illustrator counts 72, and in one written by
+hand or by a script a unit is often 1 mm. An import warning then gives the largest part at each of these scales; if nothing
+in the job settles it, ask. `"svg_user_unit_mm": 0.352778` sets 72, and 1 sets mm. It applies to every file of the call, but
+never to a file with a real size. `hole_sizes_mm` of each part helps to tell: a bolt hole or a cutout has a known size.
+`nest` says again, in `summary` and `guessed_sizes`, when a size is a guess.
 
 `import_parts` discovers the `SHEET` layer independently of cut selection.
 `sheet_layers` chooses other stock layers. Its reply includes `sheet_outlines`

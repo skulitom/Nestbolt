@@ -170,26 +170,36 @@ fn source_xml_drives_validation_and_incomplete_or_lossy_exports_are_refused() {
         .to_string()
         .contains("one LightBurn")
     );
-    assert!(
-        Library::import(
-            &[("a.lbrn2".into(), SOURCE.into())],
-            &Options {
-                layers: Some(vec!["CUT".into()]),
-                ..Default::default()
-            }
-        )
-        .unwrap_err()
-        .to_string()
-        .contains("clear the SVG/DXF")
-    );
-    library.parts[1].id = library.parts[0].id.clone();
-    assert!(
-        request
-            .job(&library)
-            .unwrap_err()
-            .to_string()
-            .contains("unit mapping")
-    );
+    for options in [
+        Options {
+            layers: Some(vec!["CUT".into()]),
+            ..Default::default()
+        },
+        Options {
+            scale: Some(25.4),
+            ..Default::default()
+        },
+        Options {
+            solid_parts: Some(vec!["a-unit-1".into()]),
+            ..Default::default()
+        },
+    ] {
+        assert!(
+            Library::import(&[("a.lbrn2".into(), SOURCE.into())], &options)
+                .unwrap_err()
+                .to_string()
+                .contains("clear the SVG/DXF")
+        );
+    }
+    let first = library.parts[0].id.clone();
+    for (id, problem) in [
+        ("another", "unit mapping"),
+        (&first, "two parts are called"),
+    ] {
+        library.parts[1].id = id.to_owned();
+        let error = request.job(&library).unwrap_err().to_string();
+        assert!(error.contains(problem), "{error}");
+    }
 }
 
 #[test]

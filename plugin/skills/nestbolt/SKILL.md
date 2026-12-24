@@ -49,6 +49,9 @@ Nestbolt never overwrites a file: outputs go to new files and new or empty folde
    `dxf_unit_mm`, `layers` and `close_gaps_mm` set the rest. Servers newer than v0.5.0 also read a cut list:
    give the CSV or .xlsx with the drawings, or type rectangles as `list_text` ("name,length,width,quantity", then a row
    for each), and leave `parts` out of the request. Never leave out rows with `skip_rows` without telling the user.
+   They also say when a part is a thin ring because its outline is drawn twice, or has a line to stitch or fold inside: ask
+   the user, and if it is one solid piece, import again with its id in `solid_parts`. `scale` corrects a drawing that states
+   the wrong unit. If a message says that a file stops before its proper end, parts or holes may be missing: ask for a whole copy.
 2. **Nest.** `nest` with the `library_path` and a `request`: parts by id with quantities, the sheets
    in mm, and spacing. For example:
 

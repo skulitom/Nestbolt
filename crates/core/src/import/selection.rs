@@ -1,13 +1,15 @@
 //! Shared layer/colour inventory and explicit cut selection for both readers.
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use anyhow::{Result, bail};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::by_name::{self, Says};
 use super::{
     Diagnostics, FailureReason, Import, ImportEntry, ImportFailed, ImportReport, ImportSource,
-    Options, Piece, SILENT_JOIN_MM, SkipReason, artwork, assemble, dist, engraving, naming,
+    Options, Piece, Purpose, SILENT_JOIN_MM, SkipReason, artwork, assemble, dist, engraving,
+    naming, rings, solid,
 };
 use artwork::ArtworkRule;
 
@@ -21,8 +23,20 @@ pub struct Channel {
 }
 
 pub(super) struct DrawingEntity {
+    /// The layer it is on; an SVG shape with a name of its own in Inkscape has
+    /// that name instead.
     pub layer: String,
+    /// The layer or group it is in, whatever the shape itself is called, and
+    /// what the names of those around it say.
+    pub home: String,
+    pub home_says: Says,
+    /// What all of these names say of it, its own first.
+    pub says: Says,
     pub color: String,
+    /// An SVG shape painted by its fill alone.
+    pub fill_only: bool,
+    /// Drawn in dashes or dots.
+    pub dashed: bool,
     pub kind: String,
     pub id: Option<String>,
     pub ignored: Option<(SkipReason, &'static str)>,
@@ -72,7 +86,7 @@ fn unmark_cut_colors(roles: &mut [artwork::Role], drawn: &mut [artwork::Item]) -
 
 /// Whether stock outlines are discovered on this layer: `Options::sheet_layers`,
 /// or SHEET by default, ignoring case.
-fn sheet_layer(options: &Options, name: &str) -> bool {
+pub(super) fn sheet_layer(options: &Options, name: &str) -> bool {
     options.sheet_layers.as_ref().map_or_else(
         || name.eq_ignore_ascii_case("SHEET"),
         |layers| layers.iter().any(|l| l.eq_ignore_ascii_case(name)),
@@ -148,37 +162,49 @@ impl Exclusion {
     }
 }
 
+impl DrawingEntity {
+    /// Its colour as the inventory names it.
+    pub fn color_key(&self) -> String {
+        color_key(&self.color)
+    }
+}
+
 impl Drawing {
     pub fn finish(
         self,
         options: &Options,
         mut warnings: Diagnostics,
         mut report: ImportReport,
-        inspect_only: bool,
+        purpose: Purpose,
     ) -> Result<Import> {
+        let inspect_only = purpose == Purpose::Inventory;
         let mut layers = BTreeMap::new();
         let mut colors = BTreeMap::new();
         for name in self.known_layers {
             channel(&mut layers, &name);
         }
         let explicit = options.layers.is_some() || options.colors.is_some();
-        let named = !explicit
-            && self.entities.iter().any(|e| {
-                e.ignored.is_none()
-                    && engraving::engraved(options, &e.layer, &color_key(&e.color), &e.kind)
-                        .is_none()
-                    && !ignored_layer(&e.layer)
-                    && e.has_geometry
-                    && cut_name(&e.layer)
-            });
-        report.selection_mode = if explicit {
-            "explicit"
-        } else if named {
-            "named_cut_layers"
-        } else {
-            "closed_contours"
+        let chosen = (!explicit).then(|| {
+            // Worth reading before what follows from it.
+            let mut first = Diagnostics::default();
+            let stock = purpose == Purpose::Stock;
+            let chosen = by_name::choose(&self.entities, options, stock, &report, &mut first);
+            warnings.precede(first);
+            chosen
+        });
+        report.selection_mode = match &chosen {
+            None => "explicit",
+            Some(chosen) if chosen.named => "named_cut_layers",
+            Some(_) => "closed_contours",
         }
         .into();
+        // Whether a choice by name, if there is one, takes the entity.
+        let taken = |i: usize| chosen.as_ref().is_none_or(|c| c.cut[i]);
+        let unchosen = if explicit && purpose == Purpose::Stock {
+            by_name::unchosen(&self.entities, options)
+        } else {
+            vec![]
+        };
         let chosen_colors = options
             .colors
             .as_ref()
@@ -188,20 +214,12 @@ impl Drawing {
         // outlines is engraving artwork rather than a hole. Other fill-only
         // shapes, and explicit layer or colour choices, select as before.
         let engrave = match &self.artwork {
-            Some(items) if !explicit && !inspect_only => {
-                let fill_only = |i: usize| items.get(i).is_some_and(|item| item.fill_only);
-                let automatic = |e: &DrawingEntity| {
-                    e.ignored.is_none()
-                        && !ignored_layer(&e.layer)
-                        && engraving::engraved(options, &e.layer, &color_key(&e.color), &e.kind)
-                            .is_none()
-                        && (!named || cut_name(&e.layer))
-                };
+            Some(_) if !explicit && !inspect_only => {
                 let stroked: Vec<Piece> = self
                     .entities
                     .iter()
                     .enumerate()
-                    .filter(|&(i, e)| automatic(e) && !fill_only(i))
+                    .filter(|&(i, e)| taken(i) && !e.fill_only)
                     .filter_map(|(_, e)| e.pieces.as_ref().ok())
                     .flatten()
                     .cloned()
@@ -210,7 +228,7 @@ impl Drawing {
                     .iter()
                     .any(|p| dist(p.start, p.end()) <= SILENT_JOIN_MM);
                 let filled: Vec<usize> = (0..self.entities.len())
-                    .filter(|&i| fill_only(i) && automatic(&self.entities[i]))
+                    .filter(|&i| self.entities[i].fill_only && taken(i))
                     .collect();
                 let mut engrave = vec![false; self.entities.len()];
                 if closed && !filled.is_empty() {
@@ -221,6 +239,7 @@ impl Drawing {
                         &mut Diagnostics::default(),
                         &mut scratch,
                         true,
+                        &solid::Wish::default(),
                     )
                     .unwrap_or_default();
                     let shapes: Vec<&[Piece]> = filled
@@ -244,6 +263,8 @@ impl Drawing {
         let mut engravings = vec![];
         let mut skipped = BTreeMap::<String, (usize, Exclusion)>::new();
         let mut pieces = vec![];
+        let mut looks = vec![];
+        let mut look_at = HashMap::new();
         for (i, e) in self.entities.into_iter().enumerate() {
             let geometry = e.has_geometry;
             let color = color_key(&e.color);
@@ -267,7 +288,7 @@ impl Drawing {
                 && !engraved
                 && (options.layers.is_none() || listed)
                 && chosen_colors.as_ref().is_none_or(|v| v.contains(&color))
-                && (!named || cut_name(&e.layer));
+                && taken(i);
             let eligible = match ignore {
                 // A stock outline left out of the cuts is not artwork either.
                 None if !selected && sheet_layer(options, &e.layer) => false,
@@ -308,6 +329,11 @@ impl Drawing {
                 color: color.clone(),
                 layer: engraving_layer,
             });
+            let look = solid::Look {
+                layer: e.layer.clone(),
+                color: color.clone(),
+                dashed: e.dashed,
+            };
             for item in [channel(&mut layers, &e.layer), channel(&mut colors, &color)] {
                 item.entities += 1;
                 item.geometry_entities += usize::from(geometry);
@@ -337,7 +363,15 @@ impl Drawing {
                 *count += 1;
             }
             if selected && !inspect_only {
+                let from = pieces.len();
                 pieces.extend(e.pieces?);
+                let look = *look_at.entry(look).or_insert_with_key(|look| {
+                    looks.push(look.clone());
+                    looks.len() - 1
+                });
+                for piece in &mut pieces[from..] {
+                    piece.source.look = look;
+                }
             }
         }
         report.layers = layers.into_values().collect();
@@ -399,6 +433,9 @@ impl Drawing {
                 .into());
             }
         }
+        let solid: Vec<usize> = (options.solid_parts.iter().flatten())
+            .filter_map(|id| id.strip_prefix("part-")?.parse().ok())
+            .collect();
         let mut parts = if inspect_only {
             vec![]
         } else {
@@ -408,10 +445,34 @@ impl Drawing {
                 &mut warnings,
                 &mut report,
                 self.artwork_rule == ArtworkRule::Svg || engraving::engraves_open(options),
+                &solid::Wish {
+                    solid: &solid,
+                    looks: &looks,
+                    stock: purpose == Purpose::Stock,
+                },
             )?
         };
         self.names
             .give(&mut parts, self.artwork_rule == ArtworkRule::Dxf);
+        let inside: Vec<_> = (unchosen.into_iter())
+            .filter(|(_, ring)| rings::place(ring, &parts).0 == rings::Place::On)
+            .map(|(layer, _)| layer)
+            .collect();
+        if !inside.is_empty() {
+            let lines = inside.len();
+            let layers: Vec<_> = BTreeSet::from_iter(inside).into_iter().collect();
+            let on = by_name::listed(&layers);
+            let message = if lines == 1 {
+                format!(
+                    "1 closed line on {on} lies inside this outline and is left out. If it is a hole or a bad spot, choose its layer as well"
+                )
+            } else {
+                format!(
+                    "{lines} closed lines on {on} lie inside this outline and are left out. If they are holes or bad spots, choose their layers as well"
+                )
+            };
+            warnings.push(ImportEntry::LeftOutOfSheet { layers, lines }, message);
+        }
         // The colours of the engraving layers in a DXF, for them to keep.
         let mut engraved_colors = engraving::Drawn::new();
         if self.artwork_rule == ArtworkRule::Dxf {
@@ -473,8 +534,10 @@ impl Drawing {
                 .then_some(&drawn[..]),
             ArtworkRule::None => None,
         };
+        // A sheet carries no artwork.
         if let Some(items) = items
             && !parts.is_empty()
+            && purpose != Purpose::Stock
         {
             artwork::attach(
                 &mut parts,
@@ -486,6 +549,7 @@ impl Drawing {
                 &mut warnings,
             );
         }
+        solid::add_marks(&mut parts, self.artwork_rule, options);
         report.entries = warnings.entries;
         if parts.is_empty() && !inspect_only {
             return Err(ImportFailed {

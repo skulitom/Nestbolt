@@ -15,22 +15,32 @@ export interface LibraryPart {
   artwork?: { contour_colors: string[]; elements?: { svg: string; layer?: string; transform: [number, number, number, number, number, number] }[] };
 }
 export interface SheetOutline { id: string; source: string; width_mm: number; height_mm: number; origin_mm: Point; outline_mm: Polygon[]; tolerance_mm: number }
-export interface SheetImport { outlines: SheetOutline[]; warnings: string[]; imports: { file: string; report: ImportReport }[] }
+/** What a drawing is called among others, from `nameFiles`: parts are `<stem>-<n>`. */
+export interface FileName { name: string; stem?: string; given_name?: string }
+/** A drawing to import. `scale`, a factor on its size, and the `layers` to cut are its own, in place of those for all. */
+export interface DrawingFile extends FileName { text: string; scale?: number; layers?: string[] }
+/** `file` has folders or a number where another file has the same name; `given_name` is its own then. */
+export interface FileImport { file: string; stem?: string; given_name?: string; report: ImportReport; quantity_in_name?: number }
+export interface SheetImport { outlines: SheetOutline[]; warnings: string[]; imports: FileImport[] }
 export interface LightBurnProject { file: string; xml: string; unit_ids: string[]; fixed_top_level: number; mirror_x: boolean; mirror_y: boolean; layers: { index: number; image: boolean; name: string; mode: string; output: boolean; hidden: boolean; cuts: boolean; kerf_mm: number }[] }
 export const partGeometry = (part: LibraryPart): Polygon[] => part.components?.length ? part.components : [part.polygon];
-export interface Library { lightburn?: LightBurnProject; version: number; tolerance: number; parts: LibraryPart[]; warnings: string[]; imports?: { file: string; report: ImportReport; quantity_in_name?: number }[]; sheet_outlines?: SheetOutline[] }
+export interface Library { lightburn?: LightBurnProject; version: number; tolerance: number; parts: LibraryPart[]; warnings: string[]; imports?: FileImport[]; sheet_outlines?: SheetOutline[] }
 export interface ImportReport {
   /** In warning order for this file. Older saved projects can omit this field. */
   entries?: ImportEntry[];
   silent_join_mm: number;
   close_gaps_mm: number | null;
   closed_gaps: { source: string; from_mm: Point; to_mm: Point; size_mm: number }[];
-  open_contours: { source: string; start_mm: Point; end_mm: Point; end_gap_mm: number; suggested_close_gaps_mm: number | null }[];
+  open_contours: { source: string; layer?: string; start_mm: Point; end_mm: Point; end_gap_mm: number; suggested_close_gaps_mm: number | null }[];
   layers?: ImportChannel[];
   colors?: ImportChannel[];
   selection_mode?: string;
   cleanup?: { duplicate_segments_removed: number; zero_length_segments_removed: number; overlapping_segments_merged: number; closed_path_overlaps_preserved?: number };
-  units?: { declared: boolean; mm_per_unit: number; largest_dimension_in_drawing_units: number | null; possible_inches: boolean; likely_mm_per_unit?: number | null } | null;
+  /** The factor that was asked for on top of the drawing's own size; `units.mm_per_unit` has it. */
+  scale?: number;
+  units?: { declared: boolean; mm_per_unit: number; largest_dimension_in_drawing_units: number | null; possible_inches: boolean; likely_mm_per_unit?: number | null;
+    /** Where the size is a guess: the other likely readings, the likeliest first. */
+    other_mm_per_unit?: number[] } | null;
 }
 export interface ImportSource { layer: string; entity: string; id?: string | null }
 export type SkipReason =
@@ -60,9 +70,29 @@ export type ImportEntry =
   | { kind: 'open_artwork'; sources: ImportSource[] }
   | { kind: 'text_kept'; layer: string; character: string; count: number }
   | { kind: 'svg_text'; count: number }
-  | { kind: 'artwork'; kept: number; parts: number; left_out: number };
+  | { kind: 'artwork'; kept: number; parts: number; left_out: number }
+  /** Layers named like cuts would have lost outlines on `layers`, so these are cut too. */
+  | { kind: 'outlines_taken'; cut_layers: string[]; layers: string[]; outlines: number }
+  | { kind: 'border_left_out'; layer: string; outlines: number }
+  | { kind: 'left_out_of_sheet'; layers: string[]; lines: number }
+  /** The file has no proper end; if not `shapes_complete`, some may be missing. */
+  | { kind: 'end_missing'; shapes_complete: boolean }
+  | { kind: 'scaled'; factor: number }
+  /** A line follows the edge of each part all round: `solidParts` makes them solid. */
+  | { kind: 'thin_rings'; parts: string[]; drawn_twice: boolean; narrowest_mm: number; widest_mm: number }
+  | { kind: 'same_outline'; pairs: [string, string][]; apart_mm: number }
+  | { kind: 'repeated_outlines'; sources: ImportSource[] }
+  | { kind: 'fills_hole'; pairs: [string, string][]; apart_mm: number }
+  | { kind: 'holes_twice'; parts: string[]; apart_mm: number }
+  | { kind: 'made_solid'; parts: string[]; left_out: number; marks: number; absorbed?: string[]; unchanged?: string[] }
+  | { kind: 'sheet_edge_twice'; apart_mm: number }
+  | { kind: 'too_many_points'; source: ImportSource; points: number };
 export interface ImportChannel { name: string; entities: number; geometry_entities: number; selected_entities: number }
 export interface ImportSelection { layers?: string[]; colors?: string[]; dxfUnitMm?: number; svgUnitMm?: number; sheetLayers?: string[]; engraveLayers?: string[];
+  /** A factor on the drawing's size, whatever unit it states. */
+  scale?: number;
+  /** Ids of parts that are one solid piece: inner lines are no holes. */
+  solidParts?: string[];
   /** The quantity in the file's name is not one. */
   ignoreQuantity?: boolean }
 

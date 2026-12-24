@@ -383,8 +383,12 @@ fn a_page_without_a_real_size_is_said_to_be_a_guess() {
     ] {
         let import = read(head, &Options::default());
         assert!((width(&import) - 19.05).abs() < 1e-9, "{head}");
-        let said = "largest part 19.1 mm. Adobe Illustrator counts 72 to the inch: that part would be 25.4 mm";
-        assert!(import.warnings[0].contains(said), "{:?}", import.warnings);
+        for said in [
+            "largest part 19.1 mm. A drawing written by hand is often in mm: then it is 72.0 mm",
+            "Adobe Illustrator counts 72 to the inch: that part would be 25.4 mm",
+        ] {
+            assert!(import.warnings[0].contains(said), "{:?}", import.warnings);
+        }
         assert_eq!(import.warnings.len(), import.report.entries.len());
         let units = import.report.units.unwrap();
         assert!(!units.declared && units.likely_mm_per_unit.is_none());

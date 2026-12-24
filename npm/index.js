@@ -133,16 +133,37 @@ function fileList(files) {
   for (let i = 0; i < files.length; i++) {
     const file = files[i];
     if (!plain(file)) throw invalid(`files[${i}]`, 'an object with name and text');
-    drawings.push({
+    const drawing = {
       name: string(file.name, `files[${i}].name`),
       text: string(file.text, `files[${i}].text`),
-    });
+    };
+    for (const field of ['stem', 'given_name']) {
+      if (file[field] != null) drawing[field] = string(file[field], `files[${i}].${field}`);
+    }
+    if (file.scale != null) {
+      if (!(Number.isFinite(file.scale) && file.scale > 0)) throw invalid(`files[${i}].scale`, 'a number above 0');
+      drawing.scale = file.scale;
+    }
+    if (file.layers != null) drawing.layers = names(file.layers, `files[${i}].layers`);
+    drawings.push(drawing);
   }
   return JSON.stringify(drawings);
 }
 
+function names(value, field) {
+  if (!Array.isArray(value)) throw invalid(field, 'an array of strings');
+  return value.map((name, i) => string(name, `${field}[${i}]`));
+}
+
 export const importFiles = operation((files, options) =>
   JSON.parse(engine.import_files_with_options(fileList(files), namedOptions(options))));
+
+export const nameFiles = operation((paths, taken = {}) => {
+  if (!plain(taken)) throw invalid('taken', 'a plain object');
+  const { files = [], ids = [] } = taken;
+  return JSON.parse(engine.name_files(JSON.stringify(names(paths, 'paths')),
+    JSON.stringify({ files: names(files, 'taken.files'), ids: names(ids, 'taken.ids') })));
+});
 
 export const inspectFiles = operation((files, options) =>
   JSON.parse(engine.inspect_files(fileList(files), namedOptions(options))));

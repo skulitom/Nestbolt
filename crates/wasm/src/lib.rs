@@ -3,7 +3,7 @@
 //! are JSON strings; errors are thrown as JavaScript strings that say what to fix.
 use nestbolt_core::{
     Units,
-    project::{CuttingReport, Library, Request},
+    project::{CuttingReport, DrawingFile, FileImportReport, Library, Request, TakenNames},
     sheets::SheetResult,
 };
 use wasm_bindgen::prelude::*;
@@ -47,11 +47,23 @@ pub fn import_files(
     import_with_options(files_json, options)
 }
 
-/// Structured options shared with the native importer. The legacy entry point
+/// Structured options shared with the native importer. A file may have a `scale` of
+/// its own, and the names that `name_files` gave it. The legacy entry point
 /// remains available for existing integrations and published benchmark runners.
 #[wasm_bindgen]
 pub fn import_files_with_options(files_json: &str, options_json: &str) -> Result<String, JsValue> {
     import_with_options(files_json, parse(options_json, "import options")?)
+}
+
+/// What to call drawings so that each file and each part id means one of them, from
+/// their names or paths as `["part.dxf", ...]`, and `{"files": [...], "ids": [...]}`
+/// that a job already has. The result, `[{"name", "stem", "given_name"?}]`, goes into
+/// the files of `import_files_with_options`, with their text.
+#[wasm_bindgen]
+pub fn name_files(paths_json: &str, taken_json: &str) -> Result<String, JsValue> {
+    let paths: Vec<String> = parse(paths_json, "file names")?;
+    let taken: TakenNames = parse(taken_json, "names that are taken")?;
+    serde_json::to_string(&nestbolt_core::project::name_files(&paths, &taken)).map_err(fail)
 }
 
 /// Stock-outline import uses its own selection, preferring SHEET over CUT.
@@ -107,15 +119,11 @@ pub fn add_list(
 /// Show layer/colour choices even when a drawing has no closed selected outline.
 #[wasm_bindgen]
 pub fn inspect_files(files_json: &str, options_json: &str) -> Result<String, JsValue> {
-    #[derive(serde::Deserialize)]
-    struct File {
-        name: String,
-        text: String,
-    }
-    let files: Vec<File> = parse(files_json, "file list")?;
-    let options = parse(options_json, "import options")?;
+    let files: Vec<DrawingFile> = parse(files_json, "file list")?;
+    let shared: nestbolt_core::import::Options = parse(options_json, "import options")?;
     let mut reports = vec![];
     for file in files {
+        let options = file.options(&shared);
         let lower = file.name.to_ascii_lowercase();
         let report = if lower.ends_with(".svg") {
             nestbolt_core::import::inspect_svg(&file.text, &options)
@@ -125,9 +133,12 @@ pub fn inspect_files(files_json: &str, options_json: &str) -> Result<String, JsV
             return Err(fail("choose an SVG or DXF drawing"));
         }
         .map_err(|e| fail(format!("{}: {e:#}", file.name)))?;
-        reports.push(nestbolt_core::project::FileImportReport {
-            quantity_in_name: nestbolt_core::project::quantity_in_name(&file.name),
+        let own = file.given_name.as_deref().unwrap_or(&file.name);
+        reports.push(FileImportReport {
+            quantity_in_name: nestbolt_core::project::quantity_in_name(own),
             file: file.name,
+            stem: file.stem,
+            given_name: file.given_name,
             report,
         });
     }
@@ -138,14 +149,8 @@ fn import_with_options(
     files_json: &str,
     options: nestbolt_core::import::Options,
 ) -> Result<String, JsValue> {
-    #[derive(serde::Deserialize)]
-    struct File {
-        name: String,
-        text: String,
-    }
-    let files: Vec<File> = parse(files_json, "file list")?;
-    let files: Vec<(String, String)> = files.into_iter().map(|f| (f.name, f.text)).collect();
-    let library = Library::import(&files, &options).map_err(|e| fail(format!("{e:#}")))?;
+    let files: Vec<DrawingFile> = parse(files_json, "file list")?;
+    let library = Library::import_files(&files, &options).map_err(|e| fail(format!("{e:#}")))?;
     serde_json::to_string(&library).map_err(fail)
 }
 

@@ -19,13 +19,18 @@ use crate::curves::{
 
 pub(crate) mod artwork;
 mod bounds_tree;
+mod by_name;
 mod cleanup;
+mod cut_short;
 mod diagnostics;
 pub(crate) mod engraving;
+mod foreign;
 pub(crate) mod lettering;
 pub(crate) mod naming;
 mod nurbs;
+mod rings;
 mod selection;
+mod solid;
 use diagnostics::{Diagnostics, Origin};
 pub use diagnostics::{ImportEntry, ImportSource, SkipReason};
 mod svg_style;
@@ -34,10 +39,13 @@ mod text;
 #[cfg(feature = "search")]
 pub(crate) use artwork::StoredArtwork;
 pub use artwork::{ArtworkElement, PartArtwork};
+#[cfg(feature = "search")]
+pub(crate) use by_name::is_defect;
 pub use cleanup::Cleanup;
+pub use foreign::not_a_drawing;
 pub use selection::Channel;
 use selection::{Drawing, DrawingEntity};
-pub use text::{decode_drawing, other_format};
+pub use text::decode_drawing;
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -50,6 +58,11 @@ pub struct Options {
     pub svg_user_unit: f64,
     /// Millimetres per DXF drawing unit when `$INSUNITS` is absent or unitless.
     pub dxf_unit: f64,
+    /// A factor on the size that the file gives, or is read at without one: 25.4
+    /// for a drawing in inches that says it is in mm. Everything in the drawing
+    /// is scaled; tolerances and gaps stay in mm. A guessed size counts as
+    /// settled then, also by a factor of 1.
+    pub scale: Option<f64>,
     /// Explicit repair of larger gaps, in mm (off by default, at most 1 mm).
     /// The silent join threshold remains 0.005 mm regardless of curve precision.
     pub close_gaps_mm: Option<f64>,
@@ -74,6 +87,13 @@ pub struct Options {
     /// `<id>-mirrored`: a left side also gives the right one. For a
     /// [`Library`](crate::project::Library); importing one file ignores it.
     pub mirrored_copies: Option<Vec<String>>,
+    /// Part ids to read as solid pieces, without a hole: `<file stem>-<n>` in a
+    /// library, `part-<n>` for one file. A closed line right beside the edge is the
+    /// outline drawn twice and is left out; one further inside, such as a line to
+    /// stitch, is engraved instead of cut, on `ENGRAVE-INNER`. What lies inside such
+    /// a line is read without it, so bolt holes stay holes. If no line follows the
+    /// edge, every line inside the part is engraved.
+    pub solid_parts: Option<Vec<String>>,
 }
 
 impl Default for Options {
@@ -82,6 +102,7 @@ impl Default for Options {
             tolerance: 0.005,
             svg_user_unit: 25.4 / 96.0,
             dxf_unit: 1.0,
+            scale: None,
             close_gaps_mm: None,
             layers: None,
             colors: None,
@@ -89,6 +110,7 @@ impl Default for Options {
             engrave_layers: None,
             live_text: false,
             mirrored_copies: None,
+            solid_parts: None,
         }
     }
 }
@@ -115,6 +137,9 @@ pub struct ImportedPart {
     /// exports. None when the part has black outlines and nothing else.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub artwork: Option<PartArtwork>,
+    /// The lines that a solid part has in place of holes.
+    #[serde(skip)]
+    inner: Vec<solid::InnerLine>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -154,6 +179,12 @@ impl std::fmt::Display for ImportFailed {
                 "no closed part outlines found; repair the cut outlines or re-export the drawing with closed, nonzero-area geometry; {}",
                 self.warnings[..self.warnings.len().min(8)].join("; ")
             ),
+            FailureReason::NoCuttingGeometry
+                if self.warnings.is_empty()
+                    && self.report.layers.iter().all(|layer| layer.entities == 0) =>
+            {
+                write!(f, "the drawing is empty: it has no lines or shapes")
+            }
             FailureReason::NoCuttingGeometry => {
                 let names = |channels: &[Channel]| {
                     channels
@@ -189,16 +220,46 @@ pub struct Gap {
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct OpenContour {
     pub source: String,
+    /// Newer than v0.5.0.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub layer: String,
     pub start_mm: Point,
     pub end_mm: Point,
     pub end_gap_mm: f64,
-    /// None means the endpoints exceed the 1 mm automatic repair limit.
+    /// The gap limit that closes this contour, alone or with the next lines of its
+    /// outline. None means that none up to the 1 mm automatic repair limit does.
     pub suggested_close_gaps_mm: Option<f64>,
+}
+
+impl OpenContour {
+    /// Where the line is open, and what closes it.
+    pub(crate) fn describe(&self) -> String {
+        let ([x0, y0], [x1, y1]) = (self.start_mm, self.end_mm);
+        // Its own ends can be far apart, and those of the next line close by.
+        let gap = match self.suggested_close_gaps_mm {
+            Some(limit) if limit + ROUNDING_MM < self.end_gap_mm => {
+                format!("the next lines begin up to {limit:.6} mm away")
+            }
+            _ => format!("end gap {:.6} mm", self.end_gap_mm),
+        };
+        let fix = self.suggested_close_gaps_mm.map_or_else(
+            || {
+                "join these endpoints in the source drawing (automatic repair is limited to 1 mm)"
+                    .to_owned()
+            },
+            |limit| format!("enable Close gaps up to {limit:.6} mm"),
+        );
+        format!(
+            "{}: open path from ({x0:.6}, {y0:.6}) to ({x1:.6}, {y1:.6}); {gap}; {fix}",
+            self.source
+        )
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct UnitReport {
     pub declared: bool,
+    /// As the drawing was read, with any scale on top of its own size.
     pub mm_per_unit: f64,
     pub largest_dimension_in_drawing_units: Option<f64>,
     pub possible_inches: bool,
@@ -206,6 +267,11 @@ pub struct UnitReport {
     /// a small DXF, 72 units to the inch for an SVG from Adobe Illustrator.
     #[serde(default)]
     pub likely_mm_per_unit: Option<f64>,
+    /// Every other scale that a drawing without a size is worth asking about, the
+    /// likeliest first: 72 units to the inch, or units that are mm as in a
+    /// drawing written by hand; inches for a small DXF. Newer than v0.5.0.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_mm_per_unit: Vec<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -227,6 +293,10 @@ pub struct ImportReport {
     pub cleanup: Cleanup,
     #[serde(default)]
     pub units: Option<UnitReport>,
+    /// The factor that the import put on the size of the drawing, if one was
+    /// asked for. Newer than v0.5.0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<f64>,
 }
 
 impl ImportReport {
@@ -241,6 +311,10 @@ impl ImportReport {
                 && options.dxf_unit.is_finite()
                 && options.dxf_unit > 0.0,
             "drawing units must be a finite positive number of mm per unit"
+        );
+        ensure!(
+            options.scale.is_none_or(|s| s.is_finite() && s > 0.0),
+            "scale must be a positive number, such as 25.4 for a drawing in inches that is read as mm"
         );
         if let Some(gap) = options.close_gaps_mm {
             ensure!(
@@ -260,8 +334,19 @@ impl ImportReport {
             selection_mode: String::new(),
             cleanup: Cleanup::default(),
             units: None,
+            scale: options.scale,
         })
     }
+}
+
+/// What a drawing is read for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Purpose {
+    Parts,
+    /// The list of its layers and colours alone.
+    Inventory,
+    /// The outline of a sheet, with the holes and bad spots in it.
+    Stock,
 }
 
 /// An open run of segments, or a closed loop when `start == end`.
@@ -371,8 +456,6 @@ pub(crate) fn map_segments(
     (a.apply(start), out)
 }
 
-/// Join open runs whose ends meet within `tolerance`; return closed loops and
-/// the number of runs left open.
 /// Join pieces that follow each other in file order, as exporters write one
 /// outline's entities, for as long as each starts where the chain ends. An
 /// outline may pass through its own start point (a pinch) or carry relief loops
@@ -393,47 +476,157 @@ fn sequential(pieces: Vec<Piece>, tolerance: f64) -> Vec<Piece> {
     chains
 }
 
+/// Open runs joined end to end.
+struct Joined {
+    /// Which ones, in order, and whether each runs from its end to its start.
+    runs: Vec<(usize, bool)>,
+    closed: bool,
+}
+
+/// Join runs, given by their two ends, where these meet within `tolerance`.
+fn join(ends: &[[Point; 2]], tolerance: f64) -> Vec<Joined> {
+    let mut open: Vec<usize> = (0..ends.len()).collect();
+    let mut joined = vec![];
+    while let Some(first) = open.pop() {
+        let mut runs = vec![(first, false)];
+        let [start, mut end] = ends[first];
+        let closed = loop {
+            if dist(start, end) <= tolerance {
+                break true;
+            }
+            let next = open
+                .iter()
+                .enumerate()
+                .map(|(i, &run)| (i, dist(ends[run][0], end).min(dist(ends[run][1], end))))
+                .filter(|(_, gap)| *gap <= tolerance)
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            let Some((i, _)) = next else {
+                break false;
+            };
+            let run = open.swap_remove(i);
+            let [a, b] = ends[run];
+            let turned = dist(a, end) > dist(b, end);
+            runs.push((run, turned));
+            end = if turned { a } else { b };
+        };
+        joined.push(Joined { runs, closed });
+    }
+    joined
+}
+
+/// Join open runs whose ends meet within `tolerance`; return closed loops and the
+/// runs left open.
 fn chain(
     pieces: Vec<Piece>,
     tolerance: f64,
     report: &mut ImportReport,
 ) -> (Vec<Piece>, Vec<Piece>) {
-    let (mut closed, mut open): (Vec<_>, Vec<_>) = sequential(pieces, SILENT_JOIN_MM)
+    let (mut closed, open): (Vec<_>, Vec<_>) = sequential(pieces, SILENT_JOIN_MM)
         .into_iter()
         .partition(|p| dist(p.start, p.end()) <= SILENT_JOIN_MM);
+    let ends: Vec<_> = open.iter().map(|p| [p.start, p.end()]).collect();
+    let mut open: Vec<_> = open.into_iter().map(Some).collect();
     let mut left = vec![];
-    while let Some(mut current) = open.pop() {
-        loop {
-            if dist(current.start, current.end()) <= tolerance {
-                let start = current.start;
-                bridge_gap(&mut current, start, report);
-                closed.push(current);
-                break;
-            }
-            let end = current.end();
-            let next = open
-                .iter()
-                .enumerate()
-                .map(|(i, p)| (i, dist(p.start, end).min(dist(p.end(), end))))
-                .filter(|(_, gap)| *gap <= tolerance)
-                .min_by(|a, b| a.1.total_cmp(&b.1))
-                .map(|(i, _)| i);
-            let Some(i) = next else {
-                left.push(current);
-                break;
-            };
-            let p = open.swap_remove(i);
-            if dist(p.start, end) <= dist(p.end(), end) {
-                bridge_gap(&mut current, p.start, report);
-                current.segments.extend(p.segments);
+    for line in join(&ends, tolerance) {
+        let mut current: Option<Piece> = None;
+        for (run, turned) in line.runs {
+            let next = open[run].take().expect("each run is in one line");
+            let (start, segments) = if turned {
+                reverse(next.start, &next.segments)
             } else {
-                let (start, reversed) = reverse(p.start, &p.segments);
-                bridge_gap(&mut current, start, report);
-                current.segments.extend(reversed);
+                (next.start, next.segments)
+            };
+            match &mut current {
+                Some(line) => {
+                    bridge_gap(line, start, report);
+                    line.segments.extend(segments);
+                }
+                None => {
+                    current = Some(Piece {
+                        start,
+                        segments,
+                        source: next.source,
+                    });
+                }
             }
+        }
+        let mut current = current.expect("a line has runs");
+        if line.closed {
+            let start = current.start;
+            bridge_gap(&mut current, start, report);
+            closed.push(current);
+        } else {
+            left.push(current);
         }
     }
     (closed, left)
+}
+
+/// The widest gap that `close_gaps_mm` closes, in mm.
+const REPAIR_MM: f64 = 1.0;
+
+/// By this much a gap drawn as 0.4 mm can come out longer in floating point.
+const ROUNDING_MM: f64 = 1e-9;
+
+/// More open runs than this are lines of a drawing rather than gaps in outlines.
+const REPAIRABLE_RUNS: usize = 2000;
+
+/// For each open run, the gap limit that closes its outline, alone or with others,
+/// once gaps up to the largest that is `wanted` are closed; None if it stays open.
+fn repairs(open: &[Piece], wanted: &[bool]) -> Vec<Option<f64>> {
+    if open.len() > REPAIRABLE_RUNS {
+        let gap = |p: &Piece| Some(rounded_up(dist(p.start, p.end()))).filter(|g| *g <= REPAIR_MM);
+        return open.iter().map(gap).collect();
+    }
+    // As `chain` begins.
+    let (mut runs, mut ends) = (Vec::<Vec<usize>>::new(), Vec::<[Point; 2]>::new());
+    for (i, piece) in open.iter().enumerate() {
+        match (runs.last_mut(), ends.last_mut()) {
+            (Some(run), Some(ends)) if dist(piece.start, ends[1]) <= SILENT_JOIN_MM => {
+                run.push(i);
+                ends[1] = piece.end();
+            }
+            _ => {
+                runs.push(vec![i]);
+                ends.push([piece.start, piece.end()]);
+            }
+        }
+    }
+    let closing = |limit: f64| {
+        let mut gaps = vec![None; open.len()];
+        let lines = join(&ends, limit + ROUNDING_MM);
+        for line in lines.iter().filter(|line| line.closed) {
+            let end =
+                |(run, turned): (usize, bool), last: bool| ends[run][usize::from(last != turned)];
+            let next = line.runs.iter().cycle().skip(1);
+            let gap = std::iter::zip(&line.runs, next)
+                .map(|(a, b)| dist(end(*a, true), end(*b, false)))
+                .fold(0.0, f64::max);
+            for (run, _) in &line.runs {
+                for &piece in runs[*run].iter().filter(|&&i| wanted[i]) {
+                    gaps[piece] = Some(rounded_up(gap));
+                }
+            }
+        }
+        gaps
+    };
+    let mut gaps = closing(REPAIR_MM);
+    // A smaller limit can join the ends in another way, so it is only named once it
+    // is seen to close as many.
+    let widest = gaps.iter().flatten().copied().fold(0.0, f64::max);
+    let least = closing(widest);
+    if std::iter::zip(&gaps, &least).all(|(all, least)| all.is_none() || least.is_some()) {
+        return least;
+    }
+    for gap in gaps.iter_mut().flatten() {
+        *gap = REPAIR_MM;
+    }
+    gaps
+}
+
+/// A distance as messages give it, no smaller than it is but for rounding.
+fn rounded_up(mm: f64) -> f64 {
+    ((mm - ROUNDING_MM) * 1_000_000.0).ceil() / 1_000_000.0
 }
 
 fn bridge_gap(piece: &mut Piece, to: Point, report: &mut ImportReport) {
@@ -643,6 +836,21 @@ fn checked_polygon(
     if valid(&polygon) {
         return Some(polygon);
     }
+    let points = polygon.outer.len() + polygon.holes.iter().map(Vec::len).sum::<usize>();
+    let limit = nestbolt_validator::MAX_VERTICES;
+    if points > limit {
+        warnings.push(
+            ImportEntry::TooManyPoints {
+                source: source.location.clone(),
+                points,
+            },
+            format!(
+                "{source}: this part is left out: its outline and {} have {points} corners and points on curves, and {limit} can be checked. Import it with a larger tolerance, or leave out small holes",
+                diagnostics::counted(polygon.holes.len(), "hole")
+            ),
+        );
+        return None;
+    }
     // Independent of the flattening tolerance, so a re-import repairs alike;
     // larger closings stay conservative and are tried only when needed.
     let base = tolerance.max(0.005);
@@ -695,6 +903,63 @@ fn parents(loops: &[(Contour, Vec<Point>, Origin)], areas: &[f64]) -> Vec<Option
         .collect()
 }
 
+/// The parts that closed lines make: an outline has an even number of others
+/// around it, and the lines directly inside it are its holes. Each part keeps the
+/// number that `tree` has for it, and a new one gets the next.
+fn parts_of(
+    loops: &solid::Lines,
+    tree: &mut solid::Tree,
+    options: &Options,
+    warnings: &mut Diagnostics,
+) -> Vec<ImportedPart> {
+    let mut parts = vec![];
+    let mut last = tree.numbers.iter().flatten().copied().max().unwrap_or(0);
+    for i in tree.outlines() {
+        let (outer, points, source) = &loops[i];
+        let mut outer_points = points.clone();
+        if signed_area(&outer_points) < 0.0 {
+            outer_points.reverse();
+        }
+        let mut holes = vec![];
+        let mut hole_points = vec![];
+        for j in tree.inside(i) {
+            let mut h = loops[j].1.clone();
+            if signed_area(&h) > 0.0 {
+                h.reverse();
+            }
+            holes.push(loops[j].0.clone());
+            hole_points.push(h);
+        }
+        let polygon = nestbolt_validator::Polygon {
+            outer: outer_points,
+            holes: hole_points,
+        };
+        let Some(polygon) = checked_polygon(polygon, source, options.tolerance, warnings) else {
+            continue;
+        };
+        let area =
+            signed_area(&polygon.outer) + polygon.holes.iter().map(|h| signed_area(h)).sum::<f64>();
+        let number = *tree.numbers[i].get_or_insert_with(|| {
+            last += 1;
+            last
+        });
+        parts.push(ImportedPart {
+            id: format!("part-{number}"),
+            source: source.label.clone(),
+            name: None,
+            scope: source.scope,
+            bounds: bounds(&polygon.outer),
+            outer: outer.clone(),
+            holes,
+            polygon,
+            area,
+            artwork: None,
+            inner: tree.inner[i].clone(),
+        });
+    }
+    parts
+}
+
 /// Chain pieces into parts. With `artwork` (SVG), open runs lying on a part
 /// are artwork that moves with it rather than unfinished cuts.
 fn assemble(
@@ -703,6 +968,7 @@ fn assemble(
     warnings: &mut Diagnostics,
     report: &mut ImportReport,
     artwork: bool,
+    wish: &solid::Wish,
 ) -> Result<Vec<ImportedPart>> {
     let original = pieces.clone();
     let mut preserved = vec![];
@@ -744,7 +1010,7 @@ fn assemble(
             report.cleanup.closed_path_overlaps_preserved));
     }
     if let Some(limit) = options.close_gaps_mm.filter(|v| *v > SILENT_JOIN_MM) {
-        let (repaired, remaining) = chain(open, limit, report);
+        let (repaired, remaining) = chain(open, limit + ROUNDING_MM, report);
         closed.extend(repaired);
         open = remaining;
     }
@@ -757,9 +1023,12 @@ fn assemble(
     let mut part_warnings = Diagnostics::default();
     let warnings_after_open = warnings;
     let warnings = &mut part_warnings;
-    let mut loops = vec![];
-    for piece in closed {
+    let (mut loops, mut twice) = (vec![], vec![]);
+    for mut piece in closed {
         let source = piece.source.clone();
+        if solid::keep_one_round(&mut piece, options.tolerance) {
+            twice.push(source.location.clone());
+        }
         let contour = close(piece);
         match contour.flatten(options.tolerance) {
             Ok(points) if signed_area(&points).abs() > 0.0 => loops.push((contour, points, source)),
@@ -771,62 +1040,36 @@ fn assemble(
             ),
         }
     }
+    let again = solid::repeated(&loops, options.tolerance);
+    twice.extend(again.iter().map(|&i| loops[i].2.location.clone()));
+    let mut index = 0..;
+    loops.retain(|_| (index.next()).is_some_and(|i| again.binary_search(&i).is_err()));
+    if !twice.is_empty() {
+        warnings.say(ImportEntry::RepeatedOutlines { sources: twice });
+    }
     // Containment depth by the smallest containing loop; even depth is an outer.
     let areas: Vec<f64> = loops.iter().map(|l| signed_area(&l.1).abs()).collect();
-    let parent = parents(&loops, &areas);
-    let mut children = vec![vec![]; loops.len()];
-    for (j, p) in parent.iter().enumerate() {
-        if let Some(p) = p {
-            children[*p].push(j);
-        }
-    }
-    // A parent is larger than its child, so by decreasing area each parent's
-    // depth is known before its children's.
-    let mut depth = vec![0_usize; loops.len()];
-    let mut by_area: Vec<usize> = (0..loops.len()).collect();
-    by_area.sort_by(|&a, &b| areas[b].total_cmp(&areas[a]));
-    for &i in &by_area {
-        depth[i] = parent[i].map_or(0, |p| depth[p] + 1);
-    }
-    let mut parts = vec![];
-    for i in (0..loops.len()).filter(|&i| depth[i] % 2 == 0) {
-        let (outer, points, source) = &loops[i];
-        let mut outer_points = points.clone();
-        if signed_area(&outer_points) < 0.0 {
-            outer_points.reverse();
-        }
-        let mut holes = vec![];
-        let mut hole_points = vec![];
-        for &j in &children[i] {
-            let mut h = loops[j].1.clone();
-            if signed_area(&h) > 0.0 {
-                h.reverse();
+    let mut tree = solid::Tree::new(parents(&loops, &areas), &areas);
+    let mut advice = Diagnostics::default();
+    if wish.stock {
+        solid::solid_sheet(&mut tree, &loops, wish, &mut advice);
+    } else if !wish.solid.is_empty() {
+        // The parts of the drawing as it is give the numbers, so that each keeps
+        // the id it was named by.
+        let mut made = solid::Made::default();
+        loop {
+            parts_of(&loops, &mut tree, options, &mut Diagnostics::default());
+            if !made.apply(&mut tree, &loops, wish) {
+                break;
             }
-            holes.push(loops[j].0.clone());
-            hole_points.push(h);
         }
-        let polygon = nestbolt_validator::Polygon {
-            outer: outer_points,
-            holes: hole_points,
-        };
-        let Some(polygon) = checked_polygon(polygon, source, options.tolerance, warnings) else {
-            continue;
-        };
-        let area =
-            signed_area(&polygon.outer) + polygon.holes.iter().map(|h| signed_area(h)).sum::<f64>();
-        parts.push(ImportedPart {
-            id: format!("part-{}", parts.len() + 1),
-            source: source.label.clone(),
-            name: None,
-            scope: source.scope,
-            bounds: bounds(&polygon.outer),
-            outer: outer.clone(),
-            holes,
-            polygon,
-            area,
-            artwork: None,
-        });
+        made.say(&tree, &mut advice);
     }
+    let parts = parts_of(&loops, &mut tree, options, warnings);
+    solid::advise(&tree, &loops, wish, &mut advice);
+    advice.messages.append(&mut warnings.messages);
+    advice.entries.append(&mut warnings.entries);
+    *warnings = advice;
     let warnings = warnings_after_open;
     let on_parts = if artwork && !open.is_empty() {
         let runs: Vec<&[Piece]> = open.iter().map(std::slice::from_ref).collect();
@@ -839,41 +1082,56 @@ fn assemble(
     // so the gap is closed instead of the cut silently becoming artwork.
     let near_closed = |piece: &Piece| {
         let gap = dist(piece.start, piece.end());
-        gap <= 1.0
+        gap <= REPAIR_MM
             && artwork::polyline(piece.start, &piece.segments, options.tolerance).is_some_and(
                 |points| points.windows(2).map(|w| dist(w[0], w[1])).sum::<f64>() > 2.0 * gap,
             )
     };
+    // Left out, a line round a bad spot would let parts lie on the spot.
+    let bad_spot = |piece: &Piece| wish.stock && by_name::is_defect(&piece.source.location.layer);
+    let unfinished: Vec<bool> = std::iter::zip(&open, on_parts)
+        .map(|(piece, on_part)| !on_part || near_closed(piece) || bad_spot(piece))
+        .collect();
+    let repairs = if unfinished.contains(&true) {
+        repairs(&open, &unfinished)
+    } else {
+        vec![None; open.len()]
+    };
     let mut kept = vec![];
-    for (piece, on_part) in open.into_iter().zip(on_parts) {
-        if on_part && !near_closed(&piece) {
+    for ((piece, unfinished), suggested) in open.into_iter().zip(unfinished).zip(repairs) {
+        if !unfinished {
             kept.push(piece.source.location);
             continue;
         }
-        let gap = dist(piece.start, piece.end());
-        let suggested = (gap <= 1.0).then_some((gap * 1_000_000.0).ceil() / 1_000_000.0);
-        let fix = if let Some(size) = suggested {
-            format!("enable Close gaps up to {size:.6} mm")
-        } else {
-            "join these endpoints in the source drawing (automatic repair is limited to 1 mm)"
-                .into()
-        };
-        warnings.push(ImportEntry::OpenContour { contour: report.open_contours.len() }, format!("{}: open path from ({:.6}, {:.6}) to ({:.6}, {:.6}); end gap {:.6} mm; {fix}. This contour was not imported",
-            piece.source,piece.start[0],piece.start[1],piece.end()[0],piece.end()[1],gap));
-        report.open_contours.push(OpenContour {
-            source: piece.source.label,
+        let contour = OpenContour {
             start_mm: piece.start,
-            end_mm: piece.segments.last().map_or(piece.start, Segment::end),
-            end_gap_mm: gap,
+            end_mm: piece.end(),
+            end_gap_mm: dist(piece.start, piece.end()),
+            source: piece.source.label,
+            layer: piece.source.location.layer,
             suggested_close_gaps_mm: suggested,
-        });
+        };
+        warnings.push(
+            ImportEntry::OpenContour {
+                contour: report.open_contours.len(),
+            },
+            format!("{}. This contour was not imported", contour.describe()),
+        );
+        report.open_contours.push(contour);
     }
     if !kept.is_empty() {
         warnings.push(
             ImportEntry::OpenArtwork {
                 sources: kept.clone(),
             },
-            if engraving::engraves_open(options) {
+            if wish.stock && kept.len() == 1 {
+                "1 open line inside this outline is left out: it does not close, so it is no hole or bad spot. If it should be one, close it in the drawing".into()
+            } else if wish.stock {
+                format!(
+                    "{} open lines inside this outline are left out: they do not close, so they are no holes or bad spots. If they should be, close them in the drawing",
+                    kept.len()
+                )
+            } else if engraving::engraves_open(options) {
                 format!(
                     "{} open path(s) lying on part outlines are engraved, not cut. Close them, or enable Close gaps, if they should be cut",
                     kept.len()
@@ -1255,6 +1513,7 @@ pub fn with_unit_options(warning: &str, svg: &str, dxf: &str) -> String {
             "set the SVG user unit to",
             &format!("import again with {svg}"),
         )
+        .replace(" 1 mm. Adobe", " 1. Adobe")
         .replace(" 0.352778 mm, or save", " 0.352778, or save")
         .replace(
             "Choose inches (25.4 mm per unit) if appropriate",
@@ -1262,17 +1521,78 @@ pub fn with_unit_options(warning: &str, svg: &str, dxf: &str) -> String {
         )
 }
 
+/// What a program calls the import options that messages speak of.
+#[derive(Clone, Copy, Debug)]
+pub struct OptionNames<'a> {
+    pub svg_unit: &'a str,
+    pub dxf_unit: &'a str,
+    pub layers: &'a str,
+    pub solid: &'a str,
+}
+
+/// An import message with the options that settle it, as a program calls them.
+pub fn with_option_names(message: &str, names: &OptionNames) -> String {
+    let mut message = with_unit_options(message, names.svg_unit, names.dxf_unit);
+    for (words, option) in [
+        ("choose the layers to cut", names.layers),
+        ("make it solid", names.solid),
+        ("make them solid", names.solid),
+        ("make the part solid", names.solid),
+        ("make the parts solid", names.solid),
+    ] {
+        message = message.replace(words, &format!("{words} with {option}"));
+    }
+    message
+}
+
+/// Says what a scale made of the drawing: a wrong one shows in the size.
+fn note_scale(import: &mut Import) {
+    let largest = (import.parts.iter())
+        .map(|p| (p.bounds[2] - p.bounds[0]).max(p.bounds[3] - p.bounds[1]))
+        .reduce(f64::max);
+    let (Some(factor), Some(largest)) = (import.report.scale.filter(|s| *s != 1.0), largest) else {
+        return;
+    };
+    let mut first = Diagnostics::default();
+    first.push(
+        ImportEntry::Scaled { factor },
+        format!(
+            "every size is multiplied by {}, as asked: the largest part is now {largest:.1} mm",
+            crate::export::num(factor)
+        ),
+    );
+    let mut all = Diagnostics {
+        messages: std::mem::take(&mut import.warnings),
+        entries: std::mem::take(&mut import.report.entries),
+    };
+    all.precede(first);
+    (import.warnings, import.report.entries) = (all.messages, all.entries);
+}
+
 /// Import closed outlines from an SVG document. Text and images are ignored.
 pub fn import_svg(text: &str, options: &Options) -> Result<Import> {
-    read_svg(text, options, false)
+    read_svg(text, options, Purpose::Parts)
+}
+
+/// Read the outline of a sheet: every closed line inside it is a hole or a bad
+/// spot, whatever its layer is called.
+pub fn import_stock(name: &str, text: &str, options: &Options) -> Result<Import> {
+    if name.to_ascii_lowercase().ends_with(".svg") {
+        read_svg(text, options, Purpose::Stock)
+    } else {
+        read_dxf(text, options, Purpose::Stock)
+    }
 }
 
 /// Inventory the document without chaining or requiring a closed part.
 pub fn inspect_svg(text: &str, options: &Options) -> Result<ImportReport> {
-    Ok(read_svg(text, options, true)?.report)
+    Ok(read_svg(text, options, Purpose::Inventory)?.report)
 }
 
-fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import> {
+fn read_svg(text: &str, options: &Options, purpose: Purpose) -> Result<Import> {
+    const NO_SVG: &str =
+        "this is no SVG drawing, whatever its name says. Save it from the drawing program as SVG";
+    let inspect_only = purpose == Purpose::Inventory;
     let report = ImportReport::new(options)?;
     let document = roxmltree::Document::parse_with_options(
         text,
@@ -1282,12 +1602,18 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
             entity_resolver: None,
         },
     )
-    .context("invalid SVG/XML; save as plain SVG and check its XML syntax")?;
+    .map_err(|error| {
+        if cut_short::svg(text) {
+            anyhow::anyhow!(cut_short::svg_message())
+        } else if !text.contains("svg") {
+            anyhow::anyhow!(NO_SVG)
+        } else {
+            anyhow::Error::from(error)
+                .context("invalid SVG/XML; save as plain SVG and check its XML syntax")
+        }
+    })?;
     let root = document.root_element();
-    ensure!(
-        root.tag_name().name() == "svg",
-        "the document root is not <svg>"
-    );
+    ensure!(root.tag_name().name() == "svg", NO_SVG);
     let mut warnings = Diagnostics::default();
     let page = svg_viewport::page(root, options, &mut warnings)?;
     let ids: HashMap<&str, roxmltree::Node> = document
@@ -1377,6 +1703,7 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
             label: id.map_or_else(|| format!("{name}-{counter}"), str::to_owned),
             location: ImportSource::new(&style.layer, name, id),
             scope,
+            look: 0,
         };
         let shape = svg_shape(&node, &source, &page);
         let user_pieces: Vec<(Point, Vec<Segment>)> = match (&shape, inspect_only) {
@@ -1430,6 +1757,11 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
             items.extend(item);
             drawing.entities.push(DrawingEntity {
                 layer: style.layer.clone(),
+                home: style.home.clone(),
+                home_says: style.home_says,
+                says: style.says,
+                fill_only: style.fill_only(),
+                dashed: style.dashed(),
                 color: style.color(),
                 kind: name.into(),
                 id: id.map(str::to_owned),
@@ -1463,10 +1795,11 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         drawing.artwork = Some(items);
         drawing.artwork_rule = artwork::ArtworkRule::Svg;
     }
-    let mut import = drawing.finish(options, warnings, report, inspect_only)?;
+    let mut import = drawing.finish(options, warnings, report, purpose)?;
     if !page.sized {
         svg_viewport::note_guessed_size(&mut import, text, options);
     }
+    note_scale(&mut import);
     Ok(import)
 }
 
@@ -1480,26 +1813,6 @@ impl Affine {
 }
 
 // ---------------------------------------------------------------- DXF
-
-/// Pairs of (group code, value) from an ASCII DXF file.
-fn dxf_pairs(text: &str) -> Result<Vec<(i32, &str)>> {
-    let lines: Vec<&str> = text.lines().map(str::trim).collect();
-    ensure!(
-        lines.len().is_multiple_of(2) || lines.last() == Some(&""),
-        "truncated DXF group pairs"
-    );
-    let mut pairs = Vec::with_capacity(lines.len() / 2);
-    for chunk in lines.chunks(2) {
-        if chunk.len() < 2 {
-            break;
-        }
-        let code: i32 = chunk[0]
-            .parse()
-            .with_context(|| format!("invalid DXF group code {:?}", chunk[0]))?;
-        pairs.push((code, chunk[1]));
-    }
-    Ok(pairs)
-}
 
 #[derive(Default, Clone)]
 struct Entity<'a> {
@@ -1614,6 +1927,7 @@ fn dxf_entity(
         label: format!("{layer}:{}", e.kind),
         location: ImportSource::new(effective_layer, e.kind, None),
         scope: None,
+        look: 0,
     };
     let point = |x: i32, y: i32| -> Option<Point> { Some([e.get(x)?, e.get(y)?]) };
     // LINE, ELLIPSE and SPLINE store world coordinates, which their extrusion
@@ -1916,8 +2230,18 @@ struct DxfStyle {
     layer: String,
     color: String,
     hidden: bool,
+    /// Drawn with a line type of dashes or dots.
+    dashed: bool,
     /// A paper-space INSERT places its block in paper space too.
     paper_space: bool,
+}
+
+/// Whether the entity or layer has a line type of dashes or dots; None if it says
+/// nothing of it or leaves it to its layer.
+fn dxf_dashes(e: &Entity) -> Option<bool> {
+    let name = e.text(6)?.to_lowercase();
+    (!matches!(&*name, "" | "bylayer" | "byblock"))
+        .then(|| !name.contains("contin") && !name.contains("solid"))
 }
 
 impl Default for DxfStyle {
@@ -1926,6 +2250,7 @@ impl Default for DxfStyle {
             layer: "0".into(),
             color: "aci:7".into(),
             hidden: false,
+            dashed: false,
             paper_space: false,
         }
     }
@@ -1966,6 +2291,10 @@ fn dxf_style(
             || table.is_some_and(|l| l.hidden)
             || e.get(60) == Some(1.0)
             || layer_off,
+        dashed: match e.text(6) {
+            Some(own) if own.eq_ignore_ascii_case("byblock") => parent.dashed,
+            _ => dxf_dashes(e).unwrap_or(table.is_some_and(|l| l.dashed)),
+        },
         paper_space: parent.paper_space || e.get(67) == Some(1.0),
     }
 }
@@ -2199,7 +2528,13 @@ fn dxf_pieces(
                 .names
                 .note(&lines, transform.apply(at), height * stretch);
         }
+        let says = by_name::says(&style.layer);
         drawing.entities.push(DrawingEntity {
+            home: style.layer.clone(),
+            home_says: says,
+            says,
+            fill_only: false,
+            dashed: style.dashed,
             layer: style.layer,
             color: style.color,
             kind: e.kind.into(),
@@ -2216,33 +2551,30 @@ fn dxf_pieces(
 
 /// Import closed outlines from an ASCII DXF drawing (model space only).
 pub fn import_dxf(text: &str, options: &Options) -> Result<Import> {
-    read_dxf(text, options, false)
+    read_dxf(text, options, Purpose::Parts)
 }
 
 pub fn inspect_dxf(text: &str, options: &Options) -> Result<ImportReport> {
-    Ok(read_dxf(text, options, true)?.report)
+    Ok(read_dxf(text, options, Purpose::Inventory)?.report)
 }
 
-fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import> {
+fn read_dxf(text: &str, options: &Options, purpose: Purpose) -> Result<Import> {
+    let inspect_only = purpose == Purpose::Inventory;
     let mut report = ImportReport::new(options)?;
-    let pairs = dxf_pairs(text)?;
+    let groups = cut_short::groups(text)?;
     let mut warnings = Diagnostics::default();
     let mut unit = None;
-    let mut sections: HashMap<&str, Vec<(i32, &str)>> = HashMap::new();
-    let mut i = 0;
-    while i + 1 < pairs.len() {
-        if pairs[i] == (0, "SECTION") && pairs[i + 1].0 == 2 {
-            let name = pairs[i + 1].1;
-            let begin = i + 2;
-            let end = (begin..pairs.len())
-                .find(|&j| pairs[j] == (0, "ENDSEC"))
-                .unwrap_or(pairs.len());
-            sections.insert(name, pairs[begin..end].to_vec());
-            i = end + 1;
-        } else {
-            i += 1;
-        }
-    }
+    let read = cut_short::sections(&groups.pairs);
+    let sections: HashMap<&str, &[(i32, &str)]> = read
+        .iter()
+        .map(|(name, (section, _))| (*name, section.as_slice()))
+        .collect();
+    let entities = dxf_entities(sections.get("ENTITIES").copied().unwrap_or_default());
+    cut_short::check(&groups, &read, &entities, &mut warnings)?;
+    ensure!(
+        sections.contains_key("ENTITIES"),
+        "DXF has no ENTITIES section"
+    );
     if let Some(header) = sections.get("HEADER")
         && let Some(pos) = header.iter().position(|p| *p == (9, "$INSUNITS"))
         && let Some(&(70, v)) = header.get(pos + 1)
@@ -2281,21 +2613,23 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
             }
         };
     }
-    let scale = unit.unwrap_or_else(|| {
+    let own = unit.unwrap_or(options.dxf_unit);
+    // Whoever gives a scale has looked at the size.
+    let settled = unit.is_some() || options.scale.is_some();
+    if !settled {
         warnings.push(
             ImportEntry::UnitsMissing,
             format!(
-                "no drawing units; {} {} mm per unit",
-                if options.dxf_unit == 1.0 {
+                "no drawing units; {} {own} mm per unit",
+                if own == 1.0 {
                     "assuming"
                 } else {
                     "using the chosen"
-                },
-                options.dxf_unit
+                }
             ),
         );
-        options.dxf_unit
-    });
+    }
+    let scale = own * options.scale.unwrap_or(1.0);
     // The report of an import that finds no part keeps its units; the part
     // extent is filled in once parts exist.
     report.units = Some(UnitReport {
@@ -2304,6 +2638,7 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         largest_dimension_in_drawing_units: None,
         possible_inches: false,
         likely_mm_per_unit: None,
+        other_mm_per_unit: vec![],
     });
     let mut blocks = HashMap::new();
     if let Some(section) = sections.get("BLOCKS") {
@@ -2333,11 +2668,6 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
             }
         }
     }
-    let entities = dxf_entities(
-        sections
-            .get("ENTITIES")
-            .context("DXF has no ENTITIES section")?,
-    );
     let mut drawing = Drawing {
         listed_layers_override_names: true,
         artwork_rule: if inspect_only {
@@ -2348,7 +2678,7 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         ..Drawing::default()
     };
     let mut layers = HashMap::new();
-    for e in dxf_entities(sections.get("TABLES").map_or(&[], Vec::as_slice)) {
+    for e in dxf_entities(sections.get("TABLES").copied().unwrap_or_default()) {
         if e.kind != "LAYER" {
             continue;
         }
@@ -2370,6 +2700,7 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
                     |rgb| format!("#{:06x}", (rgb as u32) & 0xffffff),
                 ),
                 hidden,
+                dashed: dxf_dashes(&e).unwrap_or(false),
                 paper_space: false,
             },
         );
@@ -2380,7 +2711,7 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
     let mut handles = BTreeMap::<String, usize>::new();
     let mut undefined_layers = BTreeMap::<String, usize>::new();
     for section in ["BLOCKS", "ENTITIES"] {
-        for entity in dxf_entities(sections.get(section).map_or(&[], Vec::as_slice)) {
+        for entity in dxf_entities(sections.get(section).copied().unwrap_or_default()) {
             if let Some(handle) = entity.text(5) {
                 let handle = handle.trim_start_matches('0').to_ascii_uppercase();
                 if !handle.is_empty() {
@@ -2415,7 +2746,7 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         None,
         &mut remaining_expansion,
     )?;
-    let mut imported = drawing.finish(options, warnings, report, inspect_only)?;
+    let mut imported = drawing.finish(options, warnings, report, purpose)?;
     let extent = imported.parts.iter().map(|p| p.bounds).reduce(|a, b| {
         [
             a[0].min(b[0]),
@@ -2425,7 +2756,7 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         ]
     });
     let largest = extent.map(|b| (b[2] - b[0]).max(b[3] - b[1]) / scale);
-    let possible_inches = unit.is_none() && largest.is_some_and(|size| size < 60.0);
+    let possible_inches = !settled && largest.is_some_and(|size| size < 60.0);
     // The warning is for the default: a caller who chose a unit has decided.
     if possible_inches && options.dxf_unit == 1.0 {
         imported.report.entries.push(ImportEntry::PossibleInches);
@@ -2437,7 +2768,9 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         largest_dimension_in_drawing_units: largest,
         possible_inches,
         likely_mm_per_unit: possible_inches.then_some(25.4),
+        other_mm_per_unit: possible_inches.then_some(25.4).into_iter().collect(),
     });
+    note_scale(&mut imported);
     Ok(imported)
 }
 

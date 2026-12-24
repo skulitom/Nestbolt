@@ -63,6 +63,8 @@ pub(crate) const OPEN: &str = "open";
 pub(super) const OPEN_LAYER: &str = "ENGRAVE-OPEN";
 /// The layer that exports write the labels of the parts on.
 pub(crate) const LABEL: &str = "LABEL";
+/// The layer of the closed lines that `Options::solid_parts` makes marks of.
+pub(super) const INNER_LAYER: &str = "ENGRAVE-INNER";
 
 pub(super) fn engraves_open(options: &Options) -> bool {
     let mut entries = options.engrave_layers.iter().flatten();
@@ -223,7 +225,11 @@ pub(super) fn color(
     cut: &BTreeSet<String>,
     drawn: &Drawn,
 ) -> &'static str {
-    let entries: Vec<_> = options.engrave_layers.iter().flatten().collect();
+    let mut entries: Vec<_> = options.engrave_layers.iter().flatten().collect();
+    let inner = INNER_LAYER.to_owned();
+    if options.solid_parts.is_some() {
+        entries.push(&inner);
+    }
     let index = (entries.iter())
         .position(|s| entry_of(s, layer))
         .unwrap_or(0);

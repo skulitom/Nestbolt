@@ -4,7 +4,7 @@
 //! independent checker are derived from it; exports use the exact curves.
 use std::collections::HashMap;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use nestbolt_validator::{
     Units,
     job::{Job, Margins, Mode, Part, Rotations, Stock},
@@ -14,12 +14,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::curves::Contour;
 use crate::export::Outline;
-use crate::import::{Import, Options as ImportOptions, import_dxf, import_svg};
+use crate::import::{Import, Options as ImportOptions, import_dxf, import_stock, import_svg};
 
 mod anchor;
 mod cutting;
 #[cfg(not(target_family = "wasm"))]
 mod draft;
+mod drawing_names;
 mod explain;
 mod failure;
 mod job_sheet;
@@ -32,6 +33,7 @@ mod tally;
 mod warnings;
 mod workbook;
 
+pub use drawing_names::{DrawingFile, FileName, TakenNames, name_files};
 pub use job_sheet::{JobSheetOptions, LengthUnit, PaperOptions};
 use labels::labels_note;
 pub use labels::{LabelReport, LabelText, Labels, PartLabel, PartLabels, papers_note};
@@ -83,7 +85,17 @@ pub struct Library {
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct FileImportReport {
+    /// The file's name, with folders or a number where other files of the library
+    /// have the same one. Messages begin with it, and so do the sources of its parts.
     pub file: String,
+    /// What its part ids begin with, where that is not simply the file's name
+    /// without its ending. Newer than v0.5.0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stem: Option<String>,
+    /// The file's own name, where `file` has a number to tell it from another.
+    /// Newer than v0.5.0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub given_name: Option<String>,
     pub report: crate::import::ImportReport,
     /// How many of it the file's name seems to ask for, such as 4 for
     /// `bracket_x4.dxf`. Nothing uses it unasked.
@@ -153,15 +165,73 @@ fn undefined_layers(
     (own, Some(line))
 }
 
+/// Where the lines are that do not close, what would close them, and which layers to
+/// cut if they are no outlines.
+fn open_lines(report: &crate::import::ImportReport) -> String {
+    let open = &report.open_contours;
+    let shown: Vec<_> = open.iter().take(4).map(|line| line.describe()).collect();
+    let mut said = shown.join("; ");
+    if let more @ 1.. = open.len() - shown.len() {
+        said += &format!("; and {more} more");
+        let limits: Option<Vec<f64>> = open.iter().map(|l| l.suggested_close_gaps_mm).collect();
+        said += &match limits {
+            Some(limits) => {
+                let widest = limits.into_iter().fold(0.0, f64::max);
+                format!(": enable Close gaps up to {widest:.6} mm")
+            }
+            None => ", not all of which can be closed (automatic repair is limited to 1 mm)".into(),
+        };
+    }
+    said +=
+        ". If these are score or construction paths, exclude their layer/colour and import again";
+    let named = |layers: &[&str]| {
+        let names: Vec<_> = layers.iter().take(8).map(|l| format!("{l:?}")).collect();
+        names.join(", ") + if layers.len() > 8 { ", ..." } else { "" }
+    };
+    let on: std::collections::BTreeSet<_> = open.iter().map(|l| l.layer.as_str()).collect();
+    let others: Vec<_> = (report.layers.iter())
+        .filter(|l| l.selected_entities > 0 && !on.contains(l.name.as_str()))
+        .map(|l| l.name.as_str())
+        .collect();
+    if !others.is_empty() {
+        said += &format!(
+            ". They are on {}: if that is not cut, choose the layers to cut: {}",
+            named(&on.into_iter().collect::<Vec<_>>()),
+            named(&others)
+        );
+    }
+    said
+}
+
+/// Every part needs an id of its own: a request that names a shared one could only
+/// mean one of the parts.
+fn check_ids(parts: &[LibraryPart]) -> Result<()> {
+    let mut seen = HashMap::new();
+    for part in parts {
+        if let Some(first) = seen.insert(part.id.as_str(), part) {
+            let said = |p: &LibraryPart| match p.source.rsplit_once('#') {
+                Some((file, drawn)) => format!("{drawn:?} in {file}"),
+                None => p.source.clone(),
+            };
+            bail!(
+                "two parts are called {:?}: {} and {}. Import their drawings together, or give one of the files another name",
+                part.id,
+                said(first),
+                said(part)
+            );
+        }
+    }
+    Ok(())
+}
+
 impl Library {
     /// The sheet outline that a part repeats: a drawing of a leftover alone
     /// gives both, and its outline is stock, not something to cut out.
     pub fn same_as_sheet(&self, part: &LibraryPart) -> Option<&SheetOutline> {
-        let file = |source: &str| source.split('#').next().map(str::to_owned);
         let [x0, y0, x1, y1] = part.bounds_mm;
         self.sheet_outlines.iter().find(|s| {
             let area: f64 = s.outline_mm.iter().map(crate::curves::polygon_area).sum();
-            file(&s.source) == file(&part.source)
+            self.file_in(&s.source) == self.file_in(&part.source)
                 && (s.width_mm - (x1 - x0)).abs() < 0.01
                 && (s.height_mm - (y1 - y0)).abs() < 0.01
                 && (area - part.area_mm2).abs() <= 1e-4 * part.area_mm2
@@ -216,10 +286,8 @@ impl Library {
         };
         let wanted = self.wanted(request);
         let used = |file: &str| {
-            self.parts.iter().any(|part| {
-                part.source.rsplit_once('#').is_some_and(|(f, _)| f == file)
-                    && wanted.iter().any(|p| p.id == part.id)
-            })
+            (self.parts.iter())
+                .any(|part| self.file_of(part) == file && wanted.iter().any(|p| p.id == part.id))
         };
         (self.imports.iter().filter(guessed))
             .map(|f| f.file.clone())
@@ -278,22 +346,32 @@ impl Library {
         })
     }
 
-    /// Import SVG and DXF files; part ids are `<file stem>-<n>`.
+    /// Import SVG and DXF files, given by name and content; part ids are
+    /// `<file stem>-<n>`.
     pub fn import(files: &[(String, String)], options: &ImportOptions) -> Result<Self> {
+        let file = |(name, text): &(String, String)| DrawingFile {
+            name: name.clone(),
+            text: text.clone(),
+            ..Default::default()
+        };
+        Self::import_files(&files.iter().map(file).collect::<Vec<_>>(), options)
+    }
+
+    /// The same for files that may have a scale and layers of their own, and names
+    /// from [`name_files`]. Part ids of files that share a stem tell them apart, as
+    /// `bracket.svg-1` does.
+    pub fn import_files(files: &[DrawingFile], options: &ImportOptions) -> Result<Self> {
         Self::read(files, options, true)
     }
 
-    fn read(
-        files: &[(String, String)],
-        options: &ImportOptions,
-        discover_sheets: bool,
-    ) -> Result<Self> {
-        if files.iter().any(|(name, _)| lightburn::is_project(name)) {
+    fn read(files: &[DrawingFile], options: &ImportOptions, discover_sheets: bool) -> Result<Self> {
+        if let Some(project) = files.iter().find(|f| lightburn::is_project(&f.name)) {
             ensure!(
                 files.len() == 1,
                 "open one LightBurn project at a time; its layer settings cannot be combined with another drawing"
             );
-            return Self::import_lightburn(&files[0].0, &files[0].1, options);
+            let options = project.options(options);
+            return Self::import_lightburn(&project.name, &project.text, &options);
         }
         let mut parts = vec![];
         let mut warnings = vec![];
@@ -301,58 +379,79 @@ impl Library {
         let mut minor = vec![];
         let mut imports = vec![];
         let mut sheet_outlines = vec![];
-        for (name, text) in files {
+        // Also those of parts that became holes of a solid one.
+        let mut known = std::collections::BTreeSet::new();
+        for (file, called) in files.iter().zip(drawing_names::told_apart(files)) {
+            let (name, text) = (&called.name, &file.text);
+            // The file knows its parts by their number alone.
+            let solid: Vec<_> = (options.solid_parts.iter().flatten())
+                .filter_map(|id| drawing_names::number_of(id, &called.stem))
+                .map(|n| format!("part-{n}"))
+                .collect();
+            let own = ImportOptions {
+                solid_parts: (!solid.is_empty()).then_some(solid),
+                ..file.options(options)
+            };
+            let options = &own;
             let lower = name.to_ascii_lowercase();
-            let import: Import = if lower.ends_with(".svg") {
+            let mut import: Import = if !(lower.ends_with(".svg") || lower.ends_with(".dxf")) {
+                bail!("{name}: only .svg and .dxf files can be imported")
+            } else if !discover_sheets {
+                import_stock(name, text, options)
+            } else if lower.ends_with(".svg") {
                 import_svg(text, options)
-            } else if lower.ends_with(".dxf") {
-                import_dxf(text, options)
             } else {
-                anyhow::bail!("{name}: only .svg and .dxf files can be imported")
+                import_dxf(text, options)
             }
             .with_context(|| format!("cannot import {name}"))?;
             // Low-level imports retain partial geometry for inspection. A
             // nesting library must not silently omit selected cutting paths.
             if !import.report.open_contours.is_empty() {
-                let details = import.report.open_contours.iter().take(4).map(|path| {
-                    let fix = path.suggested_close_gaps_mm.map_or_else(
-                        || "join these endpoints in the source drawing (automatic repair is limited to 1 mm)".to_owned(),
-                        |limit| format!("enable Close gaps up to {limit:.6} mm"),
-                    );
-                    format!("{}: open path from ({:.6}, {:.6}) to ({:.6}, {:.6}); end gap {:.6} mm; {fix}",
-                        path.source, path.start_mm[0], path.start_mm[1], path.end_mm[0], path.end_mm[1], path.end_gap_mm)
-                }).collect::<Vec<_>>().join("; ");
-                anyhow::bail!(
-                    "cannot import {name}: {} selected contour(s) remain open; no partial library was created. {details}. If these are score or construction paths, exclude their layer/colour and import again",
-                    import.report.open_contours.len()
+                bail!(
+                    "cannot import {name}: {} selected contour(s) remain open; no partial library was created. {}",
+                    import.report.open_contours.len(),
+                    open_lines(&import.report)
                 );
             }
-            let stem = std::path::Path::new(name)
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("part")
-                .to_owned();
+            let id = |part: &str| match part.strip_prefix("part-") {
+                Some(n) => format!("{}-{n}", called.stem),
+                None => part.to_owned(),
+            };
+            for (entry, message) in std::iter::zip(&mut import.report.entries, &mut import.warnings)
+            {
+                for part in entry.parts_mut() {
+                    *part = id(part);
+                    known.insert(part.clone());
+                }
+                if let Some(words) = entry.words() {
+                    *message = words;
+                }
+            }
+            known.extend(import.parts.iter().map(|p| id(&p.id)));
             if discover_sheets {
-                let layers = options.sheet_layers.clone().unwrap_or_else(|| {
-                    import
-                        .report
-                        .layers
-                        .iter()
-                        .filter(|l| l.name.eq_ignore_ascii_case("SHEET") && l.geometry_entities > 0)
-                        .map(|l| l.name.clone())
-                        .collect()
-                });
+                let layers = sheet::outline_layers(&import.report, options.sheet_layers.as_deref());
                 if !layers.is_empty() {
                     let selected = ImportOptions {
                         layers: Some(layers),
                         colors: None,
                         sheet_layers: None,
                         engrave_layers: None,
+                        solid_parts: None,
                         ..options.clone()
                     };
-                    match SheetImport::read(name, text, &selected) {
+                    match SheetImport::read_called(&called, text, &selected) {
                         Ok(sheets) => {
-                            warnings.push(format!("{name}: sheet_outline_available: {} stock outline(s) can be used as sheets; cut selection is unchanged", sheets.outlines.len()));
+                            let holes = (sheets.outlines.iter().flat_map(|s| &s.outline_mm))
+                                .map(|p| p.holes.len())
+                                .sum();
+                            let inside = match holes {
+                                0 => String::new(),
+                                1 => ", with 1 hole or bad spot".into(),
+                                n => format!(", with {n} holes or bad spots"),
+                            };
+                            warnings.push(format!("{name}: sheet_outline_available: {} stock outline(s) can be used as sheets{inside}; cut selection is unchanged", sheets.outlines.len()));
+                            // Lines inside the outline that are parts are no loss.
+                            warnings.extend(sheets.left_out(&import.report));
                             sheet_outlines.extend(sheets.outlines);
                         }
                         Err(error) if options.sheet_layers.is_some() => return Err(error),
@@ -365,30 +464,48 @@ impl Library {
             let (own, undefined) = undefined_layers(import.warnings, &import.report.entries);
             warnings.extend(own.into_iter().map(|w| format!("{name}: {w}")));
             minor.extend(undefined.map(|w| format!("{name}: {w}")));
-            imports.push(FileImportReport {
-                file: name.clone(),
-                report: import.report,
-                quantity_in_name: quantity_in_name(name),
-            });
-            for (i, p) in import.parts.into_iter().enumerate() {
+            for p in import.parts {
                 let source = format!("{name}#{}", p.source);
-                parts.push(LibraryPart::imported(
-                    format!("{stem}-{}", i + 1),
-                    source,
-                    p,
-                ));
+                parts.push(LibraryPart::imported(id(&p.id), source, p));
             }
+            let plain = drawing_names::plain_stem(name) == called.stem;
+            // Not from the number that tells two files apart.
+            let number = quantity_in_name(called.given_name.as_deref().unwrap_or(name));
+            imports.push(FileImportReport {
+                file: called.name,
+                stem: (!plain).then_some(called.stem),
+                given_name: called.given_name,
+                report: import.report,
+                quantity_in_name: number,
+            });
         }
         let mut artworks: Vec<_> = parts
             .iter_mut()
             .filter_map(|p| {
-                let file = p.source.split('#').next().unwrap_or("");
-                let dxf = file.to_ascii_lowercase().ends_with(".dxf");
+                let dxf = p.source.to_ascii_lowercase().contains(".dxf#");
                 p.artwork.as_mut().map(|a| (a, dxf))
             })
             .collect();
         crate::import::engraving::separate(options, &mut artworks);
+        for id in options.solid_parts.iter().flatten() {
+            let own = id.strip_suffix("-mirrored").unwrap_or(id);
+            ensure!(
+                known.contains(own),
+                "solid_parts: unknown part id {id:?}; these files have: {}",
+                known
+                    .iter()
+                    .take(20)
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
+        let mut copied = std::collections::HashSet::new();
         for id in options.mirrored_copies.iter().flatten() {
+            ensure!(
+                copied.insert(id),
+                "name each part once in mirrored_copies: {id}-mirrored is there twice"
+            );
             let at = parts.iter().position(|p| p.id == *id).with_context(|| {
                 let known: Vec<_> = parts.iter().take(20).map(|p| p.id.as_str()).collect();
                 format!(
@@ -397,7 +514,7 @@ impl Library {
                 )
             })?;
             let copy = parts[at].mirrored()?;
-            // Beside its original, unless that was already copied: then the ids clash below.
+            // Beside its original.
             parts.insert(at + 1, copy);
         }
         // A layer of one file need not be in the others, but a misspelt one is in none.
@@ -420,32 +537,7 @@ impl Library {
                     .join(", ")
             );
         }
-        let mut seen = HashMap::new();
-        for part in &parts {
-            let Some(first) = seen.insert(part.id.as_str(), part.source.as_str()) else {
-                continue;
-            };
-            let file = |source: &str| {
-                let of = |name: &str| Some(source.strip_prefix(name)?.starts_with('#'));
-                files.iter().position(|(name, _)| of(name) == Some(true))
-            };
-            let [Some(a), Some(b)] = [file(first), file(&part.source)] else {
-                anyhow::bail!("two parts have the id {}", part.id);
-            };
-            let [a, b] = [a, b].map(|at| files[at].0.as_str());
-            ensure!(
-                files.iter().filter(|(name, _)| name == a).count() < 2,
-                "two files are called {a}, and parts are named by their file: rename one of them"
-            );
-            ensure!(
-                a == b,
-                "{a} and {b} would give parts of the same name: rename one of them"
-            );
-            anyhow::bail!(
-                "name each part once in mirrored_copies: {} is there twice",
-                part.id
-            );
-        }
+        check_ids(&parts)?;
         Ok(Self {
             version: 1,
             tolerance: options.tolerance,
@@ -1023,6 +1115,7 @@ impl Request {
             self.spacing_mm >= 0.0 && self.edge_spacing_mm >= 0.0,
             "spacing must be zero or positive"
         );
+        check_ids(&library.parts)?;
         let by_id: HashMap<&str, &LibraryPart> =
             library.parts.iter().map(|p| (p.id.as_str(), p)).collect();
         // Original project XML is authoritative for both solver geometry and

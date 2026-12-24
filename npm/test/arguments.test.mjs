@@ -105,7 +105,14 @@ test('drawings, file entries and positional strings are checked (B3)', () => {
     rejected('files[1].text', () => run([files[0], { name: 'missing.svg' }]));
     rejected('files[0].name', () => run([{ text: '' }]));
     rejected('files[0]', () => run([null]));
+    rejected('files[0].scale', () => run([{ ...files[0], scale: 0 }]));
+    rejected('files[0].layers', () => run([{ ...files[0], layers: 'cut' }]));
+    rejected('files[0].stem', () => run([{ ...files[0], stem: 1 }]));
   }
+  rejected('paths', () => api.nameFiles('part.svg'));
+  rejected('paths[0]', () => api.nameFiles([1]));
+  rejected('taken', () => api.nameFiles([], 'part.svg'));
+  rejected('taken.ids', () => api.nameFiles([], { ids: 'part-1' }));
   rejected('name', () => api.decodeDrawing(null, new Uint8Array()));
   rejected('name', () => api.importSheet(2, ''));
   rejected('text', () => api.importSheet('sheet.svg', false));

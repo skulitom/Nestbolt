@@ -784,7 +784,7 @@ fn run(command: Command) -> Result<ExitCode> {
             report.lead_in = cutting.lead_in;
             report.placement_anchor = cutting.placement_anchor;
             report.guessed_sizes = library.guessed_sizes(&request);
-            report.warnings = library.import_warnings("--svg-user-unit-mm", "--dxf-unit-mm");
+            report.warnings = library.import_warnings(&quick::OPTIONS);
             report.stopped = stopped;
             let early = match stopped {
                 true => format!("Stopped after {searched:.0} of {seconds} s. "),

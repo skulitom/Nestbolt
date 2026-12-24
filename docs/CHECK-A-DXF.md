@@ -122,22 +122,26 @@ text-on-cut.dxf: ignored 1 TEXT on layer "CUT": not a cut outline, and left out 
 
 ## What it does not check
 
-The report shows what was read. Four kinds of fault it can miss, each one tried on a drawing from the kit:
+The report shows what was read. Four kinds of fault it can miss, each one tried on a drawing from the kit. Versions newer
+than v0.5.0 say more: see [drawings that are cut short](IMPORTING.md#drawings-that-are-cut-short) and
+[outlines drawn twice](IMPORTING.md#outlines-drawn-twice-and-lines-inside-the-edge).
 
 - **A wrong unit in the header.** `inch-marked-mm.dxf` (the inch drawing with its `$INSUNITS` changed from inches to
   millimetres) imported with no warning, as `3.15 × 1.969 mm`, `2.362 × 1.575 mm` and
-  `2.756 × 2.756 mm`. The report's `declared: true` only says the header named a unit.
+  `2.756 × 2.756 mm`. The report's `declared: true` only says the header named a unit. From the version after v0.5.0,
+  `--scale 25.4` puts it right.
 - **The wrong layer.** Choosing `--layers NOTES` on `plates-hidden-layers.dxf` imported the 200 × 120 mm frame with exit
   code 0. The warnings say the hidden layers were left out; nothing says the frame isn't the part you wanted.
 - **A near-duplicate.** The second outline drawn again and moved 0.02 mm along one axis was not counted as a duplicate:
   the import stopped with two open contours (`open path from (100.020000, 40.000000) to (100.020000, 0.000000)` and one more), with no library written. Moved 0.02 mm
   along both axes, it imported with exit code 0, no warnings, and 4 parts instead of 3: `60 × 40 mm` twice, one on
-  top of the other. Moved 0.004 mm along both axes there were still 3 parts, but the second had 1 hole and an
-  area of 0.8 mm², and the only warning was `outline touches itself`.
+  top of the other (versions newer than v0.5.0 name the two parts). Moved 0.004 mm along both axes there were still 3 parts, but the second had 1 hole and an
+  area of 0.8 mm², and the only warning was `outline touches itself` (newer versions count the outline once, and say so).
 - **A hole drawn twice in different ways.** `hole-circle-and-arcs.dxf` (the hole's circle and the same circle drawn again as two
   arcs) imported with exit code 0 as `80 × 50 mm` with 0 holes and area 4,000 mm²
   (the plate with its hole is 3,686.05 mm²), nothing counted as a duplicate, and one warning, `CUT:LWPOLYLINE: outline touches itself (for example relief loops); the nesting outline closes gaps under 0.010 mm, exports keep the exact curves`.
   The exported sheet's SVG traced the hole's circle twice. With the two arcs alone and no circle it imported correctly.
+  Versions newer than v0.5.0 count such a hole once, and say so.
 
 What the report says nothing about, and this page did not try: missing parts, wrong quantities, mixed materials, hole
 sizes and fits, and cutting allowances (kerf, leads). Nestbolt does not certify that a part fits or is safe to cut. Compare the part count, the holes and the areas with the

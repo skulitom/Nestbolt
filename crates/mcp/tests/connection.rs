@@ -1105,6 +1105,126 @@ async fn a_parts_list_sets_quantities_and_adds_rectangles_over_stdio() {
     std::fs::remove_dir_all(&workspace).unwrap();
 }
 
+/// Files of one name, a part that is a ring by mistake, a wrong unit, and files that
+/// are cut short or no drawings.
+#[tokio::test(flavor = "current_thread")]
+async fn drawings_from_other_people_are_told_apart_and_put_right_over_stdio() {
+    let workspace =
+        std::env::temp_dir().join(format!("nestbolt-mcp-drawings-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&workspace);
+    let svg = |shapes: &str| {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="300mm" height="200mm" viewBox="0 0 300 200" fill="none" stroke="black">{shapes}</svg>"#
+        )
+    };
+    let twice =
+        r#"<rect width="100" height="60"/><rect x="0.3" y="0.3" width="99.4" height="59.4"/>"#;
+    let inches = "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n1\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nCIRCLE\n8\n0\n10\n0\n20\n0\n40\n40\n0\nENDSEC\n0\nEOF\n";
+    let holes = r#"<g id="Cutouts"><circle cx="20" cy="20" r="5"/></g><g id="Body"><rect width="70" height="40"/></g>"#;
+    for (name, content) in [
+        ("ada/door.svg", svg(twice)),
+        ("ben/door.svg", svg(r#"<rect width="80" height="50"/>"#)),
+        ("disc.dxf", inches.to_owned()),
+        ("short.dxf", inches[..inches.len() - 24].to_owned()),
+        ("plate.svg", svg(holes)),
+        ("logo.svg", "GIF89a".to_owned()),
+    ] {
+        let path = workspace.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+    timeout(Duration::from_secs(90), async {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nestbolt-mcp"));
+        command.env("NESTBOLT_WORKSPACE", &workspace);
+        let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
+        let import = |value: Value| {
+            let client = &client;
+            async move {
+                let call = CallToolRequestParams::new("import_parts").with_arguments(args(value));
+                client.call_tool(call).await
+            }
+        };
+        let doors = json!(["ada/door.svg", "ben/door.svg"]);
+        let read = import(json!({"paths": doors}))
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap();
+        let ids = |read: &Value| -> Vec<String> {
+            let parts = read["parts"].as_array().unwrap().iter();
+            parts
+                .map(|p| format!("{} {}", p["id"].as_str().unwrap(), p["holes"]))
+                .collect()
+        };
+        assert_eq!(ids(&read), ["ada/door-1 1", "ben/door-1 0"]);
+        assert_eq!(read["parts"][0]["source"], "ada/door.svg#rect-2");
+        let said = read["warnings"][0].as_str().unwrap();
+        assert!(
+            said.contains(r#""ada/door-1" is a ring only 0.3 mm wide"#)
+                && said.contains("solid_parts"),
+            "{said}"
+        );
+        let entry = &read["imports"][0]["report"]["entries"][0];
+        assert_eq!(
+            (&entry["kind"], &entry["parts"]),
+            (&json!("thin_rings"), &json!(["ada/door-1"]))
+        );
+        let read = import(json!({"paths": doors, "solid_parts": ["ada/door-1"]}))
+            .await
+            .unwrap();
+        let read = read.structured_content.unwrap();
+        assert_eq!(ids(&read), ["ada/door-1 0", "ben/door-1 0"]);
+
+        let disc = import(json!({"paths": ["disc.dxf"], "scale": 1.0 / 25.4}))
+            .await
+            .unwrap();
+        let disc = disc.structured_content.unwrap();
+        assert!(
+            (disc["parts"][0]["width_mm"].as_f64().unwrap() - 80.0).abs() < 0.01,
+            "{disc}"
+        );
+        assert!(
+            disc["warnings"][0]
+                .as_str()
+                .unwrap()
+                .contains("multiplied by 0.03937"),
+            "{disc}"
+        );
+        let plate = import(json!({"paths": ["plate.svg"]}))
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap();
+        assert_eq!(ids(&plate), ["plate-1 1"]);
+        assert!(
+            plate["warnings"][0]
+                .as_str()
+                .unwrap()
+                .contains("choose the layers to cut"),
+            "{plate}"
+        );
+
+        for (paths, message) in [
+            (json!(["short.dxf"]), "the file is cut short"),
+            (
+                json!(["logo.svg"]),
+                "logo.svg: this is a picture, not a drawing",
+            ),
+            (
+                json!(["disc.dxf", "./disc.dxf"]),
+                "./disc.dxf is given twice",
+            ),
+        ] {
+            let error = refusal(import(json!({"paths": paths})).await);
+            assert!(error.contains(message), "{error}");
+        }
+        client.cancel().await.unwrap();
+    })
+    .await
+    .expect("MCP session timed out");
+    std::fs::remove_dir_all(&workspace).unwrap();
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn names_labels_and_a_job_sheet_tell_the_pieces_apart_over_stdio() {
     let workspace =

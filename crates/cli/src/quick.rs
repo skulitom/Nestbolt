@@ -1,16 +1,19 @@
 //! One-step nesting: drawings in, a few flags instead of a request file, and a
 //! run folder that later commands need nothing but.
 use std::{
+    collections::HashMap,
     fs,
     io::{ErrorKind, IsTerminal, Write},
     path::{Path, PathBuf},
 };
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
+use nestbolt_core::import::OptionNames;
 use nestbolt_core::project::{
-    Failure, FailureCode, LengthUnit, Library, LibraryPart, ListOptions, ListRefused, PaperOptions,
-    Place, Request, decode_list, is_list, quantity_in_name, read_file, read_request,
+    DrawingFile, Failure, FailureCode, LengthUnit, Library, LibraryPart, ListOptions, ListRefused,
+    PaperOptions, Place, Request, TakenNames, decode_list, is_list, name_files, quantity_in_name,
+    read_file, read_request,
 };
 use nestbolt_validator::job::Layout;
 use serde::{Serialize, de::DeserializeOwned};
@@ -29,12 +32,18 @@ pub struct ImportArgs {
     /// Millimetres per DXF unit when $INSUNITS is missing.
     #[arg(long)]
     dxf_unit_mm: Option<f64>,
+    /// Multiply the size of the drawings, for one that is read at a wrong size: 25.4 for inches
+    /// read as mm, 1/25.4 for the reverse. One number for all of them, or FILE=N for one
+    /// (repeatable).
+    #[arg(long, value_name = "N|FILE=N")]
+    scale: Vec<String>,
     /// Close larger gaps up to this many mm (off by default, maximum 1).
     #[arg(long = "close-gaps")]
     close_gaps_mm: Option<f64>,
-    /// Comma-separated cut layer names (otherwise prefer cut/outline/profile).
-    #[arg(long, value_delimiter = ',')]
-    layers: Option<Vec<String>>,
+    /// Comma-separated cut layer names (otherwise prefer cut/outline/profile). For all drawings,
+    /// or as FILE=A,B for one (repeatable).
+    #[arg(long, value_name = "A,B|FILE=A,B")]
+    layers: Vec<String>,
     /// Comma-separated DXF ACI numbers or RGB colours such as #000000.
     #[arg(long, value_delimiter = ',')]
     colors: Option<Vec<String>>,
@@ -55,6 +64,11 @@ pub struct ImportArgs {
     /// to a left one, with its engraving, pockets and holes.
     #[arg(long, value_delimiter = ',')]
     mirrored_copies: Option<Vec<String>>,
+    /// Comma-separated ids of parts that are solid pieces, though a line inside their edge makes
+    /// rings of them: an outline drawn or traced twice counts once, and a line to stitch or fold
+    /// is engraved, not cut. The import says which parts look like that.
+    #[arg(long, value_name = "ID", value_delimiter = ',')]
+    solid: Option<Vec<String>>,
     /// The sheet of a workbook that holds the parts list [default: the one that looks most
     /// like it].
     #[arg(long, value_name = "NAME")]
@@ -80,13 +94,15 @@ impl ImportArgs {
         self.tolerance.is_none()
             && self.svg_user_unit_mm.is_none()
             && self.dxf_unit_mm.is_none()
+            && self.scale.is_empty()
             && self.close_gaps_mm.is_none()
-            && self.layers.is_none()
+            && self.layers.is_empty()
             && self.colors.is_none()
             && self.sheet_layers.is_none()
             && self.engrave_layers.is_none()
             && !self.live_text
             && self.mirrored_copies.is_none()
+            && self.solid.is_none()
             && !self.reads_list()
     }
 
@@ -103,12 +119,12 @@ impl ImportArgs {
         let reads_list = self.reads_list();
         let mut options = nestbolt_core::import::Options {
             close_gaps_mm: self.close_gaps_mm,
-            layers: self.layers,
             colors: self.colors,
             sheet_layers: self.sheet_layers,
             engrave_layers: self.engrave_layers,
             live_text: self.live_text,
             mirrored_copies: self.mirrored_copies,
+            solid_parts: self.solid,
             ..Default::default()
         };
         if let Some(t) = self.tolerance {
@@ -133,30 +149,62 @@ impl ImportArgs {
             list.is_some() || !reads_list,
             "--list-sheet, --list-unit-mm, --material, --sets and --skip-rows are for a parts list: add its .csv or .xlsx file"
         );
-        let files = drawings
-            .iter()
-            .map(|p| {
-                let name = file_name(p)?;
-                let text = nestbolt_core::import::decode_drawing(name, &read(p)?)
-                    .with_context(|| format!("cannot decode {}", p.display()))
-                    .map_err(|error| refused(p, &error, ""))?;
-                Ok((name.to_owned(), text))
+        let mut seen = HashMap::new();
+        for path in &drawings {
+            file_name(path)?;
+            // One that is not there is reported when it is read.
+            let place = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+            if let Some(first) = seen.insert(place, path) {
+                let also = match first == path {
+                    true => String::new(),
+                    false => format!(", also as {}", first.display()),
+                };
+                let message = format!(
+                    "{} is given twice{also}: give each drawing once, and use --quantity for more copies of its parts",
+                    path.display()
+                );
+                return Err(Failure::file(FailureCode::Refused, path.display(), message).into());
+            }
+        }
+        let called = name_files(&drawings, &TakenNames::default());
+        let names: Vec<_> = called.iter().map(|c| c.name.as_str()).collect();
+        let own = std::iter::zip(
+            scales(&self.scale, &drawings, &names)?,
+            layers(&self.layers, &drawings, &names)?,
+        );
+        let files = (drawings.iter().zip(&called).zip(own))
+            .map(|((path, called), (scale, layers))| {
+                let text = nestbolt_core::import::decode_drawing(&called.name, &read(path)?)
+                    .with_context(|| path.display().to_string())
+                    .map_err(|error| refused(path, &error, ""))?;
+                Ok(DrawingFile {
+                    name: called.name.clone(),
+                    text,
+                    stem: Some(called.stem.clone()),
+                    given_name: called.given_name.clone(),
+                    scale,
+                    layers,
+                })
             })
             .collect::<Result<Vec<_>>>()?;
-        let mut library = Library::import(&files, &options).map_err(|error| {
+        let mut library = Library::import_files(&files, &options).map_err(|error| {
             let mut failure = Failure::of_import(error, &files);
             // As it was given: a script knows its files by their paths.
-            let at = |file| files.iter().position(|(name, _)| name == file);
+            let at = |name: &String| files.iter().position(|file| file.name == *name);
             if let Some(at) = failure.file.as_ref().and_then(at) {
                 failure.file = Some(drawings[at].display().to_string());
             }
-            // The message names the browser's setting; here it is an option.
+            // The message names the browser's settings; here they are options.
+            failure.message = nestbolt_core::import::with_option_names(&failure.message, &OPTIONS);
             let gap = (failure.message.split("enable Close gaps up to "))
                 .skip(1)
                 .filter_map(|rest| rest.split(' ').next()?.parse().ok())
                 .fold(0.0, f64::max);
             if gap > 0.0 {
                 failure.message += &format!("\nTo close them, add --close-gaps {gap}");
+            }
+            if files.len() > 1 && failure.message.contains(": unknown layer ") {
+                failure.message += "\nFor layers of one drawing, name it: --layers FILE=A,B";
             }
             failure
         })?;
@@ -213,6 +261,14 @@ fn file_name(path: &Path) -> Result<&str> {
     Err(Failure::file(FailureCode::CannotRead, shown, message).into())
 }
 
+/// Whether a file is a drawing to import, by its ending.
+fn is_drawing(file: &str) -> bool {
+    let ending = file.rsplit_once('.').map_or("", |(_, ending)| ending);
+    ["svg", "dxf"]
+        .iter()
+        .any(|e| ending.eq_ignore_ascii_case(e))
+}
+
 /// The JSON file `path`; `wrong` is said of one that holds something else.
 pub fn load_json<T: DeserializeOwned>(path: &Path, wrong: &str) -> Result<T> {
     serde_json::from_slice(&read(path)?)
@@ -223,6 +279,91 @@ pub fn load_json<T: DeserializeOwned>(path: &Path, wrong: &str) -> Result<T> {
 pub fn paths(folder: &Path, names: &[String]) -> Vec<String> {
     let path = |name| folder.join(name).display().to_string();
     names.iter().map(path).collect()
+}
+
+/// A factor such as 25.4 or 1/25.4.
+fn factor(text: &str) -> Result<f64> {
+    let number = |text: &str| text.trim().parse::<f64>().ok();
+    let value = match text.split_once('/') {
+        Some((a, b)) => number(a).zip(number(b)).map(|(a, b)| a / b),
+        None => number(text),
+    };
+    value
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .with_context(|| {
+            format!("--scale takes a number such as 25.4 or 1/25.4, or FILE=25.4, not {text:?}")
+        })
+}
+
+/// The drawings that `file` can mean: by its path as typed or as messages show it,
+/// or by the name alone.
+fn meant(file: &str, paths: &[&PathBuf], names: &[&str]) -> Vec<usize> {
+    let of = |is: &dyn Fn(usize) -> bool| (0..paths.len()).filter(|&i| is(i)).collect::<Vec<_>>();
+    let exact = of(&|i| names[i] == file || paths[i].as_path() == Path::new(file));
+    if !exact.is_empty() {
+        return exact;
+    }
+    of(&|i| paths[i].file_name().and_then(|n| n.to_str()) == Some(file))
+}
+
+/// The one drawing that `option` names as `file`.
+fn one(option: &str, file: &str, paths: &[&PathBuf], names: &[&str]) -> Result<usize> {
+    let meant = meant(file, paths, names);
+    match meant[..] {
+        [i] => Ok(i),
+        [] => bail!(
+            "{option} names {file:?}, which is none of the drawings: {}",
+            names.join(", ")
+        ),
+        _ => bail!(
+            "{option} names {file:?}, and {} drawings are called that; write which one: {}",
+            meant.len(),
+            (meant.iter().map(|&i| names[i]).collect::<Vec<_>>()).join(", ")
+        ),
+    }
+}
+
+/// What `--layers` gives each drawing: a list of its own, or the one for all.
+fn layers(
+    given: &[String],
+    paths: &[&PathBuf],
+    names: &[&str],
+) -> Result<Vec<Option<Vec<String>>>> {
+    let mut own = vec![None::<Vec<String>>; paths.len()];
+    let mut every = None::<Vec<String>>;
+    for value in given {
+        // A layer may have the sign in its name, and so may a drawing.
+        let splits = || (value.match_indices('=')).map(|(i, _)| (&value[..i], &value[i + 1..]));
+        let of_drawing = splits().find(|(file, _)| !meant(file, paths, names).is_empty());
+        let of_other = || splits().find(|(file, _)| is_drawing(file));
+        let (list, layers) = match of_drawing.or_else(of_other) {
+            Some((file, layers)) => (&mut own[one("--layers", file, paths, names)?], layers),
+            None => (&mut every, value.as_str()),
+        };
+        (list.get_or_insert_default()).extend(layers.split(',').map(str::to_owned));
+    }
+    Ok((own.into_iter())
+        .map(|own| own.or_else(|| every.clone()))
+        .collect())
+}
+
+/// What `--scale` gives each drawing: a number of its own, or the one for all.
+fn scales(given: &[String], paths: &[&PathBuf], names: &[&str]) -> Result<Vec<Option<f64>>> {
+    let mut own = vec![None; paths.len()];
+    let mut every = None;
+    for value in given {
+        let Some((file, number)) = value.rsplit_once('=') else {
+            ensure!(
+                every.replace(factor(value)?).is_none(),
+                "--scale has two values for every drawing; name one as --scale FILE={value}"
+            );
+            continue;
+        };
+        let number = factor(number)?;
+        let own = &mut own[one("--scale", file, paths, names)?];
+        ensure!(own.replace(number).is_none(), "--scale names {file} twice");
+    }
+    Ok(own.into_iter().map(|own| own.or(every)).collect())
 }
 
 /// What to nest: drawings or a library, with flags or a request.
@@ -467,10 +608,18 @@ fn title(files: &[PathBuf]) -> Option<String> {
     }
 }
 
-/// The import messages, naming the options that settle a guessed scale.
+/// The options that messages of an import speak of.
+pub const OPTIONS: OptionNames = OptionNames {
+    svg_unit: "--svg-user-unit-mm",
+    dxf_unit: "--dxf-unit-mm",
+    layers: "--layers",
+    solid: "--solid ID",
+};
+
+/// The import messages, naming the options that settle them.
 pub fn import_messages(library: &Library) -> Vec<String> {
     (library.warnings.iter())
-        .map(|w| nestbolt_core::import::with_unit_options(w, "--svg-user-unit-mm", "--dxf-unit-mm"))
+        .map(|w| nestbolt_core::import::with_option_names(w, &OPTIONS))
         .collect()
 }
 
@@ -504,7 +653,10 @@ fn find(library: &Library, id: &str) -> Result<usize> {
         .collect();
     let message = match named[..] {
         [index] => return Ok(index),
-        [] => format!("no part is called {id:?}; {}", names(library)),
+        [] => match library.unclear(id) {
+            Some(why) => why,
+            None => format!("no part is called {id:?}; {}", names(library)),
+        },
         _ => format!(
             "several parts are called {id:?}, so use an id; {}",
             names(library)
@@ -565,7 +717,7 @@ fn flags(
         );
         let file = |id: &str| {
             let part = library.parts.iter().find(|p| p.id == id);
-            part.and_then(|p| p.source.split('#').next()).unwrap_or("")
+            part.map_or("", |p| library.file_of(p))
         };
         let same = match every.as_str() {
             "names" => None,
@@ -698,10 +850,11 @@ fn load_library(path: &Path) -> Result<Library> {
     let lower = name.to_ascii_lowercase();
     if lower.ends_with(".lbrn2") || lower.ends_with(".lbrn") {
         return nestbolt_core::import::decode_drawing(name, &read(path)?)
+            .with_context(|| path.display().to_string())
             .and_then(|text| Library::import(&[(name.into(), text)], &Default::default()))
             .map_err(|error| refused(path, &error, "").into());
     }
-    if lower.ends_with(".svg") || lower.ends_with(".dxf") {
+    if is_drawing(name) {
         let message = format!(
             "{name} is a drawing, not a library: nest it directly with `nestbolt nest {name} --sheet 600x400`, or run `nestbolt import` first"
         );
