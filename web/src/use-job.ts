@@ -50,7 +50,8 @@ export function useUndoKeys(go: (back: boolean) => void) {
       const back = key === 'z' && !event.shiftKey;
       if (!(back || key === 'z' || (key === 'y' && !event.shiftKey)) || isBrowsers(event.target, back)) return;
       event.preventDefault();
-      latest.current(back);
+      // Behind an open window, such as the one for parts lists, nobody would see what changes.
+      if (!document.querySelector('dialog[open]')) latest.current(back);
     };
     document.addEventListener('keydown', press);
     return () => document.removeEventListener('keydown', press);

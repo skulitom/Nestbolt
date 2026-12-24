@@ -93,17 +93,20 @@ export function useDrawings(app: AppState, lists: Lists) {
     const leave = (event: DragEvent) => { if (!event.relatedTarget) setDropping(false); };
     const drop = (event: DragEvent) => {
       setDropping(false);
+      // A file box that is dropped on is the browser's, which says nothing of a file that the box names already.
+      const box = event.target instanceof Element && event.target.closest<HTMLInputElement>('input[type=file]');
+      if (box && event.dataTransfer?.types.includes('Files')) box.value = '';
       if (!holdsFiles(event)) return;
       event.preventDefault();
       void pasteImport.current(event.dataTransfer!.files);
     };
     document.addEventListener('dragover', over);
     document.addEventListener('dragleave', leave);
-    document.addEventListener('drop', drop);
+    document.addEventListener('drop', drop, true);
     return () => {
       document.removeEventListener('dragover', over);
       document.removeEventListener('dragleave', leave);
-      document.removeEventListener('drop', drop);
+      document.removeEventListener('drop', drop, true);
     };
   }, []);
 

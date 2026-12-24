@@ -5,7 +5,6 @@ import type { History } from '../src/history.js';
 import { asksTheSame, emptyJob, openJob, projectOf, same, withEdit } from '../src/job.js';
 import type { Job } from '../src/job.js';
 import type { CheckReport, Layout, Library, NestResult, Placement, Project } from '../src/types.js';
-import { nest } from './nest.js';
 import { zipEntry } from './zip-entry.js';
 
 // Undo and Redo for the whole job, layouts that come back when a number is put back, and what a search or an engine
@@ -198,12 +197,24 @@ const drop = (page: Page, files: string | Drawing | Drawing[]) => page.locator('
 const drawing = (name: string, text: string): Drawing => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(text) });
 const svg = (name: string, shapes: string) => drawing(name, `<svg width="200mm" height="200mm" viewBox="0 0 200 200">${shapes}</svg>`);
 
-/** examples/parts.svg is a frame, a washer, a bracket and a tab; one worker searches for two seconds. */
+/** A search ends here with its first layout and not with its time, so a slow machine only takes longer. */
+async function firstLayout(page: Page) {
+  const found = page.getByRole('button', { name: 'Stop and use this layout' });
+  await expect(found.or(summary(page)).or(page.getByRole('alert')).first()).toBeVisible({ timeout: 90_000 });
+  // The search may have come to its end meanwhile, so there is no waiting for the button.
+  await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Stop and use this layout')?.click());
+}
+async function nest(page: Page) {
+  await page.getByRole('button', { name: 'Nest', exact: true }).click();
+  await firstLayout(page);
+  await expect(summary(page)).toContainText('valid', { timeout: 30_000 });
+}
+/** examples/parts.svg is a frame, a washer, a bracket and a tab; one worker searches. */
 async function start(page: Page) {
   await page.goto('/');
   await drop(page, example('parts.svg'));
   await expect(rows(page)).toHaveCount(4);
-  await page.getByLabel('Time').fill('2');
+  await page.getByLabel('Time').fill('60');
   await page.getByText('Advanced').click();
   await page.getByLabel('Workers').fill('1');
 }
@@ -211,7 +222,7 @@ async function start(page: Page) {
 async function onePlate(page: Page) {
   await page.goto('/');
   await drop(page, svg('plate.svg', '<rect width="580" height="20"/>'));
-  await page.getByLabel('Time').fill('1');
+  await page.getByLabel('Time').fill('60');
   await nest(page);
   return page.getByRole('button', { name: 'plate-1 #1', exact: true });
 }
@@ -352,7 +363,8 @@ test('an import, a nest, New, Open and an example are one step each', async ({ p
   }
 
   await page.getByRole('button', { name: 'Try an example: two finger-jointed boxes' }).click();
-  await expect(summary(page)).toContainText('12/12', { timeout: 60_000 });
+  await firstLayout(page);
+  await expect(summary(page)).toContainText('12/12', { timeout: 30_000 });
   await undoButton(page).click();
   await isEmpty();
   await expect(page.getByRole('button', { name: /^Try an example/ }).first()).toBeVisible();
@@ -393,6 +405,27 @@ test('what is typed in a box is one step, and while it is there Ctrl+Z is the br
   await page.keyboard.press('Control+z');
   await expect(name).toHaveValue('Untitled project');
   await expect(rows(page)).toHaveCount(4);
+});
+
+test('in the window for parts lists Ctrl+Z takes back what is typed there, and nothing behind it', async ({ page }) => {
+  await start(page);
+  await page.getByLabel('Quantity of parts-3').fill('5');
+  await page.getByRole('button', { name: 'Type sizes or paste a list…' }).click();
+  const list = page.getByRole('textbox', { name: 'The parts, one on each line' });
+  await expect(list).toBeFocused();
+  // Nothing is typed yet, and then more is taken back than there is.
+  for (const text of ['', 'Shelf 300x200 x4']) {
+    await page.keyboard.type(text);
+    await expect(list).toHaveValue(text);
+    for (let i = 0; i < 4; i++) await page.keyboard.press('Control+z');
+    await expect(list).toHaveValue('');
+    await expect(page.getByLabel('Quantity of parts-3')).toHaveValue('5');
+    await expect(rows(page)).toHaveCount(4);
+  }
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.keyboard.press('Control+z');
+  await expect(page.getByLabel('Quantity of parts-3')).toHaveValue('1');
 });
 
 test('a mark "Already cut" that is taken back is said in words, because the parts can move again', async ({ page }) => {
@@ -517,7 +550,8 @@ test('a list changed during the search never shows the layout of the old one, an
   await expect(quantity).toBeFocused();
   await quantity.fill('4');
   await release(page);
-  await expect(page.getByRole('alert')).toContainText('Undo leads back to the layout it found; Nest searches for the job as it is now.', { timeout: 60_000 });
+  await firstLayout(page);
+  await expect(page.getByRole('alert')).toContainText('Undo leads back to the layout it found; Nest searches for the job as it is now.', { timeout: 30_000 });
   await expect(summary(page)).toHaveCount(0);
   await expect(page.locator('.ready')).toContainText('7 parts ready');
   await undoButton(page).click();
@@ -536,7 +570,8 @@ test('a list changed during the search never shows the layout of the old one, an
   await page.getByRole('button', { name: 'Nest', exact: true }).click();
   await page.getByLabel('Project name').fill('Lantern');
   await release(page);
-  await expect(summary(page)).toContainText('4/4', { timeout: 60_000 });
+  await firstLayout(page);
+  await expect(summary(page)).toContainText('4/4', { timeout: 30_000 });
   await expect(page.getByLabel('Project name')).toHaveValue('Lantern');
 });
 
@@ -568,7 +603,6 @@ test('Undo and Redo are in view on a laptop, however far the page is scrolled', 
   await page.setViewportSize({ width: 1280, height: 620 });
   await start(page);
   await page.getByLabel('Quantity of parts-1').fill('60');
-  await page.getByLabel('Time').fill('4');
   await nest(page);
   await page.getByRole('button', { name: 'Remove parts-2', exact: true }).click();
   await page.keyboard.press('Control+z');
@@ -643,6 +677,23 @@ test('the same drawing can be picked again, and brings back a part that was remo
   await expect(rows(page)).toHaveCount(4);
 });
 
+test('the same drawing can be dropped again, on the box that names it already as well', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'only Chromium lets a test drop a file as a person does');
+  await page.goto('/');
+  const browser = await page.context().newCDPSession(page);
+  const box = page.locator('.drop input[type=file]');
+  for (const target of [box, box, page.locator('.drop span'), box]) {
+    const { x, y, width, height } = (await target.boundingBox())!;
+    for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
+      await browser.send('Input.dispatchDragEvent', { type, x: x + width / 2, y: y + height / 2,
+        data: { items: [], files: [example('parts.svg')], dragOperationsMask: 1 } });
+    }
+    await expect(rows(page)).toHaveCount(4);
+    await page.getByRole('button', { name: 'Remove parts-2', exact: true }).click();
+    await expect(rows(page)).toHaveCount(3);
+  }
+});
+
 test('boards are steps too, and each board has its layouts back', async ({ page }) => {
   await page.goto('/');
   // Two squares on one layer, and one on another.
@@ -651,7 +702,7 @@ test('boards are steps too, and each board has its layouts back', async ({ page 
   await drop(page, drawing('box.dxf', ['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES',
     ...square('18MM', 0, 100), ...square('18MM', 200, 60), ...square('6MM', 400, 80), '0', 'ENDSEC', '0', 'EOF', ''].join('\n')));
   await expect(rows(page)).toHaveCount(3);
-  await page.getByLabel('Time').fill('1');
+  await page.getByLabel('Time').fill('60');
   const boards = page.getByRole('group', { name: 'Boards' });
   await boards.getByRole('button', { name: 'Nest each layer on its own sheets' }).click();
   await expect(rows(page)).toHaveCount(2);
@@ -697,6 +748,16 @@ test('an engine that does not load, or stops, is replaced by the next action', a
     let refused = 0;
     await page.route(files, (route) => (refused++ ? route.fallback() : route.abort()));
   }
+  // The first drawing is still being read when the engine for it is gone already.
+  await page.addInitScript(() => {
+    const [Engine, read] = [window.Worker, Blob.prototype.arrayBuffer];
+    const gone = new Promise((resolve) => {
+      window.Worker = class extends Engine {
+        constructor(...script: ConstructorParameters<typeof Worker>) { super(...script); this.addEventListener('error', resolve); }
+      };
+    });
+    Blob.prototype.arrayBuffer = async function () { await gone; return read.call(this); };
+  });
   await page.goto('/');
   const alert = page.getByRole('alert');
   for (const why of ['', ' (Failed to fetch)']) {

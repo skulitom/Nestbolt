@@ -16,8 +16,8 @@ class EngineWorker {
   private worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
   private pending = new Map<number, Pending>();
   private next = 0;
-  /** It did not load, or it stopped: no call will be answered any more. */
-  broken = false;
+  /** It did not load, or it stopped: why no call will be answered any more. */
+  broken: Broken | null = null;
   /** Linear memory of this worker's engine after its last finished request. */
   memory = 0;
 
@@ -42,13 +42,15 @@ class EngineWorker {
   }
 
   private fail(why: Broken) {
-    this.broken = true;
+    this.broken = why;
     this.worker.terminate();
     for (const p of this.pending.values()) p.reject(engineError(why));
     this.pending.clear();
   }
 
   call(type: string, args: unknown, progress?: Progress): Promise<string> {
+    // It can break after it was chosen for a call, while the file to hand over is still being read.
+    if (this.broken) return Promise.reject(engineError(this.broken));
     const id = this.next++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject, progress });
