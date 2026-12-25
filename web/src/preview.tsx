@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'preact/hooks';
 import { placementKey } from './edit';
 import { engravedPaths } from './engraving';
 import { layoutBounds, previewParts, svgMatrix } from './preview-geometry';
+import { stockOf } from './sheets';
 import type { Layout, LeadReport, Library, LibraryPart, NestRequest, Placement, Point, Polygon, Transform } from './types';
 import { lengthText, withUnit } from './units';
 import type { Unit } from './units';
@@ -25,12 +26,6 @@ export function pathData(polygon: Polygon, t: Transform | null, height: number):
       })
       .join(' ') + ' Z';
   return [polygon.outer, ...polygon.holes].map(ring).join(' ');
-}
-
-function stockOf(request: NestRequest, layout: Layout, sheet: string) {
-  const stockId = layout.sheets.find((s) => s.id === sheet)?.stock_id;
-  const index = Number(stockId?.replace('sheet-type-', '')) - 1;
-  return request.sheets[Number.isFinite(index) ? index : 0] ?? request.sheets[0];
 }
 
 /** The box around a sheet's placed parts and the clear offcut above them, in mm. */

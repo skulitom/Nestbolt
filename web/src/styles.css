@@ -315,3 +315,89 @@ footer a { color: var(--accent); }
 .import-channels fieldset { display: grid; gap: 6px; margin: 8px 0; max-height: 220px; overflow-y: auto; }
 .import-channels label { display: grid; grid-template-columns: auto 1fr; gap: 3px 6px; overflow-wrap: anywhere; }
 .import-channels label small { grid-column: 2; color: var(--muted); }
+/* The window "Outline from a photo": the photo on the left and what to do beside it; on a phone below it. */
+.photo-dialog { width: calc(100vw - 24px); max-width: 1360px; height: calc(100dvh - 24px); max-height: none; padding: 0; overflow: hidden;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); }
+.photo-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.photo-dialog:has(.photo-start) { width: min(760px, calc(100vw - 24px)); height: fit-content; max-height: calc(100dvh - 24px); }
+.photo-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+.photo-head, .photo-foot { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.photo-head h2 { margin: 0; }
+.photo-head ol { list-style: none; display: flex; flex-wrap: wrap; gap: 4px; margin: 0 auto 0 12px; padding: 0; }
+.photo-head ol button { border-color: transparent; background: none; }
+.photo-head ol button[aria-current] { border-color: var(--accent); font-weight: 600; }
+.photo-foot { border-width: 1px 0 0; }
+.photo-foot > span { margin: 0 auto; }
+.photo-foot .photo-ask { flex-basis: 100%; }
+.photo-start { overflow-y: auto; padding: 16px 24px; }
+.photo-start li { margin: 6px 0; }
+.photo-choose { display: inline-block; padding: 12px 24px; border-color: var(--accent); font-weight: 600; }
+.photo-body { display: grid; grid-template-columns: minmax(0, 1fr) 360px; min-height: 0; }
+.photo-view { position: relative; min-width: 0; min-height: 0; background: var(--bg); }
+.photo-panel { overflow-y: auto; padding: 12px 16px; border-left: 1px solid var(--line); min-width: 0; }
+.photo-panel > * { margin: 0 0 12px; }
+.photo-panel h3 { font-size: 16px; }
+.photo-panel h3:focus { outline: none; }
+.photo-panel h4 { margin-bottom: 4px; }
+.photo-panel .hint, .photo-panel .photo-spots, .photo-dialog figcaption { font-size: 13px; }
+.photo-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.photo-field input { margin-right: 4px; }
+.photo-field select { width: 100%; }
+.photo-size { font-size: 20px; }
+.photo-ask { background: var(--ask); border: 1px solid var(--ask-line); border-radius: 6px; padding: 8px 10px; }
+.photo-ask p { margin: 0; }
+.photo-ask .choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.photo-more { display: grid; justify-items: start; gap: 4px; }
+.photo-spots { list-style: none; padding: 0; }
+.photo-lying { border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px 8px; }
+.photo-stage { position: absolute; inset: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.photo-stage:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.photo-stage[data-over=place] { cursor: crosshair; }
+.photo-stage[data-over=point] { cursor: move; }
+.photo-stage[data-over=line] { cursor: copy; }
+.photo-stage > canvas { display: block; width: 100%; height: 100%; }
+.photo-stage > svg { position: absolute; inset: 0; }
+/* On any photo a line shows with a lighter or darker one under it. */
+.photo-line path, .photo-line circle, .photo-marked, .photo-aim { fill: none; stroke: var(--accent); stroke-width: 2; }
+.photo-line .under { stroke: var(--panel); stroke-width: 5; opacity: 0.8; }
+.photo-line.spot path:not(.under), .photo-line.spot circle, .photo-cross { stroke: var(--danger); }
+.photo-line .faint { stroke: var(--panel); stroke-dasharray: 5 6; }
+.photo-line circle { fill: var(--panel); }
+.photo-line circle.chosen { fill: var(--accent); }
+.photo-cross { fill: none; stroke-width: 4; }
+.photo-marked, .photo-grid { vector-effect: non-scaling-stroke; }
+.photo-grid { fill: none; stroke: var(--accent); stroke-width: 1; opacity: 0.55; }
+.photo-stage text { fill: var(--text); stroke: var(--panel); stroke-width: 4; paint-order: stroke; font-weight: 600; font-size: 13px; }
+.photo-stage .photo-ends text { font-size: 20px; text-anchor: middle; dominant-baseline: central; }
+.photo-ends path { stroke: var(--panel); stroke-width: 2; stroke-dasharray: 8 6; }
+.photo-ends .under { stroke: var(--text); stroke-width: 4; stroke-dasharray: none; opacity: 0.7; }
+.photo-ends circle { fill: var(--accent); stroke: var(--panel); stroke-width: 2; }
+.photo-loupe { position: absolute; top: 12px; left: 12px; width: 132px; height: 132px; border: 2px solid var(--panel); border-radius: 50%; overflow: hidden; background: var(--bg); box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45); pointer-events: none; }
+.photo-loupe.right { left: auto; right: 12px; }
+.photo-loupe canvas { width: 100%; height: 100%; }
+.photo-loupe svg { position: absolute; inset: 0; }
+.photo-loupe .photo-aim { stroke-width: 1.5; }
+.photo-zoom { position: absolute; right: 12px; bottom: 12px; display: flex; flex-wrap: wrap; justify-content: end; gap: 6px; max-width: 220px; cursor: default; }
+.photo-zoom button { min-width: 36px; min-height: 32px; background: var(--panel); }
+.photo-views { position: absolute; left: 12px; bottom: 12px; background: var(--panel); }
+.photo-views label, .photo-tools label { padding: 5px 12px; }
+.photo-flat { position: relative; }
+.photo-flat canvas { display: block; width: 100%; height: 100%; }
+.photo-flat div, .photo-flat svg { position: absolute; inset: 0; }
+@media (max-width: 860px) {
+  .photo-dialog, .photo-dialog:has(.photo-start) { width: 100vw; height: 100dvh; max-height: none; border: none; border-radius: 0; max-width: none; }
+  .photo-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: 46dvh minmax(0, 1fr); }
+  .photo-panel { border-left: none; border-top: 1px solid var(--line); }
+  .photo-head { padding: 6px 12px; }
+  .photo-head ol { order: 1; flex-basis: 100%; margin: 0; }
+  .photo-head .icon { margin-left: auto; }
+  .photo-head ol button { padding: 4px 6px; font-size: 13px; }
+  .photo-foot { padding: 8px 12px; gap: 8px; }
+  .photo-foot button.primary { padding: 8px 14px; }
+  .photo-zoom, .photo-views { font-size: 13px; }
+  .photo-zoom button { padding: 4px 8px; }
+  .photo-foot button, .photo-panel button:not(.link, .icon) { min-height: 36px; }
+  .photo-dialog .icon { min-width: 32px; }
+  .photo-dialog .icon, .photo-head ol button, .photo-tools label, .photo-views label { min-height: 32px; }
+}
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

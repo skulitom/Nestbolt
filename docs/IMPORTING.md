@@ -641,7 +641,8 @@ Importing to Tool Layers** in LightBurn before importing. This is required for
 SHEET to arrive on T1. With the option off, LightBurn can assign that colour to
 a cutting layer. ACI 30 alone is also insufficient; see the [native palette
 probes](LBRN2.md#export-palette-and-dxf-variants). Leave sheet-outline export off
-when a boundary is unnecessary.
+when a boundary is unnecessary. The browser app puts it into the SVG and DXF files of
+each sheet that has an outline of its own (newer than v0.5.0).
 
 The core exporter can accept already-computed COMMON and LEADIN review paths,
 preserving open endpoints. Their generation and user-facing controls belong to
@@ -772,6 +773,55 @@ The shared WebAssembly `import_sheet` entry point returns
 [`SheetImport`](../schemas/sheet-import.schema.json), including selected outlines,
 import warnings and the layer/colour/gap report. Plain remnant drawings without
 a `SHEET` layer still use their closed outlines.
+
+
+## A sheet outline from a photo
+
+*Newer than v0.5.0, in the browser app.* **Outline from a photo…** at a sheet size turns a photo of a hide, a scrap of
+plate or a leftover board into its outline in true size, with its bad spots. The photo is not sent anywhere and not kept.
+Scripts and AI agents give `outline_mm` and `defects_mm` themselves.
+
+**Taking the photo.** Lay the piece flat on something of another colour. Lay a sheet of A4 or Letter paper on it, near
+its middle: it gives the size, and has to be as high as the piece, so not on the table beside a thick board. On a piece
+longer than about 1 m lay two sheets, far apart; on a small one a bank card is enough. Hold the camera straight above,
+as far away as the room allows, and zoom in until the piece fills the photo. A scan works too, with two points and the
+length between them.
+
+**The outline.** Click the four corners of the paper: the app puts them exactly where its edges meet, if it can see
+them, and shows the photo from straight above, where what is square must look square. A corner that you move while zoomed
+in, or with the arrow keys, stays where you put it. A click on the piece then looks for its edge by colour. That is a
+proposal: a line is dashed where the piece looks like what it lies on, and every point can be moved, added and taken out.
+Holes, scars and burns become bad spots.
+
+**How exact it is.** The last step says how far off the outline can be at its worst place, as this photo and its corners
+have it, and offers an edge spacing that keeps the parts so far from the edge. To check it, measure the piece between the
+two points that the window names; what you type sets the size. In 19 of 20 photos no place was farther off than this:
+
+| Longest side | Lying on it | Camera 5° from straight above | 25° | 40° |
+| --- | --- | --- | --- | --- |
+| 150 mm | a bank card | 0.4 mm | 0.5 mm | 0.7 mm |
+| 300 mm | a bank card | 1.6 mm | 2.0 mm | 2.5 mm |
+| 400 mm | one A4 | 0.9 mm | 1.1 mm | 1.6 mm |
+| 800 mm | one A4 | 3.0 mm | 3.5 mm | 4.5 mm |
+| 1200 mm | one A4 | 7 mm | 9 mm | 11 mm |
+| 1200 mm | two A4, far apart | 3.3 mm | 4.2 mm | 5.4 mm |
+| 2000 mm | one A4 | 28 mm | 33 mm | 43 mm |
+| 2000 mm | two A4, far apart | 7 mm | 9 mm | 12 mm |
+| 2600 mm | two A4, far apart | 12 mm | 15 mm | 19 mm |
+
+These are 200 photos for each number, computed so that the true outline is known: 12 megapixels, a phone's usual lens
+that bends straight lines a little, a piece that fills the photo, and corners about a pixel off. No real photo is among
+them. A piece that does not lie flat, or paper that lies higher or lower than its edge, adds an error that no photo shows.
+
+**Laying the piece on the machine.** The SVG and DXF files of a sheet with an outline, from a photo or from a drawing,
+have that outline on the layer `SHEET`. In the cutting program, move everything together until it lies on the real piece,
+and set the layer not to be cut; for LightBurn see [export colours](#export-colours-and-lightburn). Before you cut, move
+the laser or the tool, switched off, to two places of the outline that are far apart: both must be on the edge.
+
+**On the machine's bed.** A piece that lies ready to be cut can stay there. Take the photo with the front of the machine
+at the bottom, choose **Another rectangle** in place of the paper, and give the bed's sides and corners. The sheet is then
+as large as the bed, and parts go only where the piece lies on it. Its bottom left corner is the zero point of the DXF
+file, and the page of the SVG file is as large as the bed.
 
 
 ## Editable LightBurn projects

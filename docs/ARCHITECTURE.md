@@ -196,7 +196,7 @@ the page:
 |---|---|
 | `use-projects.ts`: New, Open and Save, and keeping the project without them | `header.tsx` with `open-panel.tsx`, `news-line.tsx` |
 | `use-drawings.ts`, `use-lists.ts`, `use-examples.ts`: files, parts lists and examples | `parts-section.tsx` with `drop-box.tsx`, `boards-bar.tsx`, `import-questions.tsx`, `parts-table.tsx`, `import-options.tsx`; `list-dialog.tsx` |
-| | `sheets-section.tsx` with `sheet-settings.tsx`; `settings-section.tsx` with `cutting-options.tsx` |
+| | `sheets-section.tsx` with `sheet-settings.tsx` and `photo-dialog.tsx`; `settings-section.tsx` with `cutting-options.tsx` |
 | `use-search.ts`: starting and stopping a search | `run-bar.tsx` with `failure-box.tsx` |
 | `use-editing.ts`: moving parts by hand, and the check after it | `result-panel.tsx` with `before-result.tsx`, `edit-actions.tsx`, `result-headline.tsx`, `cutting-reports.tsx`, `download-row.tsx`, `quote-panel.tsx`, `result-sheets.tsx` |
 
@@ -204,6 +204,11 @@ What `use-drawings.ts` and `use-lists.ts` decide is in files that know nothing o
 `drawings.ts` says what a drawing that was read changes, on every board that has it; `parts-list.ts` what a list changes,
 and `drafts.ts` which list a file is, among those in the project and those that are not used yet. Lists that are not used
 are not part of the job: `use-lists.ts` keeps them by the job's id, so Undo after **New** has them back.
+
+The window "Outline from a photo" (`photo-dialog.tsx`, with `photo-stage.tsx` for the picture and `photo-steps.tsx` for what
+stands beside it) has a state and an Undo of its own, `Work` in `photo-work.ts`: nothing of it belongs to the job until
+**Use this outline**, which is one `change`. `photo-geometry.ts`, from corners to millimetres and how far off they can
+be, and `photo-edge.ts`, from pixels to lines, know nothing of the page, so that they are tested alone.
 
 A project is in the browser in two ways. **Saved** projects are in the database `nestbolt` (`storage.ts`) under their
 name, in the form of `Project`, which the project ZIP has too. What nobody saved is in `nestbolt-recent` (`recent.ts`) under

@@ -128,6 +128,8 @@ per-job number, tool revision, seed and the hardware; `python scripts/reproduce.
   and review repairs and unsupported geometry. The import says when a file is cut short,
   an outline drawn twice or a size a guess, and how to correct it (newer than v0.5.0).
   See [import options](docs/IMPORTING.md) and the [shop-file verification](docs/STATUS.md#v11--real-shop-files).
+- **A hide or a leftover from a photo** (newer than v0.5.0, browser app): with a sheet of A4 or Letter paper on it, its photo
+  becomes a sheet outline in true size, with its bad spots and how far off it can be. See [the steps](docs/IMPORTING.md#a-sheet-outline-from-a-photo).
 - **Parts lists** (newer than v0.5.0): quantities, plain rectangles and discs from Excel, LibreOffice or CSV,
   or typed as `Shelf 600x300 x4`, with a tab for each material in the browser. See [parts lists](docs/IMPORTING.md#parts-lists).
 - **LightBurn projects** (`.lbrn2` and legacy `.lbrn`, a preview feature): nest groups as rigid units

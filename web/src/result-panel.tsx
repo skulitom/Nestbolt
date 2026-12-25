@@ -3,6 +3,7 @@ import { KeptParts, LiveLayout, Pending, ReadyParts } from './before-result';
 import { CuttingReports } from './cutting-reports';
 import { DownloadRow } from './download-row';
 import { EditActions, EditNotes } from './edit-actions';
+import { showsOutline } from './export-names';
 import { layoutFiles } from './layout-files';
 import { QuotePanel, useQuote } from './quote-panel';
 import { ResultHeadline } from './result-headline';
@@ -48,6 +49,8 @@ export function ResultPanel({ app, editing, search, coming }: { app: AppState; e
             <DownloadRow app={app} blocked={blocked} />
             <QuotePanel app={app} quoting={quoting} />
           </div>
+          {(!library.lightburn || request.lead_in) && result.layout.sheets.some((s) => showsOutline(request, result.layout, s.id))
+            ? <p class="hint">The SVG and DXF files hold the outline of the sheet too, on a layer called SHEET. Lay it over the real piece, and set that layer not to be cut.</p> : null}
           <EditNotes app={app} editing={editing} result={result} showHelp={showHelp} />
           <ResultSheets library={library} request={request} result={result} unit={unit} sheetEdit={sheetEdit} cut={cut} blocked={blocked}
             lightburnOutline={lightburnOutline} guarded={guarded} cutName={cutName} downloadOffcut={downloadOffcut} toggleCut={toggleCut} />

@@ -1,12 +1,14 @@
 import { LengthInput, LIMITS } from './length-input';
 import { NumberInput } from './number-input';
+import { OutlineFromPhoto } from './photo-dialog';
 import type { Library, NestRequest, RequestSheet, SheetOutline } from './types';
 import { lengthText, toMm, withUnit } from './units';
 import type { Unit } from './units';
+import type { AppState } from './use-app';
 
 /** The settings of one sheet size: `s`, the request's sheet number `i`. */
 export function SheetSettings(props: {
-  s: RequestSheet; i: number; request: NestRequest; library: Library | null; unit: Unit; busy: string | null;
+  app: AppState; s: RequestSheet; i: number; request: NestRequest; library: Library | null; unit: Unit; busy: string | null;
   /** Sheets that stand the other way round than the first, by number. */
   turned: number[];
   update: (change: Partial<NestRequest>) => void;
@@ -43,6 +45,7 @@ export function SheetSettings(props: {
         <label class="remnant">Remnant outline <input type="file" accept=".svg,.dxf" aria-label={`Remnant outline for sheet size ${i + 1}`}
           disabled={!!busy} onChange={(e) => onRemnant(i, (e.target as HTMLInputElement).files)} /></label>
       )}
+      <OutlineFromPhoto app={props.app} sheet={i} />
       {library?.sheet_outlines?.length ? <label>Imported sheet outline
         <select aria-label={`Imported sheet outline for sheet size ${i + 1}`} value="" disabled={!!busy}
           onChange={(e) => {

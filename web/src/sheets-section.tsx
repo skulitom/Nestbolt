@@ -85,7 +85,7 @@ export function SheetsSection({ app }: { app: AppState }) {
         : `Sheet size ${m.sheet}: ${m.source}, ${lengthText(m.width_mm, unit)} × ${withUnit(m.height_mm, unit)}. Moved to the sheet origin.`}</li>)}</ul> : null}
       {sheetMessages.some((m) => typeof m === 'string' && inMm(m)) ? <EngineNote /> : null}
       {request.sheets.map((s, i) => (
-        <SheetSettings key={`${opened} ${i}`} s={s} i={i} request={request} library={library} unit={unit} busy={busy} turned={turned}
+        <SheetSettings key={`${opened} ${i}`} app={app} s={s} i={i} request={request} library={library} unit={unit} busy={busy} turned={turned}
           update={update} updateSheet={updateSheet} useSheetOutline={useSheetOutline} onRemnant={onRemnant} saveSheetAsPreset={saveSheetAsPreset} />
       ))}
       <select aria-label="Add a sheet size" value="" onChange={(e) => {

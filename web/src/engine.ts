@@ -1,6 +1,7 @@
 import type { CheckReport, DrawingFile, FileName, ImportSelection, Layout, Library, LibraryPart, ListText, NestRequest, NestResult, OffcutOptions, OffcutReport, PartsList, Pricing, Project, QuoteResult, Remnant, SheetImport } from './types';
 import type { ListReading } from './parts-list';
 import { betterPartial, betterResult } from './scoring';
+import { showsOutline } from './export-names';
 
 type Progress = (t: number, material: number, layout?: Layout) => void;
 type Pending = { resolve: (v: string) => void; reject: (e: Error) => void; progress?: Progress };
@@ -122,8 +123,8 @@ export async function validate(library: Library, request: NestRequest, layout: u
     library: JSON.stringify(library), request: JSON.stringify(request), layout: JSON.stringify(layout) }));
 }
 
-export async function exportSheet(library: Library, request: NestRequest, layout: unknown, sheet: string,
-  format: 'svg' | 'dxf' | 'lbrn2', outline = format === 'lbrn2'): Promise<string> {
+export async function exportSheet(library: Library, request: NestRequest, layout: Layout, sheet: string,
+  format: 'svg' | 'dxf' | 'lbrn2', outline = format === 'lbrn2' || showsOutline(request, layout, sheet)): Promise<string> {
   return tool().call('export', { library: JSON.stringify(library), request: JSON.stringify(request),
     layout: JSON.stringify(layout), sheet, format, outline });
 }
