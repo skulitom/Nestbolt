@@ -22,7 +22,7 @@ mod explain;
 mod outcome;
 mod shorthand;
 
-pub use outcome::outcome;
+pub use outcome::{outcome, same_sheets, same_sheets_note};
 pub use shorthand::read_request;
 mod keep;
 mod lightburn;

@@ -1,7 +1,7 @@
 //! A nest's result in words, for people and agents.
 use nestbolt_validator::{
     Footprint, RigidTransform,
-    job::{Job, Layout, Mode, Report, Rotations},
+    job::{Job, Layout, Mode, Placement, Report, Rotations},
 };
 
 /// Thousandths of a millimetre: summaries do not need a float's last digits.
@@ -186,4 +186,82 @@ pub fn outcome(job: &Job, layout: &Layout, report: &Report) -> String {
         text += &format!(" Not used: {}.", unused.join(", "));
     }
     text
+}
+
+/// Whether two sheets hold the same parts in the same places, to a thousandth
+/// of a millimetre, whatever their order and copy numbers.
+fn same_places(a: &[&Placement], b: &[&Placement], to_mm: f64) -> bool {
+    let near = |a: &Placement, b: &Placement| {
+        let ([x, y], [u, v]) = (a.transform.translation, b.transform.translation);
+        let turn = (a.transform.rotation_radians - b.transform.rotation_radians)
+            .rem_euclid(std::f64::consts::TAU);
+        a.part_id == b.part_id
+            && a.transform.mirrored == b.transform.mirrored
+            && (x - u).abs().max((y - v).abs()) * to_mm <= 1e-3
+            && turn.min(std::f64::consts::TAU - turn) <= 1e-6
+    };
+    let mut left = b.to_vec();
+    a.len() == b.len()
+        && a.iter().all(|p| {
+            let found = left.iter().position(|q| near(p, q));
+            found.map(|i| left.swap_remove(i)).is_some()
+        })
+}
+
+/// Sheets that hold the same parts in the same places: the first of each kind
+/// with the others, so that its cut file serves for all of them. `cut` sheets
+/// have no files and are left out.
+pub fn same_sheets<'a>(layout: &'a Layout, cut: &[String]) -> Vec<(&'a str, Vec<&'a str>)> {
+    let mut held = std::collections::HashMap::<&str, Vec<&Placement>>::new();
+    for p in &layout.placements {
+        held.entry(&p.sheet_id).or_default().push(p);
+    }
+    let to_mm = layout.units.to_mm();
+    let mut kinds: Vec<(&str, Vec<&Placement>)> = vec![];
+    let mut same: Vec<(&str, Vec<&str>)> = vec![];
+    for sheet in layout.sheets.iter().filter(|s| !cut.contains(&s.id)) {
+        let on_it = held.remove(sheet.id.as_str()).unwrap_or_default();
+        let kind = kinds.iter().position(|(stock, first)| {
+            *stock == sheet.stock_id && same_places(first, &on_it, to_mm)
+        });
+        if let Some(kind) = kind {
+            same[kind].1.push(&sheet.id);
+        } else {
+            kinds.push((&sheet.stock_id, on_it));
+            same.push((&sheet.id, vec![]));
+        }
+    }
+    same.retain(|(_, others)| !others.is_empty());
+    same
+}
+
+/// [`same_sheets`] in words, or nothing when every sheet is different.
+pub fn same_sheets_note(layout: &Layout, cut: &[String]) -> String {
+    let same = same_sheets(layout, cut);
+    if same.is_empty() {
+        return String::new();
+    }
+    let spared: usize = same.iter().map(|(_, others)| others.len()).sum();
+    let files = layout.sheets.len() - cut.len().min(layout.sheets.len());
+    let list: Vec<_> = (same.iter().take(8))
+        .map(|(first, others)| {
+            let more = others.len().saturating_sub(6);
+            let named = others[..others.len() - more].join(", ");
+            let more = if more > 0 {
+                format!(" and {more} more")
+            } else {
+                String::new()
+            };
+            format!(
+                "{first} {} times (also for {named}{more})",
+                others.len() + 1
+            )
+        })
+        .collect();
+    format!(
+        " Some sheets are the same, so {} different cut files are enough for {files} sheets: cut {}{}.",
+        files - spared,
+        list.join(", "),
+        if same.len() > 8 { " and others" } else { "" }
+    )
 }

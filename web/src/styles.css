@@ -128,6 +128,7 @@ figcaption button { padding: 1px 8px; }
 .quote-report[open] { flex: 1 0 100%; padding: 6px 10px; max-height: 36vh; overflow-y: auto; }
 .quote-report summary { cursor: pointer; font-weight: 500; }
 .quote-inputs { margin: 8px 0; }
+.same-sheets { margin: 6px 0 0; }
 .quote-totals { margin: 6px 0; }
 .price-gap { background: var(--ask); border: 1px solid var(--ask-line); border-radius: 6px; padding: 6px 10px; margin: 6px 0; }
 .part-costs { border-collapse: collapse; margin: 6px 0; font-size: 13px; }
@@ -202,9 +203,10 @@ button.link { display: block; padding: 2px 0; border: none; background: none; co
   .results > .sheets { min-height: 14rem; }
   .live, .kept, .pending { display: flex; flex-direction: column; }
   .live > .sheets, .kept > .sheets { flex: 1 1 0; min-height: 0; margin-top: 0; }
-  .results .sheets { overflow-y: auto; grid-auto-rows: 100%; }
+  /* A row is as high as its drawings, and at most as high as the area. */
+  .results .sheets { overflow-y: auto; grid-auto-rows: max-content; container-type: size; }
   .results figure { min-height: 0; display: flex; flex-direction: column; }
-  .results figure > svg.sheet { flex: 1 1 0; min-height: 0; max-height: none; }
+  .results figure > svg.sheet { flex: none; max-height: max(8rem, calc(100cqh - 62px)); }
   .results figure > .live-sheet { flex: none; align-self: center; max-height: 100%; }
   .pending .frame { flex: 1 1 0; min-height: 0; container-type: size; --fit-h: 100cqh; }
   .pending .sheet-skeleton { margin-top: 0; }
