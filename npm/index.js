@@ -222,7 +222,8 @@ export const exportOffcut = operation((remnant, options) => {
   return engine.export_offcut(document(remnant, 'remnant'), string(format, 'format'));
 });
 
-export const quoteLayout = operation((library, request, layout, pricing) =>
-  JSON.parse(engine.quote_layout(...layoutDocuments(library, request, layout), namedOptions(pricing, 'pricing'))));
+export const quoteLayout = operation((library, request, layout, pricing, since) =>
+  JSON.parse(engine.quote_layout(...layoutDocuments(library, request, layout), namedOptions(pricing, 'pricing'),
+    since == null ? undefined : document(since, 'since'))));
 
 export const memoryBytes = operation(engine.memory_bytes);

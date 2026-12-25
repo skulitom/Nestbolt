@@ -98,10 +98,11 @@ export async function exportOffcut(remnant: Remnant, format: 'svg' | 'dxf' | 'dx
 }
 
 export async function quoteLayout(library: Library, request: NestRequest, layout: unknown,
-  pricing: Pricing = {}): Promise<QuoteResult> {
+  pricing: Pricing = {}, since?: { request: NestRequest; layout: Layout; pricing: Pricing }): Promise<QuoteResult> {
   return JSON.parse(await tool().call('quote', {
     library: JSON.stringify(library), request: JSON.stringify(request),
-    layout: JSON.stringify(layout), pricing: JSON.stringify(pricing) }));
+    layout: JSON.stringify(layout), pricing: JSON.stringify(pricing),
+    ...(since ? { since: JSON.stringify(since) } : {}) }));
 }
 
 /** Benchmark run of a polygon job in its own worker, the same search as `nestbolt sheets`. */

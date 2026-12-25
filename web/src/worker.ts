@@ -55,7 +55,7 @@ self.onmessage = async (event: MessageEvent) => {
         value = export_offcut(args.remnant, args.format);
         break;
       case 'quote':
-        value = quote_layout(args.library, args.request, args.layout, args.pricing ?? '{}');
+        value = quote_layout(args.library, args.request, args.layout, args.pricing ?? '{}', args.since);
         break;
       default:
         throw new Error(`unknown request ${type}`);

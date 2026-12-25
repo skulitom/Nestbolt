@@ -430,11 +430,24 @@ export interface JobQuote extends CutTotals {
   full_stock_area_mm2: number;
   material_area_mm2: number;
   costs?: CostBreakdown | null;
+  /** With `since`: how much more, or less if negative, than the earlier layout. */
+  change?: QuoteChange;
   sheets: SheetQuote[];
 }
+export interface QuoteChange {
+  sheets: number;
+  placed_parts: number;
+  net_cut_length_mm: number;
+  estimated_seconds?: number;
+  material_cost?: number;
+  machine_cost?: number;
+  total_cost?: number;
+}
+/** An order as it was. Without its own `pricing`, the prices of the new layout count. */
+export interface EarlierLayout { request: NestRequest; layout: Layout; pricing?: Pricing }
 export interface QuoteResult { quote: JobQuote; csv: string; markdown: string }
-/** Measure cut lengths and pierces. Named pricing fields enable optional costs. */
+/** Measure cut lengths and pierces. Named pricing fields enable optional costs. `since` adds what changed since an earlier layout. */
 export function quoteLayout(library: Document<Library>, request: Document<NestRequest>, layout: Document<Layout>,
-  pricing?: Document<Pricing>): QuoteResult;
+  pricing?: Document<Pricing>, since?: Document<EarlierLayout> | null): QuoteResult;
 /** Return the current reserved linear memory capacity of this instance, in bytes. */
 export function memoryBytes(): number;

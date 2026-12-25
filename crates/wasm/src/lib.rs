@@ -367,13 +367,25 @@ pub fn export_offcut(remnant_json: &str, format: &str) -> Result<String, JsValue
     }
 }
 
-/// Compute exact curve cut lengths, pierces, material utilization and optional cost breakdown.
+/// An order as it was, for what changed since. Its `pricing` is for stock ids
+/// that have changed too; without it, the prices of the new layout count.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Earlier {
+    request: Request,
+    layout: nestbolt_validator::job::Layout,
+    pricing: Option<nestbolt_core::quote::Pricing>,
+}
+
+/// Compute exact curve cut lengths, pierces, material utilization and optional cost breakdown,
+/// and with `since_json` what changed since an earlier layout.
 #[wasm_bindgen]
 pub fn quote_layout(
     library_json: &str,
     request_json: &str,
     layout_json: &str,
     pricing_json: &str,
+    since_json: Option<String>,
 ) -> Result<String, JsValue> {
     let library: Library = parse(library_json, "library")?;
     let request: Request = parse(request_json, "request")?;
@@ -383,8 +395,16 @@ pub fn quote_layout(
     } else {
         parse(pricing_json, "pricing")?
     };
-    let quote = nestbolt_core::quote::for_request(&request, &library, &layout, &pricing)
+    let mut quote = nestbolt_core::quote::for_request(&request, &library, &layout, &pricing)
         .map_err(|e| fail(format!("{e:#}")))?;
+    if let Some(json) = since_json {
+        let old: Earlier = parse(&json, "since")?;
+        let pricing = old.pricing.as_ref().unwrap_or(&pricing);
+        let before =
+            nestbolt_core::quote::for_request(&old.request, &library, &old.layout, pricing)
+                .map_err(|e| fail(format!("cannot quote the earlier layout: {e:#}")))?;
+        quote = quote.since(&before);
+    }
     let csv = quote.to_csv();
     let markdown = quote.to_markdown();
     serde_json::to_string(&serde_json::json!({

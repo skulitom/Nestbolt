@@ -501,7 +501,11 @@ async fn tools_import_nest_validate_export_and_estimate_inside_the_workspace() {
         let overlap = retraced["warnings"].as_array().unwrap().iter()
             .position(|w| w.as_str().unwrap().contains("keep closed paths connected"))
             .expect("retained overlap warning");
-        assert_eq!(retraced["imports"][0]["report"]["entries"][overlap],
+        // The reply is short: no coded copy of the warnings, and nothing empty.
+        let report = &retraced["imports"][0]["report"];
+        assert!(report.get("entries").is_none() && report.get("open_contours").is_none(), "{report}");
+        let saved: Value = serde_json::from_slice(&std::fs::read(workspace.join(retraced["library_path"].as_str().unwrap())).unwrap()).unwrap();
+        assert_eq!(saved["imports"][0]["report"]["entries"][overlap],
             json!({"kind":"overlaps_kept","sources":[{"layer":"0","entity":"path"},{"layer":"0","entity":"path"}]}));
         std::fs::write(workspace.join("viewport.svg"),include_str!("../../core/tests/fixtures/viewport.svg")).unwrap();
         std::fs::write(workspace.join("width.dxf"),include_str!("../../core/tests/fixtures/polyline-width.dxf")).unwrap();

@@ -197,7 +197,7 @@ export function App() {
   const [cut, setCut] = useState<ReadonlySet<string>>(new Set());
   /** The order when its first sheet was marked as cut: the quote says what changed since. */
   const [before, setBefore] = useState<Project['before']>();
-  const [priceChange, setPriceChange] = useState<string | null>(null);
+  const priceChange = quote && changeText(quote.quote);
   const same = useMemo(() => result ? sameSheets(result.layout, cut) : new Map<string, string[]>(), [result, cut]);
   const [selected, setSelected] = useState<string | null>(null);
   const [undo, setUndo] = useState<Layout[]>([]);
@@ -218,21 +218,16 @@ export function App() {
     if (!result?.validation.valid || !library || checking) { setQuote(null); return; }
     let cancelled = false;
     setQuoting(true);
-    quoteLayout(library, request, result.layout, enginePricing(pricing, request))
+    const prices = enginePricing(pricing, request);
+    const alone = () => quoteLayout(library, request, result.layout, prices);
+    // A design deleted since the first sheet was cut can't be priced any more: then without the comparison.
+    (before && before.layout !== result.layout
+      ? quoteLayout(library, request, result.layout, prices, { ...before, pricing: enginePricing(pricing, before.request) }).catch(alone)
+      : alone())
       .then((q) => { if (!cancelled) { setQuote(q); setQuoting(false); } })
       .catch(() => { if (!cancelled) { setQuote(null); setQuoting(false); } });
     return () => { cancelled = true; };
-  }, [library, request, result, pricing, checking]);
-
-  useEffect(() => {
-    if (!quote || !before || !library) { setPriceChange(null); return; }
-    let cancelled = false;
-    // A design deleted since then can't be priced any more: no comparison is better than a wrong one.
-    quoteLayout(library, before.request, before.layout, enginePricing(pricing, before.request))
-      .then((q) => { if (!cancelled) setPriceChange(changeText(quote.quote, q.quote)); })
-      .catch(() => { if (!cancelled) setPriceChange(null); });
-    return () => { cancelled = true; };
-  }, [quote, before]);
+  }, [library, request, result, pricing, checking, before]);
 
   const updatePricing = (patch: Partial<ShopPricing>) => {
     setPricing((current) => {

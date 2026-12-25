@@ -200,6 +200,24 @@ fn refused(error: anyhow::Error) -> Result<CallToolResult, ErrorData> {
     ))]))
 }
 
+/// The import reports without what found nothing, and without `entries`: the
+/// warnings say those in words, and the library file has them.
+fn brief_imports(library: &Library) -> Result<Value> {
+    let mut imports = serde_json::to_value(&library.imports)?;
+    for import in imports.as_array_mut().into_iter().flatten() {
+        if let Some(report) = import["report"].as_object_mut() {
+            report.remove("entries");
+            report.retain(|_, value| match value {
+                Value::Null => false,
+                Value::Array(list) => !list.is_empty(),
+                Value::Object(counts) => counts.values().any(|count| *count != json!(0)),
+                _ => true,
+            });
+        }
+    }
+    Ok(imports)
+}
+
 /// Thousandths of a millimetre: summaries do not need a float's last digits.
 fn short(value: f64) -> f64 {
     (value * 1000.0).round() / 1000.0
@@ -534,7 +552,7 @@ impl Nestbolt {
                 "warnings": library.warnings.iter().take(50)
                     .map(|w| nestbolt_core::import::with_unit_options(w, "svg_user_unit_mm", "dxf_unit_mm"))
                     .collect::<Vec<_>>(),
-                "imports": library.imports,
+                "imports": brief_imports(&library)?,
                 "lightburn": library.lightburn.as_ref().map(|p| p.summary()),
                 "sheet_outlines": library.sheet_outlines.iter().take(sheet_limit).map(|s| json!({
                     "id":s.id,"source":s.source,"width_mm":s.width_mm,"height_mm":s.height_mm,

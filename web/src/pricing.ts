@@ -18,13 +18,12 @@ export function enginePricing({ sizes: known = {}, ...pricing }: ShopPricing, re
 }
 
 /** What an order takes more than it did before, or null when nothing the quote counts has changed. */
-export function changeText(now: JobQuote, before: JobQuote): string | null {
+export function changeText({ change, costs }: JobQuote): string | null {
+  if (!change) return null;
   const signed = (v: number, digits: number) => `${v < 0 ? '−' : '+'}${Math.abs(v).toFixed(digits)}`;
   const count = (n: number, what: string) => `${signed(n, 0)} ${what}${Math.abs(n) === 1 ? '' : 's'}`;
-  const minutes = (q: JobQuote) => ((q.estimated_cut_seconds ?? 0) + (q.estimated_mark_seconds ?? 0)) / 60;
-  const sheets = now.sheets_used - before.sheets_used, parts = now.placed_parts - before.placed_parts;
-  const time = minutes(now) - minutes(before), cost = (now.costs?.total_cost ?? 0) - (before.costs?.total_cost ?? 0);
-  if (!sheets && !parts && Math.abs(time) < 0.05 && Math.abs(cost) < 0.005) return null;
-  return [count(sheets, 'sheet'), count(parts, 'part'), ...(now.estimated_cut_seconds ? [`${signed(time, 1)} min`] : []),
-    ...(now.costs ? [`${now.costs.currency} ${signed(cost, 2)}`] : [])].join(' · ');
+  const { sheets, placed_parts: parts, estimated_seconds: seconds, total_cost: cost } = change;
+  if (!sheets && !parts && Math.abs(seconds ?? 0) < 3 && Math.abs(cost ?? 0) < 0.005) return null;
+  return [count(sheets, 'sheet'), count(parts, 'part'), ...(seconds === undefined ? [] : [`${signed(seconds / 60, 1)} min`]),
+    ...(cost === undefined ? [] : [`${costs!.currency} ${signed(cost, 2)}`])].join(' · ');
 }

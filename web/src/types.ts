@@ -303,6 +303,8 @@ export interface JobQuote {
   mark_length_mm?: number;
   estimated_mark_seconds?: number;
   costs?: CostBreakdown;
+  /** Compared with the order when its first sheet was marked as cut. */
+  change?: { sheets: number; placed_parts: number; estimated_seconds?: number; total_cost?: number };
   sheets: SheetQuote[];
 }
 /** What this browser remembers: `sizes` has the price of sheet sizes, by `sizeKey`. */

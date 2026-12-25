@@ -190,6 +190,11 @@ test('quoteLayout measures both contours and applies only the supplied prices', 
   assert.equal(priced.quote.costs.gross_material_cost, 25);
   assert.equal(priced.quote.costs.currency, 'GBP');
   assert.deepEqual(quoteLayout(library, request, layout, JSON.stringify(pricing)), priced);
+  const cheaper = { request, layout, pricing: { sheet_cost: 20 } };
+  const changed = quoteLayout(library, request, layout, pricing, cheaper);
+  assert.equal(changed.quote.change.total_cost, 5);
+  assert.equal(changed.quote.change.placed_parts, 0);
+  assert.match(changed.markdown, /Change since the earlier layout/);
 });
 
 async function findCli() {

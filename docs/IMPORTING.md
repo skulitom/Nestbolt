@@ -35,7 +35,8 @@ and clears the previous layout; unrelated files stay available.
 The browser keeps the other drawings opened with such a file, and shows what was left
 out, and why, until you repair it or choose **Leave it out**.
 
-Libraries and CLI/MCP responses include an `imports` entry per file:
+Libraries and CLI/MCP responses include an `imports` entry per file (newer MCP responses
+than v0.5.0 leave out empty fields):
 
 ```json
 {
@@ -662,7 +663,9 @@ in the same report. Drawing-level entries identify missing units, duplicate
 handles and undefined layers.
 
 Find each file's report at `imports[i].report` in the CLI library and MCP
-`import_parts` result. In a browser project ZIP, open `project.json` and read
+`import_parts` result. After v0.5.0 the MCP result leaves out `entries`, whose sentences
+it has in `warnings`, and everything empty; the library file at `library_path` has it all.
+In a browser project ZIP, open `project.json` and read
 `library.imports[i].report`. Older JSON can omit `entries`. Rust reads that
 field as an empty list, and TypeScript callers can use `report.entries ?? []`.
 

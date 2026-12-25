@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { fitting, keptLayout, nextRotation, placementKey, problems, reoriented, usedSheets, violating, withTransform } from '../src/edit.js';
 import type { Layout, Library, Placement, Project } from '../src/types.js';
@@ -200,6 +201,8 @@ test('nothing is added to a sheet that is marked as already cut', async ({ page 
   await page.getByLabel('Setup cost').fill('25');
   await expect(change).toContainText('USD +40.00');
   expect(after.before!.layout.placements).toHaveLength(2);
+  const [quoted] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download quote Markdown' }).click()]);
+  expect(readFileSync(await quoted.path(), 'utf8')).toContain('earlier layout:** +1 sheets, +2 parts, USD +40.00');
 
   // Taking the mark back offers the files again and leaves the parts locked.
   await page.getByLabel('sheet-0 is already cut').uncheck();
