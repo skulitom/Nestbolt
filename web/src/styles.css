@@ -33,7 +33,8 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, sans-serif; }
-.app { max-width: 1400px; margin: 0 auto; padding: 0 16px 24px; }
+/* On a wide screen the sheets of the result grow with it. */
+.app { max-width: max(1400px, min(92vw, 1840px)); margin: 0 auto; padding: 0 16px 24px; }
 /* Header: the project's name and whether it is saved, Undo and Redo, and opening and saving projects. */
 header { position: relative; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 0 4px; }
 header h1 { margin: 0 12px 0 0; font-size: 22px; }
@@ -95,14 +96,6 @@ input[type='number'] { width: 5.5em; }
 button { background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 4px 10px; cursor: pointer; }
 button:disabled { opacity: 0.5; cursor: default; }
 button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; padding: 8px 22px; }
-td.row-actions { text-align: right; }
-@media (min-width: 700px) { td.row-actions { white-space: nowrap; } }
-@media (max-width: 480px) {
-  table.parts td, table.parts th { padding-left: 3px; padding-right: 3px; }
-  table.parts input[type=number], table.parts input[type=text], table.parts input:not([type]) { width: 52px; }
-  table.parts select { width: 92px; }
-  table.parts td:nth-child(2) { overflow-wrap: anywhere; min-width: 64px; }
-}
 button.icon { padding: 0 6px; border: none; background: none; font-size: 18px; line-height: 1; }
 .drop { display: block; border: 2px dashed var(--line); border-radius: 6px; padding: 14px; text-align: center; cursor: pointer; color: var(--muted); }
 .drop.dropping { border-color: var(--accent); color: var(--text); }
@@ -167,14 +160,48 @@ button.icon { padding: 0 6px; border: none; background: none; font-size: 18px; l
 .advanced { margin-top: 8px; }
 .advanced summary { cursor: pointer; color: var(--muted); }
 .advanced .grid { margin-top: 6px; }
-.parts { width: 100%; border-collapse: collapse; margin-top: 8px; display: block; overflow-x: auto; }
-.parts th, .parts td { padding: 3px 4px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; font-size: 13px; }
+/* The parts table: number, picture, name with the size under it, then what can be changed. */
+.parts { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; line-height: 1.3; }
+.parts th, .parts td { padding: 3px 4px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
 .parts small { display: block; color: var(--muted); }
 .parts small.too-large, .ready small.too-large { color: var(--danger); }
+.parts tr { scroll-margin: 8px 0 72px; }
+.parts .number { width: 1%; padding-left: 2px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.parts .picture { width: 1%; }
+.parts .named { overflow-wrap: anywhere; }
+.parts .part-name { display: block; width: calc(100% + 5px); padding: 1px 4px; margin: 0 -5px; border: 1px solid transparent; background: none; text-align: left; }
+.parts button.part-name:hover, .parts button.part-name:focus-visible, .parts input.part-name { border-color: var(--line); background: var(--bg); }
+.parts .quantity, .parts .turning, .parts .mirroring, .parts .priority, .parts .row-actions { width: 1%; white-space: nowrap; }
+.parts .quantity input, .parts .priority input { width: 56px; }
+.parts .turning select { width: 126px; }
+.parts .mirroring { text-align: center; }
+.parts .row-actions { padding-left: 0; padding-right: 0; text-align: right; }
+.parts .narrow { display: none; }
+.parts tbody [data-pointed] { background: var(--bg); }
+.parts tbody [aria-current] { background: var(--bg); box-shadow: inset 3px 0 var(--accent); }
+@media (max-width: 860px) {
+  .parts input[type=checkbox] { width: 20px; height: 20px; }
+  .parts .icon { min-width: 32px; min-height: 32px; }
+}
+@media (max-width: 560px) {
+  /* Each part has two lines: what it is and how many, then how it may lie. */
+  .parts, .parts tbody { display: block; }
+  .parts thead { display: none; }
+  .parts tr { display: grid; grid-template-columns: 22px 40px minmax(0, 1fr) auto auto; align-items: center; gap: 4px 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .parts .number, .parts .picture, .parts .named, .parts .quantity, .parts .turning, .parts .mirroring, .parts .priority, .parts .row-actions { width: auto; padding: 0; border: none; }
+  .parts .named { grid-column: 3 / 5; }
+  .parts .quantity { grid-column: 5; text-align: right; }
+  .parts .quantity input { width: 68px; }
+  .parts .turning { grid-column: 2 / 4; }
+  .parts .turning select { width: 100%; max-width: 150px; }
+  .parts .priority { grid-column: 2 / 6; grid-row: 3; }
+  .parts .narrow { display: inline; }
+  .parts .mirroring label { display: flex; gap: 6px; align-items: center; min-height: 32px; }
+}
 .ready p { margin: 0 0 12px; }
 .ready ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 16px 12px; }
 .ready small { color: var(--muted); }
-.ready li { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.ready li { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; overflow-wrap: anywhere; }
 .ready .thumb { width: 100%; height: 96px; }
 .thumb { width: 36px; height: 36px; display: block; }
 .section-head { display: flex; gap: 8px 12px; align-items: center; justify-content: space-between; margin: 0 0 8px; }
@@ -218,8 +245,6 @@ button.icon { padding: 0 6px; border: none; background: none; font-size: 18px; l
 .shelf .sheet-picture { width: 60px; height: 45px; }
 .shelf .hint { margin: 0 0 8px; font-size: 13px; }
 .shelf-files { display: flex; flex-wrap: wrap; gap: 8px; }
-.rest { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; font-size: 13px; }
-.rest button { padding: 1px 8px; }
 .keep-rest summary { color: var(--accent); }
 .keep-rest[open] { flex-basis: 100%; }
 .keep-rest button { margin: 6px 6px 0 0; }
@@ -254,11 +279,61 @@ button.link { background: none; border: none; padding: 0; color: var(--accent); 
 .summary { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0 0 8px; }
 .summary dt { color: var(--muted); font-size: 12px; }
 .summary dd { margin: 0; font-size: 20px; font-weight: 600; }
-.sheets { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin-top: 12px; }
-figure { margin: 0; }
-figcaption { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; font-size: 13px; }
+/* Sheets: each with its heading, its picture as large as its proportions let it be, and what can be done with it. */
+.sheets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--column, 300px)), 1fr)); gap: 20px 16px; align-items: start; }
+figure { margin: 0; min-width: 0; }
+.sheet-figure.larger { grid-column: 1 / -1; }
+.sheet-figure { container-type: inline-size; }
+.sheet-head { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 6px; font-size: 13px; }
+.sheet-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.sheet-head p { margin: 0; color: var(--muted); }
+.sheet-head h3 + p::before { content: '· '; }
+/* In a narrow column the size of the sheet comes under its number, and not the other way about with the buttons. */
+@container (max-width: 540px) {
+  .sheet-head p { order: 1; flex: 1 0 100%; }
+  .sheet-head h3 + p::before { content: none; }
+}
+.sheet-size { display: inline-flex; margin-left: auto; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.sheet-size button { padding: 1px 7px; border: none; border-radius: 0; background: none; color: var(--muted); }
+.sheet-size button + button { border-left: 1px solid var(--line); }
+.sheet-size button[aria-pressed=true] { background: var(--accent); color: var(--panel); }
+.sheet-size button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sheet-paper { position: relative; width: min(100%, var(--sheet-max) * var(--ratio)); margin: 0 auto; }
+.larger .sheet-view { overflow: auto; max-height: max(260px, 100dvh - 240px); border: 1px solid var(--line); border-radius: 4px; }
+.done .sheet-paper { opacity: 0.55; }
+.piece-texts { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; user-select: none; }
+.piece-texts text { font-family: system-ui, sans-serif; font-weight: 500; text-anchor: middle; fill: #14181d; stroke: rgba(255, 255, 255, 0.7); stroke-width: 2.5px; stroke-linejoin: round; paint-order: stroke; }
+.piece-texts .number { font-weight: 700; }
+/* Which way the grain runs: a line with a point at each end, and the word. */
+.sheet-body.upright { display: flex; justify-content: center; }
+.grain { display: flex; gap: 8px; align-items: center; justify-content: center; margin: 5px 0 0; color: var(--muted); font-size: 12px; line-height: 1; }
+.grain::before, .grain::after { content: ''; width: 56px; height: 7px; background: currentColor;
+  clip-path: polygon(0 50%, 6px 0, 6px 43%, 100% 43%, 100% 57%, 6px 57%, 6px 100%); }
+.grain::after { transform: scaleX(-1); }
+.upright .sheet-view { flex: 0 1 auto; }
+.upright .sheet-paper { width: min(100cqw - 20px, var(--sheet-max) * var(--ratio)); }
+.upright .grain { margin: 0 0 0 5px; writing-mode: vertical-rl; }
+.upright .grain::before, .upright .grain::after { width: 7px; height: 56px; clip-path: polygon(50% 0, 0 6px, 43% 6px, 43% 100%, 57% 100%, 57% 6px, 100% 6px); }
+.upright .grain::after { transform: scaleY(-1); }
+figcaption, .what-is-left { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+figcaption { margin-top: 6px; font-size: 13px; }
+figcaption .check { margin-right: auto; }
+.what-is-left { flex: 1 0 100%; }
 figcaption button { padding: 1px 8px; }
+@media (max-width: 860px) {
+  .sheet-size button, figcaption button { min-height: 32px; padding-left: 10px; padding-right: 10px; }
+  figcaption .check { min-height: 32px; }
+}
 .result-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+/* What to take along: the cut files, the job sheet, and the label on each piece. */
+.download-row { flex: 1 0 100%; }
+.downloads { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.downloads button.primary { padding: 5px 14px; }
+.labelling { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
+.labelling input { width: 62px; }
+.files-hint { margin: 6px 0 0; font-size: 12px; }
+iframe.printed { position: fixed; right: 0; bottom: 0; width: 1px; height: 1px; border: 0; visibility: hidden; }
+@media (max-width: 860px) { .downloads button, .labelling select, .labelling input { min-height: 34px; } }
 .quote-report { flex: 1 1 240px; border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; font-size: 13px; }
 .quote-report[open] { flex: 1 0 100%; padding: 6px 10px; max-height: 36vh; overflow-y: auto; }
 .quote-report summary { cursor: pointer; font-weight: 500; }
@@ -268,12 +343,14 @@ figcaption button { padding: 1px 8px; }
 .large-job-hint { font-size: 13px; margin: 0; }
 .error details { margin-top: 4px; font-size: 13px; color: var(--muted); }
 .error-box { display: flex; flex-direction: column; gap: 6px; }
-.sheet { width: 100%; height: auto; display: block; max-height: var(--sheet-max); }
+.sheet { width: 100%; height: auto; display: block; }
 .sheet .stock { fill: var(--stock); stroke: var(--margin); stroke-width: 0.5; vector-effect: non-scaling-stroke; }
 .sheet .margin { fill: none; stroke: var(--margin); stroke-dasharray: 4 3; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .sheet .defect { fill: var(--danger); opacity: 0.35; }
 .sheet .offcut { fill: var(--offcut); }
-.sheet .grip { outline: none; touch-action: none; }
+.sheet .grip { outline: none; }
+.sheet .labels { fill: none; pointer-events: none; }
+.sheet [data-pointed] .part, .sheet .part[data-pointed] { stroke: var(--text); stroke-width: 3; opacity: 1; }
 .engraving { fill: none; stroke: #1a1a1a; stroke-width: 1; pointer-events: none; }
 .parts .thumb .engraving { stroke-width: 0.4; }
 .guessed-size .choices, .error-box .choices { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -299,12 +376,10 @@ figcaption button { padding: 1px 8px; }
 .edit-status.invalid { color: var(--danger); flex: 1 0 100%; }
 .violations { margin: 0; padding-left: 18px; color: var(--danger); font-size: 13px; }
 .keep-note { margin: 0; }
-.kept { gap: 8px; }
 .kept p { margin: 0; }
+.kept .sheets { margin-top: 12px; }
 .sheet .extent { fill: none; stroke: var(--accent); stroke-dasharray: 5 4; stroke-width: 1; vector-effect: non-scaling-stroke; }
-.usage { color: var(--muted); margin-right: auto; }
-/* A canvas keeps its bitmap's proportions only when CSS sizes neither side. */
-.live-sheet { width: auto; max-width: 100%; margin: 0 auto; }
+.usage { color: var(--muted); }
 .skeleton {
   background: linear-gradient(90deg, var(--line) 25%, var(--panel) 50%, var(--line) 75%);
   background-size: 300% 100%; animation: shimmer 1.4s ease-in-out infinite; border-radius: 6px;
@@ -315,27 +390,21 @@ figcaption button { padding: 1px 8px; }
 .pending { --fit-h: 70vh; }
 .sheet-skeleton { margin: 8px auto 0; max-width: 100%; }
 @media (min-width: 861px) {
-  :root { --sheet-max: calc(100dvh - 250px); }
+  /* A whole sheet with its heading is in view under the figures and the downloads. */
+  :root { --sheet-max: max(260px, 100dvh - 440px); }
   html, body { height: 100%; overflow: hidden; }
   .app { height: 100dvh; display: flex; flex-direction: column; padding-bottom: 8px; }
   main { flex: 1 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
   aside { min-height: 0; overflow-y: auto; padding-right: 4px; }
   aside .run-bar { position: sticky; bottom: 0; margin-top: auto; padding: 8px 0; background: var(--bg); }
   .error-box { max-height: 40dvh; overflow-y: auto; }
-  /* The sheet area takes the rest of the result panel; previews fit inside it. */
-  .results { min-height: 0; overflow: hidden auto; }
+  /* The result has one scroll bar, and the buttons for editing stay in view. */
+  .results { min-height: 0; overflow: hidden auto; scroll-padding: 56px 0 12px; }
+  .results-head { position: sticky; top: -13px; z-index: 1; margin: -12px 0 0; padding: 12px 0 8px; background: var(--panel); }
   .results > .lead-report, .results > .common-line-report {
     flex: 0 1 auto; max-height: 32%; min-height: 0; overflow-y: auto;
   }
-  .results > .sheets, .results > .live, .results > .kept, .results > .pending { flex: 1 1 0; min-height: 0; }
-  /* Room for the drawing above a caption that wraps to two lines; the panel scrolls below that. */
-  .results > .sheets { min-height: 14rem; }
-  .live, .kept, .pending { display: flex; flex-direction: column; }
-  .live > .sheets, .kept > .sheets { flex: 1 1 0; min-height: 0; margin-top: 0; }
-  .results .sheets { overflow-y: auto; grid-auto-rows: 100%; }
-  .results figure { min-height: 0; display: flex; flex-direction: column; }
-  .results figure > svg.sheet { flex: 1 1 0; min-height: 0; max-height: none; }
-  .results figure > .live-sheet { flex: none; align-self: center; max-height: 100%; }
+  .results > .pending { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
   .pending .frame { flex: 1 1 0; min-height: 0; container-type: size; --fit-h: 100cqh; }
   .pending .sheet-skeleton { margin-top: 0; }
   footer { margin-top: 6px; }
@@ -343,6 +412,16 @@ figcaption button { padding: 1px 8px; }
 .sheet .part { stroke: rgba(0, 0, 0, 0.45); stroke-width: 0.6; vector-effect: non-scaling-stroke; opacity: 0.9; }
 footer { margin-top: 24px; color: var(--muted); font-size: 13px; flex: none; }
 footer a { color: var(--accent); }
+/* The page as the browser's own menu prints it: the sheets, each of them whole. "Print job sheet" says more. */
+@media print {
+  :root { --sheet-max: 215mm; }
+  html, body, .app, main, .results { display: block; height: auto; max-width: none; padding: 0; overflow: visible; border: none; background: none; }
+  main:has(.sheet-figure) > aside, .results:has(.sheet-figure) > :not(.sheets, .live, .kept), .sheet-size, figcaption, footer, header > :not(.project), .state, .privacy, #app:has(main) ~ .about { display: none; }
+  header .name { border: none; padding: 0; background: none; font-size: 20px; font-weight: 600; }
+  .sheets { display: block; }
+  .sheet-figure { break-inside: avoid; margin: 6mm 0; }
+}
+@media print and (orientation: landscape) { :root { --sheet-max: 145mm; } }
 .import-channels { margin: 10px 0; }
 .import-channels summary { cursor: pointer; overflow-wrap: anywhere; }
 .lightburn-layers { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0; }

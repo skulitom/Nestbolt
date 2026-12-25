@@ -1,4 +1,4 @@
-import type { ImportReport, LibraryPart } from './types';
+import type { ImportReport, Layout, Library, LibraryPart } from './types.js';
 
 /** What a drawing has on its parts that is neither cut nor chosen for engraving, so that DXF files miss it. */
 export interface Unengraved { file: string; texts: number; lines: number }
@@ -54,10 +54,40 @@ export function isCovered(warning: string, found: Unengraved[]): boolean {
   return !!kept && Number(kept[2]) <= u.texts + u.lines;
 }
 
-/** The lines a part engraves: path data, and the matrix to mm in the part's frame, Y up. */
-export function engravedPaths(part: LibraryPart): { d: string; matrix: [number, number, number, number, number, number] }[] {
+/** Path data, and the matrix to mm in the part's frame, Y up. A shape that is filled has its colour and its rule. */
+export interface ArtworkPath { d: string; matrix: [number, number, number, number, number, number]; fill?: string; rule?: 'evenodd' }
+
+/** The lines a part engraves on layers of its own. */
+export function engravedPaths(part: LibraryPart): ArtworkPath[] {
   return (part.artwork?.elements ?? []).flatMap((e) => {
     const d = e.layer ? /^<path d="([^"]*)"/.exec(e.svg)?.[1] : undefined;
     return d ? [{ d, matrix: e.transform }] : [];
   });
+}
+
+/** How long these take to draw: a letter counts about 2, and a photo that was traced many thousands. */
+const weight = (paths: ArtworkPath[]) => paths.reduce((sum, { d }) => sum + 1 + d.length / 500, 0);
+const known = new WeakMap<LibraryPart, ArtworkPath[]>();
+
+/** What can be seen on a part: also what only SVG files carry, such as a name whose letters are filled. */
+export function artworkPaths(part: LibraryPart): ArtworkPath[] {
+  const before = known.get(part);
+  if (before) return before;
+  const only = (part.artwork?.elements ?? []).flatMap(({ svg, layer, transform }): ArtworkPath[] => {
+    const [, d, rest] = (layer ? null : /^<path d="([^"]*)"([^<]*)/.exec(svg)) ?? [];
+    if (!d) return [];
+    const said = (key: string) => new RegExp(`\\s${key}="([^"]*)"`).exec(rest)?.[1];
+    const [fill, color] = [said('fill') ?? 'black', said('color') ?? 'black'].map((c) => (/^(#[0-9a-f]{3,8}|[a-z]+|rgba?\([\d\s.,%]+\))$/i.test(c) ? c : 'black'));
+    if (fill === 'none' || Number(said('fill-opacity')) === 0) return [{ d, matrix: transform }];
+    return [{ d, matrix: transform, fill: fill === 'currentColor' ? color : fill, ...(said('fill-rule') === 'evenodd' ? { rule: 'evenodd' } : {}) }];
+  });
+  const paths = [...engravedPaths(part), ...(weight(only) > 2_000 ? [] : only)];
+  known.set(part, paths);
+  return paths;
+}
+
+/** What is drawn on the pieces of a layout: where so many copies carry so much that the page would be slow, only what is engraved on layers of its own. */
+export function artworkIn(library: Library, { placements }: Layout): typeof artworkPaths {
+  const each = new Map(library.parts.map((p) => [p.id, weight(artworkPaths(p))]));
+  return placements.reduce((sum, p) => sum + (each.get(p.part_id) ?? 0), 0) > 25_000 ? engravedPaths : artworkPaths;
 }

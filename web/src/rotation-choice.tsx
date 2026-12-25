@@ -13,9 +13,9 @@ const rotationLabel = (r: Rotations) =>
   ROTATIONS.find((o) => JSON.stringify(o.value) === JSON.stringify(r))?.label ?? 'Custom';
 
 /** How a part may be turned. */
-export function RotationChoice({ p, onRotations }: { p: RequestPart; onRotations: (rotations: Rotations) => void }) {
+export function RotationChoice({ p, name, onRotations }: { p: RequestPart; name: string; onRotations: (rotations: Rotations) => void }) {
   return (
-    <select aria-label={`Rotations of ${p.id}`} value={rotationLabel(p.rotations)}
+    <select aria-label={`Rotations of ${name}`} value={rotationLabel(p.rotations)}
       onChange={(e) => onRotations(ROTATIONS.find((o) => o.label === (e.target as HTMLSelectElement).value)!.value)}>
       {ROTATIONS.map((o) => <option key={o.label}>{o.label}</option>)}
     </select>

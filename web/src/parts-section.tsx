@@ -12,8 +12,8 @@ import type { Examples } from './use-examples';
 import type { Lists } from './use-lists';
 
 /** What is to be cut: the drawings and lists it comes from, and the table of the parts. */
-export function PartsSection({ app, drawings, lists, examples, checking }: { app: AppState; drawings: Drawings; lists: Lists; examples: Examples } & Pick<Editing, 'checking'>) {
-  const { job, change, update, updatePart, unit, busy, colors, tooLarge, part, label, partText } = app;
+export function PartsSection({ app, drawings, lists, examples, checking, selected, placed }: { app: AppState; drawings: Drawings; lists: Lists; examples: Examples } & Pick<Editing, 'checking' | 'selected' | 'placed'>) {
+  const { job, change, update, updatePart, unit, busy, colors, tooLarge, part, names, partText } = app;
   const { library, request, sets } = job;
   return (
     <section aria-labelledby="parts-title">
@@ -22,7 +22,7 @@ export function PartsSection({ app, drawings, lists, examples, checking }: { app
       <BoardsBar app={app} checking={checking} />
       <LightburnLayers app={app} />
       <ImportQuestions app={app} drawings={drawings} />
-      <PartsTable request={request} library={library} unit={unit} busy={busy} colors={colors} tooLarge={tooLarge} part={part} label={label} sizeText={partText}
+      <PartsTable request={request} library={library} unit={unit} busy={busy} colors={colors} tooLarge={tooLarge} part={part} names={names} chosen={placed(selected)?.part_id} sizeText={partText}
         update={update} updatePart={updatePart} addMirrored={drawings.addMirrored} sets={sets} mostSets={mostSets(job)} onSets={(n) => change((j) => withSets(j, n))} />
       {busy === 'Importing…' && !request.parts.length
         ? <div class="parts-loading" aria-hidden="true">{[0, 1, 2].map((k) => <div key={k} class="skeleton line" />)}</div>

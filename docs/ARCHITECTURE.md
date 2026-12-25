@@ -198,7 +198,7 @@ the page:
 | `use-drawings.ts`, `use-lists.ts`, `use-examples.ts`: files, parts lists and examples | `parts-section.tsx` with `drop-box.tsx`, `boards-bar.tsx`, `import-questions.tsx`, `parts-table.tsx`, `import-options.tsx`; `list-dialog.tsx` |
 | `sheet-sizes.ts`: what a new job begins with, and how sheet sizes come and go; `sheet-outline.ts`: the outline of a leftover from a drawing; `rolls.ts`: sheets that are as long as the parts need; `sheet-rest.ts`: what is left of a sheet, for this job; `use-shelf.ts` with `shelf.ts`: the leftovers kept for others | `sheets-section.tsx` with `sheet-settings.tsx`, `sheet-questions.tsx`, `sheet-picture.tsx`, `photo-dialog.tsx` and `shelf-panel.tsx`; `settings-section.tsx` with `cutting-options.tsx` |
 | `use-search.ts`: starting and stopping a search | `run-bar.tsx` with `failure-box.tsx` |
-| `use-editing.ts`: moving parts by hand, and the check after it | `result-panel.tsx` with `before-result.tsx`, `edit-actions.tsx`, `result-headline.tsx`, `cutting-reports.tsx`, `download-row.tsx`, `quote-panel.tsx`, `result-sheets.tsx`, `unused-sheets.tsx`, `sheet-leftover.tsx` |
+| `use-editing.ts`: moving parts by hand, and the check after it | `result-panel.tsx` with `before-result.tsx`, `edit-actions.tsx`, `result-headline.tsx`, `cutting-reports.tsx`, `download-row.tsx`, `quote-panel.tsx`, `result-sheets.tsx`, `unused-sheets.tsx`, `sheet-leftover.tsx`; `sheet-figure.tsx` and `preview.tsx` for each sheet |
 
 What `use-drawings.ts` and `use-lists.ts` decide is in files that know nothing of the page, so tests can call them:
 `drawings.ts` says what a drawing that was read changes, on every board that has it; `parts-list.ts` what a list changes,
@@ -222,6 +222,21 @@ large and seldom change. `project-state.ts` says how the two compare and has no 
   project, a new tab offers only what no other has open, and a duplicated tab goes on with a copy.
 - What is said of the project as a whole goes through `say` to the line under the header (`news-line.tsx`): news, a
   question or a problem. The next change takes it away.
+
+What a part and a sheet are called comes from few places, so that the table, the sheets, the files and the printed pages
+say the same:
+
+- The engine gives every part its number and its name (`part_names`, asked by `use-names.ts`). Write a part as
+  `label(id)`, "3 Side panel", or as `nameOf(id)` where its number stands beside it, and send what the engine says
+  through `named`, which puts names in place of ids. An id shows only in the window for parts lists, where a row can use
+  it if several parts have the name. Until the engine has answered, a new part has its number alone.
+- `sheets.ts` numbers and orders the sheets. `sheet-0` is only their id in the layout.
+- `piece-text.ts` finds the place for number and name on a piece, `piece-texts.tsx` draws them over the sheet, a few
+  milliseconds at a time. The marks between the table and the pieces (`pointing.ts`) are not in the state of the page:
+  a thousand pieces would be drawn again for every row that the pointer passes.
+- The job sheet and the labels are the engine's too (`job_sheet`, `part_labels`). `job-sheet.ts` says what a job sheet is
+  made from, `print.ts` prints it from a hidden frame, and `use-labels.ts` keeps the choice of labels in the requests.
+  Neither a name nor a label sets a layout aside: `asksTheSame` in `job.ts` leaves them out.
 
 ## MCP and distribution
 

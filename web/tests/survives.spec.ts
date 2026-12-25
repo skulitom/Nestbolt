@@ -17,7 +17,7 @@ const rows = (page: Page) => page.locator('table.parts tbody tr');
 const news = (page: Page) => page.locator('.news').getByRole('status');
 const state = (page: Page) => page.locator('header').getByRole('status');
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const quantity = (page: Page, id: string) => page.getByRole('spinbutton', { name: `Quantity of ${id}` });
+const quantity = (page: Page, name: string) => page.getByRole('spinbutton', { name: `Quantity of ${name}`, exact: true });
 
 /** A project with one part, under this name. */
 async function make(page: Page, name: string, drawing = svg('a.svg', 40, 30)) {
@@ -128,7 +128,7 @@ test('a reload brings the project back as it was, drawings and choices with it',
     { name: 'broken.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg') }]);
   await expect(rows(page)).toHaveCount(5);
   await expect(state(page)).toHaveText('Not saved yet');
-  await quantity(page, 'plate-1').fill('3');
+  await quantity(page, 'plate').fill('3');
   await page.getByLabel('Project name').fill('Lamp');
   await page.getByLabel('Time').fill('15');
   // The file that could not be read is said in an alert, so this waits for the layout itself.
@@ -139,7 +139,7 @@ test('a reload brings the project back as it was, drawings and choices with it',
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('.edit-status')).toHaveText('Edited layout: valid.');
   await page.keyboard.press('l');
-  await expect(page.locator('.keep-note')).toHaveText('1 locked part stays in place.');
+  await expect(page.locator('.keep-note')).toHaveText('1 locked piece stays in place.');
   const before = await projectIn(page);
   expect(before.edited).toBe(true);
   expect(before.locked).toHaveLength(1);
@@ -150,7 +150,7 @@ test('a reload brings the project back as it was, drawings and choices with it',
   await expect(page.getByLabel('Project name')).toHaveValue('Lamp');
   await expect(page.getByLabel('Time')).toHaveValue('15');
   await expect(page.locator('.edit-status')).toHaveText('Edited layout: valid.');
-  await expect(page.locator('.keep-note')).toHaveText('1 locked part stays in place.');
+  await expect(page.locator('.keep-note')).toHaveText('1 locked piece stays in place.');
   await expect(page.getByRole('alert')).toContainText('broken.svg was not opened.');
   await expect(state(page)).toHaveText('Saved as a file');
   expect({ ...await projectIn(page), savedAt: '' }).toEqual({ ...before, savedAt: '' });
@@ -160,26 +160,26 @@ test('a reload brings the project back as it was, drawings and choices with it',
   await marks.getByRole('button', { name: /^Engrave/ }).click();
   await expect(marks).toHaveCount(0);
   await expect(page.locator('.news .said')).toHaveCount(0);
-  await expect(quantity(page, 'plate-1')).toHaveValue('3');
+  await expect(quantity(page, 'plate')).toHaveValue('3');
   await expect(state(page)).toHaveText('Changed since you saved');
 });
 
 test('the last change is kept when the page closes right after it', async ({ page, context }) => {
   await page.goto('/');
   await make(page, 'Lamp');
-  await quantity(page, 'a-1').fill('17');
+  await quantity(page, 'a').fill('17');
   await page.reload();
-  await expect(quantity(page, 'a-1')).toHaveValue('17');
+  await expect(quantity(page, 'a')).toHaveValue('17');
   // As a link leads away in the same tab, and Back returns.
   await page.goto('about:blank');
   await page.goBack();
-  await expect(quantity(page, 'a-1')).toHaveValue('17');
-  await quantity(page, 'a-1').fill('18');
+  await expect(quantity(page, 'a')).toHaveValue('17');
+  await quantity(page, 'a').fill('18');
   await page.close({ runBeforeUnload: true });
   const next = await context.newPage();
   await next.goto('/');
   await button(next, 'Open it').click();
-  await expect(quantity(next, 'a-1')).toHaveValue('18');
+  await expect(quantity(next, 'a')).toHaveValue('18');
 });
 
 /** A project file with three plates on two sheets: the first plate is locked, and the second sheet is cut. */
@@ -219,7 +219,7 @@ test('what the database did not finish before the page closed is not lost', asyn
   const isLamp = async () => {
     await expect(page.locator('.summary')).toContainText('3/3');
     await expect(page.locator('.sheet .mark.locked')).toHaveCount(2);
-    await expect(page.getByLabel('sheet-1 is already cut')).toBeChecked();
+    await expect(page.getByLabel('Sheet 2 is already cut')).toBeChecked();
   };
   await isLamp();
   await page.reload();
@@ -243,7 +243,7 @@ test('a part that was moved just before the reload is checked after it', async (
   });
   await page.goto('/');
   await openFile(page, threePlates());
-  await page.getByRole('button', { name: 'plate #2', exact: true }).focus();
+  await page.getByRole('button', { name: '1 plate #2', exact: true }).focus();
   await page.keyboard.press('ArrowLeft');
   const status = page.locator('.edit-status');
   const downloads = button(page, 'Download sheets not cut yet (ZIP)');
@@ -299,12 +299,12 @@ test('a duplicated tab goes on with a copy, and each keeps its own', async ({ pa
   // A window opened by the page starts with a copy of its sessionStorage, as a duplicated tab does.
   const [twin] = await Promise.all([context.waitForEvent('page'), page.evaluate(() => { window.open('/'); })]);
   await expect(news(twin)).toHaveText('“Lamp” is open in another tab as well. This tab has a copy of its own.');
-  await quantity(twin, 'a-1').fill('8');
-  await quantity(page, 'a-1').fill('5');
+  await quantity(twin, 'a').fill('8');
+  await quantity(page, 'a').fill('5');
   await twin.reload();
   await page.reload();
-  await expect(quantity(twin, 'a-1')).toHaveValue('8');
-  await expect(quantity(page, 'a-1')).toHaveValue('5');
+  await expect(quantity(twin, 'a')).toHaveValue('8');
+  await expect(quantity(page, 'a')).toHaveValue('5');
   await expect(news(twin)).toHaveText('Your project is back as you left it.');
 });
 
@@ -340,10 +340,10 @@ test('where tabs know nothing of each other, a project does not get the drawings
   await button(other, 'Discard').click();
   await expect(news(other)).toContainText('“Lamp” is discarded.');
   expect(await records(one)).toEqual([0, 0, 0]);
-  await quantity(one, 'a-1').fill('5');
+  await quantity(one, 'a').fill('5');
   await expect.poll(() => records(one)).toEqual([1, 1, 1]);
   await one.reload();
-  await expect(quantity(one, 'a-1')).toHaveValue('5');
+  await expect(quantity(one, 'a')).toHaveValue('5');
   // Both tabs have it, and the other one goes on with one more drawing.
   await other.reload();
   await button(other, 'Open it').click();
@@ -351,10 +351,10 @@ test('where tabs know nothing of each other, a project does not get the drawings
   await drop(other).setInputFiles(svg('b.svg', 70, 20));
   await expect(rows(other)).toHaveCount(2);
   await expect.poll(() => files(one)).toEqual(['a.svg', 'b.svg']);
-  await quantity(one, 'a-1').fill('6');
+  await quantity(one, 'a').fill('6');
   await expect.poll(() => files(one)).toEqual(['a.svg']);
   await one.reload();
-  await expect(quantity(one, 'a-1')).toHaveValue('6');
+  await expect(quantity(one, 'a')).toHaveValue('6');
   await expect(rows(one)).toHaveCount(1);
 });
 
@@ -368,24 +368,24 @@ test('Undo to a project that another tab has opened gives a copy', async ({ page
   await expect(rows(other)).toHaveCount(1);
   await button(page, 'Undo').click();
   await expect(news(page)).toHaveText('“Lamp” is open in another tab as well. This tab has a copy of its own.');
-  await quantity(page, 'a-1').fill('5');
-  await quantity(other, 'a-1').fill('8');
+  await quantity(page, 'a').fill('5');
+  await quantity(other, 'a').fill('8');
   await other.reload();
   await page.reload();
-  await expect(quantity(page, 'a-1')).toHaveValue('5');
-  await expect(quantity(other, 'a-1')).toHaveValue('8');
+  await expect(quantity(page, 'a')).toHaveValue('5');
+  await expect(quantity(other, 'a')).toHaveValue('8');
 });
 
 test('a search that runs when the page closes loses only the search', async ({ page }) => {
   await page.goto('/');
   await make(page, 'Lamp');
-  await quantity(page, 'a-1').fill('40');
+  await quantity(page, 'a').fill('40');
   await page.getByLabel('Time').fill('60');
   await button(page, 'Nest').click();
   await expect(page.locator('.pending, .live').first()).toBeVisible();
   await page.reload();
   await expect(news(page)).toHaveText('Your project is back as you left it. The search ended with the page: press Nest to start it again.');
-  await expect(quantity(page, 'a-1')).toHaveValue('40');
+  await expect(quantity(page, 'a')).toHaveValue('40');
   await expect(button(page, 'Nest')).toBeEnabled();
 });
 
@@ -437,17 +437,17 @@ test('a browser that stores nothing says so once, and the app works', async ({ p
   await make(page, 'Lamp');
   await expect(news(page)).toContainText('This browser cannot keep your project: it is gone when you close this tab.');
   // It stays through the next changes, until something was done about it.
-  await quantity(page, 'a-1').fill('3');
+  await quantity(page, 'a').fill('3');
   await expect(news(page)).toContainText('cannot keep your project');
   const [file] = await Promise.all([page.waitForEvent('download'), news(page).getByRole('button', { name: 'Save as a file' }).click()]);
   expect(file.suggestedFilename()).toBe('Lamp.zip');
   await expect(page.locator('.privacy')).toBeVisible();
-  await quantity(page, 'a-1').fill('4');
+  await quantity(page, 'a').fill('4');
   await expect(state(page)).toHaveText('Changed since you saved');
   // Longer than the pause before a change is written down.
   await page.waitForTimeout(1500);
   await expect(page.locator('.privacy')).toBeVisible();
-  await expect(quantity(page, 'a-1')).toHaveValue('4');
+  await expect(quantity(page, 'a')).toHaveValue('4');
 });
 
 test('drawings that the browser has no room for are left out, and it says so', async ({ page }) => {
@@ -502,7 +502,7 @@ test('a project that was not saved is found again after New, Open and an example
   await projectRow(page, 'Saved in this browser', 'Lamp').locator('.project-row').click();
   await expect(page.locator('#open-list')).toHaveCount(0);
   await expect(button(page, 'Open')).toBeFocused();
-  await quantity(page, 'a-1').fill('9');
+  await quantity(page, 'a').fill('9');
   await expect(state(page)).toHaveText('Changed since you saved');
 
   // An example starts at once, and what was changed can be had back while it is nested.
@@ -526,7 +526,7 @@ test('a project that was not saved is found again after New, Open and an example
   await expect(last.locator('.project-row strong')).toHaveText(['Lamp']);
   await expect(projectRow(page, 'Last projects', 'Lamp')).toContainText('changed since you saved');
   await projectRow(page, 'Last projects', 'Lamp').locator('.project-row').click();
-  await expect(quantity(page, 'a-1')).toHaveValue('9');
+  await expect(quantity(page, 'a')).toHaveValue('9');
   await expect(state(page)).toHaveText('Changed since you saved');
 });
 
@@ -588,9 +588,9 @@ test('Save says that it saved, and the state follows every change and Undo', asy
   await button(page, 'Save').click();
   await expect(state(page)).toHaveText('Saved');
   await expect(page.locator('.just-saved')).toHaveCount(1);
-  await quantity(page, 'a-1').fill('5');
+  await quantity(page, 'a').fill('5');
   await expect(state(page)).toHaveText('Changed since you saved');
-  await quantity(page, 'a-1').blur();
+  await quantity(page, 'a').blur();
   await button(page, 'Undo').click();
   await expect(state(page)).toHaveText('Saved');
   await button(page, 'Redo').click();
@@ -599,7 +599,7 @@ test('Save says that it saved, and the state follows every change and Undo', asy
   await expect(state(page)).toHaveText('Saved');
   // After a reload the page still knows.
   await page.reload();
-  await expect(quantity(page, 'a-1')).toHaveValue('5');
+  await expect(quantity(page, 'a')).toHaveValue('5');
   await expect(state(page)).toHaveText('Saved');
   await page.getByLabel('Part spacing').fill('4');
   await expect(state(page)).toHaveText('Changed since you saved');
@@ -611,7 +611,7 @@ test('Save under the name of another project asks: replace it, or keep both', as
   await button(page, 'Save').click();
   await expect(state(page)).toHaveText('Saved');
   // The same project again asks nothing.
-  await quantity(page, 'a-1').fill('2');
+  await quantity(page, 'a').fill('2');
   await button(page, 'Save').click();
   await expect(state(page)).toHaveText('Saved');
 
@@ -625,7 +625,7 @@ test('Save under the name of another project asks: replace it, or keep both', as
   await expect(page.getByLabel('Project name')).toHaveValue('4711 2');
   await expect(state(page)).toHaveText('Saved');
   await openSaved(page, '4711');
-  await expect(quantity(page, 'a-1')).toHaveValue('2');
+  await expect(quantity(page, 'a')).toHaveValue('2');
 
   await button(page, 'New').click();
   await make(page, '4711 2', svg('c.svg', 20, 20));
@@ -635,7 +635,7 @@ test('Save under the name of another project asks: replace it, or keep both', as
   await expect(page.locator('.asked')).toHaveCount(0);
   await button(page, 'New').click();
   await openSaved(page, '4711 2');
-  await expect(quantity(page, 'c-1')).toHaveValue('1');
+  await expect(quantity(page, 'c')).toHaveValue('1');
   // Without a name it is saved as what it is called.
   await button(page, 'New').click();
   await make(page, '  ');
@@ -651,7 +651,7 @@ test('what another tab saves or deletes changes what is said here', async ({ pag
   const other = await context.newPage();
   await other.goto('/');
   await openSaved(other, 'Lamp');
-  await quantity(other, 'a-1').fill('6');
+  await quantity(other, 'a').fill('6');
   await button(other, 'Save').click();
   await expect(state(other)).toHaveText('Saved');
   // What this tab has is not what is saved now, and it would replace that.
@@ -721,7 +721,7 @@ test('on a phone the header takes two lines, and the page does not move sideways
   await make(page, 'Order 4711 for Lindholm, second half');
   await button(page, 'Save').click();
   await expect(state(page)).toHaveText('Saved');
-  await quantity(page, 'a-1').fill('5');
+  await quantity(page, 'a').fill('5');
   await expect(state(page)).toHaveText('Changed since you saved');
   const header = (await page.locator('header').boundingBox())!;
   expect(header.height).toBeLessThan(100);

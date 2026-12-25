@@ -9,13 +9,14 @@ import type { ImportSelection, Library } from './types';
 import { messageOf, sentence } from './use-app';
 import type { AppState } from './use-app';
 import type { Lists } from './use-lists';
+import { meetParts } from './use-names';
 import { pastedDrawings, pastedRows } from './webtool';
 
 type Choices = Partial<Pick<Job, 'files' | 'choices' | 'inventory' | 'closeGaps' | 'gapLimit'>>;
 
 /** The drawings of the job: files that are chosen, dropped or pasted, and importing them with the choices made for them. */
 export function useDrawings(app: AppState, lists: Lists, openProject: (file: File) => Promise<void>) {
-  const { job, now, change, stay, busyNow, setBusy, setError, part } = app;
+  const { job, now, change, stay, busyNow, setBusy, setError, part, label } = app;
   const [dropping, setDropping] = useState(false);
   /** News of an import that changed nothing on screen, until the next change. */
   const [news, setNews] = useState<{ job: Job; text: string } | null>(null);
@@ -153,6 +154,7 @@ export function useDrawings(app: AppState, lists: Lists, openProject: (file: Fil
       if (files.some((f) => /\.lbrn2?$/i.test(f.name))) {
         if (files.length !== 1) throw new Error('Open one LightBurn project at a time.');
         const library = await importFiles(files);
+        await meetParts(library);
         // A job of its own, on the sheets that are entered.
         finish((j) => ({ ...openJob(j), name: files[0].name.replace(/\.lbrn2?$/i, ''), files, library, sheetMessages: j.sheetMessages, origins: j.origins,
           request: { ...j.request, parts: library.parts.map((p) => newRow(p.id, 1)) } }));
@@ -179,6 +181,7 @@ export function useDrawings(app: AppState, lists: Lists, openProject: (file: Fil
           catch (e) { warnings.unshift(`${original.source.split('#')[0]}: ${messageOf(e)}`); }
         }
       }
+      if (imported.length) await meetParts({ ...imported[0], parts: imported.flatMap((l) => l.parts) });
       const reports = imported.flatMap((r) => r.imports ?? []);
       finish((j) => withDrawings(onEveryBoard(j, { choices: j.choices,
         // The layers of a file that failed stay listed, since leaving one out may be the repair.
@@ -203,9 +206,11 @@ export function useDrawings(app: AppState, lists: Lists, openProject: (file: Fil
       const copy = await mirrorPart(original);
       if (here()) change((j) => (j.library ? { ...j,
         library: { ...j.library, parts: j.library.parts.flatMap((p) => (p.id === id ? [p, copy] : p.id === copy.id ? [] : [p])) },
-        request: { ...j.request, parts: j.request.parts.flatMap((p) => (p.id === id ? [p, { ...p, id: copy.id }] : [p])) } } : j));
+        request: { ...j.request, parts: j.request.parts.flatMap((p) => (p.id === id ? [p, { ...p, id: copy.id, ...(p.name ? { name: `${p.name} (mirrored)` } : {}) }] : [p])) } } : j));
     } catch (e) {
-      if (here()) setError(messageOf(e));
+      // The engine names a setting of its own here, and not the button for it.
+      if (here()) setError(/its text would be reversed/.test(messageOf(e)) ? `The text on ${label(id)} would read backwards on its mirror image. Choose to engrave it first, `
+        + 'in the yellow box above the table: it is then drawn as lines, which stay readable. Or turn it into paths in your drawing.' : messageOf(e));
     } finally {
       setBusy(null);
     }

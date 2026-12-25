@@ -27,10 +27,10 @@ const projectJson = async (page: Page) => JSON.parse(await projectText(page));
 async function importParts(page: Page, keep: Record<string, number>, file = example('parts.svg')) {
   await page.locator('.drop input[type=file]').setInputFiles(file);
   await expect(page.locator('table.parts tbody tr').first()).toBeVisible();
-  const ids = await page.locator('table.parts').getByRole('button', { name: /^Remove / }).evaluateAll((buttons) =>
+  const names = await page.locator('table.parts').getByRole('button', { name: /^Remove / }).evaluateAll((buttons) =>
     buttons.map((b) => b.getAttribute('aria-label')!.replace('Remove ', '')));
-  for (const id of ids.filter((id) => !(id in keep))) await page.getByRole('button', { name: `Remove ${id}`, exact: true }).click();
-  for (const [id, quantity] of Object.entries(keep)) await page.getByLabel(`Quantity of ${id}`).fill(String(quantity));
+  for (const name of names.filter((name) => !(name in keep))) await page.getByRole('button', { name: `Remove ${name}`, exact: true }).click();
+  for (const [name, quantity] of Object.entries(keep)) await page.getByLabel(`Quantity of ${name}`).fill(String(quantity));
   await page.getByText('Advanced').click();
   await page.getByLabel('Workers').fill('1');
 }
@@ -110,7 +110,7 @@ test('LightBurn bed size in millimetres shows as a 24 × 12 in sheet', async ({ 
 
 test('typed inches reach the request as exact millimetres', async ({ page }) => {
   await page.goto('/?units=in');
-  await importParts(page, { 'parts-3': 2 });
+  await importParts(page, { bracket: 2 });
   const sheet = firstSheet(page);
   await sheet.getByLabel('Width in').fill('24');
   await sheet.getByLabel('Height in').fill('12');
@@ -143,7 +143,7 @@ test('typed inches reach the request as exact millimetres', async ({ page }) => 
 
 test('kerf and lead kerf stay exactly equal when typed in inches', async ({ page }) => {
   await page.goto('/?units=in');
-  await importParts(page, { 'parts-3': 2 });
+  await importParts(page, { bracket: 2 });
   await page.getByLabel('Common-line cutting').check();
   const kerf = page.getByLabel('Kerf in', { exact: true });
   await kerf.fill('');
@@ -168,19 +168,18 @@ test('kerf and lead kerf stay exactly equal when typed in inches', async ({ page
 
 test('switching units changes no export: sheet SVG, DXF and the project file stay byte for byte', async ({ page }) => {
   await page.goto('/');
-  await importParts(page, { 'parts-3': 4, 'parts-2': 3 });
+  await importParts(page, { bracket: 4, 'washer-outer': 3 });
   const sheet = firstSheet(page);
   await sheet.getByLabel('Width mm').fill('300');
   await sheet.getByLabel('Height mm').fill('150');
   await page.getByLabel('Time').fill('2');
   await nest(page);
   const exported = async () => {
-    const svg = readFileSync(await download(page, 'SVG'), 'utf8');
-    const dxf = readFileSync(await download(page, 'DXF'), 'utf8');
+    const svg = readFileSync(await download(page, 'Sheet 1 SVG'), 'utf8');
+    const dxf = readFileSync(await download(page, 'Sheet 1 DXF'), 'utf8');
     const zip = await download(page, 'Save as a file');
     const json = zipEntry(zip, 'project.json');
-    const id = JSON.parse(json).result.layout.sheets[0].id;
-    return { svg, dxf, zipSvg: zipEntry(zip, `sheets/${id}.svg`), json: json.replace(/"savedAt": *"[^"]*"/, '"savedAt": ""') };
+    return { svg, dxf, zipSvg: zipEntry(zip, 'sheets/sheet-1.svg'), json: json.replace(/"savedAt": *"[^"]*"/, '"savedAt": ""') };
   };
   const before = await exported();
   expect(before.svg).toContain('<svg');
@@ -198,13 +197,13 @@ test('switching units changes no export: sheet SVG, DXF and the project file sta
 
 test('readouts follow the unit: areas, offcut, quote, cut speed and presets', async ({ page }) => {
   await page.goto('/?units=in');
-  await importParts(page, { 'parts-3': 4 });
+  await importParts(page, { bracket: 4 });
   const sheet = firstSheet(page);
   await sheet.getByLabel('Width in').fill('16');
   await sheet.getByLabel('Height in').fill('12');
   await page.getByLabel('Time').fill('2');
-  await expect(page.locator('table.parts tbody')).toContainText('in²');
-  await expect(page.locator('table.parts tbody')).not.toContainText('cm²');
+  await expect(page.locator('table.parts td[title*="in²"]')).toHaveCount(1);
+  await expect(page.locator('table.parts td[title*="cm²"]')).toHaveCount(0);
   await nest(page);
   await expect(page.locator('figcaption .usage')).toHaveText(/^offcut 16 × [\d.]+ in$/);
   await expect(page.locator('svg.sheet rect.offcut title')).toHaveText(/^Offcut 16 × [\d.]+ in$/);
@@ -220,7 +219,7 @@ test('readouts follow the unit: areas, offcut, quote, cut speed and presets', as
   await expect(quote.locator('summary')).toContainText(' m cut');
   await expect(page.getByLabel('Cut speed mm per min', { exact: true })).toHaveValue('1193.8');
   await expect(page.locator('figcaption .usage')).toHaveText(/^offcut 406 × \d+ mm$/);
-  await expect(page.locator('table.parts tbody')).toContainText('cm²');
+  await expect(page.locator('table.parts td[title*="cm²"]')).toHaveCount(1);
   await expect(quote).not.toContainText('stay metric');
 
   // Presets: saved in millimetres, labelled in the shown unit. Adding a sheet clears the layout, so this comes last.
@@ -239,7 +238,7 @@ test('readouts follow the unit: areas, offcut, quote, cut speed and presets', as
 
 test('arrow keys move a selected part by 0.1 in, and Shift by 1 in', async ({ page }) => {
   await page.goto('/?units=in');
-  await importParts(page, { 'parts-3': 1 });
+  await importParts(page, { bracket: 1 });
   await page.getByLabel('Time').fill('1');
   await nest(page);
   const part = page.locator('.sheets g.grip').first();
@@ -278,7 +277,7 @@ test('engine messages keep millimetres, and inch mode says so beside them', asyn
 
 test('lead lengths, their tooltips and the common-line report follow the unit', async ({ page }) => {
   await page.goto('/');
-  await importParts(page, { 'leads-1': 2 }, coreFixture('leads.svg'));
+  await importParts(page, { leads: 2 }, coreFixture('leads.svg'));
   const sheet = firstSheet(page);
   await sheet.getByLabel('Width mm').fill('60');
   await sheet.getByLabel('Height mm').fill('35');
@@ -301,7 +300,7 @@ test('lead lengths, their tooltips and the common-line report follow the unit', 
 
 test('the common-line report gives its lengths in inches', async ({ page }) => {
   await page.goto('/');
-  await importParts(page, { 'common-panels-1': 2 }, coreFixture('common-panels.svg'));
+  await importParts(page, { 'common-panels': 2 }, coreFixture('common-panels.svg'));
   const sheet = firstSheet(page);
   await sheet.getByLabel('Width mm').fill('86');
   await sheet.getByLabel('Height mm').fill('36');

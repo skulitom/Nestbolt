@@ -225,7 +225,7 @@ async function onePlate(page: Page) {
   await drop(page, svg('plate.svg', '<rect width="580" height="20"/>'));
   await page.getByLabel('Time').fill('60');
   await nest(page);
-  return page.getByRole('button', { name: 'plate-1 #1', exact: true });
+  return page.getByRole('button', { name: '1 plate #1', exact: true });
 }
 /** The real engine, which gets no message of the type `hold` names until `release`. */
 type Held = { hold: string | null; held: { engine: Worker; send: () => void }[] };
@@ -261,7 +261,7 @@ test('putting a number back brings the layout back, with its locks and its cut m
   await start(page);
   await nest(page);
   const before = await project(page);
-  const quantity = page.getByLabel('Quantity of parts-3');
+  const quantity = page.getByLabel('Quantity of bracket');
   await quantity.fill('5');
   await away(page);
   await expect(summary(page)).toHaveCount(0);
@@ -272,14 +272,14 @@ test('putting a number back brings the layout back, with its locks and its cut m
   expect((await project(page)).result).toEqual(before.result);
 
   // Another number, and a layout with marks.
-  await page.getByLabel('sheet-0 is already cut').check();
+  await page.getByLabel('Sheet 1 is already cut').check();
   const spacing = page.getByLabel('Part spacing');
   await spacing.fill('1.5');
   await away(page);
-  await expect(page.locator('.kept')).toContainText('4 locked parts are kept in place.');
+  await expect(page.locator('.kept')).toContainText('4 locked pieces are kept in place.');
   await spacing.fill('1');
-  await expect(page.getByLabel('sheet-0 is already cut')).toBeChecked();
-  await expect(page.locator('.edit-status')).toHaveText('4 of 4 parts locked.');
+  await expect(page.getByLabel('Sheet 1 is already cut')).toBeChecked();
+  await expect(page.locator('.edit-status')).toHaveText('4 of 4 pieces locked.');
   // The same drawing opened again asks for the same as well.
   await drop(page, example('parts.svg'));
   await expect(summary(page)).toContainText('4/4');
@@ -288,16 +288,16 @@ test('putting a number back brings the layout back, with its locks and its cut m
 
 test('a part removed by mistake is back with its layout, by the button and by the keys', async ({ page }) => {
   await start(page);
-  await page.getByLabel('Quantity of parts-2').fill('3');
+  await page.getByLabel('Quantity of washer-outer').fill('3');
   await nest(page);
   const before = await project(page);
-  const remove = page.getByRole('button', { name: 'Remove parts-2', exact: true });
+  const remove = page.getByRole('button', { name: 'Remove washer-outer', exact: true });
   await remove.click();
   await expect(rows(page)).toHaveCount(3);
   await expect(summary(page)).toHaveCount(0);
   await undoButton(page).click();
   await expect(rows(page)).toHaveCount(4);
-  await expect(page.getByLabel('Quantity of parts-2')).toHaveValue('3');
+  await expect(page.getByLabel('Quantity of washer-outer')).toHaveValue('3');
   await expect(downloads(page)).toBeEnabled();
   expect((await project(page)).result).toEqual(before.result);
 
@@ -376,8 +376,8 @@ test('an import, a nest, New, Open and an example are one step each', async ({ p
 
 test('what is typed in a box is one step, and while it is there Ctrl+Z is the browser\'s own', async ({ page }) => {
   await start(page);
-  await page.getByRole('button', { name: 'Remove parts-1', exact: true }).click();
-  const quantity = page.getByLabel('Quantity of parts-3');
+  await page.getByRole('button', { name: 'Remove frame', exact: true }).click();
+  const quantity = page.getByLabel('Quantity of bracket');
   await quantity.selectText();
   await page.keyboard.type('125');
   await away(page);
@@ -409,7 +409,7 @@ test('what is typed in a box is one step, and while it is there Ctrl+Z is the br
 
 test('in the window for parts lists Ctrl+Z takes back what is typed there, and nothing behind it', async ({ page }) => {
   await start(page);
-  await page.getByLabel('Quantity of parts-3').fill('5');
+  await page.getByLabel('Quantity of bracket').fill('5');
   await page.getByRole('button', { name: 'Type sizes or paste a list…' }).click();
   const list = page.getByRole('textbox', { name: 'The parts, one on each line' });
   await expect(list).toBeFocused();
@@ -419,18 +419,18 @@ test('in the window for parts lists Ctrl+Z takes back what is typed there, and n
     await expect(list).toHaveValue(text);
     for (let i = 0; i < 4; i++) await page.keyboard.press('Control+z');
     await expect(list).toHaveValue('');
-    await expect(page.getByLabel('Quantity of parts-3')).toHaveValue('5');
+    await expect(page.getByLabel('Quantity of bracket')).toHaveValue('5');
     await expect(rows(page)).toHaveCount(4);
   }
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.keyboard.press('Control+z');
-  await expect(page.getByLabel('Quantity of parts-3')).toHaveValue('1');
+  await expect(page.getByLabel('Quantity of bracket')).toHaveValue('1');
 });
 
-test('a mark "Already cut" that is taken back is said in words, because the parts can move again', async ({ page }) => {
+test('a mark "Already cut" that is taken back is said in words, because the pieces can move again', async ({ page }) => {
   const plate = await onePlate(page);
-  const cut = page.getByLabel('sheet-0 is already cut');
+  const cut = page.getByLabel('Sheet 1 is already cut');
   await plate.focus();
   await page.keyboard.press('ArrowUp');
   await expect(page.locator('.edit-status')).toHaveText('Edited layout: valid.');
@@ -438,7 +438,7 @@ test('a mark "Already cut" that is taken back is said in words, because the part
   await undoButton(page).click();
   await expect(cut).not.toBeChecked();
   const note = page.locator('.edit-bar').getByRole('status');
-  await expect(note).toHaveText('sheet-0 is no longer marked as already cut, so its parts can move again.');
+  await expect(note).toHaveText('Sheet 1 is no longer marked as already cut, so its pieces can move again.');
   // The next step back is the move that came before the mark.
   await undoButton(page).click();
   await expect(note).toHaveCount(0);
@@ -450,7 +450,7 @@ test('a mark "Already cut" that is taken back is said in words, because the part
   await undoButton(page).click();
   await expect(cut).toBeChecked();
   await redoButton(page).click();
-  await expect(note).toHaveText('sheet-0 is no longer marked as already cut.');
+  await expect(note).toHaveText('Sheet 1 is no longer marked as already cut.');
 });
 
 test('a layout is offered for cutting only with its own check, and an undone one has it already', async ({ page }) => {
@@ -469,7 +469,7 @@ test('a layout is offered for cutting only with its own check, and an undone one
   await page.keyboard.press('ArrowUp');
   await expect(status).toHaveText('Checking the edited layout…');
   await expect(downloads(page)).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'DXF', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Sheet 1 DXF', exact: true })).toBeDisabled();
   // The layout before it was checked long ago: it does not wait, although no check gets an answer now.
   await undoButton(page).click();
   await expect(status).toHaveText('Edited layout: valid.');
@@ -483,12 +483,12 @@ test('a layout is offered for cutting only with its own check, and an undone one
   // Out of the sheet: closed, open again one step back, and closed again one step forward, without another check.
   await plate.focus();
   await page.keyboard.press('Shift+ArrowLeft');
-  await expect(status).toContainText('Move the marked parts or press Undo');
+  await expect(status).toContainText('Move the marked pieces or press Undo');
   await hold(page, 'validate');
   await undoButton(page).click();
   await expect(downloads(page)).toBeEnabled();
   await redoButton(page).click();
-  await expect(status).toContainText('Move the marked parts or press Undo');
+  await expect(status).toContainText('Move the marked pieces or press Undo');
   await expect(downloads(page)).toBeDisabled();
   await expect(summary(page)).toContainText('invalid');
   // One step takes back the whole of the held key.
@@ -543,7 +543,7 @@ test('a list changed during the search never shows the layout of the old one, an
   await hold(page, 'nest');
   await page.getByLabel('Project name').fill('Lamp');
   // Some browsers leave the focus where it is when a button is pressed, so typing can go on in the same box.
-  const quantity = page.getByLabel('Quantity of parts-3');
+  const quantity = page.getByLabel('Quantity of bracket');
   await quantity.fill('2');
   await page.getByRole('button', { name: 'Nest', exact: true }).dispatchEvent('click');
   await expect(page.locator('.run progress')).toBeVisible();
@@ -602,9 +602,9 @@ test('New ends a search, and nothing of it turns up in the next job', async ({ p
 test('Undo and Redo are in view on a laptop, however far the page is scrolled', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 620 });
   await start(page);
-  await page.getByLabel('Quantity of parts-1').fill('60');
+  await page.getByLabel('Quantity of frame').fill('60');
   await nest(page);
-  await page.getByRole('button', { name: 'Remove parts-2', exact: true }).click();
+  await page.getByRole('button', { name: 'Remove washer-outer', exact: true }).click();
   await page.keyboard.press('Control+z');
   for (const panel of ['aside', '.results', '.results > .sheets']) {
     await page.locator(panel).evaluate((element) => { element.scrollTop = element.scrollHeight; });
@@ -621,7 +621,7 @@ test('on a phone Undo stays in view beside the layout, and covers no message', a
   await expect(undoButton(page)).toBeHidden();
   await start(page);
   await nest(page);
-  await page.getByRole('button', { name: 'DXF', exact: true }).scrollIntoViewIfNeeded();
+  await page.getByRole('button', { name: 'Sheet 1 DXF', exact: true }).scrollIntoViewIfNeeded();
   expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0);
   await expect(undoButton(page)).toBeInViewport({ ratio: 1 });
   await expect(redoButton(page)).toBeHidden();
@@ -670,7 +670,7 @@ test('a failed import is one step: undone, the parts it took away are back and i
 
 test('the same drawing can be picked again, and brings back a part that was removed', async ({ page }) => {
   await start(page);
-  await page.getByRole('button', { name: 'Remove parts-2', exact: true }).click();
+  await page.getByRole('button', { name: 'Remove washer-outer', exact: true }).click();
   await expect(rows(page)).toHaveCount(3);
   const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.locator('.drop input[type=file]').click()]);
   await picker.setFiles(example('parts.svg'));
@@ -689,7 +689,7 @@ test('the same drawing can be dropped again, on the box that names it already as
         data: { items: [], files: [example('parts.svg')], dragOperationsMask: 1 } });
     }
     await expect(rows(page)).toHaveCount(4);
-    await page.getByRole('button', { name: 'Remove parts-2', exact: true }).click();
+    await page.getByRole('button', { name: 'Remove washer-outer', exact: true }).click();
     await expect(rows(page)).toHaveCount(3);
   }
 });
@@ -724,16 +724,16 @@ test('boards are steps too, and each board has its layouts back', async ({ page 
 test('locked parts that wait for the next nest are in the saved project', async ({ page }) => {
   await start(page);
   await nest(page);
-  await page.getByLabel('sheet-0 is already cut').check();
-  await page.getByLabel('Quantity of parts-4').fill('3');
-  await expect(page.locator('.kept figcaption')).toHaveText('sheet-0 · already cut');
+  await page.getByLabel('Sheet 1 is already cut').check();
+  await page.getByLabel('Quantity of tab').fill('3');
+  await expect(page.locator('.kept .sheet-head p')).toHaveText('600 × 400 mm · 4 pieces · already cut');
   const stored = await project(page);
   expect([stored.result, stored.kept!.placements.length, stored.cutSheets]).toEqual([null, 4, ['sheet-0']]);
   await page.getByLabel('Project name').fill('Lamp');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await openSaved(page, 'Lamp');
-  await expect(page.locator('.kept figcaption')).toHaveText('sheet-0 · already cut');
+  await expect(page.locator('.kept .sheet-head p')).toHaveText('600 × 400 mm · 4 pieces · already cut');
   await nest(page);
   const after = await project(page);
   expect(after.result!.layout.placements).toHaveLength(6);

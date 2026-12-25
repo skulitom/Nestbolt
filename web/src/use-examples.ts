@@ -5,6 +5,7 @@ import type { Example, LibraryPart, RequestSheet } from './types';
 import { messageOf } from './use-app';
 import type { AppState } from './use-app';
 import type { Editing } from './use-editing';
+import { meetParts } from './use-names';
 import type { Search } from './use-search';
 
 /** The examples that an empty job offers. `begun` is told that the job on screen is an example as it comes. */
@@ -29,6 +30,7 @@ export function useExamples(app: AppState, { setSelected }: Editing, { run }: Se
     try {
       const text = await (await fetch(`./examples/${example.file}`)).text();
       const lib = await importFiles([{ name: example.file, text }]);
+      await meetParts(lib);
       const element = (p: LibraryPart) => p.source.split('#')[1]?.split(':')[0] ?? '';
       if (!here()) return;
       setSelected(null);

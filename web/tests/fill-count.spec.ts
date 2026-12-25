@@ -26,14 +26,14 @@ function zipEntry(path: string, wanted: string): string {
   throw new Error(`${wanted} not in ${path}`);
 }
 
-/** Import parts.svg and keep only `keep` (parts-2 is the 24 mm washer), one worker, a short Time. */
+/** Import parts.svg and keep only the parts called `keep` (washer-outer has 24 mm), one worker, a short Time. */
 async function setUp(page: Page, keep: string[]) {
   await page.goto('/');
   await page.locator('.drop input[type=file]').setInputFiles(example('parts.svg'));
   await expect(page.locator('table.parts tbody tr').first()).toBeVisible();
-  const ids = await page.locator('table.parts').getByRole('button', { name: /^Remove / }).evaluateAll((buttons) =>
+  const names = await page.locator('table.parts').getByRole('button', { name: /^Remove / }).evaluateAll((buttons) =>
     buttons.map((b) => b.getAttribute('aria-label')!.replace('Remove ', '')));
-  for (const id of ids.filter((id) => !keep.includes(id))) await page.getByRole('button', { name: `Remove ${id}`, exact: true }).click();
+  for (const name of names.filter((name) => !keep.includes(name))) await page.getByRole('button', { name: `Remove ${name}`, exact: true }).click();
   await page.getByLabel('Time').fill('4');
   await page.getByText('Advanced').click();
   await page.getByLabel('Workers').fill('1');
@@ -105,10 +105,10 @@ test('the button names what keeps the count search from running', () => {
 });
 
 test('"As many as fit" fills one sheet with one design and says how many copies fit', async ({ page }) => {
-  await setUp(page, ['parts-1', 'parts-2']);
+  await setUp(page, ['frame', 'washer-outer']);
   // Two designs: no button.
   await expect(page.getByRole('button', { name: 'As many as fit' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Remove parts-1', exact: true }).click();
+  await page.getByRole('button', { name: 'Remove frame', exact: true }).click();
   const button = page.getByRole('button', { name: 'As many as fit' });
   // Two sheet sizes: the button waits for one.
   await page.getByLabel('Add a sheet size').selectOption({ label: 'Same size again: 600 × 400 mm' });
@@ -120,7 +120,7 @@ test('"As many as fit" fills one sheet with one design and says how many copies 
   await button.click();
   await expect(page.getByLabel('Goal')).toHaveValue('fill_area');
   await expect(sheet.getByLabel('Count')).toHaveValue('1');
-  const quantity = Number(await page.getByLabel('Quantity of parts-2').inputValue());
+  const quantity = Number(await page.getByLabel('Quantity of washer-outer').inputValue());
   // The washer's area bound on the usable 120 x 80 sheet is well above what fits; the quantity stays above it.
   expect(quantity).toBeGreaterThan(14);
   await nest(page);

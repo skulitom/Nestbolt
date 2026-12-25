@@ -12,6 +12,7 @@ export const LIMITS = {
   leadKerf: { mm: { min: 0.001, max: 1000, step: 0.05 }, in: { min: 0.0001, max: 39.37, step: 0.001 } },
   leadLength: { mm: { min: 0.5, max: 50, step: 0.1 }, in: { min: 0.02, max: 1.968, step: 0.005 } },
   gap: { mm: { min: 0, max: 1, step: 0.005 }, in: { min: 0, max: 0.0393, step: 0.0002 } },
+  label: { mm: { min: 1, max: 100, step: 0.5 }, in: { min: 0.04, max: 3.937, step: 0.01 } },
   speed: { mm: { min: 1, step: 100 }, in: { min: 0.04, step: 5 } },
 } satisfies Record<string, LengthLimits>;
 

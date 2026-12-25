@@ -10,6 +10,7 @@ import type { LibraryPart, NestRequest, NestResult, RequestPart, RequestSheet } 
 import { lengthText, sizeText, unitFromAddress, withUnit } from './units';
 import type { Unit } from './units';
 import { useJob } from './use-job';
+import { useNames } from './use-names';
 import { parseBedSize } from './webtool';
 
 export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -38,6 +39,7 @@ export function useApp(first?: Job) {
     return { ...emptyJob(), ...(bed ? { ...startingSheet(null), request: emptyRequest(blankSheet(bed.width_mm, bed.height_mm)) } : {}), workers: Math.min(4, cores) };
   });
   const { library, request, locked, board } = job;
+  const { names, nameOf, label, named } = useNames(job);
 
   // What is only on screen, and no part of the job.
   // The address's units (LightBurn's {units}) win at load; otherwise the switch's last choice, then millimetres.
@@ -53,7 +55,7 @@ export function useApp(first?: Job) {
   /** What went wrong last. `left` is the layout that a search without a result left as it was. */
   const [problem, setProblem] = useState<{ text: string; left?: NestResult | null } | null>(null);
   const setError = (text: string | null) => setProblem(text ? { text } : null);
-  const error = problem && (problem.left && problem.left === job.result ? `${problem.text} Your layout is as it was before.` : problem.text);
+  const error = problem && named(problem.left && problem.left === job.result ? `${problem.text} Your layout is as it was before.` : problem.text);
   /** Said under the result until the next change. */
   const [editNote, setEditNote] = useState<string | null>(null);
   const [news, say] = useState<News | null>(null);
@@ -71,11 +73,6 @@ export function useApp(first?: Job) {
   const colors = useMemo(() => new Map((library?.parts ?? []).map((p, i) => [p.id, PALETTE[i % PALETTE.length]])), [library]);
   const partText = (p: LibraryPart) => sizeText(...partSize(p), unit);
   const part = (id: string) => library?.parts.find((p) => p.id === id);
-  /** The drawing's own element name ("front", "bracket") when it has one. */
-  const label = (id: string) => {
-    const name = part(id)?.source.split('#')[1]?.split(':')[0];
-    return name && !/^(path|rect|circle|ellipse|polygon|g|use)-?\d*$/.test(name) ? `${name} (${id})` : id;
-  };
   const totalCopies = request.parts.reduce((sum, p) => sum + p.quantity, 0);
   const only = request.sheets.length === 1 ? request.sheets[0] : null;
   const tooLarge = only?.roll ? `Too large for a roll ${withUnit(only.width_mm, unit)} wide` : only ? `Larger than the ${lengthText(only.width_mm, unit)} × ${withUnit(only.height_mm, unit)} sheet` : 'Larger than every sheet';
@@ -111,6 +108,6 @@ export function useApp(first?: Job) {
 
   return { job, now, change, replaced, set, close, settle, learn, file, canUndo, canRedo, go, stay, update, updatePart, updateSheet, guarded, news, say,
     unit, chooseUnit, busy, busyNow, setBusy, problem, setProblem, setError, error, editNote, setEditNote,
-    result, kept, keeping, colors, partText, part, label, totalCopies, tooLarge, inMm, opened };
+    result, kept, keeping, colors, partText, part, names, nameOf, label, totalCopies, tooLarge, inMm, opened };
 }
 export type AppState = ReturnType<typeof useApp>;

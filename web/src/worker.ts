@@ -1,5 +1,5 @@
 // One Nestbolt engine per worker: the main thread never runs geometry.
-import init, { add_list, decode_drawing, decode_list, export_offcut, export_sheet, extract_offcuts, import_files_with_options, import_sheet, inspect_files, memory_bytes, mirror_part, name_files, nest, nest_job, quote_layout, validate } from './pkg/nestbolt_wasm.js';
+import init, { add_list, decode_drawing, decode_list, export_offcut, export_sheet, extract_offcuts, import_files_with_options, import_sheet, inspect_files, job_sheet, memory_bytes, mirror_part, name_files, nest, nest_job, part_labels, part_names, quote_layout, validate } from './pkg/nestbolt_wasm.js';
 
 const ready = init();
 
@@ -72,6 +72,15 @@ self.onmessage = async (event: MessageEvent) => {
         break;
       case 'quote':
         value = quote_layout(args.library, args.request, args.layout, args.pricing ?? '{}');
+        break;
+      case 'part_names':
+        value = part_names(args.library, args.request);
+        break;
+      case 'part_labels':
+        value = part_labels(args.library, args.request);
+        break;
+      case 'job_sheet':
+        value = job_sheet(args.library, args.request, args.layout, args.options);
         break;
       default:
         throw new Error(`unknown request ${type}`);

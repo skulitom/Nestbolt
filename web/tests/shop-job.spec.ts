@@ -65,7 +65,7 @@ test('pockets, pin holes and grain are asked about before a cabinet is cut', asy
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: /^Download .*ZIP/ }).click();
   const path = await (await download).path();
-  const dxf = zipEntry(path, 'sheets/Lund_18_mm-sheet-0.dxf').replace(/\r/g, '').split('\nENTITIES\n')[1];
+  const dxf = zipEntry(path, 'sheets/Lund_18_mm-sheet-1.dxf').replace(/\r/g, '').split('\nENTITIES\n')[1];
   const shapes = dxf.split(/^0\n(?=[A-Z])/m).filter((e) => /^(LINE|ARC|CIRCLE|LWPOLYLINE)\n/.test(e))
     .map((e) => ({ kind: e.split('\n')[0], layer: /\n8\n(.*)/.exec(e)![1],
       xs: [...e.matchAll(/\n10\n(.*)\n20\n/g)].map((m) => Number(m[1])), ys: [...e.matchAll(/\n10\n.*\n20\n(.*)/g)].map((m) => Number(m[1])) }));
@@ -139,7 +139,7 @@ test('one drawing for two boards is nested on sheets of their own', async ({ pag
   await page.getByRole('button', { name: /^Download .*ZIP/ }).click();
   const zip = await download;
   expect(zip.suggestedFilename()).toBe('Lund-6MM_CUT-sheets.zip');
-  expect(zipEntry(await zip.path(), 'sheets/Lund-6MM_CUT-sheet-0.dxf')).toContain('LWPOLYLINE');
+  expect(zipEntry(await zip.path(), 'sheets/Lund-6MM_CUT-sheet-1.dxf')).toContain('LWPOLYLINE');
 
   // The same drawing again brings back this board's parts only, and nothing changed for its layout.
   await open();

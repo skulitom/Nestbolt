@@ -3,7 +3,8 @@ import { keptLayout, keysOn, placementKey } from './edit.js';
 import { UNTITLED } from './export-names.js';
 import type { ImportFailure } from './import-failures.js';
 import { startingSheet, withSheetIds } from './sheet-sizes.js';
-import type { CheckReport, ImportSelection, Layout, Library, NestRequest, NestResult, PartsList, Project, RequestSheet, SavedBoard, SheetOrigin } from './types.js';
+import { sheetNumber } from './sheets.js';
+import type { CheckReport, ImportSelection, Layout, Library, NestRequest, NestResult, PartsList, Project, RequestPart, RequestSheet, SavedBoard, SheetOrigin } from './types.js';
 
 // What a job is, in one place. `BoardState` and `Job` list everything a person's work consists of: Undo and Redo
 // (history.ts), switching between boards and saved projects all follow from them. A field added to one of them is part
@@ -218,6 +219,8 @@ export function same(a: unknown, b: unknown, nothing: (value: unknown) => boolea
   return [...new Set([...Object.keys(one), ...Object.keys(other)])].every((key) => same(one[key], other[key], nothing));
 }
 
+/** What a part is called is no question of where it lies, and neither is the label that the cut files give it. */
+const unnamed = ({ name: _, ...part }: RequestPart) => part;
 /** What a sheet is called is no question of what lies on it. */
 const unnamedSheets = (request: NestRequest) => ({ ...request, sheets: request.sheets.map(({ name: _, ...sheet }) => sheet) });
 
@@ -226,9 +229,10 @@ const unnamedSheets = (request: NestRequest) => ({ ...request, sheets: request.s
  * several drawings again puts its parts last. */
 export function asksTheSame(a: Pick<BoardState, 'library' | 'request'>, b: Pick<BoardState, 'library' | 'request'>): boolean {
   const nothing = (v: unknown) => v == null || v === false || (Array.isArray(v) && !v.length);
-  const [{ parts, ...rest }, { parts: others, ...rest2 }] = [unnamedSheets(a.request), unnamedSheets(b.request)];
+  const [{ parts, labels: _, ...rest }, { parts: others, labels: __, ...rest2 }] = [unnamedSheets(a.request), unnamedSheets(b.request)];
   if (parts.length !== others.length || !same(rest, rest2, nothing)) return false;
-  if (!parts.every((p, i) => same(p, others[i].id === p.id ? others[i] : others.find((q) => q.id === p.id), nothing))) return false;
+  const alike = (p: RequestPart, q?: RequestPart) => p === q || (!!q && same(unnamed(p), unnamed(q), nothing));
+  if (!parts.every((p, i) => alike(p, others[i].id === p.id ? others[i] : others.find((q) => q.id === p.id)))) return false;
   const [one, other] = [a.library, b.library];
   if (one === other || !one || !other) return one === other;
   const drawn = (library: Library) => {
@@ -276,9 +280,10 @@ export const withReport = (result: NestResult, report: CheckReport): NestResult 
 export function marksTakenBack(from: Job, to: Job): string | null {
   const layout = to.result?.layout;
   if (!layout || from.id !== to.id || from.board?.label !== to.board?.label) return null;
-  const sheets = [...from.cut].filter((id) => !to.cut.has(id) && layout.sheets.some((s) => s.id === id));
+  const sheets = layout.sheets.filter(({ id }) => from.cut.has(id) && !to.cut.has(id)).map(({ id }) => id);
   if (!sheets.length) return null;
   const movable = keysOn(layout, new Set(sheets)).some((key) => !to.locked.has(key));
-  return `${sheets.join(' and ')} ${sheets.length > 1 ? 'are' : 'is'} no longer marked as already cut`
-    + `${movable ? `, so ${sheets.length > 1 ? 'their' : 'its'} parts can move again` : ''}.`;
+  const numbers = sheets.map((id) => sheetNumber(layout, id));
+  return `Sheet${sheets.length > 1 ? 's' : ''} ${numbers.join(', ').replace(/, (\d+)$/, ' and $1')} ${sheets.length > 1 ? 'are' : 'is'} no longer marked as already cut`
+    + `${movable ? `, so ${sheets.length > 1 ? 'their' : 'its'} pieces can move again` : ''}.`;
 }

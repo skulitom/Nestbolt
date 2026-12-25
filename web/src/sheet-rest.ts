@@ -1,10 +1,8 @@
 import { extractOffcuts } from './engine';
 import { withSheet } from './sheet-sizes';
-import type { Layout, OffcutMode, Point, Remnant, RequestSheet } from './types';
+import { numberIn } from './sheets';
+import type { OffcutMode, Point, Remnant, RequestSheet } from './types';
 import type { AppState } from './use-app';
-
-/** The number of a sheet of the layout, as a person counts them. */
-export const sheetNumber = (layout: Layout, sheet: string) => layout.sheets.findIndex((s) => s.id === sheet) + 1;
 
 /** Whether the rest of a sheet of the layout is one of the sheet sizes already. */
 export const restInUse = ({ job }: AppState, sheet: string) => Object.values(job.origins).some((o) => o.rest === sheet);
@@ -25,7 +23,7 @@ export async function leftOf({ now, busyNow }: AppState, sheet: string, mode: Of
   const layout = layoutOf(now());
   const of = request.sheets.find((s) => s.id === layout?.sheets.find((t) => t.id === sheet)?.stock_id);
   if (!library || !layout || !of) throw new Error('That sheet is not in the layout any more.');
-  const number = sheetNumber(layout, sheet);
+  const number = numberIn(now(), sheet);
   // What is cut is cut, though the list may ask for fewer by now; and other parts may have no place yet.
   const copies = new Map<string, number>();
   for (const p of layout.placements) copies.set(p.part_id, Math.max(copies.get(p.part_id) ?? 0, p.copy_index + 1));

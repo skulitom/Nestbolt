@@ -1,6 +1,7 @@
 import { download } from './download';
 import { exportFilename, exportOffcut, extractOffcuts } from './engine';
 import { boardStem } from './export-names';
+import { sheetNumber } from './sheets';
 import type { OffcutMode } from './types';
 import { lengthText, withUnit } from './units';
 import type { AppState } from './use-app';
@@ -19,11 +20,12 @@ export function layoutFiles(app: AppState) {
     if (!library || !result) return;
     const report = await extractOffcuts(library, request, result.layout, sheetId, { mode });
     if (!report.remnants.length) {
-      throw new Error(`No usable ${mode} offcut left on ${sheetId} (minimum ${lengthText(50, unit)}×${withUnit(50, unit)} area and ${withUnit(25, unit)} width/height).`);
+      throw new Error(`No usable ${mode} offcut left on sheet ${sheetNumber(result.layout, sheetId)} (minimum ${lengthText(50, unit)}×${withUnit(50, unit)} area and ${withUnit(25, unit)} width/height).`);
     }
     const primary = report.remnants.reduce((a, b) => (b.area_mm2 > a.area_mm2 ? b : a));
     const text = await exportOffcut(primary, format);
-    download(named(`${primary.id}.${format}`), text, format === 'svg' ? 'image/svg+xml' : 'application/dxf');
+    // The engine puts the sheet's own id in front.
+    download(named(`${primary.id.replace(sheetId, `sheet-${sheetNumber(result.layout, sheetId)}`)}.${format}`), text, format === 'svg' ? 'image/svg+xml' : 'application/dxf');
   }
   return { named, cutName, downloadOffcut };
 }

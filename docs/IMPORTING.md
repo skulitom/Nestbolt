@@ -415,6 +415,10 @@ that lies on the part moves with it in SVG exports:
   cut one as a hole, give it a stroke or choose its colour explicitly;
 - text, kept as editable text, and images embedded as `data:image/...`.
 
+The browser app draws the lines and shapes on the pictures of the parts and on
+the sheets. Text shows there once it is engraved or turned into paths, and images
+and very detailed artwork, such as a traced photo, are only in the files.
+
 "On the part" means inside its outer outline and outside its holes, within 0.1
 mm (or twice the curve tolerance, if larger) of its contours, so a fold line
 that runs from edge to edge belongs to the part, even when it was snapped to the
@@ -672,6 +676,12 @@ A part's number is its place in the request's list, from 1. Its name is the firs
 
 Two parts of one name get the file's name in front, or their id behind it.
 
+The browser app shows both in the table of parts, on the sheets and in every message. Click a name in the table to change
+it: Enter takes the new one, Escape leaves the old one, and an empty box goes back to 2. The layout stays. On the sheets,
+a piece has its number where there is room for it, and its name where that fits too and is more than a file's name with a
+number behind it. **2×**, **4×** and **8×** above a sheet show it larger, with
+more of them; so do a double click on it, and the wheel with Ctrl.
+
 ### The job sheet and the table of parts
 
 `nestbolt nest` and `nestbolt export`, and MCP's `nest` and `export_layout`, write two more files beside the cut files:
@@ -686,6 +696,11 @@ Two parts of one name get the file's name in front, or their id behind it.
 
 Sheet 1 is the first of the layout, whose files are called `sheet-0`: the job sheet names the files of each sheet.
 
+In the app, **Print job sheet** or Ctrl+P (⌘P on a Mac) prints the material on screen, and **Print all 3 materials** the
+others with it. The ZIP of all sheets holds both files. The app counts sheets from 1 in its file names too: Sheet 1 is `sheet-1.svg` and
+`sheet-1.dxf`, in releases up to v0.5.0 `sheet-0`. A sheet that is ticked as **Already cut** keeps its number and its
+page, goes to the end, and has no files any more.
+
 ### Labels on the pieces
 
 `--labels number` or `--labels name` writes each part's number or name on all of its pieces, in single lines for a pen,
@@ -695,7 +710,9 @@ an engraving pass or a V-bit. No new nest is needed for them:
 nestbolt export parts-nested --labels number --out-dir parts-labelled
 ```
 
-In a request, for MCP or the npm package, they are `"labels": {"text": "name", "height_mm": 4}`.
+In a request, for MCP or the npm package, they are `"labels": {"text": "name", "height_mm": 4}`. In the app, choose
+**number** or **name** under **Label on each piece** beside the downloads: the sheets show where the labels will be, and
+the line below says on which layer and in which colour. The layout stays, and the choice is saved with the project.
 
 - **Set layer `LABEL` to engrave or draw, not to cut.** It comes before the cuts in both the SVG and the DXF files. The
   cuts are the same as without labels. If a drawing has a layer `LABEL` of its own, the labels are on `LABEL-2`: the
@@ -725,7 +742,8 @@ name, tick it under **Sheet outline layers**, apply the import options, then
 choose the resulting outline.
 
 Newer than v0.5.0, a sheet with an outline is one piece that is used first, until you change its **Count** or untick
-**Use first**. It shows its shape with the bad spots, a name that you can change, and the file it came from. The app takes the
+**Use first**. It shows its shape with the bad spots, a name that you can change, and the file it came from. Its sheet in the
+result has that name too, and so has the job sheet, under **Fetch**. The app takes the
 largest of several outlines in the file and shows the others to choose from. When the drawing does not say its units, it asks how
 large the sheet is, and **Width** and **Height** can be typed: the whole outline follows, with its bad spots.
 

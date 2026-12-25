@@ -38,6 +38,7 @@ export function useJob(first: () => Job) {
 const MAC = /Mac|iP(hone|ad|od)/.test(navigator.platform);
 export const UNDO_KEYS = MAC ? '⌘Z' : 'Ctrl+Z';
 export const REDO_KEYS = MAC ? '⇧⌘Z' : 'Ctrl+Y';
+export const PRINT_KEYS = MAC ? '⌘P' : 'Ctrl+P';
 
 /** Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y, anywhere on the page but in a box with typed text. */
 export function useUndoKeys(go: (back: boolean) => void) {

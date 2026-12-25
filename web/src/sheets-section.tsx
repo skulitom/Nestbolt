@@ -7,9 +7,10 @@ import type { SheetMessage } from './job';
 import { nameOf, outlineIn } from './sheet-outline';
 import { SheetSettings } from './sheet-settings';
 import { AS_NEEDED } from './rolls';
-import { layoutOf, offRoll, restInUse, sheetNumber, useRest } from './sheet-rest';
+import { layoutOf, offRoll, restInUse, useRest } from './sheet-rest';
 import { ShelfPanel } from './shelf-panel';
 import { isStart, lastSheet, lastText, piecesOf, plainSheet, readySizes, rememberSheet, savedText, shapeOf, sheetFrom, startingSheet, withoutSheet, withShape, withSheet } from './sheet-sizes';
+import { numberIn } from './sheets';
 import { loadSheetPresets, saveSheetPresets } from './storage';
 import type { RequestSheet, SheetOrigin, SheetOutline, SheetPreset } from './types';
 import { lengthText, withUnit } from './units';
@@ -125,7 +126,7 @@ export function SheetsSection({ app, shelf, undo }: { app: AppState; shelf: Shel
           <option value="">{start ? 'Choose another sheet size…' : 'Add sheet size…'}</option>
           {last && start !== 'last' ? <option value={LAST}>Used last: {lastText(last, unit, !!start)}</option> : null}
           {last ? <option value={PLAIN}>Plain sheet: {lastText(plainSheet(), unit, !!start)}</option> : null}
-          {cutSheets.map((s) => <option key={s.id} value={`${REST}${s.id}`}>The rest of sheet {sheetNumber(layout!, s.id)}, which is cut</option>)}
+          {cutSheets.map((s) => <option key={s.id} value={`${REST}${s.id}`}>The rest of sheet {numberIn(job, s.id)}, which is cut</option>)}
           {before && !before.roll ? <option value={SAME}>Same size again: {lengthText(before.width_mm, unit)} × {withUnit(before.height_mm, unit)}</option> : null}
           {customPresets.map((p) => <option key={p.label} value={p.label}>{savedText(p, unit)}</option>)}
           {readySizes(unit).map((p) => <option key={p.label} value={p.label}>{p.label}</option>)}

@@ -217,7 +217,7 @@ test('a list sets the quantities of the drawings it names, whichever comes first
   await expect(list.getByRole('alert')).toHaveCount(0);
   await list.getByRole('button', { name: 'Use these parts' }).click();
   await expect(rows(page)).toHaveCount(4);
-  for (const [id, n] of [['left-1', '3'], ['right-1', '2'], ['lid-1', '4'], ['spare-1', '0']]) await expect(quantity(page, id)).toHaveValue(n);
+  for (const [id, n] of [['left', '3'], ['right', '2'], ['lid', '4'], ['spare', '0']]) await expect(quantity(page, id)).toHaveValue(n);
   await expect(page.getByText('9 pieces of 3 parts ready.')).toBeVisible();
   await expect(rows(page).filter({ hasText: 'spare' })).toContainText('not cut');
   await nest(page);
@@ -231,7 +231,7 @@ test('a list sets the quantities of the drawings it names, whichever comes first
   await drop(page).setInputFiles(svg('left.svg', 90, 60));
   await expect(page.getByRole('dialog')).toContainText('2 parts, 4 pieces.');
   await page.getByRole('button', { name: 'Update the parts' }).click();
-  await expect(quantity(page, 'left-1')).toHaveValue('3');
+  await expect(quantity(page, 'left')).toHaveValue('3');
   await expect(page.locator('.lists')).toContainText('two.csv: 2 parts Change');
 });
 
@@ -286,12 +286,12 @@ test('a quantity in the name of a file is offered', async ({ page }) => {
   await drop(page).setInputFiles([svg('bracket_x4.svg', 60, 40), svg('plate 3 pcs.svg', 90, 40), svg('rail-20x30.svg', 90, 30)]);
   const question = page.getByRole('group', { name: 'Quantities in file names' });
   await expect(question).toContainText('The names of 2 files say how many to cut: bracket_x4.svg (4), plate 3 pcs.svg (3).');
-  await expect(quantity(page, 'bracket_x4-1')).toHaveValue('1');
+  await expect(quantity(page, 'bracket_x4')).toHaveValue('1');
   await question.getByRole('button', { name: 'Cut that many' }).click();
   await expect(question).toHaveCount(0);
-  await expect(quantity(page, 'bracket_x4-1')).toHaveValue('4');
+  await expect(quantity(page, 'bracket_x4')).toHaveValue('4');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await question.getByRole('button', { name: 'No, one of each' }).click();
   await expect(question).toHaveCount(0);
-  await expect(quantity(page, 'bracket_x4-1')).toHaveValue('1');
+  await expect(quantity(page, 'bracket_x4')).toHaveValue('1');
 });

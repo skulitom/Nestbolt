@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fittedCorners } from './photo-edge';
 import { contains, distance, inOrder } from './photo-geometry';
 import { flattened, openPhoto } from './photo-picture';
@@ -119,9 +119,9 @@ function PhotoDialog({ app, sheet, onClose }: { app: AppState; sheet: number; on
     };
   }, []);
 
-  // The photo and its points are nowhere else, so the browser asks before it closes or reloads the page.
+  // The photo and its points are nowhere else, so the browser asks before it closes or reloads the page, from the first point on.
   const unused = !!(work.marks.length || work.outline.length);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!unused) return;
     const ask = (e: BeforeUnloadEvent) => e.preventDefault();
     addEventListener('beforeunload', ask);

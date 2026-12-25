@@ -80,6 +80,8 @@ test('actual sheet previews keep references unique and render rotated mirrored m
     buffer: Buffer.from(zip([{ name: 'project.json', data: JSON.stringify(project) }])) });
   await expect(page.locator('.summary')).toContainText('4/4');
   await expect(page.locator('svg.sheet use.part')).toHaveCount(4);
+  // The engine calls a part that is alone in its file after the file.
+  await expect(page.locator('table.parts')).toContainText('authored-preview-fixture');
   const rendered = await page.locator('svg.sheet').evaluateAll(sheets => sheets.map(svg => ({
     definitions: Array.from(svg.querySelectorAll('defs path')).map(p => ({ id: p.id, path: p.getAttribute('d') })),
     copies: Array.from(svg.querySelectorAll<SVGUseElement>('use.part')).map(use => {
@@ -98,7 +100,7 @@ test('actual sheet previews keep references unique and render rotated mirrored m
     for (let j = 0; j < 2; j++) {
       const copy = rendered[i].copies[j], placement = layout.placements[i * 2 + j];
       expect(copy.href).toBe(`#${rendered[i].definitions[0].id}`);
-      expect(copy.title).toBe(`frame #${i * 2 + j + 1}`);
+      expect(copy.title).toBe(`1 authored-preview-fixture #${i * 2 + j + 1}`);
       expect(copy.fillRule).toBe('evenodd');
       // DOM SVG matrices are float32 in some engines; allow only their rounding.
       const [a, b, c, d, e, f] = copy.matrix;

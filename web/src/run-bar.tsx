@@ -49,7 +49,7 @@ export function RunBar({ app, search, drawings }: { app: AppState; search: Searc
             </>
           ) : <>
             <button class="primary" disabled={!canRun} onClick={() => run()}>Nest</button>
-            {keeping ? <span class="hint keep-note">{keeping} locked part{keeping === 1 ? ' stays' : 's stay'} in place.</span> : null}
+            {keeping ? <span class="hint keep-note">{keeping} locked piece{keeping === 1 ? ' stays' : 's stay'} in place.</span> : null}
           </>}
         </div>
       </div>

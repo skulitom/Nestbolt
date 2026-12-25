@@ -64,7 +64,7 @@ test('LightBurn repair instructions reject incomplete replacements and allow a s
     await expect(page.getByRole('alert')).toContainText(message);
     await expect(page.locator('table.parts tbody tr')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Nest', exact: true })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'LightBurn', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /LightBurn$/ })).toHaveCount(0);
   }
   await upload(source);
   await expect(page.getByRole('alert')).toHaveCount(0);
@@ -77,7 +77,7 @@ test('LightBurn leads download separate cutting files and preserve the editable 
   await page.goto('/');
   await page.locator('.drop input[type=file]').setInputFiles(fixture);
   await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
-  await page.getByLabel('Quantity of lead-group-unit-1').fill('2');
+  await page.getByLabel('Quantity of lead-group').fill('2');
   const sheet = page.locator('fieldset.sheet-row').first();
   await sheet.getByLabel('Width').fill('150');
   await sheet.getByLabel('Height').fill('100');
@@ -97,10 +97,10 @@ test('LightBurn leads download separate cutting files and preserve the editable 
   await expect(page.locator('.lead-report')).toContainText('8/10 contours have checked space');
   await expect(page.locator('.lead-report')).toContainText('2 need manual attention');
   await expect(page.locator('.lead-report')).toContainText('Open cutting contour');
-  const [svg] = await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Cutting SVG',exact:true}).click()]);
+  const [svg] = await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Sheet 1 cutting SVG',exact:true}).click()]);
   expect(svg.suggestedFilename()).toBe('lead-group-sheet-1-cuts.svg');
   const svgText = readFileSync(await svg.path(),'utf8');
-  const [dxf] = await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Cutting DXF',exact:true}).click()]);
+  const [dxf] = await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Sheet 1 cutting DXF',exact:true}).click()]);
   expect(dxf.suggestedFilename()).toBe('lead-group-sheet-1-cuts.dxf');
   const [project] = await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Save as a file',exact:true}).click()]);
   await project.saveAs(info.outputPath('lead-group.zip'));
@@ -140,7 +140,7 @@ test('legacy LightBurn paths become editable modern sheet files', async ({ page 
   await page.goto('/');
   await page.locator('.drop input[type=file]').setInputFiles(legacy);
   await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
-  await page.getByLabel('Quantity of legacy-unit-1').fill('2');
+  await page.getByLabel('Quantity of legacy').fill('2');
   const sheet = page.locator('fieldset.sheet-row').first();
   await sheet.getByLabel('Width').fill('34');
   await sheet.getByLabel('Height').fill('14');
@@ -154,11 +154,11 @@ test('legacy LightBurn paths become editable modern sheet files', async ({ page 
   await expect(page.locator('.error')).toHaveCount(0);
   await expect(page.locator('.summary')).toContainText('valid');
   await expect(page.locator('.summary')).toContainText('2/2');
-  await expect(page.getByRole('button', { name: 'LightBurn', exact: true })).toHaveCount(2);
+  await expect(page.getByRole('button', { name: /^Sheet \d LightBurn$/ })).toHaveCount(2);
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download all sheets (ZIP)' }).click()]);
   await download.saveAs(info.outputPath('legacy-sheets.zip'));
   const files = entries(await download.path());
-  expect(files.size).toBe(2);
+  expect([...files.keys()].sort()).toEqual(['job-sheet.html', 'parts.csv', 'sheets/legacy-sheet-1.lbrn2', 'sheets/legacy-sheet-2.lbrn2']);
   const checked = await page.evaluate(outputs => outputs.map(xml => {
     const doc = new DOMParser().parseFromString(xml, 'text/xml');
     return {
@@ -167,7 +167,7 @@ test('legacy LightBurn paths become editable modern sheet files', async ({ page 
       retained: doc.querySelector('V[Future]')?.getAttribute('Future'), start: doc.querySelector('Shape[StartV]')?.getAttribute('StartV'),
       opaque: doc.querySelector('Unknown V')?.getAttribute('vx'),
     };
-  }), [...files.values()]);
+  }), [...files].filter(([name]) => name.endsWith('.lbrn2')).map(([, xml]) => xml));
   for (const value of checked) expect(value).toEqual({ valid: true, version: '1', vertices: 2, primitives: 2, retained: 'a & b', start: '1', opaque: 'opaque' });
   await page.screenshot({ path: info.outputPath('legacy-layout.png'), fullPage: true });
 });
@@ -189,7 +189,7 @@ test('LightBurn rigid units nest and download as editable per-sheet projects', a
   await page.locator('.drop input[type=file]').setInputFiles(fixture);
   await expect(page.locator('table.parts tbody tr')).toHaveCount(3);
   const group = page.locator('table.parts tbody tr').filter({ hasText: 'roundtrip-unit-1' });
-  await expect(group).toContainText('2.0 cm²');
+  await expect(group.locator('td[title*="2.0 cm²"]')).toBeVisible();
   expect((await group.locator('.thumb path').getAttribute('d'))!.match(/M/g)).toHaveLength(2);
   await expect(page.getByText('LightBurn layers — preserved')).toBeVisible();
   await expect(page.locator('.import-channels tbody tr').first()).toContainText('0.2');
@@ -210,17 +210,18 @@ test('LightBurn rigid units nest and download as editable per-sheet projects', a
   await expect(page.locator('.error')).toHaveCount(0);
   await expect(page.locator('.summary')).toContainText('valid');
   await expect(page.locator('.summary')).toContainText('4/4');
-  const buttons = page.getByRole('button', { name: 'LightBurn', exact: true });
+  const buttons = page.getByRole('button', { name: /^Sheet \d+ LightBurn$/ });
   const count = await buttons.count();
   expect(count).toBeGreaterThanOrEqual(2);
-  await expect(page.getByRole('button', { name: 'SVG', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Sheet 1 SVG', exact: true })).toHaveCount(0);
   const [first] = await Promise.all([page.waitForEvent('download'), buttons.first().click()]);
   expect(first.suggestedFilename()).toBe('roundtrip-sheet-1.lbrn2');
   const firstText = readFileSync(await first.path(), 'utf8');
   const [all] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download all sheets (ZIP)' }).click()]);
   const files = entries(await all.path());
   await all.saveAs(info.outputPath('sheets.zip'));
-  expect(files.size).toBe(count);
+  // The sheets, the job sheet and the list of parts.
+  expect(files.size).toBe(count + 2);
   expect(files.get('sheets/roundtrip-sheet-1.lbrn2')).toBe(firstText);
   for (let i = 1; i <= count; ++i) expect(files.has(`sheets/roundtrip-sheet-${i}.lbrn2`)).toBe(true);
   const checked = await page.evaluate(({ source, outputs }) => {
@@ -252,7 +253,7 @@ test('LightBurn rigid units nest and download as editable per-sheet projects', a
       }
     }
     return { groups, texts, bitmaps };
-  }, { source, outputs: [...files.values()] });
+  }, { source, outputs: [...files].filter(([name]) => name.endsWith('.lbrn2')).map(([, xml]) => xml) });
   expect(checked).toEqual({ groups: 2, texts: 1, bitmaps: 2 });
   await page.screenshot({ path: info.outputPath('lightburn-layout.png'), fullPage: true });
   await page.getByText('LightBurn layers — preserved').scrollIntoViewIfNeeded();

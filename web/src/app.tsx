@@ -75,7 +75,7 @@ export function App({ restored }: {
       <NewsLine news={news} />
       <main>
         <aside>
-          <PartsSection app={app} drawings={drawings} lists={lists} examples={examples} checking={editing.checking} />
+          <PartsSection app={app} drawings={drawings} lists={lists} examples={examples} checking={editing.checking} selected={editing.selected} placed={editing.placed} />
           <SheetsSection app={app} shelf={shelf} undo={() => travel(true)} />
           <SettingsSection app={app} />
           <RunBar app={app} search={search} drawings={drawings} />

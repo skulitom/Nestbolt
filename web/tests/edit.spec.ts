@@ -7,7 +7,8 @@ import { zipEntry } from './zip-entry.js';
 // Editing a nested layout in the browser app: lock parts and nest the rest
 // again, move a part by hand with the validator checking as it moves, and add
 // parts to a layout. examples/parts.svg imports as parts-1 frame, parts-2
-// washer, parts-3 bracket and parts-4 elliptical tab (36 x 18 mm, turned 15 degrees).
+// washer-outer, parts-3 bracket and parts-4 tab, an ellipse of 36 x 18 mm, turned 15 degrees.
+// The page calls them by their names, and by their numbers in the parts table.
 const example = (name: string) => fileURLToPath(new URL(`../../examples/${name}`, import.meta.url));
 
 const placement = (part_id: string, copy_index: number, x: number, y: number, sheet_id = 'sheet-0'): Placement => (
@@ -79,17 +80,17 @@ async function project(page: Page): Promise<Project> {
   return JSON.parse(zipEntry(await archive.path(), 'project.json'));
 }
 
-/** Import the example parts, keep the given ones with quantities, one sheet size, one repeatable worker. */
+/** Import the example parts, keep the ones with these names in these quantities, one sheet size, one repeatable worker. */
 async function setUp(page: Page, keep: Record<string, number>, w: number, h: number) {
   await page.goto('/');
   await page.locator('.drop input[type=file]').setInputFiles([example('parts.svg')]);
   await expect(page.locator('table.parts tbody tr').first()).toBeVisible();
-  const ids = await page.getByRole('button', { name: /^Remove / }).evaluateAll((buttons) =>
+  const names = await page.getByRole('button', { name: /^Remove / }).evaluateAll((buttons) =>
     buttons.map((b) => b.getAttribute('aria-label')!.replace('Remove ', '')));
-  for (const id of ids.filter((id) => !(id in keep))) {
-    await page.getByRole('button', { name: `Remove ${id}`, exact: true }).click();
+  for (const name of names.filter((name) => !(name in keep))) {
+    await page.getByRole('button', { name: `Remove ${name}`, exact: true }).click();
   }
-  for (const [id, quantity] of Object.entries(keep)) await page.getByLabel(`Quantity of ${id}`).fill(String(quantity));
+  for (const [name, quantity] of Object.entries(keep)) await page.getByLabel(`Quantity of ${name}`).fill(String(quantity));
   const sheet = page.locator('fieldset.sheet-row').first();
   await sheet.getByLabel('Width').fill(String(w));
   await sheet.getByLabel('Height').fill(String(h));
@@ -105,8 +106,9 @@ async function nest(page: Page) {
   await expect(page.locator('.summary')).toContainText('valid');
 }
 
-const part = (page: Page, id: string, copy: number, locked = false) =>
-  page.getByRole('button', { name: `${id} #${copy}${locked ? ', locked' : ''}`, exact: true });
+/** A piece on the sheet, by the number and the name of its part. */
+const part = (page: Page, called: string, copy: number, locked = false) =>
+  page.getByRole('button', { name: `${called} #${copy}${locked ? ', locked' : ''}`, exact: true });
 const placed = (p: Project, key: string) => p.result!.layout.placements.find((q) => placementKey(q) === key)!;
 const status = (page: Page) => page.locator('.edit-status');
 
@@ -129,24 +131,24 @@ async function grip(part: Locator): Promise<{ x: number; y: number }> {
 }
 
 test('locked parts stay where they are when the others are nested again', async ({ page }) => {
-  await setUp(page, { 'parts-3': 3, 'parts-4': 4 }, 220, 160);
+  await setUp(page, { bracket: 3, tab: 4 }, 220, 160);
   await nest(page);
   const before = await project(page);
   expect(before.locked).toBeUndefined();
 
   // Lock one bracket from the toolbar and one tab from the keyboard.
-  await part(page, 'parts-3', 2).focus();
+  await part(page, '1 bracket', 2).focus();
   await page.getByRole('button', { name: 'Lock', exact: true }).click();
-  await expect(part(page, 'parts-3', 2, true)).toBeVisible();
-  await part(page, 'parts-4', 1).focus();
+  await expect(part(page, '1 bracket', 2, true)).toBeVisible();
+  await part(page, '2 tab', 1).focus();
   await page.keyboard.press('l');
-  await expect(status(page)).toHaveText('2 of 7 parts locked.');
+  await expect(status(page)).toHaveText('2 of 7 pieces locked.');
   await expect(page.locator('.sheet .mark.locked')).toHaveCount(2);
   // A locked part does not move.
   await page.keyboard.press('ArrowUp');
-  await expect(status(page)).toHaveText('2 of 7 parts locked.');
+  await expect(status(page)).toHaveText('2 of 7 pieces locked.');
   expect((await project(page)).result).toEqual(before.result);
-  await expect(page.locator('.keep-note')).toHaveText('2 locked parts stay in place.');
+  await expect(page.locator('.keep-note')).toHaveText('2 locked pieces stay in place.');
 
   await nest(page);
   const after = await project(page);
@@ -162,22 +164,23 @@ test('locked parts stay where they are when the others are nested again', async 
 });
 
 test('nothing is added to a sheet that is marked as already cut', async ({ page }) => {
-  await setUp(page, { 'parts-3': 1, 'parts-4': 1 }, 220, 160);
+  await setUp(page, { bracket: 1, tab: 1 }, 220, 160);
   await nest(page);
   const before = await project(page);
   expect(before.result!.layout.sheets).toHaveLength(1);
-  await page.getByLabel('sheet-0 is already cut').check();
-  await expect(status(page)).toHaveText('2 of 2 parts locked.');
+  await page.getByLabel('Sheet 1 is already cut').check();
+  await expect(status(page)).toHaveText('2 of 2 pieces locked.');
   // Its parts cannot be unlocked, and its cut files are no longer offered.
   await expect(page.getByRole('button', { name: 'Unlock all', exact: true })).toBeDisabled();
-  await part(page, 'parts-4', 1, true).focus();
+  await part(page, '2 tab', 1, true).focus();
   await page.keyboard.press('l');
-  await expect(part(page, 'parts-4', 1, true)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'DXF', exact: true })).toHaveCount(0);
+  await expect(part(page, '2 tab', 1, true)).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Sheet \d+ DXF$/ })).toHaveCount(0);
 
   // The sheet has room, but the new parts go on a new one.
-  await page.getByLabel('Quantity of parts-4').fill('3');
-  await expect(page.locator('.kept figcaption')).toHaveText('sheet-0 · already cut');
+  await page.getByLabel('Quantity of tab').fill('3');
+  await expect(page.locator('.kept').getByRole('heading')).toHaveText('Sheet 1');
+  await expect(page.locator('.kept .sheet-head p')).toHaveText('220 × 160 mm · 2 pieces · already cut');
   await expect(page.locator('.kept').getByRole('button', { name: 'Unlock all' })).toHaveCount(0);
   await nest(page);
   await expect(page.locator('.summary')).toContainText('4/4');
@@ -186,27 +189,27 @@ test('nothing is added to a sheet that is marked as already cut', async ({ page 
   expect(after.request.cut_sheets).toBeUndefined();
   for (const p of before.result!.layout.placements) expect(placed(after, placementKey(p))).toEqual(p);
   expect(after.result!.layout.placements.filter((p) => p.sheet_id === 'sheet-0')).toHaveLength(2);
-  await expect(page.getByLabel('sheet-0 is already cut')).toBeChecked();
-  await expect(page.getByRole('button', { name: 'DXF', exact: true })).toHaveCount(1);
+  await expect(page.getByLabel('Sheet 1 is already cut')).toBeChecked();
+  await expect(page.getByRole('button', { name: /^Sheet \d+ DXF$/ })).toHaveCount(1);
   const [zip] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download sheets not cut yet (ZIP)' }).click()]);
   const zipPath = await zip.path();
-  expect(() => zipEntry(zipPath, 'sheets/sheet-0.dxf')).toThrow('not in');
-  expect(zipEntry(zipPath, 'sheets/sheet-1.dxf')).toContain('ENTITIES');
+  expect(() => zipEntry(zipPath, 'sheets/sheet-1.dxf')).toThrow('not in');
+  expect(zipEntry(zipPath, 'sheets/sheet-2.dxf')).toContain('ENTITIES');
 
   // Taking the mark back offers the files again and leaves the parts locked.
-  await page.getByLabel('sheet-0 is already cut').uncheck();
-  await expect(page.getByRole('button', { name: 'DXF', exact: true })).toHaveCount(2);
-  await expect(status(page)).toHaveText('2 of 4 parts locked.');
+  await page.getByLabel('Sheet 1 is already cut').uncheck();
+  await expect(page.getByRole('button', { name: /^Sheet \d+ DXF$/ })).toHaveCount(2);
+  await expect(status(page)).toHaveText('2 of 4 pieces locked.');
 });
 
 test('a part moved or turned by hand is checked by the validator as it moves', async ({ page }) => {
-  await setUp(page, { 'parts-4': 2 }, 200, 150);
+  await setUp(page, { tab: 2 }, 200, 150);
   await nest(page);
   const before = await project(page);
   const [x, y] = placed(before, 'parts-4#0').transform.translation;
 
   // Arrow keys move the selected part; each edit is checked.
-  await part(page, 'parts-4', 1).focus();
+  await part(page, '1 tab', 1).focus();
   for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Shift+ArrowUp');
   await expect(status(page)).toHaveText('Edited layout: valid.');
@@ -216,7 +219,7 @@ test('a part moved or turned by hand is checked by the validator as it moves', a
   expect(moved.result!.validation.valid).toBe(true);
 
   // R turns it to the next allowed angle, about the middle of its box.
-  await part(page, 'parts-4', 1).focus();
+  await part(page, '1 tab', 1).focus();
   await page.keyboard.press('r');
   await expect(status(page)).toHaveText('Edited layout: valid.');
   const turned = await project(page);
@@ -226,20 +229,20 @@ test('a part moved or turned by hand is checked by the validator as it moves', a
   expect(turned.result!.validation.valid).toBe(true);
 
   // Dragging it onto the other tab: the check answers while the pointer is still down.
-  const from = await grip(part(page, 'parts-4', 1));
-  const to = await grip(part(page, 'parts-4', 2));
+  const from = await grip(part(page, '1 tab', 1));
+  const to = await grip(part(page, '1 tab', 2));
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 4 });
   await page.mouse.move(to.x, to.y, { steps: 4 });
   await expect(page.locator('.sheet .mark.dragging.bad')).toBeVisible();
   await page.mouse.up();
-  await expect(status(page)).toContainText('Move the marked parts or press Undo');
-  await expect(page.locator('.violations')).toContainText('tab (parts-4) #1 and tab (parts-4) #2 overlap');
+  await expect(status(page)).toContainText('Move the marked pieces or press Undo');
+  await expect(page.locator('.violations')).toContainText('1 tab #1 and 1 tab #2 overlap');
   await expect(page.locator('.summary')).toContainText('invalid');
   await expect(page.locator('.sheet .mark.bad')).toHaveCount(2);
   await expect(page.getByRole('button', { name: 'Download all sheets (ZIP)' })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'SVG', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Sheet 1 SVG', exact: true })).toBeDisabled();
 
   // Undo returns to the last valid layout, and downloads are offered again.
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
@@ -248,24 +251,24 @@ test('a part moved or turned by hand is checked by the validator as it moves', a
   await expect(page.getByRole('button', { name: 'Download all sheets (ZIP)' })).toBeEnabled();
   expect((await project(page)).result!.layout).toEqual(turned.result!.layout);
   // Ctrl+Z undoes the turn as well.
-  await part(page, 'parts-4', 1).focus();
+  await part(page, '1 tab', 1).focus();
   await page.keyboard.press('Control+z');
   await expect(status(page)).toHaveText('Edited layout: valid.');
   expect((await project(page)).result!.layout).toEqual(moved.result!.layout);
 });
 
 test('parts are added to a nested layout without moving what is already placed', async ({ page }) => {
-  await setUp(page, { 'parts-3': 2, 'parts-4': 2 }, 220, 160);
+  await setUp(page, { bracket: 2, tab: 2 }, 220, 160);
   await nest(page);
   const before = await project(page);
 
   await page.getByRole('button', { name: 'Lock all', exact: true }).click();
-  await expect(status(page)).toHaveText('4 of 4 parts locked.');
+  await expect(status(page)).toHaveText('4 of 4 pieces locked.');
   // Changing the parts list keeps the locked layout on screen instead of clearing it.
-  await page.getByLabel('Quantity of parts-4').fill('5');
-  await expect(page.locator('.kept')).toContainText('4 locked parts are kept in place.');
+  await page.getByLabel('Quantity of tab').fill('5');
+  await expect(page.locator('.kept')).toContainText('4 locked pieces are kept in place.');
   await expect(page.locator('.kept .sheet .mark.locked')).toHaveCount(4);
-  await page.getByLabel('Quantity of parts-3').fill('3');
+  await page.getByLabel('Quantity of bracket').fill('3');
   await expect(page.locator('.kept .sheet .mark.locked')).toHaveCount(4);
 
   await nest(page);
@@ -275,7 +278,7 @@ test('parts are added to a nested layout without moving what is already placed',
   expect(after.result!.layout.placements).toHaveLength(8);
   for (const p of before.result!.layout.placements) expect(placed(after, placementKey(p))).toEqual(p);
   expect(after.locked).toHaveLength(4);
-  await expect(status(page)).toHaveText('4 of 8 parts locked.');
+  await expect(status(page)).toHaveText('4 of 8 pieces locked.');
   // The saved request describes the parts; what was kept is in the layout and the locks.
   expect(after.request.keep).toBeUndefined();
 
@@ -284,5 +287,5 @@ test('parts are added to a nested layout without moving what is already placed',
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await expect(page.locator('.summary')).toHaveCount(0);
   await page.locator('input[type=file][accept*="zip"]').setInputFiles(await archive.path());
-  await expect(status(page)).toHaveText('4 of 8 parts locked.');
+  await expect(status(page)).toHaveText('4 of 8 pieces locked.');
 });

@@ -9,9 +9,9 @@ async function importAndConfigure(page: Page) {
   await page.goto('/');
   await page.locator('.drop input[type=file]').setInputFiles(parts);
   await expect(page.locator('table.parts tbody tr')).toHaveCount(4);
-  await page.getByLabel('Quantity of parts-2').fill('6');
-  await page.getByLabel('Rotations of parts-2').selectOption('Free');
-  await page.getByLabel('Allow mirroring parts-3').check();
+  await page.getByLabel('Quantity of washer-outer').fill('6');
+  await page.getByLabel('Rotations of washer-outer').selectOption('Free');
+  await page.getByLabel('Allow mirroring bracket').check();
   const sheet = page.locator('fieldset.sheet-row').first();
   await sheet.getByLabel('Width').fill('300');
   await sheet.getByLabel('Height').fill('200');
@@ -37,9 +37,9 @@ test('import, nest, export and keep the main thread responsive', async ({ page }
   expect(await sheets.count()).toBeGreaterThanOrEqual(1);
   await expect(sheets.first().locator('use.part')).toHaveCount(9);
 
-  const [svg] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'SVG', exact: true }).first().click()]);
+  const [svg] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Sheet 1 SVG', exact: true }).click()]);
   expect(readFileSync(await svg.path(), 'utf8')).toContain('<g id="CUT" fill="none" stroke="#000000"');
-  const [dxf] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'DXF', exact: true }).first().click()]);
+  const [dxf] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Sheet 1 DXF', exact: true }).click()]);
   const dxfText = readFileSync(await dxf.path(), 'utf8');
   expect(dxfText).toContain('2\nCUT\n70\n0\n62\n7\n420\n0\n');
   expect(dxfText).toContain('\n8\nCUT\n62\n256\n');
@@ -86,7 +86,7 @@ test('projects save to the browser and to a ZIP', async ({ page }) => {
   await page.getByRole('button', { name: 'New' }).click();
   await expect(page.locator('table.parts tbody tr')).toHaveCount(0);
   await openSaved(page, 'Bracket run');
-  await expect(page.getByLabel('Quantity of parts-2')).toHaveValue('6');
+  await expect(page.getByLabel('Quantity of washer-outer')).toHaveValue('6');
 
   await page.getByRole('button', { name: 'New' }).click();
   await expect(page.locator('table.parts tbody tr')).toHaveCount(0);
@@ -95,7 +95,7 @@ test('projects save to the browser and to a ZIP', async ({ page }) => {
   await expect(page.locator('table.parts tbody tr')).toHaveCount(4);
 });
 
-test('downloads carry the project name, so two jobs do not both save sheet-0', async ({ page }) => {
+test('downloads carry the project name, so two jobs do not both save sheet-1', async ({ page }) => {
   await importAndConfigure(page);
   await page.getByRole('button', { name: 'Nest', exact: true }).click();
   await expect(page.locator('.summary')).toContainText('valid', { timeout: 60_000 });
@@ -103,17 +103,17 @@ test('downloads carry the project name, so two jobs do not both save sheet-0', a
     const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: button, exact: true }).first().click()]);
     return file.suggestedFilename();
   };
-  expect(await saved('DXF')).toBe('sheet-0.dxf');
+  expect(await saved('Sheet 1 DXF')).toBe('sheet-1.dxf');
   // Chromium holds back downloads after ten quick ones, so each name is tried on one or two buttons.
   await page.getByLabel('Project name').fill('Bracket run / v2');
-  expect(await saved('DXF')).toBe('Bracket_run_v2-sheet-0.dxf');
-  expect(await saved('SVG')).toBe('Bracket_run_v2-sheet-0.svg');
+  expect(await saved('Sheet 1 DXF')).toBe('Bracket_run_v2-sheet-1.dxf');
+  expect(await saved('Sheet 1 SVG')).toBe('Bracket_run_v2-sheet-1.svg');
   expect(await saved('Download all sheets (ZIP)')).toBe('Bracket_run_v2-sheets.zip');
   await page.getByLabel('Project name').fill('棚板 6mm');
-  expect(await saved('DXF')).toBe('棚板_6mm-sheet-0.dxf');
+  expect(await saved('Sheet 1 DXF')).toBe('棚板_6mm-sheet-1.dxf');
   expect(await saved('Save as a file')).toBe('棚板_6mm.zip');
   await page.getByLabel('Project name').fill('..');
-  expect(await saved('DXF')).toBe('sheet-0.dxf');
+  expect(await saved('Sheet 1 DXF')).toBe('sheet-1.dxf');
   expect(await saved('Save as a file')).toBe('nestbolt.zip');
 });
 

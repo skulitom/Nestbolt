@@ -1,14 +1,16 @@
-import init, { export_sheet } from './pkg/nestbolt_wasm.js';
-import { boardStem, exportFilename, showsOutline } from './export-names';
+import init, { export_sheet, job_sheet, parts_csv } from './pkg/nestbolt_wasm.js';
+import { showsOutline } from './export-names';
+import { jobSheetOf, sheetFiles } from './job-sheet';
 import type { Project } from './types';
+import type { Unit } from './units';
 import { ZipBuilder } from './zip';
 
 // Generate checked cutting files, encode them and assemble the download here.
 // Only the immutable finished Blob crosses back to the main thread. Each text
 // export can be collected after add(), instead of retaining all exports at once.
-self.onmessage = async (event: MessageEvent<{ project: Project; includeProject: boolean }>) => {
+self.onmessage = async (event: MessageEvent<{ project: Project; includeProject: boolean; unit: Unit }>) => {
   try {
-    const { project, includeProject } = event.data;
+    const { project, includeProject, unit } = event.data;
     const { library, request, result } = project;
     const archive = new ZipBuilder();
     if (includeProject) {
@@ -18,16 +20,20 @@ self.onmessage = async (event: MessageEvent<{ project: Project; includeProject: 
     if (library && result) {
       await init();
       const lib = JSON.stringify(library), req = JSON.stringify(request), layout = JSON.stringify(result.layout);
-      const formats: ('svg' | 'dxf' | 'lbrn2')[] = library.lightburn
-        ? (request.lead_in ? ['lbrn2', 'svg', 'dxf'] : ['lbrn2']) : ['svg', 'dxf'];
+      const printed = { ...project, library, layout: result.layout };
       // A second file for a sheet that is already cut would invite cutting it twice.
       const sheets = result.layout.sheets.filter((s) => !project.cutSheets?.includes(s.id));
       if (!sheets.length && !includeProject) throw new Error('Every sheet is marked as already cut, so there is nothing to download.');
-      // The project's name in front, as in single downloads: two jobs both have a sheet-0.
-      const stem = library.lightburn ? '' : boardStem(project.name, project.board);
-      for (const sheet of sheets) for (const format of formats) {
-        archive.add(`sheets/${stem && `${stem}-`}${exportFilename(library, result.layout, sheet.id, format)}`,
-          export_sheet(lib, req, layout, sheet.id, format, format === 'lbrn2' ? (project.lightburnOutline ?? true) : showsOutline(request, result.layout, sheet.id)));
+      for (const { id } of sheets) for (const { name, format } of sheetFiles(printed, id)) {
+        archive.add(`sheets/${name}`, export_sheet(lib, req, layout, id, format, format === 'lbrn2' ? (project.lightburnOutline ?? true) : showsOutline(request, result.layout, id)));
+      }
+      // The papers for the workshop go with the files for the machine. A project's own file does without: it opens here again.
+      if (!includeProject) {
+        const paper = jobSheetOf(printed, unit);
+        archive.add('job-sheet.html', job_sheet(lib, JSON.stringify(paper.request), JSON.stringify(paper.layout), JSON.stringify(paper.options)));
+        // A spreadsheet reads 1,5 where people here write it so.
+        const comma = new Intl.NumberFormat().format(1.5).includes(',');
+        archive.add('parts.csv', parts_csv(lib, req, layout, comma));
       }
     } else if (!includeProject) {
       throw new Error('No completed layout to export.');

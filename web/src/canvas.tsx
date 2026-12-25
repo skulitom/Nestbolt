@@ -1,8 +1,8 @@
 import { partGeometry } from './types';
 import { useEffect, useMemo, useRef } from 'preact/hooks';
-import { engravedPaths } from './engraving';
+import { artworkIn } from './engraving';
 import { PALETTE, sheetUsage } from './preview';
-import type { Layout, Library, NestRequest, Point } from './types';
+import type { Layout, Library, NestRequest, Point, RequestSheet } from './types';
 
 const ring = (path: Path2D, points: Point[]) => {
   points.forEach(([x, y], i) => (i ? path.lineTo(x, y) : path.moveTo(x, y)));
@@ -10,35 +10,34 @@ const ring = (path: Path2D, points: Point[]) => {
 };
 
 /**
- * The live preview: one sheet drawn on a canvas from cached part paths, so a
+ * The live preview: one sheet drawn on a canvas from cached part paths, so that
  * copies reuse geometry while the workers search. Exact extents are shared
  * with the final SVG preview and computed once per received layout.
  */
-export function SheetCanvas(props: { library: Library; request: NestRequest; layout: Layout; sheet: string }) {
-  const { library, request, layout, sheet } = props;
+export function SheetCanvas(props: { library: Library; request: NestRequest; layout: Layout; sheet: string; number: number; stock: RequestSheet }) {
+  const { library, request, layout, sheet, number, stock } = props;
   const canvas = useRef<HTMLCanvasElement>(null);
+  const artwork = useMemo(() => artworkIn(library, layout), [library, layout]);
   const paths = useMemo(() => new Map(library.parts.map((p, i) => {
     const path = new Path2D();
     for (const polygon of partGeometry(p)) for (const r of [polygon.outer, ...polygon.holes]) ring(path, r);
     const engraving = new Path2D();
-    for (const { d, matrix } of engravedPaths(p)) engraving.addPath(new Path2D(d), new DOMMatrix(matrix));
-    return [p.id, { path, engraving, color: PALETTE[i % PALETTE.length] }];
-  })), [library]);
+    const filled: { shape: Path2D; fill: string; rule?: 'evenodd' }[] = [];
+    for (const { d, matrix, fill, rule } of artwork(p)) {
+      const shape = new Path2D();
+      (fill ? shape : engraving).addPath(new Path2D(d), new DOMMatrix(matrix));
+      if (fill) filled.push({ shape, fill, rule });
+    }
+    return [p.id, { path, engraving, filled, color: PALETTE[i % PALETTE.length] }];
+  })), [library, artwork]);
   const usage = sheetUsage(library, request, layout, sheet);
-  const width = usage?.width ?? request.sheets[0].width_mm;
-  const height = usage?.height ?? request.sheets[0].height_mm;
+  const { width_mm: width, height_mm: height } = stock;
   useEffect(() => {
     const c = canvas.current;
     const ctx = c?.getContext('2d');
     if (!c || !ctx) return;
-    // The bitmap keeps the sheet's proportions; CSS scales it down to fit both
-    // the column width and the panel height without stretching it.
-    const box = c.parentElement?.clientWidth || 600;
-    // A pixel cap (narrow screens) or, when the panel fits the window, its height.
-    const max = getComputedStyle(c).maxHeight;
-    const tallest = max.endsWith('px') ? parseFloat(max) : c.parentElement?.clientHeight || Infinity;
-    const fit = Math.max(1, Math.min(box, tallest * (width / height)));
-    const pixels = Math.min(1600, Math.round(fit * (window.devicePixelRatio || 1)));
+    // The bitmap keeps the sheet's proportions, and its box has them too (sheet-figure.tsx).
+    const pixels = Math.min(1600, Math.max(1, Math.round((c.parentElement?.clientWidth || 600) * (window.devicePixelRatio || 1))));
     const scale = pixels / width;
     c.width = pixels;
     c.height = Math.round(height * scale);
@@ -65,6 +64,10 @@ export function SheetCanvas(props: { library: Library; request: NestRequest; lay
       ctx.fillStyle = part.color;
       ctx.fill(part.path, 'evenodd');
       ctx.stroke(part.path);
+      for (const { shape, fill, rule } of part.filled) {
+        ctx.fillStyle = fill;
+        ctx.fill(shape, rule);
+      }
       ctx.strokeStyle = '#1a1a1a';
       ctx.stroke(part.engraving);
       ctx.restore();
@@ -77,6 +80,6 @@ export function SheetCanvas(props: { library: Library; request: NestRequest; lay
       ctx.setLineDash([]);
     }
   }, [layout, sheet, paths, width, height]);
-  return <canvas ref={canvas} class="sheet live-sheet" role="img" aria-label={`Live layout of ${sheet}`} />;
+  return <canvas ref={canvas} class="sheet live-sheet" role="img" aria-label={`Live layout of sheet ${number}`} />;
 }
 

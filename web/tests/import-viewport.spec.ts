@@ -21,7 +21,7 @@ test('compact SVG points preserve a cutout and a malformed replacement names the
   const file = (source: string) => ({ name: 'frame.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(source) });
   await input.setInputFiles(file(valid));
   await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
-  await expect(page.locator('table.parts')).toContainText('10.0 cm²');
+  await expect(page.locator('table.parts td[title*="10.0 cm²"]')).toBeVisible();
   await input.setInputFiles(file(invalid));
   await expect(page.locator('.error')).toContainText('Correct the coordinate pairs');
   await expect(page.locator('table.parts tbody tr')).toHaveCount(0);
@@ -70,7 +70,7 @@ test('SVG page geometry agrees with browser coordinates and width warnings are v
     { name: 'width.dxf', mimeType: 'application/dxf', buffer: dxf },
   ]);
   await expect(page.locator('table.parts tbody tr')).toHaveCount(2);
-  await expect(page.locator('table.parts tbody tr').filter({ hasText: 'viewport-1' })).toContainText('4.0 cm²');
-  await expect(page.locator('table.parts tbody tr').filter({ hasText: 'width-1' })).toContainText('0.5 cm²');
+  await expect(page.locator('table.parts tbody tr').filter({ hasText: 'viewport' }).locator('td[title*="4.0 cm²"]')).toBeVisible();
+  await expect(page.locator('table.parts tbody tr').filter({ hasText: 'width' }).locator('td[title*="0.5 cm²"]')).toBeVisible();
   await expect(page.locator('.warnings')).toContainText('polyline widths ignored; importing the centreline');
 });

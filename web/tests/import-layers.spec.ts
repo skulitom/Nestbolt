@@ -41,12 +41,12 @@ test('legacy DXF text keeps layer names and offers an explicit inches choice', a
   const dxf = '0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1009\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n8\nCUT_Ø\n70\n1\n90\n4\n10\n0\n20\n0\n10\n20\n20\n0\n10\n20\n20\n10\n10\n0\n20\n10\n0\nENDSEC\n0\nEOF\n';
   await page.locator('.drop input[type=file]').setInputFiles({ name: 'legacy.dxf', mimeType: 'application/dxf', buffer: Buffer.from(dxf, 'latin1') });
   await expect(page.getByLabel('Layer CUT_Ø in legacy.dxf', { exact: true })).toBeChecked();
-  await expect(page.locator('table.parts tbody tr')).toContainText('2.0 cm²');
+  await expect(page.locator('table.parts td[title*="2.0 cm²"]')).toBeVisible();
   await expect(page.getByRole('group', { name: 'Size of legacy.dxf' })).toContainText('if it was drawn in inches');
   await page.getByLabel('DXF units when missing — legacy.dxf').selectOption('25.4');
   await page.getByRole('button', { name: 'Apply import options' }).click();
   await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
-  await expect(page.locator('table.parts tbody tr')).toContainText('1290.3 cm²');
+  await expect(page.locator('table.parts td[title*="1290.3 cm²"]')).toBeVisible();
 });
 
 test('cleanup shows duplicate, zero-length and overlap counts', async ({ page }) => {
@@ -70,13 +70,13 @@ test('layer and colour choices retain counts and replace the selected parts', as
   await page.getByLabel('Layer CUT in layers.svg', { exact: true }).uncheck();
   await page.getByLabel('Layer SCORE in layers.svg', { exact: true }).check();
   await page.getByRole('button', { name: 'Apply import options' }).click();
-  await expect(page.locator('table.parts tbody tr')).toContainText('1.0 cm²');
+  await expect(page.locator('table.parts td[title*="1.0 cm²"]')).toBeVisible();
   await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
   await page.getByRole('button', { name: 'Use automatic selection for layers.svg' }).click();
   await page.getByLabel('Colour #000000 in layers.svg', { exact: true }).check();
   await page.getByLabel('Colour #ff0000 in layers.svg', { exact: true }).uncheck();
   await page.getByRole('button', { name: 'Apply import options' }).click();
-  await expect(page.locator('table.parts tbody tr')).toContainText('4.0 cm²');
+  await expect(page.locator('table.parts td[title*="4.0 cm²"]')).toBeVisible();
   await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
 });
 
@@ -144,14 +144,14 @@ test('one button engraves the text and lines of a drawing, keeps the quantity an
   await page.goto('/');
   await page.locator('.drop input[type=file]').setInputFiles({ name: 'plate.svg', mimeType: 'image/svg+xml',
     buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="40mm" viewBox="0 0 80 40"><rect x="1" y="1" width="78" height="38" fill="none" stroke="#000"/><path d="M20 24H70" fill="none" stroke="#000"/><text x="20" y="18" font-size="8">No. 3</text></svg>') });
-  await page.getByLabel('Quantity of plate-1').fill('4');
-  await page.getByLabel('Allow mirroring plate-1').check();
-  await expect(page.locator('.engraving path')).toHaveCount(0);
+  await page.getByLabel('Quantity of plate').fill('4');
+  await page.getByLabel('Allow mirroring plate').check();
+  // The line is in SVG files as it is, so it is drawn; the text is not, in the list and beside "4 parts ready".
+  await expect(page.locator('.thumb .engraving path')).toHaveCount(2);
   await page.getByRole('button', { name: 'Engrave them' }).click();
   await expect(page.getByRole('group', { name: 'Engraving' })).toHaveCount(0);
-  await expect(page.getByLabel('Quantity of plate-1')).toHaveValue('4');
-  await expect(page.getByLabel('Allow mirroring plate-1')).not.toBeChecked();
-  // In the list and beside "4 parts ready".
+  await expect(page.getByLabel('Quantity of plate')).toHaveValue('4');
+  await expect(page.getByLabel('Allow mirroring plate')).not.toBeChecked();
   await expect(page.locator('.thumb .engraving path')).toHaveCount(4);
   await page.getByRole('button', { name: 'Nest', exact: true }).click();
   await expect(page.locator('svg.sheet use.engraving')).toHaveCount(4, { timeout: 30_000 });
@@ -201,12 +201,12 @@ test('a drawing without a real size asks for it, and one click sets it', async (
   await expect(page.getByRole('group', { name: 'Size of sized.svg' })).toHaveCount(0);
   await expect(page.locator('.warnings')).toHaveCount(0);
   await expect(page.locator('table.parts')).toContainText('76.2 × 38.1 mm');
-  await page.getByLabel('Quantity of plate-1').fill('3');
+  await page.getByLabel('Quantity of plate').fill('3');
   await size.getByRole('button', { name: '101.6 mm' }).click();
   await expect(size).toHaveCount(0);
   await expect(page.locator('table.parts')).toContainText('101.6 × 50.8 mm');
   await expect(page.locator('table.parts')).toContainText('30 × 20 mm');
-  await expect(page.getByLabel('Quantity of plate-1')).toHaveValue('3');
+  await expect(page.getByLabel('Quantity of plate')).toHaveValue('3');
   // Keeping the size as read only settles the question.
   await page.locator('.drop input[type=file]').setInputFiles({ name: 'plate.svg', mimeType: 'image/svg+xml',
     buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="300px" viewBox="0 0 300 200"><rect width="288" height="144"/></svg>') });

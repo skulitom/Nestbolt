@@ -274,7 +274,7 @@ async function twoPlates(page: Page) {
 test('a sheet size leaves the job with the pieces that are cut from it, and the others stay where they are', async ({ page }) => {
   await twoPlates(page);
   const before = await places(page, 1);
-  await page.getByLabel('sheet-0 is already cut').check();
+  await page.getByLabel('Sheet 1 is already cut').check();
   const remove = page.getByRole('button', { name: 'Remove sheet size 1, with what is cut from it' });
   await expect(remove).toHaveText('Remove, with the 4 pieces cut from it');
   await remove.click();
@@ -290,21 +290,23 @@ test('a sheet size leaves the job with the pieces that are cut from it, and the 
   await expect(sizes(page)).toHaveCount(2);
   await expect(quantity(page)).toHaveValue('8');
   await expect(page.locator('.sheets figure')).toHaveCount(2);
-  await expect(page.getByLabel('sheet-0 is already cut')).toBeChecked();
+  await expect(page.getByLabel('Sheet 1 is already cut')).toBeChecked();
 });
 
 test('a sheet size with pieces still to cut says that they need another place', async ({ page }) => {
   await twoPlates(page);
-  await page.getByLabel('sheet-1 is already cut').check();
+  await page.getByLabel('Sheet 2 is already cut').check();
   await page.getByRole('button', { name: 'Remove sheet size 1' }).click();
   await expect(page.locator('.said')).toContainText('Sheet size 1 left the job. The 4 pieces on it need another place: press Nest.');
   await expect(quantity(page)).toHaveValue('8');
   // Those on the sheet that is cut stay.
-  await expect(page.locator('.kept figcaption')).toHaveText('sheet-1 · already cut');
+  await expect(page.locator('.kept figure').getByRole('heading')).toHaveText('Sheet 2');
+  await expect(page.locator('.kept .sheet-head')).toContainText('already cut');
+  await expect(list(page)).toContainText('The rest of sheet 2, which is cut');
   await quick(page);
   await nest(page);
   await expect(page.locator('.sheets figure')).toHaveCount(2);
-  await expect(page.getByLabel('sheet-1 is already cut')).toBeChecked();
+  await expect(page.getByLabel('Sheet 2 is already cut')).toBeChecked();
 });
 
 test('the rest of a cut sheet takes more parts', async ({ page }) => {
@@ -316,7 +318,7 @@ test('the rest of a cut sheet takes more parts', async ({ page }) => {
   await quick(page);
   await nest(page);
   await expect(list(page)).not.toContainText('The rest of sheet');
-  await page.getByLabel('sheet-0 is already cut').check();
+  await page.getByLabel('Sheet 1 is already cut').check();
   await quantity(page).fill('6');
   // Beside the sheet that is cut, and in the list of sizes.
   await expect(page.locator('.kept').getByRole('button', { name: 'Use the rest for more parts' })).toBeVisible();
@@ -435,7 +437,7 @@ test('what is left of a sheet goes on the shelf, and leaves it when a job has cu
   await expect(sizes(page)).toHaveCount(1);
   await expect(box(page, 'Width')).toHaveValue('300');
   await nest(page);
-  await page.getByLabel('sheet-0 is already cut').check();
+  await page.getByLabel('Sheet 1 is already cut').check();
   const question = page.locator('.news .asked');
   await expect(question).toContainText('“Order 7, sheet 1” is cut, so it left the shelf. What is left of it?');
   await expect(shelf(page)).toContainText('Nothing is here yet.');
@@ -444,7 +446,7 @@ test('what is left of a sheet goes on the shelf, and leaves it when a job has cu
   await expect(shelf(page).getByRole('listitem').locator('strong')).toHaveText('Rest of Order 7, sheet 1');
   // The mark goes, so the first one is there again, and what was kept of it is not.
   await undo(page);
-  await expect(page.getByLabel('sheet-0 is already cut')).not.toBeChecked();
+  await expect(page.getByLabel('Sheet 1 is already cut')).not.toBeChecked();
   await expect(shelf(page).getByRole('listitem')).toHaveCount(1);
   await expect(shelf(page).getByRole('listitem').locator('strong')).toHaveText('Order 7, sheet 1');
 });
@@ -458,7 +460,7 @@ test('a leftover that is kept for other jobs leaves the shelf when its own job h
   await give(page, 'tag.svg', svg('<rect width="30" height="20"/>'));
   await quick(page);
   await nest(page);
-  await page.getByLabel('sheet-0 is already cut').check();
+  await page.getByLabel('Sheet 1 is already cut').check();
   await expect(page.locator('.news .asked')).toContainText('“door panel” is cut, so it left the shelf. What is left of it?');
   await expect(page.getByRole('button', { name: 'Leftovers', exact: true })).toBeVisible();
   // It is used up, so there is nothing of it to keep as it was.
@@ -474,17 +476,17 @@ test('of several leftovers the shelf keeps those that are still whole, and hears
   await quantity(page).fill('2');
   await quick(page);
   await nest(page);
-  await page.getByLabel('sheet-0 is already cut').check();
+  await page.getByLabel('Sheet 1 is already cut').check();
   await page.getByRole('button', { name: 'Keep for other jobs' }).click();
   await expect(sizes(page)).toContainText('Kept for other jobs');
   await openShelf(page);
   const kept = shelf(page).getByRole('listitem');
   await expect(kept).toHaveCount(1);
   await expect(kept).toContainText('2 of them');
-  await page.getByLabel('sheet-1 is already cut').check();
+  await page.getByLabel('Sheet 2 is already cut').check();
   await expect(page.locator('.news .asked')).toContainText('is cut, so it left the shelf.');
   await expect(kept).not.toContainText('of them');
-  await page.getByLabel('sheet-1 is already cut').uncheck();
+  await page.getByLabel('Sheet 2 is already cut').uncheck();
   await expect(kept).toContainText('2 of them');
 });
 
@@ -499,10 +501,10 @@ test('a leftover that was on the shelf for months is there again when its cut ma
   await give(page, 'tag.svg', svg('<rect width="60" height="40"/>'));
   await quick(page);
   await nest(page);
-  await page.getByLabel('sheet-0 is already cut').check();
+  await page.getByLabel('Sheet 1 is already cut').check();
   await expect(shelf(page)).toContainText('Nothing is here yet.');
   await undo(page);
-  await expect(page.getByLabel('sheet-0 is already cut')).not.toBeChecked();
+  await expect(page.getByLabel('Sheet 1 is already cut')).not.toBeChecked();
   await expect(shelf(page).getByRole('listitem').locator('strong')).toHaveText('Old plate');
 });
 
@@ -558,7 +560,7 @@ test('a roll is as long as the parts need, and the result says how much to cut o
   await nest(page);
   await expect(cutOff(page)).toHaveText('Cut 0.62 m off the roll.');
   // What is cut is off the roll, and what comes later needs a piece of its own.
-  await page.getByLabel('sheet-0 is already cut').check();
+  await page.getByLabel('Sheet 1 is already cut').check();
   await expect(cutOff(page)).toHaveCount(0);
   await quantity(page).fill('8');
   await nest(page);

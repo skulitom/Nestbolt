@@ -27,7 +27,7 @@ test('a part larger than every sheet is marked, and the refusal is in view besid
   await expect(page.locator('table.parts tbody tr')).toContainText(/Larger than the .* sheet/);
   await page.getByRole('button', { name: 'Nest', exact: true }).click();
   const alert = page.getByRole('alert');
-  await expect(alert).toContainText('big-1 is 900.0 × 500.0 mm; the largest sheet has 590.0 × 390.0 mm inside its margins', { timeout: 60_000 });
+  await expect(alert).toContainText('1 big is 900.0 × 500.0 mm; the largest sheet has 590.0 × 390.0 mm inside its margins', { timeout: 60_000 });
   await expect(alert).toBeInViewport();
   await expect(page.getByRole('button', { name: 'Nest', exact: true })).toBeInViewport();
 });
@@ -75,13 +75,13 @@ test('a layout that still lacks parts is not offered for use, and the button say
   await page.getByRole('button', { name: 'Try an example: two finger-jointed boxes' }).click();
   await expect(page.locator('.live')).toBeVisible({ timeout: 60_000 });
   await expect(use).toHaveCount(0);
-  await expect(page.locator('.live')).toContainText('11 of 12 parts placed so far');
+  await expect(page.locator('.live')).toContainText('11 of 12 pieces placed so far');
   await expect(page.locator('.run')).toContainText('searching…');
   await cancel.click();
   await expect(page.getByRole('alert')).toContainText('Cancelled.');
   // The first layout with every part brings the offer, and pressing it keeps that layout.
   await page.getByRole('button', { name: 'Nest', exact: true }).click({ timeout: 10_000 });
-  await expect(page.locator('.live')).toContainText('11 of 12 parts', { timeout: 60_000 });
+  await expect(page.locator('.live')).toContainText('11 of 12 pieces', { timeout: 60_000 });
   await page.evaluate(() => (window as unknown as { whole: () => void }).whole());
   await use.click({ timeout: 10_000 });
   await expect(page.locator('.summary')).toContainText('12/12', { timeout: 10_000 });
@@ -92,7 +92,7 @@ test('a layout that still lacks parts is not offered for use, and the button say
 test('the best figure is the full layout\'s, not that of a leftover filled before it', async ({ page }) => {
   await page.goto('/');
   await give(page, 'tag.svg', drawing('<rect width="60" height="40"/>'));
-  await page.getByRole('spinbutton', { name: 'Quantity of tag-1' }).fill('30');
+  await page.getByRole('spinbutton', { name: 'Quantity of tag' }).fill('30');
   await page.getByLabel('Add a sheet size').selectOption({ label: 'Same size again: 600 × 400 mm' });
   const sizes = page.locator('fieldset.sheet-row');
   await expect(sizes).toHaveCount(2);
@@ -147,7 +147,7 @@ test('a drawing dropped anywhere on the page is imported', async ({ page }) => {
   await expect(page.locator('table.parts tbody tr')).toContainText('40 × 30 mm');
   await expect(page.locator('.drop')).not.toHaveClass(/dropping/);
   // During a search it changes nothing and says why.
-  await page.getByRole('spinbutton', { name: 'Quantity of dropped-1' }).fill('30');
+  await page.getByRole('spinbutton', { name: 'Quantity of dropped' }).fill('30');
   await page.getByRole('button', { name: 'Nest', exact: true }).click();
   await results.dispatchEvent('drop', { dataTransfer: data });
   await expect(page.getByRole('alert')).toContainText('Wait for this to finish, or stop it');

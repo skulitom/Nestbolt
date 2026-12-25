@@ -10,7 +10,7 @@ import type { AppState } from './use-app';
 
 /** Changes to the layout by hand: which part is chosen, moving, turning and locking parts, and the check of every new layout. */
 export function useEditing(app: AppState) {
-  const { job, now, change, set, settle, setError, result, label, unit } = app;
+  const { job, now, change, set, settle, setError, result, names, label, unit } = app;
   const { library, request, locked, cut } = job;
   const [selected, setSelected] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ key: string; ok: boolean } | null>(null);
@@ -126,7 +126,7 @@ export function useEditing(app: AppState) {
   }
 
   const bad = useMemo(() => (result && !result.validation.valid ? violating(result.layout, result.validation.violations) : new Set<string>()), [result]);
-  const issues = useMemo(() => (result && !result.validation.valid ? problems(result.validation.violations, result.layout, label) : []), [result, library]);
+  const issues = useMemo(() => (result && !result.validation.valid ? problems(result.validation.violations, result.layout, label) : []), [result, library, names]);
   const sheetEdit: SheetEdit | undefined = result ? { selected, locked, bad, draft, onSelect: setSelected,
     onMove: (key, transform) => move(key, () => transform), onDraft: checkDraft, onKey: partKey } : undefined;
 

@@ -426,7 +426,8 @@ test('a photo of a leftover becomes its sheet in true size, and the parts are ne
   await nest(page);
   await expect(page.locator('.summary')).toContainText('4/4');
   // The outline is in both files, to be laid on the real piece.
-  await expect(page.locator('.results')).toContainText('The SVG and DXF files hold the outline of the sheet too, on a layer called SHEET.');
+  await expect(page.locator('.results')).toContainText('the outline of the sheet on SHEET');
+  await expect(page.locator('.results')).toContainText('Lay the outline of the sheet over the real piece, and do not cut it.');
   const [svg] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /^(Sheet 1 )?SVG$/ }).first().click()]);
   expect(readFileSync((await svg.path())!, 'utf8')).toMatch(/<g id="SHEET"[^>]*>\s*<path/);
   const [dxf] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /^(Sheet 1 )?DXF$/ }).first().click()]);

@@ -41,7 +41,7 @@ export function ListDialog({ app, lists, draft, imports, drawings }: { app: AppS
   /** The drawings that its rows can name. */
   drawings: Library | null;
 }) {
-  const { job, unit, busy, label } = app;
+  const { job, unit, busy, nameOf } = app;
   const { failures, sets } = job;
   const { list, book, state } = draft;
   const dialog = useRef<HTMLDialogElement>(null);
@@ -153,11 +153,11 @@ export function ListDialog({ app, lists, draft, imports, drawings }: { app: AppS
             {parts.length ? <div class="list-parts"><table><thead><tr><th>Part</th><th>Size</th>{grain ? <th>Grain along</th> : null}<th>Pieces</th></tr></thead>
               {groups.map((g) => <tbody key={g.label}>
                 {report.boards.length ? <tr class="material"><th colSpan={columns} scope="rowgroup">{g.label || 'No material'}</th></tr> : null}
-                {g.parts.slice(0, SHOWN).map((p) => <tr key={p.id}><td>{label(p.id)}</td><td>{sizeOf(byId.get(p.id), unit)}</td>{grain ? <td>{p.grain ? `its ${p.grain}` : 'any'}</td> : null}<td>{p.quantity}</td></tr>)}
+                {g.parts.slice(0, SHOWN).map((p) => <tr key={p.id}><td>{nameOf(p.id)}</td><td>{sizeOf(byId.get(p.id), unit)}</td>{grain ? <td>{p.grain ? `its ${p.grain}` : 'any'}</td> : null}<td>{p.quantity}</td></tr>)}
                 {g.parts.length > SHOWN ? <tr><td colSpan={columns}>And {g.parts.length - SHOWN} more.</td></tr> : null}
               </tbody>)}</table></div> : null}
             {report.unlisted.length && parts.length ? <label class="check"><input type="checkbox" checked={!!others} onChange={(e) => setOthers(e.currentTarget.checked)} />
-              <span>Also cut {report.unlisted.length === 1 ? 'the drawing' : `the ${report.unlisted.length} drawings`} that the list does not name: {some(report.unlisted.map(label))}</span></label> : null}
+              <span>Also cut {report.unlisted.length === 1 ? 'the drawing' : `the ${report.unlisted.length} drawings`} that the list does not name: {some(report.unlisted.map(nameOf))}</span></label> : null}
             <ul class="hint list-notes">
               <li>Read as {report.columns}.</li>
               {[...(book?.notes ?? []), ...report.notes].map((n) => <li key={n}>{n[0].toUpperCase() + n.slice(1)}.</li>)}

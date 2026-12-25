@@ -1,7 +1,11 @@
-import type { CheckReport, DrawingFile, FileName, ImportSelection, Layout, Library, LibraryPart, ListText, NestRequest, NestResult, OffcutOptions, OffcutReport, PartsList, Pricing, Project, QuoteResult, Remnant, SheetImport } from './types';
+import type { CheckReport, DrawingFile, FileName, ImportSelection, Layout, Library, LibraryPart, ListText, NestRequest, NestResult, OffcutOptions, OffcutReport, PartLabels, PartName, PartsList, Pricing, Project, QuoteResult, Remnant, RequestPart, SheetImport } from './types';
+import { jobSheetOf } from './job-sheet';
+import type { Printed } from './job-sheet';
 import type { ListReading } from './parts-list';
 import { betterPartial, betterResult } from './scoring';
 import { showsOutline } from './export-names';
+import { inOrder } from './sheets';
+import type { Unit } from './units';
 
 type Progress = (t: number, material: number, layout?: Layout) => void;
 type Pending = { resolve: (v: string) => void; reject: (e: Error) => void; progress?: Progress };
@@ -31,7 +35,7 @@ class EngineWorker {
       const p = this.pending.get(id);
       if (!p) return;
       if (type === 'progress') {
-        p.progress?.(event.data.t, event.data.material, event.data.layout ? JSON.parse(event.data.layout) : undefined);
+        p.progress?.(event.data.t, event.data.material, event.data.layout ? inOrder(JSON.parse(event.data.layout)) : undefined);
       }
       else {
         this.pending.delete(id);
@@ -147,6 +151,24 @@ export async function quoteLayout(library: Library, request: NestRequest, layout
     layout: JSON.stringify(layout), pricing: JSON.stringify(pricing) }));
 }
 
+/** The number and the name of each of these parts, in their order. Names need the size of the drawings, and not how they look. */
+export async function partNames({ lightburn, warnings: _, ...library }: Library, parts: Pick<RequestPart, 'id' | 'name'>[]): Promise<PartName[]> {
+  const known = { ...library, warnings: [], lightburn: lightburn && { ...lightburn, xml: '' }, parts: library.parts.map(({ id, source, name, area_mm2, bounds_mm }) => (
+    { id, source, name, area_mm2, bounds_mm, outer: { start: [0, 0], segments: [] }, holes: [], polygon: { outer: [], holes: [] } })) };
+  return JSON.parse(await tool().call('part_names', { library: JSON.stringify(known), request: JSON.stringify({ parts: parts.map(({ id, name }) => ({ id, name })), sheets: [] }) }));
+}
+
+/** The labels that the cut files get with `request.labels`; null without them, and for a LightBurn project. */
+export async function partLabels(library: Library, request: NestRequest): Promise<PartLabels | null> {
+  return JSON.parse(await tool().call('part_labels', { library: JSON.stringify(library), request: JSON.stringify(request) }));
+}
+
+/** The pages for the workshop, as a file of their own: every sheet with the number on each piece, and all parts in a table. */
+export async function jobSheet(printed: Printed, unit: Unit): Promise<string> {
+  const { request, layout, options } = jobSheetOf(printed, unit);
+  return tool().call('job_sheet', { library: JSON.stringify(printed.library), request: JSON.stringify(request), layout: JSON.stringify(layout), options: JSON.stringify(options) });
+}
+
 /** Benchmark run of a polygon job in its own worker, the same search as `nestbolt sheets`. */
 export async function nestJob(job: string, seconds: number, seed: number, repeatable = false) {
   const worker = new EngineWorker();
@@ -180,7 +202,7 @@ export class Portfolio {
       w.call('nest', { library: lib, request: req, seconds: options.seconds, seed: options.seed + i, repeatable: options.repeatable,
         live: options.live ?? 0,
         // One worker spends a moment on a layout to look at; the others search from the start.
-        firstLook: i === 0 && !!options.live }, (t, m, layout) => onProgress(i, t, m, layout)).then((v) => JSON.parse(v) as NestResult));
+        firstLook: i === 0 && !!options.live }, (t, m, layout) => onProgress(i, t, m, layout)).then((v) => { const found = JSON.parse(v) as NestResult; return { ...found, layout: inOrder(found.layout) }; }));
     const settled = await Promise.allSettled(runs);
     this.stop();
     const found = settled.flatMap((s) => (s.status === 'fulfilled' ? [s.value] : []));
@@ -206,7 +228,7 @@ export class Portfolio {
 
 /** One short-lived worker owns export text/ZIP buffers and releases its engine
  * after returning the finished Blob. No large strings/buffers cross the UI. */
-export function exportArchive(project: Project, includeProject: boolean): Promise<Blob> {
+export function exportArchive(project: Project, includeProject: boolean, unit: Unit = 'mm'): Promise<Blob> {
   const worker = new Worker(new URL('./archive-worker.ts', import.meta.url), { type: 'module' });
   return new Promise<Blob>((resolve, reject) => {
     worker.onmessage = event => {
@@ -215,7 +237,7 @@ export function exportArchive(project: Project, includeProject: boolean): Promis
     };
     worker.onerror = event => reject(new Error(event.message || 'archive worker failed'));
     worker.onmessageerror = () => reject(new Error('archive worker could not return the download'));
-    worker.postMessage({ project, includeProject });
+    worker.postMessage({ project, includeProject, unit });
   }).finally(() => worker.terminate());
 }
 

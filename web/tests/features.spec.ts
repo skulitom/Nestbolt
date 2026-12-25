@@ -8,8 +8,8 @@ import { zipEntry } from './zip-entry.js';
 
 // One end-to-end test per v1 feature through the browser app (the CLI has the
 // same set in crates/cli/tests/features.rs). examples/parts.svg imports as
-// parts-1 frame (80 x 60, 60 x 40 window), parts-2 washer (24 mm), parts-3
-// bracket and parts-4 elliptical tab.
+// parts-1 frame (80 x 60, 60 x 40 window), parts-2 washer-outer (24 mm), parts-3
+// bracket and parts-4 tab, an ellipse. The page calls them by their names.
 const example = (name: string) => fileURLToPath(new URL(`../../examples/${name}`, import.meta.url));
 const fixture = (name: string) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
 
@@ -23,17 +23,17 @@ async function project(page: Page): Promise<ProjectFile> {
   return JSON.parse(zipEntry(await archive.path(), 'project.json'));
 }
 
-/** Import files, keep only the given parts with quantities, one sheet size, one worker. */
+/** Import files, keep only the parts with these names in these quantities, one sheet size, one worker. */
 async function setUp(page: Page, files: string[], keep: Record<string, number>, w: number, h: number, seconds = 5) {
   await page.goto('/');
   await page.locator('.drop input[type=file]').setInputFiles(files);
   await expect(page.locator('table.parts tbody tr').first()).toBeVisible();
-  const ids = await page.getByRole('button', { name: /^Remove / }).evaluateAll((buttons) =>
+  const names = await page.getByRole('button', { name: /^Remove / }).evaluateAll((buttons) =>
     buttons.map((b) => b.getAttribute('aria-label')!.replace('Remove ', '')));
-  for (const id of ids.filter((id) => !(id in keep))) {
-    await page.getByRole('button', { name: `Remove ${id}`, exact: true }).click();
+  for (const name of names.filter((name) => !(name in keep))) {
+    await page.getByRole('button', { name: `Remove ${name}`, exact: true }).click();
   }
-  for (const [id, quantity] of Object.entries(keep)) await page.getByLabel(`Quantity of ${id}`).fill(String(quantity));
+  for (const [name, quantity] of Object.entries(keep)) await page.getByLabel(`Quantity of ${name}`).fill(String(quantity));
   const sheet = page.locator('fieldset.sheet-row').first();
   await sheet.getByLabel('Width').fill(String(w));
   await sheet.getByLabel('Height').fill(String(h));
@@ -50,7 +50,7 @@ test('lead allowances expose flags, reserve offcuts and export a separate review
   const source = fileURLToPath(new URL('../../crates/core/tests/fixtures/leads.svg', import.meta.url));
   // Exercise lead behavior with the usual five-second functional-test budget.
   // One second can expire before a complete layout exists on shared CI runners.
-  const sheet = await setUp(page, [source], { 'leads-1': 2 }, 60, 35);
+  const sheet = await setUp(page, [source], { leads: 2 }, 60, 35);
   await sheet.getByLabel('Margin').fill('0');
   await page.getByLabel('Lead-in allowances', { exact: true }).check();
   await expect(page.getByRole('button', { name: 'Nest', exact: true })).toBeDisabled();
@@ -81,9 +81,9 @@ test('lead allowances expose flags, reserve offcuts and export a separate review
   expect(saved.result.lead_in.validation.coverage).toEqual({ expected_contours: 6, reserved_contours: 4, flagged_contours: 2 });
   expect(saved.result.lead_in.parts.flatMap((p: { reservations: { shortened: boolean }[] }) => p.reservations).filter((r: { shortened: boolean }) => r.shortened)).toHaveLength(2);
   await expect(page.locator('.lead-report')).toContainText('1.2 mm lead.');
-  const svg = zipEntry(await archive.path(), `sheets/${saved.result.layout.sheets[0].id}.svg`);
+  const svg = zipEntry(await archive.path(), 'sheets/sheet-1.svg');
   expect(svg).toContain('id="LEADIN"');expect(svg).toContain('stroke="#ff0000"');
-  const dxf = zipEntry(await archive.path(), `sheets/${saved.result.layout.sheets[0].id}.dxf`);
+  const dxf = zipEntry(await archive.path(), 'sheets/sheet-1.dxf');
   expect(dxf).toContain('LEADIN');
   await testInfo.attach('lead-project', { body: JSON.stringify(saved), contentType: 'application/json' });
   await testInfo.attach('lead-controls', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
@@ -99,7 +99,7 @@ test('lead allowances expose flags, reserve offcuts and export a separate review
 for (const bonus of [false, true]) {
 test(`common-line kerf overrides spacing and exports its own compensated layer (bonus ${bonus})`, async ({ page }, testInfo) => {
   const source = fileURLToPath(new URL('../../crates/core/tests/fixtures/common-panels.svg', import.meta.url));
-  const sheet = await setUp(page, [source], { 'common-panels-1': 2 }, 86, 36, 1);
+  const sheet = await setUp(page, [source], { 'common-panels': 2 }, 86, 36, 1);
   await sheet.getByLabel('Margin').fill('0');
   await page.getByLabel('Repeatable', { exact: true }).check();
   await page.getByLabel('Part spacing').fill('5');
@@ -117,7 +117,7 @@ test(`common-line kerf overrides spacing and exports its own compensated layer (
   await testInfo.attach('common-line-project', { body: JSON.stringify(saved), contentType: 'application/json' });
   await expect(page.locator('.common-line-report')).toContainText('30.0 mm saved');
   const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download all sheets (ZIP)' }).click()]);
-  const svg = zipEntry(await archive.path(), `sheets/${saved.result.layout.sheets[0].id}.svg`);
+  const svg = zipEntry(await archive.path(), 'sheets/sheet-1.svg');
   expect(svg).toContain('id="COMMON"');
   expect(svg).toContain('stroke="#0000ff"');
   await page.getByLabel('Common-line cutting', { exact: true }).uncheck();
@@ -128,7 +128,7 @@ test(`common-line kerf overrides spacing and exports its own compensated layer (
 
 test('drawn tool paths cut the shared edge once and survive reopening', async ({ page }) => {
   const source = fileURLToPath(new URL('../../crates/core/tests/fixtures/common-panels.svg', import.meta.url));
-  const sheet = await setUp(page, [source], { 'common-panels-1': 2 }, 86, 36, 1);
+  const sheet = await setUp(page, [source], { 'common-panels': 2 }, 86, 36, 1);
   await sheet.getByLabel('Margin').fill('0');
   await page.getByLabel('Repeatable', { exact: true }).check();
   await page.getByLabel('Part spacing').fill('5');
@@ -151,7 +151,7 @@ test('drawn tool paths cut the shared edge once and survive reopening', async ({
   const path = await archive.path();
   const saved: ProjectFile = JSON.parse(zipEntry(path, 'project.json'));
   expect(saved.request.common_line).toEqual({ tool_paths: true, search_bonus: true });
-  const svg = zipEntry(path, `sheets/${saved.result.layout.sheets[0].id}.svg`);
+  const svg = zipEntry(path, 'sheets/sheet-1.svg');
   const cuts = svg.split('<g id="CUT"')[1].split('</g>')[0];
   expect(cuts.match(/<path /g)).toHaveLength(2);
   expect(cuts).not.toContain('Z');
@@ -169,7 +169,7 @@ test('drawn tool paths cut the shared edge once and survive reopening', async ({
 });
 
 test('quick initial layout is optional and survives project export and reopening', async ({ page }) => {
-  await setUp(page, [example('parts.svg')], { 'parts-3': 8 }, 300, 150, 1);
+  await setUp(page, [example('parts.svg')], { bracket: 8 }, 300, 150, 1);
   const quick = page.getByLabel('Quick initial layout', { exact: true });
   await expect(quick).not.toBeChecked();
   await quick.check();
@@ -181,7 +181,7 @@ test('quick initial layout is optional and survives project export and reopening
   expect(saved.result.validation.valid).toBe(true);
   const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as a file', exact: true }).click()]);
   const path = await archive.path();
-  expect(zipEntry(path, `sheets/${saved.result.layout.sheets[0].id}.svg`)).toContain('<svg');
+  expect(zipEntry(path, 'sheets/sheet-1.svg')).toContain('<svg');
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await page.locator('input[type=file][accept=".zip"]').setInputFiles(path);
   await expect(quick).toBeChecked();
@@ -191,20 +191,18 @@ test('quick initial layout is optional and survives project export and reopening
 });
 
 test('background archives keep individual cutting files and release their workers', async ({ page }) => {
-  await setUp(page, [example('parts.svg')], { 'parts-3': 8 }, 300, 150, 1);
+  await setUp(page, [example('parts.svg')], { bracket: 8 }, 300, 150, 1);
   await page.getByLabel('Quick initial layout', { exact: true }).check();
   await nest(page);
-  const saved = await project(page);
-  const sheet = saved.result.layout.sheets[0].id;
   const baseline: Record<string, string> = {};
   for (const format of ['SVG', 'DXF']) {
-    const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: format, exact: true }).first().click()]);
+    const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: `Sheet 1 ${format}`, exact: true }).click()]);
     baseline[format.toLowerCase()] = readFileSync(await file.path(), 'utf8');
   }
   for (const name of ['Save as a file', 'Download all sheets (ZIP)']) {
     const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name, exact: true }).click()]);
     const path = await file.path();
-    for (const format of ['svg', 'dxf']) expect(zipEntry(path, `sheets/${sheet}.${format}`)).toBe(baseline[format]);
+    for (const format of ['svg', 'dxf']) expect(zipEntry(path, `sheets/sheet-1.${format}`)).toBe(baseline[format]);
     if (name === 'Save as a file') expect(JSON.parse(zipEntry(path, 'project.json')).result.validation.valid).toBe(true);
     else expect(() => zipEntry(path, 'project.json')).toThrow();
     // Only the existing import/individual-export utility remains alive.
@@ -213,7 +211,7 @@ test('background archives keep individual cutting files and release their worker
 });
 
 test('a rejected archive reports the validation error and releases its worker', async ({ page }) => {
-  await setUp(page, [example('parts.svg')], { 'parts-3': 1 }, 300, 150, 1);
+  await setUp(page, [example('parts.svg')], { bracket: 1 }, 300, 150, 1);
   await page.getByLabel('Quick initial layout', { exact: true }).check();
   await nest(page);
   const saved = await project(page) as unknown as Project;
@@ -246,15 +244,15 @@ test('DXF and SVG import; exports keep arcs and curves', async ({ page }) => {
   const saved = await project(page);
   expect(saved.request.quick_start).toBe(true);
   expect(saved.result.layout.placements).toHaveLength(8);
-  const [svg] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'SVG', exact: true }).first().click()]);
+  const [svg] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Sheet 1 SVG', exact: true }).click()]);
   expect(readFileSync(await svg.path(), 'utf8')).toMatch(/ [AC] /);
-  const [dxf] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'DXF', exact: true }).first().click()]);
+  const [dxf] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Sheet 1 DXF', exact: true }).click()]);
   expect(readFileSync(await dxf.path(), 'utf8')).toMatch(/\n(ARC|ELLIPSE)\r?\n/);
 });
 
 test('fewest sheets with margins; the last sheet keeps one offcut', async ({ page }) => {
   // 16 washers fit a 100 mm square, so 20 need two sheets.
-  const sheet = await setUp(page, [example('parts.svg')], { 'parts-2': 20 }, 105, 105);
+  const sheet = await setUp(page, [example('parts.svg')], { 'washer-outer': 20 }, 105, 105);
   await sheet.getByLabel('Margin').fill('2.5');
   await page.getByLabel('Edge spacing').fill('0');
   await nest(page);
@@ -268,7 +266,7 @@ test('fewest sheets with margins; the last sheet keeps one offcut', async ({ pag
 });
 
 test('a capped sheet count fails in place-all mode and fills by area or priority', async ({ page }) => {
-  const sheet = await setUp(page, [example('parts.svg')], { 'parts-2': 40, 'parts-3': 2 }, 100, 100, 3);
+  const sheet = await setUp(page, [example('parts.svg')], { 'washer-outer': 40, bracket: 2 }, 100, 100, 3);
   await sheet.getByLabel('Count').fill('1');
   await page.getByLabel('Edge spacing').fill('0');
   await page.getByRole('button', { name: 'Nest' }).click();
@@ -279,7 +277,7 @@ test('a capped sheet count fails in place-all mode and fills by area or priority
   expect(Number(placed[0])).toBeLessThan(42);
   expect(Number(placed[1])).toBe(42);
   await page.getByLabel('Goal').selectOption('fill_priority');
-  await page.locator('table.parts tbody tr', { hasText: 'parts-3' }).locator('input[type=number]').nth(1).fill('10');
+  await page.getByLabel('Priority of bracket').fill('10');
   await nest(page);
   const saved = await project(page);
   expect(saved.request.sheets[0].count).toBe(1);
@@ -288,7 +286,7 @@ test('a capped sheet count fails in place-all mode and fills by area or priority
 
 test('small parts are placed inside the holes of larger parts', async ({ page }) => {
   // The frame nearly fills the only sheet; the washers fit only in its window.
-  const sheet = await setUp(page, [example('parts.svg')], { 'parts-1': 1, 'parts-2': 2 }, 90, 70, 3);
+  const sheet = await setUp(page, [example('parts.svg')], { frame: 1, 'washer-outer': 2 }, 90, 70, 3);
   await sheet.getByLabel('Margin').fill('0');
   await sheet.getByLabel('Count').fill('1');
   await nest(page);
@@ -297,7 +295,7 @@ test('small parts are placed inside the holes of larger parts', async ({ page })
 });
 
 test('common-line allows two inserts in a frame when hole placement is enabled', async ({ page }) => {
-  const sheet = await setUp(page, [example('parts.svg')], { 'parts-1': 1, 'parts-2': 2 }, 90, 70);
+  const sheet = await setUp(page, [example('parts.svg')], { frame: 1, 'washer-outer': 2 }, 90, 70);
   await sheet.getByLabel('Margin').fill('0');
   await sheet.getByLabel('Count').fill('1');
   await page.getByLabel('Common-line cutting', { exact: true }).check();
@@ -311,7 +309,7 @@ test('common-line allows two inserts in a frame when hole placement is enabled',
 });
 
 test('a remnant outline from a drawing is used as the sheet', async ({ page }) => {
-  const sheet = await setUp(page, [example('parts.svg')], { 'parts-4': 12 }, 600, 400);
+  const sheet = await setUp(page, [example('parts.svg')], { tab: 12 }, 600, 400);
   await sheet.getByLabel('Outline from a drawing for sheet size 1').setInputFiles(fixture('remnant-l.svg'));
   await expect(sheet.locator('.sheet-about')).toContainText('From remnant-l.svg');
   await expect(sheet.getByLabel('Width')).toHaveValue('150');
@@ -347,12 +345,12 @@ test('a prearranged drawing keeps CUT parts separate from its SHEET boundary', a
 });
 
 test('rotation lists, steps, free rotation, mirroring and spacing reach the solver', async ({ page }) => {
-  await setUp(page, [example('parts.svg')], { 'parts-1': 1, 'parts-2': 4, 'parts-3': 4, 'parts-4': 6 }, 250, 200);
-  await page.getByLabel('Rotations of parts-4').selectOption('0/180° (grain)');
-  await page.getByLabel('Rotations of parts-3').selectOption('Every 15°');
-  await page.getByLabel('Rotations of parts-2').selectOption('Free');
-  await page.getByLabel('Rotations of parts-1').selectOption('Fixed 0°');
-  await page.getByLabel('Allow mirroring parts-3').check();
+  await setUp(page, [example('parts.svg')], { frame: 1, 'washer-outer': 4, bracket: 4, tab: 6 }, 250, 200);
+  await page.getByLabel('Rotations of tab').selectOption('0/180° (grain)');
+  await page.getByLabel('Rotations of bracket').selectOption('Every 15°');
+  await page.getByLabel('Rotations of washer-outer').selectOption('Free');
+  await page.getByLabel('Rotations of frame').selectOption('Fixed 0°');
+  await page.getByLabel('Allow mirroring bracket').check();
   await page.getByLabel('Part spacing').fill('3');
   await page.getByLabel('Edge spacing').fill('4');
   await nest(page);
@@ -374,24 +372,24 @@ test('rotation lists, steps, free rotation, mirroring and spacing reach the solv
 });
 
 test('hundreds of copies of a part', async ({ page }) => {
-  await setUp(page, [example('parts.svg')], { 'parts-1': 1, 'parts-4': 300 }, 600, 400, 8);
+  await setUp(page, [example('parts.svg')], { frame: 1, tab: 300 }, 600, 400, 8);
   await nest(page);
   await expect(page.locator('.summary')).toContainText('301/301');
 });
 
 test('shop quote, offcut remnant round-trip, saved sheet presets, and large-job quick-start hint', async ({ page }) => {
-  const sheet = await setUp(page, [example('parts.svg')], { 'parts-3': 4 }, 400, 300, 2);
+  const sheet = await setUp(page, [example('parts.svg')], { bracket: 4 }, 400, 300, 2);
 
   // 1) Save a custom sheet preset and verify it appears in the preset selector.
   await sheet.getByRole('button', { name: 'Save preset', exact: true }).click();
   await expect(page.getByLabel('Add a sheet size')).toContainText('Saved 400×300 (m5)');
 
   // 2) Verify large-job Quick initial layout suggestion appears at >= 1000 copies and restores cleanly.
-  await page.getByLabel('Quantity of parts-3').fill('1000');
+  await page.getByLabel('Quantity of bracket').fill('1000');
   await expect(page.locator('.large-job-hint')).toContainText('Quick initial layout');
   await page.getByRole('button', { name: 'Enable Quick initial layout', exact: true }).click();
   await expect(page.getByLabel('Quick initial layout', { exact: true })).toBeChecked();
-  await page.getByLabel('Quantity of parts-3').fill('4');
+  await page.getByLabel('Quantity of bracket').fill('4');
   await page.getByLabel('Quick initial layout', { exact: true }).uncheck();
 
   // 3) Nest, inspect Cut summary & quote panel, configure shop pricing, and download CSV.

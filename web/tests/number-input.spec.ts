@@ -19,15 +19,13 @@ async function oneSmallPart(page: Page) {
   await page.goto('/');
   await page.locator('.drop input[type=file]').setInputFiles(example('parts.svg'));
   await expect(page.locator('table.parts tbody tr').first()).toBeVisible();
-  const ids = await page.locator('table.parts').getByRole('button', { name: /^Remove / }).evaluateAll((buttons) =>
-    buttons.map((b) => b.getAttribute('aria-label')!.replace('Remove ', '')));
-  for (const id of ids.filter((id) => id !== 'parts-3')) await page.getByRole('button', { name: `Remove ${id}`, exact: true }).click();
+  for (const name of ['frame', 'washer-outer', 'tab']) await page.getByRole('button', { name: `Remove ${name}`, exact: true }).click();
   await page.getByText('Advanced').click();
 }
 
 test('number boxes keep decimals and digits typed key by key', async ({ page }) => {
   await oneSmallPart(page);
-  const quantity = page.getByLabel('Quantity of parts-3');
+  const quantity = page.getByLabel('Quantity of bracket');
   await typeKeys(quantity, '12');
   await expect(quantity).toHaveValue('12');
   const time = page.getByLabel('Time');
@@ -66,7 +64,7 @@ test('number boxes keep decimals and digits typed key by key', async ({ page }) 
 test('a part priority keeps a decimal typed key by key', async ({ page }) => {
   await oneSmallPart(page);
   await page.getByLabel('Goal').selectOption('fill_priority');
-  const priority = page.getByLabel('Priority of parts-3');
+  const priority = page.getByLabel('Priority of bracket');
   await typeKeys(priority, '2.5');
   await expect(priority).toHaveValue('2.5');
 });

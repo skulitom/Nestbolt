@@ -155,8 +155,9 @@ per-job number, tool revision, seed and the hardware; `python scripts/reproduce.
   fills and text move with each placement in the SVG export; see
   [SVG artwork](docs/IMPORTING.md#svg-scores-engraves-and-text-move-with-their-part).
   [Export fidelity checks](benchmarks/results/h2-training-exports-20261120/README.md) record the tested files and tolerances.
-- **Know which piece is which** (newer than v0.5.0, command line and MCP): each run has a job sheet to print, with the
-  number of its part on every piece. `--labels number` puts it on the pieces too, for engraving. See [telling the pieces apart](docs/IMPORTING.md#telling-the-pieces-apart).
+- **Know which piece is which** (newer than v0.5.0): every part has a number and a name, and a job sheet to print has
+  them on the pieces of every sheet. **Label on each piece** in the app, and `--labels number` on the command line, put
+  them on the pieces themselves, for engraving. See [telling the pieces apart](docs/IMPORTING.md#telling-the-pieces-apart).
 - **Closed-loop remnant & offcut export**: extract reusable rectangular
   (guillotine) or exact (true-shape subtracted) remnants from nested sheets and
   export `SHEET`-layer SVG/DXF files that re-import directly into Nestbolt for
@@ -399,6 +400,8 @@ own SVG/DXF files. LightBurn import (a preview feature), lead allowances and the
 newer large-drawing features are in v0.5.0, the hosted app and a local build.
 The best layout so far is drawn while the search runs, and each sheet shows the
 box around its parts and the clear offcut left above them.
+Numbers and names stand on the pieces, sheets can be shown up to eight times larger, and **Print job sheet** prints a
+page for each sheet with a list of all parts (newer than v0.5.0).
 The **mm**/**in** switch beside Sheets shows and takes lengths in millimetres or inches, and
 `?units=in` in the address opens the app in inches; exports and saved projects stay in millimetres.
 **Undo** and **Redo** (Ctrl+Z and Ctrl+Y) take back any change to a job, from a part removed by mistake to **New**, and

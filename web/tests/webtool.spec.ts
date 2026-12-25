@@ -135,7 +135,7 @@ test('paste respects focus and busy imports, keeps file names and gives each raw
 
   const dxf = readFileSync(new URL('../../examples/fidelity/plate-in.dxf', import.meta.url), 'utf8');
   expect(await paste(page, { text: dxf, file: 'plate.DXF' })).toEqual([true]);
-  await expect(parts(page).locator('td[title^="plate.DXF#"]').first()).toBeAttached();
+  await expect(parts(page).locator('td[title^="plate.DXF ·"]').first()).toBeAttached();
 });
 
 test('the first SVG file box takes design.svg and Offcut SVG downloads with the quote open at 900 × 600', async ({ page }) => {
@@ -159,6 +159,6 @@ test('the first SVG file box takes design.svg and Offcut SVG downloads with the 
   const offcut = page.getByRole('button', { name: 'Offcut SVG', exact: true }).first();
   await expect(offcut).toBeVisible();
   const [download] = await Promise.all([page.waitForEvent('download'), offcut.click()]);
-  expect(download.suggestedFilename()).toMatch(/^sheet-0-offcut-\d+\.svg$/);
+  expect(download.suggestedFilename()).toMatch(/^sheet-1-offcut-\d+\.svg$/);
   expect(readFileSync(await download.path(), 'utf8')).toContain('id="SHEET"');
 });
