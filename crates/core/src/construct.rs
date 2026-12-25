@@ -683,7 +683,7 @@ fn corners(sheet: [f32; 4], nudge: f32, width: f32, height: f32) -> Option<[f32;
     (!(min_x > max_x || min_y > max_y)).then_some([min_x, min_y, max_x, max_y])
 }
 
-fn angles(part: &Part, options: Options) -> Result<Vec<f64>> {
+pub(crate) fn angles(part: &Part, options: Options) -> Result<Vec<f64>> {
     Ok(match &part.rotations {
         Rotations::Free => (0..options.free_rotations)
             .map(|i| i as f64 * 360.0 / options.free_rotations as f64)

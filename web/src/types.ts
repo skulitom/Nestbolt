@@ -113,6 +113,8 @@ export interface RequestPart {
 export interface Margins { left: number; right: number; bottom: number; top: number }
 export interface RequestSheet {
   id?: string;
+  /** What it is called, such as what is written on a leftover. */
+  name?: string;
   from_import?: string;
   width_mm: number;
   height_mm: number;
@@ -124,6 +126,32 @@ export interface RequestSheet {
   outline_tolerance_mm?: number;
   /** Fill these sheets before the others; needs a count. */
   use_first?: boolean;
+  /** A roll (rolls.ts): the width goes across it, and the parts are packed from its end. */
+  roll?: boolean;
+}
+/** A piece to cut off a roll: the sheet of the layout that it is. */
+export interface CutOff { sheet_id: string; width_mm: number; length_mm: number }
+/** What the app knows of a sheet size beside what the engine asks for. */
+export interface SheetOrigin {
+  /** What the job began with, while nobody chose or changed it: a sheet from the list takes its place. */
+  start?: 'plain' | 'last' | 'example';
+  /** Where a leftover is from: a drawing, or the job that left it. */
+  from?: string;
+  /** The sheet of the layout that it is the rest of. */
+  rest?: string;
+  /** Which leftover of the shelf it is (shelf.ts), and this taking of it: that one is used up when its sheets are cut. */
+  leftover?: string;
+  take?: string;
+  /** Its drawing does not say how large it is. It is as long as it was read, or this many `times` as long. */
+  guess?: { svg: boolean; times: number };
+  /** Closed lines inside it, on these layers, that nobody has called bad spots yet. */
+  marks?: { layers: string[]; spots: Polygon[] };
+  /** The other outlines of its drawing, while it can be one of them. */
+  others?: SheetOutline[];
+  /** How much there is of a roll; without it, as much as the parts need. */
+  length?: number;
+  /** It is as long as a roll, but none. */
+  flat?: boolean;
 }
 export type Mode = 'all' | 'fill_area' | 'fill_priority';
 export interface NestRequest {
@@ -212,7 +240,7 @@ export interface Missing {
 }
 /** What `validate` returns: the check, with the cutting reports of a valid layout, or with what a layout lacks when nothing
  * else is wrong with it. */
-export type CheckReport = Report & { common_line?: CommonLineReport[] | null; lead_in?: LeadReport | null; missing?: Missing; left_out?: MissingPart[] };
+export type CheckReport = Report & { common_line?: CommonLineReport[] | null; lead_in?: LeadReport | null; missing?: Missing; left_out?: MissingPart[]; cut_off?: CutOff[] };
 export interface CommonLineReport { sheet_id: string; kerf_mm: number; shared_length_mm: number; saved_length_mm: number; saved_fraction: number; cut_length_without_common_mm: number; cut_length_with_common_mm: number; contours_without_common: number; paths_with_common: number }
 export interface LeadOptions { kerf_mm: number; length_mm: number; style: 'line' | 'arc'; outer_angle_degrees: number; hole_angle_degrees: number }
 export type LeadPath = { kind: 'line'; from_mm: Point; to_mm: Point } | { kind: 'arc'; center_mm: Point; radius_mm: number; start_radians: number; sweep_radians: number };
@@ -242,7 +270,9 @@ export interface NestResult { layout: Layout; validation: Report; seed: number; 
   /** Present when a fill mode with several parts left some out. */
   left_out?: MissingPart[];
   /** The time ended before every part had been tried, so more may fit. */
-  cut_short?: boolean }
+  cut_short?: boolean;
+  /** The pieces to cut off the rolls. */
+  cut_off?: CutOff[] }
 
 /** The count search for "as many as fit": one design, fill_area, one rectangular sheet with Count 1. */
 export const FILL_COUNT = 'nestbolt-fill-count-v1';
@@ -296,6 +326,8 @@ export interface SavedBoard {
   choices?: Record<string, ImportSelection>;
   /** The layers and colours of the drawings in `files`. */
   inventory?: NonNullable<Library['imports']>;
+  /** What the app knows of the sheet sizes, by their ids. */
+  origins?: Record<string, SheetOrigin>;
   /** What is said above the sheet sizes (`SheetMessage` in job.ts). */
   sheetMessages?: (string | { sheet: number; source: string; width_mm: number; height_mm: number })[];
 }
@@ -434,4 +466,4 @@ export interface JobQuote {
   sheets: SheetQuote[];
 }
 export interface QuoteResult { quote: JobQuote; csv: string; markdown: string }
-export interface SheetPreset { label: string; w: number; h: number; margin: number }
+export interface SheetPreset { label: string; w: number; h: number; margin: number; roll?: boolean }

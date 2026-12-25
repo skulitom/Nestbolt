@@ -320,7 +320,7 @@ impl Library {
         layout: &Layout,
         options: &JobSheetOptions,
     ) -> Result<String> {
-        let prepared = request.prepare(self)?;
+        let prepared = request.prepare_for(self, layout)?;
         let report = prepared.report(layout)?;
         self.job_page(request, layout, (&prepared, &report), options)
     }
@@ -581,15 +581,19 @@ impl Library {
             let area: f64 = stock.outline.iter().map(crate::curves::polygon_area).sum();
             let irregular = !stock.outline.is_empty() && area < 0.999 * stock.width * stock.height;
             let mut what = vec![];
-            if asked.use_first {
+            // The app's own ids are no names.
+            let id = || (asked.id.as_deref()).filter(|id| !id.starts_with("sheet-type-"));
+            let name = asked.name.as_deref().map(str::trim);
+            let name = name.filter(|n| !n.is_empty()).or_else(id).unwrap_or("");
+            if name.to_lowercase().contains("leftover ") {
+                // It says so itself.
+            } else if asked.use_first {
                 what.push("leftover".to_owned());
             } else if irregular {
                 what.push("irregular".to_owned());
             }
-            if let Some(id) = &asked.id
-                && !what.contains(&id.to_lowercase())
-            {
-                what.push(id.clone());
+            if !name.is_empty() && !what.contains(&name.to_lowercase()) {
+                what.push(name.to_owned());
             }
             if let Some(outline) = outline {
                 what.push(format!(
@@ -599,6 +603,9 @@ impl Library {
             }
             if !stock.defects.is_empty() {
                 what.push(plural(stock.defects.len(), "defect"));
+            }
+            if asked.roll {
+                what.push("cut off the roll".to_owned());
             }
             writeln!(
                 rows,

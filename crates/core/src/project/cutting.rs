@@ -41,7 +41,7 @@ pub struct PreparedRequest {
     sources: crate::lead_in::source::Sources,
     cutting_sidecars: bool,
     leads: Option<crate::lead_in::Prepared>,
-    lead_options: Option<crate::lead_in::Options>,
+    pub(super) lead_options: Option<crate::lead_in::Options>,
     common_options: Option<crate::common_line::Options>,
     quick_start: bool,
     pub(super) placement_anchor: PlacementAnchor,
@@ -52,6 +52,9 @@ pub struct PreparedRequest {
     pub(super) cut: HashSet<String>,
     /// Stocks to fill before the others; empty when that is all of them.
     pub(super) first: HashSet<String>,
+    /// Stocks that are rolls, each with the length that there is of it. In `job` it has what the parts
+    /// can need of that.
+    pub(super) rolls: HashMap<String, f64>,
     /// The part clearance of a sheet with defects, which a kept sheet is.
     pub(super) defect_clearance: f64,
 }
@@ -66,6 +69,9 @@ pub struct CuttingReport {
     pub lead_in: Option<crate::lead_in::LayoutPlan>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub placement_anchor: Option<Vec<AnchorMove>>,
+    /// The pieces to cut off the rolls of the request.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cut_off: Vec<CutOff>,
     /// What an incomplete layout has no place for, when nothing else is wrong with
     /// it. `valid` is false then.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -79,7 +85,7 @@ pub struct CuttingReport {
     /// The check of what an incomplete layout holds, when the request allows
     /// missing parts: it keeps every other rule.
     #[serde(skip)]
-    held: Option<Report>,
+    pub(super) held: Option<Report>,
 }
 
 /// A request, and a layout as it was checked against it: once for all that is written
@@ -88,7 +94,8 @@ pub(super) type Checked<'a> = (&'a PreparedRequest, &'a CuttingReport);
 
 impl Request {
     pub fn prepare(&self, library: &Library) -> Result<PreparedRequest> {
-        let (job, outlines, defect_clearance) = self.job_and_defect_clearance(library)?;
+        let (mut job, outlines, defect_clearance) = self.job_and_defect_clearance(library)?;
+        let rolls = self.shorten_rolls(&mut job)?;
         let cutting_sidecars = self.lead_in.is_some() && library.lightburn.is_some();
         let sources = if cutting_sidecars {
             library
@@ -124,6 +131,7 @@ impl Request {
         );
         Ok(PreparedRequest {
             first,
+            rolls,
             job,
             outlines,
             sources,
@@ -143,7 +151,7 @@ impl Request {
     /// Recompute from source settings and placed geometry; saved reports are
     /// never used as authority for export or validation.
     pub fn cutting_report(&self, library: &Library, layout: &Layout) -> Result<CuttingReport> {
-        self.prepare(library)?.report(layout)
+        self.prepare_for(library, layout)?.report(layout)
     }
 }
 
@@ -155,6 +163,12 @@ impl PreparedRequest {
     /// Check a layout of this request. One that only lacks parts is not valid, and
     /// its report says which; it can be cut when the request allows that.
     pub fn report(&self, layout: &Layout) -> Result<CuttingReport> {
+        let mut report = self.checked(layout)?;
+        report.cut_off = self.cut_off(layout)?;
+        Ok(report)
+    }
+
+    fn checked(&self, layout: &Layout) -> Result<CuttingReport> {
         let mut report = self.report_on(&self.job, layout)?;
         if self.job.mode != Mode::All {
             if report.validation.valid {
@@ -206,7 +220,7 @@ impl PreparedRequest {
 
     /// Check a layout against `job`, which is this request's own or that without
     /// the rule that every part is placed.
-    fn report_on(&self, job: &Job, layout: &Layout) -> Result<CuttingReport> {
+    pub(super) fn report_on(&self, job: &Job, layout: &Layout) -> Result<CuttingReport> {
         let mut validation = validate(job, layout)?;
         if !validation.valid {
             return Ok(CuttingReport::of(validation));
@@ -438,7 +452,7 @@ impl PreparedRequest {
         options: Options,
     ) -> Result<(SheetResult, CuttingReport)> {
         let stopped = options.stop.is_some_and(Stop::is_stopped);
-        match found {
+        match found.and_then(|found| self.off_the_rolls(found)) {
             Ok((result, report)) => match &report.missing {
                 Some(_) if stopped && !self.allow_missing => {
                     Err(Interrupted(StopReason::Cancelled).into())
@@ -617,6 +631,18 @@ impl PreparedRequest {
         progress: &mut ProgressCallback<'_>,
     ) -> Result<SheetResult> {
         let allow_part_in_hole = self.common_options.is_none_or(|o| o.allow_part_in_hole);
+        let few = self.beside_a_roll(job)?.map(|needed| {
+            let only = |job: &Job| {
+                let mut job = job.clone();
+                job.stocks.retain(|s| needed.contains(&s.id));
+                job
+            };
+            (only(job), collision.map(only))
+        });
+        let (job, collision) = match &few {
+            Some((job, collision)) => (job, collision.as_ref()),
+            None => (job, collision),
+        };
         if let Some(common) = self.common_options.filter(|o| bonus && o.search_bonus) {
             crate::sheets::optimize_with_common_bonus(
                 collision.unwrap_or(job),
@@ -656,6 +682,7 @@ impl CuttingReport {
             common_line: None,
             lead_in: None,
             placement_anchor: None,
+            cut_off: vec![],
             missing: None,
             left_out: vec![],
             sources: None,

@@ -36,6 +36,7 @@ export function SettingsSection({ app }: { app: AppState }) {
         </select></label>
         <label>Time <NumberInput min={1} max={300} value={seconds} toValue={(t) => Math.min(300, Math.max(1, Number(t)))} onValue={(v) => set({ seconds: v })} /> s</label>
       </div>
+      {common ? null : <p class="hint spacing-hint">Part spacing must hold the cut: the cutter’s width, or the kerf.</p>}
       {request.parts.length === 1 ? <p class="fill-count-action">
         <button type="button" aria-describedby="fill-count-hint" disabled={!!busy || !!fillBlocker} onClick={asManyAsFit}>As many as fit</button>
         <span class="hint" id="fill-count-hint">{fillBlocker

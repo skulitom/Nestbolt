@@ -196,9 +196,9 @@ the page:
 |---|---|
 | `use-projects.ts`: New, Open and Save, and keeping the project without them | `header.tsx` with `open-panel.tsx`, `news-line.tsx` |
 | `use-drawings.ts`, `use-lists.ts`, `use-examples.ts`: files, parts lists and examples | `parts-section.tsx` with `drop-box.tsx`, `boards-bar.tsx`, `import-questions.tsx`, `parts-table.tsx`, `import-options.tsx`; `list-dialog.tsx` |
-| | `sheets-section.tsx` with `sheet-settings.tsx` and `photo-dialog.tsx`; `settings-section.tsx` with `cutting-options.tsx` |
+| `sheet-sizes.ts`: what a new job begins with, and how sheet sizes come and go; `sheet-outline.ts`: the outline of a leftover from a drawing; `rolls.ts`: sheets that are as long as the parts need; `sheet-rest.ts`: what is left of a sheet, for this job; `use-shelf.ts` with `shelf.ts`: the leftovers kept for others | `sheets-section.tsx` with `sheet-settings.tsx`, `sheet-questions.tsx`, `sheet-picture.tsx`, `photo-dialog.tsx` and `shelf-panel.tsx`; `settings-section.tsx` with `cutting-options.tsx` |
 | `use-search.ts`: starting and stopping a search | `run-bar.tsx` with `failure-box.tsx` |
-| `use-editing.ts`: moving parts by hand, and the check after it | `result-panel.tsx` with `before-result.tsx`, `edit-actions.tsx`, `result-headline.tsx`, `cutting-reports.tsx`, `download-row.tsx`, `quote-panel.tsx`, `result-sheets.tsx` |
+| `use-editing.ts`: moving parts by hand, and the check after it | `result-panel.tsx` with `before-result.tsx`, `edit-actions.tsx`, `result-headline.tsx`, `cutting-reports.tsx`, `download-row.tsx`, `quote-panel.tsx`, `result-sheets.tsx`, `unused-sheets.tsx`, `sheet-leftover.tsx` |
 
 What `use-drawings.ts` and `use-lists.ts` decide is in files that know nothing of the page, so tests can call them:
 `drawings.ts` says what a drawing that was read changes, on every board that has it; `parts-list.ts` what a list changes,

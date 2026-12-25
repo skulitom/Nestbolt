@@ -4,6 +4,7 @@ import { Portfolio, validate } from './engine';
 import { searchNote } from './fill-count';
 import { asksTheSame } from './job';
 import type { Job } from './job';
+import { cutToLength, piecesSoFar, wholeRolls } from './rolls';
 import { betterResult, missingCopies, replacesShown } from './scoring';
 import type { Layout, NestRequest, NestResult } from './types';
 import { sentence } from './use-app';
@@ -13,7 +14,7 @@ import { workersFor } from './worker-policy';
 
 /** The search for a layout: what it has shown so far, and how it is started and stopped. */
 export function useSearch(app: AppState, { setSelected, dropDraft }: Editing) {
-  const { now, change, close, file, stay, setBusy, setError, setProblem, setEditNote } = app;
+  const { now, change, close, file, stay, setBusy, setError, setProblem, setEditNote, unit } = app;
   const [runSeconds, setRunSeconds] = useState(30);
   const [progress, setProgress] = useState<{ elapsed: number; best: number | null }>({ elapsed: 0, best: null });
   const [live, setLive] = useState<{ layout: Layout; material: number; missing: number } | null>(null);
@@ -24,7 +25,9 @@ export function useSearch(app: AppState, { setSelected, dropDraft }: Editing) {
   /** Search for a layout. The job stays as it is until there is one, which is one step; or a part of the step `by` made. */
   async function run(by?: object) {
     const asked = now();
-    const { library: lib, request: req, seconds: budget, workers, seed, repeatable } = asked;
+    const { library: lib, seconds: budget, workers, seed, repeatable } = asked;
+    // Of a roll, as much as there is.
+    const req = wholeRolls(asked, 0);
     if (!lib) return;
     const here = stay();
     if (!by) close();
@@ -65,22 +68,22 @@ export function useSearch(app: AppState, { setSelected, dropDraft }: Editing) {
           const report = await validate(lib, task, shown.layout);
           if (!report.valid) throw e;
           return { layout: shown.layout, validation: report, seed, seconds: (performance.now() - started) / 1000, repeatable: false,
-            parts_in_holes: 0, common_line: report.common_line ?? null, lead_in: report.lead_in ?? null };
+            parts_in_holes: 0, common_line: report.common_line ?? null, lead_in: report.lead_in ?? null, cut_off: report.cut_off };
         });
       if (!here()) return;
       // Locked placements stay the objects the app holds: reading numbers back
       // from the engine can change a coordinate in its last binary digit.
       const own = new Map((task.keep?.placements ?? []).map((p) => [placementKey(p), p]));
       if (own.size) r.layout = { ...r.layout, placements: r.layout.placements.map((p) => own.get(placementKey(p)) ?? p) };
-      const nested = (j: Job): Job => ({ ...j, result: r, edited: false, kept: null, locked: new Set(own.keys()), cut: new Set(done) });
+      const nested = (j: Job): Job => ({ ...j, request: cutToLength(j, r.layout, [...(r.cut_off ?? []), ...piecesSoFar(j, lib, r.layout)], unit), result: r, edited: false, kept: null, locked: new Set(own.keys()), cut: new Set(done) });
       const before = now();
       if (!asksTheSame(before, asked)) {
         file(asked, nested);
         setError('The parts or settings changed during the search. Undo leads back to the layout it found; Nest searches for the job as it is now.');
       } else if (task.keep && before.result?.validation.valid && betterResult(before.result, r, req.mode)) {
         // The layout before this run already holds the same parts around the same locks.
-        setEditNote('The search found no better layout around the locked parts, so the layout is unchanged.'
-          + (r.unsupported ? ` ${searchNote(r.unsupported, r.algorithm)}` : ''));
+        const note = r.unsupported && searchNote(r.unsupported, r.algorithm);
+        setEditNote(`The search found no better layout around the locked parts, so the layout is unchanged.${note ? ` ${note}` : ''}`);
       } else change(nested, by);
     } catch (e) {
       if (!here()) return;

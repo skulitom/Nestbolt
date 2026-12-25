@@ -27,21 +27,33 @@ export function LengthInput(props: Passed & {
   mm: number | undefined;
   unit: Unit;
   limits: LengthLimits;
+  /** At most so many are shown of a length in mm that was not typed. */
+  decimals?: number;
   /** The typed value in millimetres (an empty box gives 0, as `Number('')` does), and the box's text. */
   onMm: (mm: number, text: string) => void;
+  /** Says of a length that cannot be why, else nothing; an empty box is NaN. Such a length is not stored: the box says
+   * so when it is left, and shows the stored one again. */
+  refuse?: (mm: number) => string | null;
 }) {
-  const { mm, unit, limits, onMm, ...passed } = props;
+  const { mm, unit, limits, decimals, onMm, refuse, ...passed } = props;
   const [typed, setTyped] = useState<string | null>(null);
-  const shown = mm === undefined || !Number.isFinite(mm) ? '' : String(fromMm(mm, unit));
+  const [refused, setRefused] = useState<string | null>(null);
+  const cannotBe = (text: string) => refuse?.(text.trim() ? toMm(Number(text), unit) : NaN) ?? null;
+  const problem = typed === null ? null : cannotBe(typed);
+  const shown = mm === undefined || !Number.isFinite(mm) ? '' : String(fromMm(decimals === undefined ? mm : Number(mm.toFixed(decimals)), unit));
   // The typed text stays only while it still means the stored length (not after another unit or a reset).
-  const current = typed !== null && (toMm(Number(typed), unit) === mm || (mm === undefined && !typed.trim()));
+  const current = typed !== null && (problem !== null || toMm(Number(typed), unit) === mm || (mm === undefined && !typed.trim()));
   return (
-    <input {...passed} type="number" {...limits[unit]} value={current ? typed : shown}
-      onInput={(e) => {
-        const text = e.currentTarget.value;
-        setTyped(text);
-        onMm(toMm(Number(text), unit), text);
-      }}
-      onBlur={() => setTyped(null)} />
+    <>
+      <input {...passed} type="number" {...limits[unit]} value={current ? typed : shown} aria-invalid={problem ? true : undefined}
+        onInput={(e) => {
+          const text = e.currentTarget.value;
+          setTyped(text);
+          setRefused(null);
+          if (cannotBe(text) === null) onMm(toMm(Number(text), unit), text);
+        }}
+        onBlur={() => { setRefused(problem); setTyped(null); }} />
+      {refused ? <small class="error" role="alert">{refused}</small> : null}
+    </>
   );
 }

@@ -718,16 +718,28 @@ each outline an ID, measured size and original position. Discovery does not
 change the chosen cutting layers or automatically replace your stock.
 
 In the browser, select **Imported sheet outline** for the required sheet size.
-The **Remnant outline** file picker also prefers `SHEET` over `CUT`, so parts
+**Outline from a drawing…** at a sheet size (**Remnant outline** up to v0.5.0) reads the outline from a file of
+its own, which you can also drop on that sheet size. It prefers `SHEET` over `CUT`, so parts
 already placed on a sheet do not become holes in the stock. For another layer
 name, tick it under **Sheet outline layers**, apply the import options, then
-choose the resulting outline. Several separate stock outlines are offered
-individually; the file picker asks you to choose rather than guessing.
+choose the resulting outline.
+
+Newer than v0.5.0, a sheet with an outline is one piece that is used first, until you change its **Count** or untick
+**Use first**. It shows its shape with the bad spots, a name that you can change, and the file it came from. The app takes the
+largest of several outlines in the file and shows the others to choose from. When the drawing does not say its units, it asks how
+large the sheet is, and **Width** and **Height** can be typed: the whole outline follows, with its bad spots.
+
+**Keep for other jobs** puts such a sheet on the shelf, which opens with **Leftovers** beside the sheet sizes: with its shape, bad
+spots, margin and count, in this browser (newer than v0.5.0). **Keep the rest for another job** under a layout does the same with
+what is left of a sheet, in its exact shape or as the straight piece above the parts. A leftover stays on the shelf when a job
+takes it and leaves it when its sheet is marked **Already cut**. **Save to a file** and **Read from a file…** take the shelf to
+another computer.
 
 In a drawing of a sheet or hide alone, the outermost closed line is its edge, and every
 closed line inside it is a hole or a bad spot, whatever the layers are called. Beside a
-`SHEET` layer, layers named `Defects`, `Bad spots`, `Scars` or the like count as well. A
-line round a bad spot that does not close stops the import, and closed lines that your
+`SHEET` layer, layers named `Defects`, `Bad spots`, `Scars` or the like count as well, and
+the browser app asks about closed lines on any other layer. A bad spot that runs over the edge, such as a tear,
+is cut off the sheet. A line round a bad spot that does not close stops the import, and closed lines that your
 own choice of layers leaves out are named (newer than v0.5.0).
 
 CLI imports discover `SHEET` automatically, also when a DXF `SHEET` layer is

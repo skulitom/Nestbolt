@@ -169,6 +169,8 @@ fn measure(task: &Task) -> Result<serde_json::Value> {
             from_import: None,
             outline_tolerance_mm: 0.0,
             use_first: false,
+            name: None,
+            roll: false,
             id: None,
             width_mm: (side * 1.5 + 20.0).max(600.0),
             height_mm: (side * 1.5 + 20.0).max(400.0),

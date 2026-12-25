@@ -46,6 +46,111 @@ pub(super) fn outline_layers(report: &ImportReport, given: Option<&[String]>) ->
     layers
 }
 
+/// A closed line of the drawing, with what is inside it.
+struct Drawn {
+    id: String,
+    source: String,
+    outline: Vec<Polygon>,
+    footprint: Footprint,
+    /// Without its holes.
+    whole: Footprint,
+    curved: bool,
+}
+
+fn filled(ring: &[[f64; 2]]) -> Result<Footprint> {
+    let polygon = Polygon {
+        outer: ring.to_vec(),
+        holes: vec![],
+    };
+    Footprint::new(&polygon, Units::Mm, RigidTransform::default())
+}
+
+/// What the holes of an outline leave of the `whole` of it.
+struct Left {
+    outline: Vec<Polygon>,
+    footprint: Footprint,
+    /// How many of the holes run over its edge.
+    over: usize,
+    /// Lines that begin inside it but lie beside it: no holes of this one.
+    beside: Vec<Footprint>,
+}
+
+/// Holes may run over the edge and into each other: only what no line surrounds is
+/// usable.
+fn without_holes(polygon: Polygon, whole: &Footprint) -> Result<Left> {
+    let refused = match Footprint::new(&polygon, Units::Mm, RigidTransform::default()) {
+        Ok(footprint) => {
+            return Ok(Left {
+                outline: vec![polygon],
+                footprint,
+                over: 0,
+                beside: vec![],
+            });
+        }
+        Err(refused) => refused,
+    };
+    let mut left = whole.clone();
+    let (mut over, mut beside) = (0, vec![]);
+    for ring in polygon.holes {
+        let Ok(hole) = filled(&ring) else {
+            return Err(refused);
+        };
+        let outside = hole.inside(whole, 0.0)?.outside_area;
+        if outside > 0.5 * hole.area() {
+            beside.push(hole);
+            continue;
+        }
+        over += usize::from(outside > 0.0);
+        left = left.subtract(&hole)?.context("its bad spots cover it")?;
+    }
+    Ok(Left {
+        outline: left.polygons()?,
+        footprint: left,
+        over,
+        beside,
+    })
+}
+
+/// The sheets among these lines. A smaller one that runs over the edge of a sheet
+/// marks a bad spot there, such as a tear: what it covers is cut off the sheet. One
+/// inside a bad spot belongs to that. Also tells how many ran over an edge.
+fn without_marks(drawn: Vec<Drawn>) -> Result<(Vec<Drawn>, usize)> {
+    if drawn.len() < 2 {
+        return Ok((drawn, 0));
+    }
+    let mut by_size: Vec<_> = drawn.into_iter().enumerate().collect();
+    by_size.sort_by(|(_, a), (_, b)| b.whole.area().total_cmp(&a.whole.area()));
+    let mut sheets: Vec<(usize, Drawn)> = vec![];
+    let mut over_the_edge = 0;
+    for (i, mark) in by_size {
+        let area = mark.whole.area();
+        let mut of = None;
+        for (k, (_, sheet)) in sheets.iter().enumerate() {
+            let shared = (sheet.whole.intersection(&mark.whole)?).map_or(0.0, |s| s.area());
+            // Two sheets that touch or were drawn a little into each other stay two.
+            if area < 0.5 * sheet.whole.area() && shared > 0.01 * area {
+                of = Some((k, shared < 0.999 * area));
+                break;
+            }
+        }
+        let Some((k, over)) = of else {
+            sheets.push((i, mark));
+            continue;
+        };
+        let sheet = &mut sheets[k].1;
+        over_the_edge += usize::from(over);
+        if sheet.footprint.intersection(&mark.whole)?.is_none() {
+            continue;
+        }
+        sheet.footprint = (sheet.footprint.subtract(&mark.whole)?)
+            .context("the marks in this drawing cover the whole sheet")?;
+        sheet.outline = sheet.footprint.polygons()?;
+        sheet.curved |= mark.curved;
+    }
+    sheets.sort_by_key(|(i, _)| *i);
+    Ok((sheets.into_iter().map(|(_, s)| s).collect(), over_the_edge))
+}
+
 impl SheetImport {
     /// Explicit layer/colour choices win. Otherwise prefer SHEET over the
     /// normal cutting selection, so pre-arranged cutting parts are not holes
@@ -85,7 +190,8 @@ impl SheetImport {
             ..Default::default()
         };
         let library = Library::read(&[file], &options, false)?;
-        let mut outlines = vec![];
+        let mut drawn = vec![];
+        let (mut over_the_edge, mut more) = (0, library.parts.len());
         for (i, part) in library.parts.iter().enumerate() {
             // Part collision proxies may close self-touches outwards. Stock
             // may never gain usable material that way: validate the original
@@ -98,36 +204,81 @@ impl SheetImport {
                     .map(|h| h.flatten(options.tolerance))
                     .collect::<Result<_>>()?,
             };
-            let footprint = Footprint::new(&polygon, Units::Mm, RigidTransform::default())
+            let whole = filled(&polygon.outer);
+            let (whole, left) = whole
+                .and_then(|whole| {
+                    let left = without_holes(polygon, &whole)?;
+                    Ok((whole, left))
+                })
                 .with_context(|| format!("{name}: repair self-intersections or touching cutouts in the sheet outline; stock boundaries cannot be expanded to repair them"))?;
-            let [x0, y0, x1, y1] = footprint.bounds();
-            let move_ring =
-                |ring: Vec<[f64; 2]>| ring.into_iter().map(|[x, y]| [x - x0, y - y0]).collect();
+            over_the_edge += left.over;
             let curved = std::iter::once(&part.outer).chain(&part.holes).any(|c| {
                 c.segments
                     .iter()
                     .any(|s| !matches!(s, crate::curves::Segment::Line { .. }))
             });
-            outlines.push(SheetOutline {
-                id: format!("{}-sheet-{}", called.stem, i + 1),
-                source: part.source.clone(),
-                width_mm: x1 - x0,
-                height_mm: y1 - y0,
-                origin_mm: [x0, y0],
-                outline_mm: vec![Polygon {
+            let mut add = |number: usize, whole, outline, footprint| {
+                drawn.push(Drawn {
+                    id: format!("{}-sheet-{number}", called.stem),
+                    source: part.source.clone(),
+                    whole,
+                    outline,
+                    footprint,
+                    curved,
+                });
+            };
+            add(i + 1, whole, left.outline, left.footprint);
+            for footprint in left.beside {
+                more += 1;
+                add(more, footprint.clone(), footprint.polygons()?, footprint);
+            }
+        }
+        let (drawn, over) = without_marks(drawn)?;
+        over_the_edge += over;
+        let outlines: Vec<_> = drawn
+            .into_iter()
+            .map(|sheet| {
+                let [x0, y0, x1, y1] = sheet.footprint.bounds();
+                let move_ring =
+                    |ring: Vec<[f64; 2]>| ring.into_iter().map(|[x, y]| [x - x0, y - y0]).collect();
+                let moved = sheet.outline.into_iter().map(|polygon| Polygon {
                     outer: move_ring(polygon.outer),
                     holes: polygon.holes.into_iter().map(move_ring).collect(),
-                }],
-                tolerance_mm: if curved { options.tolerance } else { 0.0 },
-            });
-        }
+                });
+                SheetOutline {
+                    id: sheet.id,
+                    source: sheet.source,
+                    width_mm: x1 - x0,
+                    height_mm: y1 - y0,
+                    origin_mm: [x0, y0],
+                    outline_mm: moved.collect(),
+                    tolerance_mm: if sheet.curved { options.tolerance } else { 0.0 },
+                }
+            })
+            .collect();
         ensure!(
             !outlines.is_empty(),
             "{name}: select a layer containing a closed sheet outline"
         );
+        let mut warnings = library.warnings;
+        if over_the_edge > 0 {
+            warnings.push(format!(
+                "{name}: {} over the edge of the sheet outline, and what {} is not used",
+                if over_the_edge == 1 {
+                    "a bad spot runs".into()
+                } else {
+                    format!("{over_the_edge} bad spots run")
+                },
+                if over_the_edge == 1 {
+                    "it covers"
+                } else {
+                    "they cover"
+                },
+            ));
+        }
         Ok(Self {
             outlines,
-            warnings: library.warnings,
+            warnings,
             imports: library.imports,
         })
     }

@@ -146,7 +146,7 @@ pub fn for_request(
     sheet_id: Option<&str>,
     options: Options,
 ) -> Result<OffcutReport> {
-    let prepared = request.prepare(library)?;
+    let prepared = request.prepare_for(library, layout)?;
     let report = prepared.report(layout)?;
     for_report(&prepared, &report, layout, sheet_id, options)
 }

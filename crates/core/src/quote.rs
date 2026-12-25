@@ -448,7 +448,7 @@ pub fn for_request(
     layout: &Layout,
     pricing: &Pricing,
 ) -> Result<JobQuote> {
-    let prepared = request.prepare(library)?;
+    let prepared = request.prepare_for(library, layout)?;
     let report = prepared.report(layout)?;
     let tool_paths = request.common_line.is_some_and(|c| c.tool_paths);
     let common: HashMap<&str, &crate::common_line::Report> = report

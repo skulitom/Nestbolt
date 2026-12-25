@@ -40,8 +40,10 @@ async function setUp(page: Page, keep: string[]) {
 }
 
 test('the count search is told in its own words, and the general search in its own', () => {
-  expect(searchNote('sheet separation supports one rectangular stock size'))
-    .toBe('The fixed-sheet search did not apply (sheet separation supports one rectangular stock size), so the general search ran instead. The layout is checked the same way.');
+  expect(searchNote('rotation step exceeds 65,536 angles'))
+    .toBe('The fixed-sheet search did not apply (rotation step exceeds 65,536 angles), so the general search ran instead. The layout is checked the same way.');
+  // An outline, or a second sheet size, is no reason to say that a search did not apply.
+  expect(searchNote('sheet separation supports one rectangular stock size')).toBeNull();
   for (const reason of ['the count search stopped: invalid count-search warm start', 'rotation step exceeds 65,536 angles']) {
     const note = searchNote(reason, FILL_COUNT);
     expect(note).not.toContain('general search');
@@ -89,7 +91,8 @@ test('the button names what keeps the count search from running', () => {
   expect(fillCountBlocker(request)).toBeNull();
   expect(fillCountBlocker({ ...request, parts: [part, { ...part, id: 'b' }] })).toContain('one design');
   expect(fillCountBlocker({ ...request, sheets: [sheet, sheet] })).toContain('one sheet size');
-  expect(fillCountBlocker({ ...request, sheets: [{ ...sheet, outline_mm: [square] }] })).toContain('remnant outline');
+  expect(fillCountBlocker({ ...request, sheets: [{ ...sheet, outline_mm: [square] }] })).toContain('press “Use the full rectangle”');
+  expect(fillCountBlocker({ ...request, sheets: [{ ...sheet, roll: true }] })).toContain('A roll is as long as the parts need.');
   expect(fillCountBlocker({ ...request, common_line: { kerf_mm: 0.2, search_bonus: true } })).toContain('Search for more shared cuts');
   expect(fillCountBlocker({ ...request, sheets: [{ ...sheet, defects_mm: [square] }] })).toBeNull();
   expect(fillCountBlocker({ ...request, edge_spacing_mm: 2, sheets: [{ ...sheet, defects_mm: [square] }] })).toContain('edge spacing');
@@ -108,7 +111,7 @@ test('"As many as fit" fills one sheet with one design and says how many copies 
   await page.getByRole('button', { name: 'Remove parts-1', exact: true }).click();
   const button = page.getByRole('button', { name: 'As many as fit' });
   // Two sheet sizes: the button waits for one.
-  await page.getByLabel('Add a sheet size').selectOption('Diode laser 300×200');
+  await page.getByLabel('Add a sheet size').selectOption({ label: 'Same size again: 600 × 400 mm' });
   await expect(button).toBeDisabled();
   await page.getByRole('button', { name: 'Remove sheet size 2' }).click();
   const sheet = page.locator('fieldset.sheet-row').first();

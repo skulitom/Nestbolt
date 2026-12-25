@@ -736,6 +736,11 @@ fn run(command: Command) -> Result<ExitCode> {
             if std::io::stderr().is_terminal() {
                 quick::say(&format!("Searching for {seconds} s.{hint}"));
             }
+            // How much there is of the only roll.
+            let rolled = match (&request.sheets[..], &job.stocks[..]) {
+                ([sheet], [stock]) if sheet.roll => Some(stock.height),
+                _ => None,
+            };
             let started = std::time::Instant::now();
             let (result, cutting) = prepared
                 .optimize_best(
@@ -753,14 +758,19 @@ fn run(command: Command) -> Result<ExitCode> {
                     },
                     searches,
                     |p| {
-                        note(&serde_json::json!(p), || {
-                            format!(
+                        note(&serde_json::json!(p), || match rolled {
+                            Some(length) => format!(
+                                "{:6.1} s  {:.2} m of the roll",
+                                p.elapsed_seconds,
+                                p.material * length / 1000.0
+                            ),
+                            None => format!(
                                 "{:6.1} s  {} sheet{}, {:.3} sheets of material",
                                 p.elapsed_seconds,
                                 p.sheets,
                                 if p.sheets == 1 { "" } else { "s" },
                                 p.material
-                            )
+                            ),
                         })
                     },
                 )
@@ -786,7 +796,9 @@ fn run(command: Command) -> Result<ExitCode> {
                 return Err(Failure::part(FailureCode::PartTooLarge, id, message).into());
             }
             cutting.cuttable()?;
-            let summary = nestbolt_core::project::outcome(job, &result.layout, &result.validation)
+            let job = prepared.job_for(&result.layout)?;
+            let summary = nestbolt_core::project::outcome(&job, &result.layout, &result.validation)
+                + &nestbolt_core::project::cut_off_note(&cutting.cut_off)
                 + &request.cut_sheets_note();
             let out_dir = folder.place.draft()?;
             if !folder.has_library {
@@ -820,6 +832,7 @@ fn run(command: Command) -> Result<ExitCode> {
             report.common_line = cutting.common_line;
             report.lead_in = cutting.lead_in;
             report.placement_anchor = cutting.placement_anchor;
+            report.cut_off = cutting.cut_off;
             report.missing = cutting.missing;
             report.left_out = cutting.left_out;
             report.guessed_sizes = library.guessed_sizes(&request);

@@ -10,6 +10,8 @@ import type { Tool } from './photo-steps';
 import { begin, groups, inGroup, isOpen, measureWith, offBy, onBed, pieceOf, toAsk } from './photo-work';
 import type { Mark, Work } from './photo-work';
 import type { Found } from './photo-worker';
+import { nameOf } from './sheet-outline';
+import { withShape } from './sheet-sizes';
 import type { Point } from './types';
 import { isBrowsers } from './typing';
 import { sizeText, withUnit } from './units';
@@ -254,9 +256,11 @@ function PhotoDialog({ app, sheet, onClose }: { app: AppState; sheet: number; on
     const edge = keepOff && off ? roundedUp(off.mm, unit) : 0;
     const before = app.job.request.edge_spacing_mm;
     const spots = defects_mm.length ? `, ${defects_mm.length} bad spot${defects_mm.length > 1 ? 's' : ''}` : '';
-    app.change((j) => ({ ...j, sheetMessages: [`Sheet size ${sheet + 1}: outline from ${photo.name}, ${sizeText(width_mm, height_mm, unit)}${spots}.${edge > before ? ` Edge spacing is now ${withUnit(edge, unit)}.` : ''}`],
-      request: { ...j.request, edge_spacing_mm: Math.max(before, edge), sheets: j.request.sheets.map((s, k) => (k === sheet ? { ...s,
-        width_mm, height_mm, outline_mm, defects_mm, outline_tolerance_mm: 0, count: 1, use_first: true, from_import: undefined } : s)) } }));
+    app.change((j) => {
+      const { request, ...next } = withShape(j, j.request.sheets[sheet].id!, { name: nameOf(photo.name), width_mm, height_mm, outline_mm, defects_mm, outline_tolerance_mm: 0 }, { from: photo.name });
+      return { ...next, sheetMessages: [`Sheet size ${sheet + 1}: outline from ${photo.name}, ${sizeText(width_mm, height_mm, unit)}${spots}.${edge > before ? ` Edge spacing is now ${withUnit(edge, unit)}.` : ''}`],
+        request: { ...request, edge_spacing_mm: Math.max(before, edge) } };
+    });
     close();
   }
 

@@ -93,7 +93,7 @@ test('the best figure is the full layout\'s, not that of a leftover filled befor
   await page.goto('/');
   await give(page, 'tag.svg', drawing('<rect width="60" height="40"/>'));
   await page.getByRole('spinbutton', { name: 'Quantity of tag-1' }).fill('30');
-  await page.getByLabel('Add a sheet size').selectOption('Diode laser 300×200');
+  await page.getByLabel('Add a sheet size').selectOption({ label: 'Same size again: 600 × 400 mm' });
   const sizes = page.locator('fieldset.sheet-row');
   await expect(sizes).toHaveCount(2);
   for (const [i, [w, h]] of [['130', '90'], ['200', '150']].entries()) {

@@ -74,9 +74,9 @@ test('a part priority keeps a decimal typed key by key', async ({ page }) => {
 test('a defect smaller than 1 mm can be added in millimetres', async ({ page }) => {
   await oneSmallPart(page);
   const sheet = page.locator('fieldset.sheet-row').first();
-  await sheet.getByText('Defects (0)').click();
-  for (const [k, v] of [['x', '10'], ['y', '10'], ['w', '0.5'], ['h', '2.5']]) await sheet.getByLabel(`Defect ${k}`).fill(v);
-  await sheet.getByRole('button', { name: 'Add defect' }).click();
+  await sheet.getByText('Bad spots (0)').click();
+  for (const [k, v] of [['x', '10'], ['y', '10'], ['w', '0.5'], ['h', '2.5']]) await sheet.getByLabel(`Bad spot ${k}`).fill(v);
+  await sheet.getByRole('button', { name: 'Add bad spot' }).click();
   await expect(sheet.locator('.defect-row')).toHaveText(/^10, 10 → 10\.5, 12\.5 mm/);
 });
 

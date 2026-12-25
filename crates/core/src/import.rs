@@ -816,11 +816,14 @@ fn simple_in_f32(ring: &[Point]) -> bool {
     true
 }
 
-/// The nesting polygon checked as the validator will, repaired if needed.
+/// The nesting polygon checked as the validator will, repaired if needed. The bad
+/// spots of a sheet, for `stock`, may run over its edge and into each other: what
+/// they leave of it is worked out from the lines as they were drawn.
 fn checked_polygon(
     polygon: nestbolt_validator::Polygon,
     source: &Origin,
     tolerance: f64,
+    stock: bool,
     warnings: &mut Diagnostics,
 ) -> Option<nestbolt_validator::Polygon> {
     let identity = nestbolt_validator::RigidTransform {
@@ -833,7 +836,13 @@ fn checked_polygon(
             && nestbolt_validator::Footprint::new(p, nestbolt_validator::Units::Mm, identity)
                 .is_ok()
     };
-    if valid(&polygon) {
+    let alone = |ring: &Vec<Point>| {
+        valid(&nestbolt_validator::Polygon {
+            outer: ring.clone(),
+            holes: vec![],
+        })
+    };
+    if valid(&polygon) || (stock && alone(&polygon.outer) && polygon.holes.iter().all(alone)) {
         return Some(polygon);
     }
     let points = polygon.outer.len() + polygon.holes.iter().map(Vec::len).sum::<usize>();
@@ -910,6 +919,7 @@ fn parts_of(
     loops: &solid::Lines,
     tree: &mut solid::Tree,
     options: &Options,
+    stock: bool,
     warnings: &mut Diagnostics,
 ) -> Vec<ImportedPart> {
     let mut parts = vec![];
@@ -934,7 +944,8 @@ fn parts_of(
             outer: outer_points,
             holes: hole_points,
         };
-        let Some(polygon) = checked_polygon(polygon, source, options.tolerance, warnings) else {
+        let checked = checked_polygon(polygon, source, options.tolerance, stock, warnings);
+        let Some(polygon) = checked else {
             continue;
         };
         let area =
@@ -1058,14 +1069,20 @@ fn assemble(
         // the id it was named by.
         let mut made = solid::Made::default();
         loop {
-            parts_of(&loops, &mut tree, options, &mut Diagnostics::default());
+            parts_of(
+                &loops,
+                &mut tree,
+                options,
+                wish.stock,
+                &mut Diagnostics::default(),
+            );
             if !made.apply(&mut tree, &loops, wish) {
                 break;
             }
         }
         made.say(&tree, &mut advice);
     }
-    let parts = parts_of(&loops, &mut tree, options, warnings);
+    let parts = parts_of(&loops, &mut tree, options, wish.stock, warnings);
     solid::advise(&tree, &loops, wish, &mut advice);
     advice.messages.append(&mut warnings.messages);
     advice.entries.append(&mut warnings.entries);

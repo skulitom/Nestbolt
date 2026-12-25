@@ -64,6 +64,9 @@ Nestbolt never overwrites a file: outputs go to new files and new or empty folde
    }
    ```
 
+   For a roll of fabric, leather or vinyl, servers newer than v0.5.0 take `{"width_mm": 1500, "roll": true}` as a sheet: it is as
+   long as needed, and the summary says how much to cut off.
+
    Rotations default to 0, 90, 180 and 270 degrees, and mirroring to off. Small parts may go inside
    the holes of larger ones. `time_budget_s` (1 to 300, default 10) is the search budget; the same
    library, request, budget and `seed` repeat the same layout unless the reply says

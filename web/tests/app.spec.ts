@@ -139,9 +139,9 @@ test('defects, several sheet sizes and fill mode reach the solver', async ({ pag
   await importAndConfigure(page);
   const sheet = page.locator('fieldset.sheet-row').first();
   await sheet.locator('summary').click();
-  for (const [k, v] of [['x', '120'], ['y', '60'], ['w', '40'], ['h', '40']]) await sheet.getByLabel(`Defect ${k}`).fill(v);
-  await sheet.getByRole('button', { name: 'Add defect' }).click();
-  await expect(sheet.locator('summary')).toContainText('Defects (1)');
+  for (const [k, v] of [['x', '120'], ['y', '60'], ['w', '40'], ['h', '40']]) await sheet.getByLabel(`Bad spot ${k}`).fill(v);
+  await sheet.getByRole('button', { name: 'Add bad spot' }).click();
+  await expect(sheet.locator('summary')).toContainText('Bad spots (1)');
   await page.getByLabel('Add a sheet size').selectOption('Diode laser 300×200');
   await expect(page.locator('fieldset.sheet-row')).toHaveCount(2);
   await page.getByLabel('Goal').selectOption('fill_area');

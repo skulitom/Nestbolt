@@ -326,6 +326,13 @@
             "top": 0.0
           }
         },
+        "name": {
+          "description": "What the job sheet calls it, such as what is written on a leftover. Releases\nup to v0.5.0 refuse this field as unknown.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "outline_mm": {
           "default": [],
           "description": "A remnant's usable outline inside its width × height; empty means the\nwhole rectangle.",
@@ -339,6 +346,10 @@
           "description": "Curve-to-polygon error of an imported stock outline. Edge clearance is\nincreased by this error as well as the part-library curve tolerance.",
           "format": "double",
           "type": "number"
+        },
+        "roll": {
+          "description": "A roll: `width_mm` goes across it, and the parts are packed from its end.\n`height_mm` is the length there is of it; without one it is as long as needed.\nThe report says how much to cut off, and the files show the piece of that\nlength. Releases up to v0.5.0 refuse this field as unknown.",
+          "type": "boolean"
         },
         "use_first": {
           "description": "Fill these sheets before any other, such as a leftover to use up; needs a\n`count`. Without it the search uses the least material overall, whatever\nthe order of the sheets, and may leave a leftover unused. The other sheets\nthen take what is left. Not with `placement_anchor`. Releases up to v0.5.0\nrefuse this field as unknown.",

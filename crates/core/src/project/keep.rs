@@ -137,7 +137,7 @@ fn fullest(job: &Job, found: &Layout) -> Layout {
 }
 
 /// The area inside a sheet's margins or outline, less its defects.
-fn usable_area(stock: &Stock) -> f64 {
+pub(super) fn usable_area(stock: &Stock) -> f64 {
     let polygons = |p: &[nestbolt_validator::Polygon]| -> f64 {
         p.iter().map(crate::curves::polygon_area).sum()
     };

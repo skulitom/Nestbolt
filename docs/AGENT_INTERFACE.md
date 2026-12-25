@@ -288,7 +288,11 @@ Use `{"from_import":"arranged-sheet-1","count":1}` as a request sheet. The same
 request is used for nesting, validation, re-export and estimation.
 
 The search uses the least material overall and ignores the order of the sheets. To use up a leftover
-first, give its request sheet a `count` and `"use_first": true`: it is filled before the other sheets, which take the rest. In `quote_layout`,
+first, give its request sheet a `count` and `"use_first": true`: it is filled before the other sheets, which take the rest. A sheet may have
+a `name`, such as `"leftover 12"`, that the job sheet prints beside its size (newer than v0.5.0). A roll is
+`{"width_mm": 1500, "roll": true}` (newer than v0.5.0): it is as long as needed, or as long as its `height_mm`. The parts are packed from its
+end, `summary` and `cut_off` say how much to cut off, and the files and a quote are about that piece. A sheet beside a roll that
+is long enough is used only if it holds every part or has `use_first`. In `quote_layout`,
 `"pricing": {"sheet_cost": 38, "stock_costs": {"leftover": 0}}` keeps a leftover with the request `id`
 `leftover` from being charged as a full sheet. See
 [stock selection, normalization and curve clearance](IMPORTING.md#sheet-outlines-in-pre-arranged-nests).

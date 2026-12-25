@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { download } from './download';
 import { exportFilename, exportSheet } from './engine';
 import { SheetPreview } from './preview';
@@ -19,8 +20,10 @@ export function ResultSheets(props: {
   cutName: (sheet: string, format: 'svg' | 'dxf') => string;
   downloadOffcut: (sheet: string, mode: OffcutMode, format: 'svg' | 'dxf') => Promise<void>;
   toggleCut: (sheet: string) => void;
+  /** What else can be done with what is left of a sheet. */
+  rest: (sheet: string) => ComponentChildren;
 }) {
-  const { library, request, result, unit, sheetEdit, cut, blocked, lightburnOutline, guarded, cutName, downloadOffcut, toggleCut } = props;
+  const { library, request, result, unit, sheetEdit, cut, blocked, lightburnOutline, guarded, cutName, downloadOffcut, toggleCut, rest } = props;
   const lead = request.lead_in;
   return (
     <div class="sheets">
@@ -32,6 +35,7 @@ export function ResultSheets(props: {
             <label class="check" title="Nest adds nothing to this sheet and leaves its parts where they are"><input type="checkbox" aria-label={`${s.id} is already cut`}
               checked={cut.has(s.id)} disabled={blocked && !cut.has(s.id)} onChange={() => toggleCut(s.id)} /> Already cut</label>
             <SheetLeftover library={library} request={request} result={result} sheet={s.id} unit={unit} blocked={blocked} guarded={guarded} downloadOffcut={downloadOffcut} />
+            {rest(s.id)}
             {library.lightburn && !cut.has(s.id) ? <button disabled={blocked} onClick={guarded(async () => download(exportFilename(library, result.layout, s.id, 'lbrn2'), await exportSheet(library, request, result.layout, s.id, 'lbrn2', lightburnOutline), 'application/xml'))}>LightBurn</button> : null}
             {(!library.lightburn || lead) && !cut.has(s.id) ? <>
               <button disabled={blocked} onClick={guarded(async () => download(cutName(s.id, 'svg'), await exportSheet(library, request, result.layout, s.id, 'svg'), 'image/svg+xml'))}>{library.lightburn ? 'Cutting SVG' : 'SVG'}</button>

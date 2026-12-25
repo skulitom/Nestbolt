@@ -123,9 +123,9 @@ test('typed inches reach the request as exact millimetres', async ({ page }) => 
   await page.getByLabel('Edge spacing in').fill('0.125');
   await page.getByLabel('Close larger gaps').check();
   await page.getByLabel('Close gaps up to (in)').fill('0.002');
-  await page.getByText('Defects (0)').click();
-  for (const [k, v] of [['x', '1'], ['y', '1'], ['w', '2'], ['h', '0.5']]) await sheet.getByLabel(`Defect ${k}`).fill(v);
-  await sheet.getByRole('button', { name: 'Add defect' }).click();
+  await page.getByText('Bad spots (0)').click();
+  for (const [k, v] of [['x', '1'], ['y', '1'], ['w', '2'], ['h', '0.5']]) await sheet.getByLabel(`Bad spot ${k}`).fill(v);
+  await sheet.getByRole('button', { name: 'Add bad spot' }).click();
   await expect(sheet.locator('.defect-row')).toHaveText(/^1, 1 → 3, 1\.5 in/);
   const saved = await projectJson(page);
   expect(saved.request.sheets[0].width_mm).toBe(609.6);
@@ -326,10 +326,9 @@ test('an imported sheet outline is offered and reported in inches', async ({ pag
   const outline = sheet.getByLabel('Imported sheet outline for sheet size 1');
   await expect(outline.locator('option', { hasText: 'prearranged-sheet-sheet-1' })).toHaveText('prearranged-sheet-sheet-1 — 7.874 × 3.937 in');
   await outline.selectOption('prearranged-sheet-sheet-1');
-  await expect(page.locator('.sheet-messages')).toContainText(', 7.874 × 3.937 in. Moved to the sheet origin.');
+  await expect(sheet.locator('.sheet-about')).toContainText('From prearranged-sheet.svg');
   await expect(sheet.getByLabel('Width in')).toHaveValue('7.87402');
   await radio(page, 'mm').check();
-  await expect(page.locator('.sheet-messages')).toContainText(', 200 × 100 mm. Moved to the sheet origin.');
   await expect(sheet.getByLabel('Width mm')).toHaveValue('200');
 });
 

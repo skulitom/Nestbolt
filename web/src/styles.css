@@ -187,7 +187,42 @@ button.icon { padding: 0 6px; border: none; background: none; font-size: 18px; l
 /* The radio covers its label, unseen, so a click anywhere on the segment is a click on it. */
 .units input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .quote-actions .hint { flex-basis: 100%; margin: 0; }
-.sheet-row { border: 1px solid var(--line); border-radius: 6px; margin: 0 0 8px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+/* Sheets: one row for each size. */
+.sheet-row { border: 1px solid var(--line); border-radius: 6px; margin: 0 0 8px; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.spacing-hint { font-size: 13px; margin: 6px 0 0; }
+.sheet-row.over { border-color: var(--accent); }
+.sheet-row > .icon { margin-left: auto; }
+.sheet-row > .error, .sheet-row > .hint, .sheet-row > .guessed-size { flex-basis: 100%; margin: 0; }
+.sheet-row > .hint { font-size: 13px; }
+.sheet-about { flex-basis: 100%; display: flex; gap: 12px; align-items: center; min-width: 0; }
+.sheet-about > div { flex: 1; min-width: 0; }
+.sheet-about .hint { margin: 2px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.sheet-picture { flex: none; width: 96px; height: 72px; }
+.sheet-picture .stock { fill: var(--stock); stroke: var(--muted); vector-effect: non-scaling-stroke; }
+.sheet-picture .defect { fill: var(--danger); opacity: 0.5; }
+.sheet-choice { display: flex; gap: 8px; align-items: center; }
+.sheet-choice .sheet-picture { width: 48px; height: 36px; }
+.sheet-shape { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.more-sheets { display: flex; gap: 8px; }
+.more-sheets select { flex: 1; min-width: 0; }
+.more-sheets button { flex: none; }
+.cut-off { margin: 8px 0; font-weight: 600; }
+.sheet-row input.roll-length { width: 7em; }
+/* The shelf of leftovers. */
+.shelf { border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin-top: 8px; }
+.shelf ul { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 8px; }
+.shelf li { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.shelf li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.shelf small { color: var(--muted); }
+.shelf li small { display: block; }
+.shelf .sheet-picture { width: 60px; height: 45px; }
+.shelf .hint { margin: 0 0 8px; font-size: 13px; }
+.shelf-files { display: flex; flex-wrap: wrap; gap: 8px; }
+.rest { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; font-size: 13px; }
+.rest button { padding: 1px 8px; }
+.keep-rest summary { color: var(--accent); }
+.keep-rest[open] { flex-basis: 100%; }
+.keep-rest button { margin: 6px 6px 0 0; }
 .sheet-row legend { font-size: 13px; color: var(--muted); }
 .defect-form { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; }
 .defect-form label { display: flex; gap: 4px; align-items: center; }

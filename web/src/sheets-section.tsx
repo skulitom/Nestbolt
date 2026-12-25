@@ -1,73 +1,104 @@
-import { useState } from 'preact/hooks';
-import { importSheet, readDrawingFile } from './engine';
+import { useEffect, useState } from 'preact/hooks';
+import { readDrawingFile } from './engine';
 import { EngineNote } from './engine-note';
 import { turnedSheets } from './fit';
 import { blankSheet } from './job';
 import type { SheetMessage } from './job';
+import { nameOf, outlineIn } from './sheet-outline';
 import { SheetSettings } from './sheet-settings';
+import { AS_NEEDED } from './rolls';
+import { layoutOf, offRoll, restInUse, sheetNumber, useRest } from './sheet-rest';
+import { ShelfPanel } from './shelf-panel';
+import { isStart, lastSheet, lastText, piecesOf, plainSheet, readySizes, rememberSheet, savedText, shapeOf, sheetFrom, startingSheet, withoutSheet, withShape, withSheet } from './sheet-sizes';
 import { loadSheetPresets, saveSheetPresets } from './storage';
-import type { RequestSheet, SheetOutline, SheetPreset } from './types';
+import type { RequestSheet, SheetOrigin, SheetOutline, SheetPreset } from './types';
 import { lengthText, withUnit } from './units';
-import type { Unit } from './units';
 import { sentence } from './use-app';
 import type { AppState } from './use-app';
+import type { Shelf } from './use-shelf';
 
-/** `name` starts the label in inches; presets saved in the browser have none. */
-const SAME_SIZE = 'same';
-const PRESETS: (SheetPreset & { name?: string })[] = [
-  { label: 'Diode laser 300×200', name: 'Diode laser', w: 300, h: 200, margin: 5 },
-  { label: 'Glowforge / 12×12 in (304.8×304.8)', name: 'Glowforge', w: 304.8, h: 304.8, margin: 5 },
-  { label: 'CO2 bed 600×400', name: 'CO2 bed', w: 600, h: 400, margin: 5 },
-  { label: 'Plywood 1220×2440', name: 'Plywood', w: 1220, h: 2440, margin: 5 },
-  { label: 'Sheet metal 1250×2500', name: 'Sheet metal', w: 1250, h: 2500, margin: 5 },
-  { label: 'Sheet metal 1500×3000', name: 'Sheet metal', w: 1500, h: 3000, margin: 5 },
-  { label: 'Fabric roll 1500 × 10 m', name: 'Fabric roll', w: 1500, h: 10000, margin: 5 },
-];
-
-/** A preset's label in the shown unit. Its stored label, in millimetres, stays its name in the list and the browser. */
-function presetText(preset: SheetPreset & { name?: string }, unit: Unit) {
-  if (unit === 'mm') return preset.label;
-  const size = `${lengthText(preset.w, unit)}×${lengthText(preset.h, unit)} in`;
-  return preset.name ? `${preset.name} ${size}` : `Saved ${size} (m${lengthText(preset.margin, unit)})`;
-}
+/** Values in the list of sizes that are no label of one. */
+const [SAME, LAST, PLAIN, REST] = ['same', 'last', 'plain', 'rest of '];
 
 /** What the parts are cut from: the sheet sizes of the job, and the ones to choose from. */
-export function SheetsSection({ app }: { app: AppState }) {
-  const { job, change, stay, update, updateSheet, unit, chooseUnit, busy, setBusy, setError, inMm, opened } = app;
-  const { library, request, choices: importChoices, closeGaps, gapLimit, sheetMessages } = job;
+export function SheetsSection({ app, shelf, undo }: { app: AppState; shelf: Shelf; undo: () => void }) {
+  const { job, now, change, stay, say, unit, chooseUnit, busy, busyNow, setBusy, setError, inMm, opened, guarded } = app;
+  const { request, choices: importChoices, closeGaps, gapLimit, sheetMessages, cut } = job;
   const [customPresets, setCustomPresets] = useState<SheetPreset[]>(() => loadSheetPresets());
-  const allPresets = [...customPresets, ...PRESETS];
+  /** The shelf of leftovers is open. */
+  const [shown, setShown] = useState(false);
   const turned = turnedSheets(request.parts, request.sheets);
+  /** While nobody chose or changed the only sheet: what the job began with. */
+  const start = isStart(job);
+  const last = lastSheet();
+  const before = request.sheets[request.sheets.length - 1];
+  const layout = layoutOf(job);
+  /** Those of the layout that are cut, and whose rest is not in the list of sheet sizes yet. */
+  const cutSheets = (layout?.sheets ?? []).filter((s) => cut.has(s.id) && !offRoll(app, s.id) && !restInUse(app, s.id));
+  useEffect(() => { if (busy === 'Nesting…') rememberSheet(job); }, [busy]);
+
+  function choose(value: string) {
+    const saved = customPresets.find((p) => p.label === value);
+    const size = saved ?? readySizes(unit).find((p) => p.label === value);
+    // A saved sheet has a margin of its own; the others take the one in use.
+    if (value.startsWith(REST)) guarded(() => useRest(app, value.slice(REST.length)))();
+    else if (size) {
+      const { sheet, origin } = sheetFrom(size, saved?.margin ?? before?.margins_mm.left);
+      change((j) => withSheet(j, sheet, { origin }));
+    }
+    else if (value === SAME) change((j) => withSheet(j, blankSheet(before.width_mm, before.height_mm, before.margins_mm.left), { beside: true }));
+    else if (value === LAST || value === PLAIN) {
+      const began = startingSheet(value === LAST ? last : null);
+      const { sheets: [sheet], spacing_mm, edge_spacing_mm } = began.request;
+      const { length } = began.origins[sheet.id!] ?? {};
+      // With the spacings, where nothing else was chosen yet.
+      change((j) => (isStart(j) ? { ...j, origins: began.origins, request: { ...j.request, sheets: [sheet], spacing_mm, edge_spacing_mm } } : withSheet(j, sheet, length ? { origin: { length } } : {})));
+    }
+  }
 
   const saveSheetAsPreset = (sheet: RequestSheet) => {
-    const margin = sheet.margins_mm.left;
-    const label = `Saved ${sheet.width_mm}×${sheet.height_mm} (m${margin})`;
-    const next = [...customPresets.filter((p) => p.label !== label), { label, w: sheet.width_mm, h: sheet.height_mm, margin }];
+    const [w, h, margin] = [sheet.width_mm, sheet.roll ? now().origins[sheet.id!]?.length ?? AS_NEEDED : sheet.height_mm, sheet.margins_mm.left];
+    const label = sheet.roll ? savedText({ label: '', w, h, margin, roll: true }, 'mm') : `Saved ${w}×${h} (m${margin})`;
+    const next = [...customPresets.filter((p) => p.label !== label), { label, w, h, margin, ...(sheet.roll ? { roll: true } : {}) }];
     setCustomPresets(next);
     saveSheetPresets(next);
   };
 
-  function useSheetOutline(i: number, outline: SheetOutline, sheetMessages: SheetMessage[] = [
-    { sheet: i + 1, source: outline.source, width_mm: outline.width_mm, height_mm: outline.height_mm }]) {
-    change((j) => ({ ...j, sheetMessages, request: { ...j.request, sheets: j.request.sheets.map((s, k) => (k === i ? { ...s,
-      width_mm: outline.width_mm, height_mm: outline.height_mm, outline_mm: outline.outline_mm, outline_tolerance_mm: outline.tolerance_mm,
-      from_import: undefined } : s)) } }));
+  /** Takes a sheet size out, and says what became of its pieces. */
+  function remove(id: string) {
+    const number = now().request.sheets.findIndex((s) => s.id === id) + 1;
+    const { cut: made, toCut } = piecesOf(now(), id);
+    change((j) => withoutSheet(j, id));
+    const pieces = (n: number) => (n === 1 ? 'piece' : `${n} pieces`);
+    if (made || toCut) say({ ways: [{ label: 'Put it back', go: undo }], text: `Sheet size ${number} left the job${made ? ` with the ${pieces(made)} cut from it, so the parts list asks for ${made} fewer` : ''}.${
+      toCut ? ` The ${pieces(toCut)} on it ${made ? 'that were still to cut ' : ''}${toCut === 1 ? 'needs' : 'need'} another place: press Nest.` : ''}` });
   }
 
-  /** Prefer a drawing's SHEET boundary over the cuts placed inside it. */
-  async function onRemnant(i: number, list: FileList | null) {
-    if (!list?.length) return;
-    const [file] = list;
+  /** The shape that a drawing gives a sheet size, with its name and what it asks. */
+  const give = (id: string, shape: Partial<RequestSheet>, origin: SheetOrigin, sheetMessages: SheetMessage[] = [], asked?: RequestSheet) => (
+    change((j) => ({ ...withShape(j, id, shape, origin, asked), sheetMessages })));
+
+  /** An outline of the drawings at hand. */
+  function useSheetOutline(id: string, outline: SheetOutline) {
+    const from = outline.source.split('#')[0];
+    give(id, { ...shapeOf(outline), name: nameOf(from) }, { from });
+  }
+
+  /** Prefers a drawing's SHEET boundary over the cuts placed inside it. */
+  async function readOutline(id: string, files: FileList | null) {
+    const [file] = files ?? [];
+    if (!file) return;
+    if (busyNow.current) { setError('Wait for this to finish, or stop it, before opening another drawing.'); return; }
     const here = stay();
+    const at = () => now().request.sheets.findIndex((s) => s.id === id);
+    const asked = now().request.sheets[at()];
     setError(null); setBusy('Importing sheet outline…');
     try {
-      const result = await importSheet(await readDrawingFile(file), closeGaps ? gapLimit : undefined,
-        { dxfUnitMm: importChoices[file.name]?.dxfUnitMm, svgUnitMm: importChoices[file.name]?.svgUnitMm });
-      if (result.outlines.length !== 1) throw new Error(`${file.name} contains ${result.outlines.length} separate sheet outlines. Import it as a drawing and choose its sheet outline by name, or save the desired outline in a separate file.`);
-      const [outline] = result.outlines;
-      if (here()) useSheetOutline(i, outline, [`Sheet size ${i + 1}: ${outline.source}, moved to the sheet origin.`, ...result.warnings]);
+      const { dxfUnitMm, svgUnitMm } = importChoices[file.name] ?? {};
+      const { shape, origin, messages } = await outlineIn(await readDrawingFile(file), closeGaps ? gapLimit : undefined, { dxfUnitMm, svgUnitMm });
+      if (here() && at() >= 0) give(id, shape, origin, messages, asked);
     } catch (e) {
-      if (here()) setError(`${sentence(e)} Sheet size ${i + 1} was not changed.`);
+      if (here()) setError(`${sentence(e)} Sheet size ${at() + 1} was not changed.`);
     } finally { setBusy(null); }
   }
 
@@ -85,21 +116,23 @@ export function SheetsSection({ app }: { app: AppState }) {
         : `Sheet size ${m.sheet}: ${m.source}, ${lengthText(m.width_mm, unit)} × ${withUnit(m.height_mm, unit)}. Moved to the sheet origin.`}</li>)}</ul> : null}
       {sheetMessages.some((m) => typeof m === 'string' && inMm(m)) ? <EngineNote /> : null}
       {request.sheets.map((s, i) => (
-        <SheetSettings key={`${opened} ${i}`} app={app} s={s} i={i} request={request} library={library} unit={unit} busy={busy} turned={turned}
-          update={update} updateSheet={updateSheet} useSheetOutline={useSheetOutline} onRemnant={onRemnant} saveSheetAsPreset={saveSheetAsPreset} />
+        <SheetSettings key={`${opened} ${s.id}`} app={app} s={s} i={i} start={start} turned={turned}
+          useSheetOutline={useSheetOutline} readOutline={readOutline} saveSheetAsPreset={saveSheetAsPreset} remove={remove}
+          keep={guarded(() => shelf.keepSize(s))} kept={shelf.there.some((l) => l.id === job.origins[s.id!]?.leftover)} />
       ))}
-      <select aria-label="Add a sheet size" value="" onChange={(e) => {
-        const chosen = (e.target as HTMLSelectElement).value;
-        const last = request.sheets[request.sheets.length - 1];
-        if (chosen === SAME_SIZE && last) update({ sheets: [...request.sheets, blankSheet(last.width_mm, last.height_mm, last.margins_mm.left)] });
-        const preset = allPresets.find((p) => p.label === chosen);
-        // A saved sheet has a margin of its own; the others take the one in use.
-        if (preset) update({ sheets: [...request.sheets, blankSheet(preset.w, preset.h, customPresets.includes(preset) ? preset.margin : last?.margins_mm.left ?? preset.margin)] });
-      }}>
-        <option value="">Add sheet size…</option>
-        {request.sheets.length ? <option value={SAME_SIZE}>Same size again: {lengthText(request.sheets[request.sheets.length - 1].width_mm, unit)} × {withUnit(request.sheets[request.sheets.length - 1].height_mm, unit)}</option> : null}
-        {allPresets.map((p) => <option key={p.label} value={p.label}>{presetText(p, unit)}</option>)}
-      </select>
+      <div class="more-sheets">
+        <select aria-label="Add a sheet size" value="" onChange={(e) => choose((e.target as HTMLSelectElement).value)}>
+          <option value="">{start ? 'Choose another sheet size…' : 'Add sheet size…'}</option>
+          {last && start !== 'last' ? <option value={LAST}>Used last: {lastText(last, unit, !!start)}</option> : null}
+          {last ? <option value={PLAIN}>Plain sheet: {lastText(plainSheet(), unit, !!start)}</option> : null}
+          {cutSheets.map((s) => <option key={s.id} value={`${REST}${s.id}`}>The rest of sheet {sheetNumber(layout!, s.id)}, which is cut</option>)}
+          {before && !before.roll ? <option value={SAME}>Same size again: {lengthText(before.width_mm, unit)} × {withUnit(before.height_mm, unit)}</option> : null}
+          {customPresets.map((p) => <option key={p.label} value={p.label}>{savedText(p, unit)}</option>)}
+          {readySizes(unit).map((p) => <option key={p.label} value={p.label}>{p.label}</option>)}
+        </select>
+        <button type="button" aria-expanded={shown} title="Leftovers that this browser keeps, to use up in a job" onClick={() => setShown(!shown)}>Leftovers{shelf.there.length ? ` (${shelf.there.length})` : ''}</button>
+      </div>
+      {shown ? <ShelfPanel app={app} shelf={shelf} /> : null}
     </section>
   );
 }

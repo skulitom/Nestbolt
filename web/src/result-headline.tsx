@@ -10,6 +10,7 @@ export function ResultHeadline({ editing, result }: { editing: Editing; result: 
   const fillLine = !pending ? fillCountLine({ algorithm: result.algorithm, valid: result.validation.valid,
     placed: result.layout.placements.length, requested: metrics?.requested_parts ?? Infinity,
     sheets: metrics?.sheets_used ?? result.layout.sheets.length }) : null;
+  const note = result.unsupported && searchNote(result.unsupported, result.algorithm);
   return (
     <>
       <dl class="summary">
@@ -21,7 +22,7 @@ export function ResultHeadline({ editing, result }: { editing: Editing; result: 
         {result.parts_in_holes ? <div><dt>In holes</dt><dd>{result.parts_in_holes}</dd></div> : null}
       </dl>
       {fillLine ? <p class="fill-count-result" role="status">{fillLine}</p> : null}
-      {result.unsupported ? <p class="hint search-note" role="note">{searchNote(result.unsupported, result.algorithm)}</p> : null}
+      {note ? <p class="hint search-note" role="note">{note}</p> : null}
     </>
   );
 }

@@ -3,19 +3,21 @@ import { cuttingOf } from './cutting-options';
 import { EngineNote } from './engine-note';
 import { FailureBox } from './failure-box';
 import { isCountSearch } from './fill-count';
+import { rollSoFar } from './rolls';
 import type { AppState } from './use-app';
 import type { Drawings } from './use-drawings';
 import type { Search } from './use-search';
 
 /** Always in view: what went wrong, the button that starts the search, and how far the search is. */
 export function RunBar({ app, search, drawings }: { app: AppState; search: Search; drawings: Drawings }) {
-  const { job, change, update, busy, problem, error, keeping, totalCopies, inMm } = app;
+  const { job, unit, change, update, busy, problem, error, keeping, totalCopies, inMm } = app;
   const { library, request } = job;
   const { run, stop, live, usable, progress, runSeconds } = search;
   const errorBox = useRef<HTMLDivElement>(null);
   useEffect(() => { if (problem) errorBox.current?.scrollIntoView({ block: 'nearest' }); }, [problem]);
   const countSearch = isCountSearch(request, keeping);
   const { commonValid, leadValid } = cuttingOf(request, library);
+  const rolled = library && live ? rollSoFar(job, library, live.layout, unit) : null;
   const canRun = !!library && request.parts.some((p) => p.quantity > 0) && request.sheets.length > 0 && !busy && commonValid && leadValid;
   return (
     <>
@@ -42,7 +44,7 @@ export function RunBar({ app, search, drawings }: { app: AppState; search: Searc
           {busy === 'Nesting…' ? (
             <>
               <progress max={runSeconds} value={progress.elapsed} aria-label="Search progress" />
-              <span>{progress.best !== null && !live?.missing ? `best ${progress.best.toFixed(3)} sheets` : 'searching…'}</span>
+              <span>{progress.best !== null && !live?.missing ? `best ${rolled ?? `${progress.best.toFixed(3)} sheets`}` : 'searching…'}</span>
               <button onClick={stop}>{usable ? 'Stop and use this layout' : 'Cancel'}</button>
             </>
           ) : <>

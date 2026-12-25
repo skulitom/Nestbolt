@@ -1001,6 +1001,12 @@ async fn an_agent_needs_few_words_for_an_ordinary_job() {
             std::fs::read(workspace.join(exported["files"][0].as_str().unwrap())).unwrap(),
             std::fs::read(workspace.join(nested["files"][0].as_str().unwrap())).unwrap()
         );
+        // A roll needs no length, and the summary says how much to cut off: three rows of two.
+        let rolled = nest(json!({"parts": [{"id": "parts-1", "quantity": 6, "rotations": [0, 180]}],
+            "sheets": [{"width_mm": 170, "roll": true}], "spacing_mm": 2})).await.unwrap().structured_content.unwrap();
+        let summary = rolled["summary"].as_str().unwrap();
+        assert!(summary.contains(" Cut 0.19 m off the roll."), "{summary}");
+        assert_eq!(rolled["cut_off"][0]["width_mm"], 170.0);
         // A layout from elsewhere has to say what it was made from.
         std::fs::copy(workspace.join(layout.as_str().unwrap()), workspace.join("moved.json")).unwrap();
         let alone = refusal(call("validate_layout", json!({"layout_path": "moved.json"})).await);

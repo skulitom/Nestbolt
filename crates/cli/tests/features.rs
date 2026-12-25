@@ -2472,3 +2472,51 @@ fn a_leftover_is_filled_first_and_can_be_free() {
         assert!(!ok && stderr.contains(reason), "{wrong}: {stderr}");
     }
 }
+
+#[test]
+fn a_roll_is_as_long_as_the_parts_need_and_the_run_says_how_much_to_cut_off() {
+    let dir = temp("roll");
+    let drawing = dir.join("piece.svg");
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="90mm" height="200mm" viewBox="0 0 90 200"><rect width="90" height="200"/></svg>"#;
+    fs::write(&drawing, svg).unwrap();
+    let run = dir.join("run");
+    let mut args: Vec<&std::ffi::OsStr> = vec!["nest".as_ref(), drawing.as_os_str()];
+    args.extend(["--out-dir".as_ref(), run.as_os_str()]);
+    let more = "--sheet 200xroll --quantity 8 --spacing 2 --margin 5 --seconds 1 --repeatable --time-limit 60";
+    args.extend(more.split(' ').map(std::ffi::OsStr::new));
+    let nested = nestbolt(&args);
+    let stderr = String::from_utf8_lossy(&nested.stderr);
+    assert!(nested.status.success(), "{stderr}");
+    let last: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
+    let summary = last["summary"].as_str().unwrap();
+    assert!(summary.contains(" Cut 0.82 m off the roll."), "{summary}");
+
+    // Four rows of two, and not a sheet of a hundred metres.
+    let read = |name: &str| -> Value {
+        serde_json::from_slice(&fs::read(run.join(name)).unwrap()).unwrap()
+    };
+    let (report, job) = (read("report.json"), read("job.json"));
+    let length = report["cut_off"][0]["length_mm"].as_f64().unwrap();
+    assert!((810.0..820.0).contains(&length), "{length}");
+    assert_eq!(report["cut_off"][0]["width_mm"], 200.0);
+    assert!((job["stocks"][0]["height"].as_f64().unwrap() - length).abs() < 1e-6);
+    let used = report["validation"]["metrics"]["utilization"]
+        .as_f64()
+        .unwrap();
+    assert!(used > 0.87, "{used}");
+    assert_eq!(read("request.json")["sheets"][0]["roll"], true);
+
+    // The folder is enough for what follows, which is about that piece too.
+    let checked = nestbolt(&["validate".as_ref(), run.as_os_str()]);
+    let said = String::from_utf8_lossy(&checked.stdout);
+    assert!(checked.status.success(), "{said}");
+    let quoted = nestbolt(&[
+        "quote".as_ref(),
+        run.as_os_str(),
+        "--material-cost-per-m2".as_ref(),
+        "10".as_ref(),
+    ]);
+    let quote: Value = serde_json::from_slice(&quoted.stdout).unwrap();
+    let cost = quote["costs"]["gross_material_cost"].as_f64().unwrap();
+    assert!((cost - 0.2 * length / 1000.0 * 10.0).abs() < 0.02, "{cost}");
+}

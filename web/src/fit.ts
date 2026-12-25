@@ -6,7 +6,7 @@ export const partSize = (part: LibraryPart): [number, number] => {
 };
 
 /** Certainly larger than every sheet inside its margins, so that it can be said before a search. Only quarter turns
- * are judged; a part that may turn otherwise is left to the engine, and so is edge spacing. */
+ * are judged; a part that may turn otherwise is left to the engine, and so are edge spacing and the length of a roll. */
 export function fitsNoSheet(part: LibraryPart, wanted: RequestPart, sheets: RequestSheet[]): boolean {
   const r = wanted.rotations;
   if (r.kind !== 'list' || !r.degrees.length || r.degrees.some((d) => d % 90 !== 0) || !sheets.length) return false;
@@ -15,18 +15,18 @@ export function fitsNoSheet(part: LibraryPart, wanted: RequestPart, sheets: Requ
   const turned = r.degrees.some((d) => d % 180 !== 0);
   return !sheets.some((s) => {
     const width = s.width_mm - s.margins_mm.left - s.margins_mm.right + 1e-3;
-    const height = s.height_mm - s.margins_mm.bottom - s.margins_mm.top + 1e-3;
+    const height = (s.roll ? Infinity : s.height_mm) - s.margins_mm.bottom - s.margins_mm.top + 1e-3;
     return (upright && w <= width && h <= height) || (turned && h <= width && w <= height);
   });
 }
 
 /** Sheets, by index, that stand upright where the first lies flat, or the other way round. Parts that follow a grain
- * would lie across it there, if the grain runs along the long side of both. */
-export function turnedSheets(parts: Pick<RequestPart, 'rotations'>[], sheets: Pick<RequestSheet, 'width_mm' | 'height_mm'>[]): number[] {
+ * would lie across it there, if the grain runs along the long side of both. A roll is upright however little of it is used. */
+export function turnedSheets(parts: Pick<RequestPart, 'rotations'>[], sheets: Pick<RequestSheet, 'width_mm' | 'height_mm' | 'roll'>[]): number[] {
   const follows = ({ rotations: r }: Pick<RequestPart, 'rotations'>) => r.kind === 'list' && r.degrees.length > 0
     && r.degrees.every((d) => (d - r.degrees[0]) % 180 === 0);
   if (!parts.some(follows)) return [];
-  const lies = (s: Pick<RequestSheet, 'width_mm' | 'height_mm'>) => Math.sign(s.width_mm - s.height_mm);
+  const lies = (s: Pick<RequestSheet, 'width_mm' | 'height_mm' | 'roll'>) => (s.roll ? -1 : Math.sign(s.width_mm - s.height_mm));
   const first = sheets.map(lies).find((l) => l !== 0);
   return sheets.flatMap((s, i) => (lies(s) !== 0 && lies(s) !== first ? [i] : []));
 }

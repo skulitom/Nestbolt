@@ -369,3 +369,65 @@ fn a_scale_reaches_the_outline_of_a_sheet() {
     assert!((sheet.outlines[0].width_mm - 3000.0).abs() < 1e-6);
     assert_eq!(sheet.imports[0].report.scale, Some(10.0));
 }
+
+/// A tear in a hide is drawn from outside to where it ends.
+#[test]
+fn a_bad_spot_that_runs_over_the_edge_is_cut_off_the_sheet() {
+    // Drawn from the end of the tear, from outside, and mostly outside.
+    let (from_its_end, from_outside, far) = (
+        "M280 90L340 80V120L280 110Z",
+        "M310 80V120L280 110V90Z",
+        "M400 0L280 90V110L400 200Z",
+    );
+    for (layers, tear) in [
+        (["Layer 1", "Layer 1"], from_its_end),
+        (["Layer 1", "Layer 1"], from_outside),
+        (["Layer 1", "Layer 1"], far),
+        (["SHEET", "Defects"], from_its_end),
+        (["SHEET", "Defects"], from_outside),
+    ] {
+        let tear = format!(r#"{SPOTS}<path id="tear" d="{tear}"/>"#);
+        let sheet = read_sheet(&hide(layers, &tear));
+        let [outline] = &sheet.outlines[..] else {
+            panic!("{layers:?}: {:?}", sheet.warnings);
+        };
+        let [left] = &outline.outline_mm[..] else {
+            panic!("{layers:?}: {} pieces", outline.outline_mm.len());
+        };
+        assert_eq!(left.holes.len(), 2, "{layers:?}");
+        // The tear ends 280 mm from the drawing's left, and the hide begins at 10.
+        assert!(
+            (left.outer.iter()).any(|[x, _]| (x - 270.0).abs() < 1e-3),
+            "{layers:?}: {:?}",
+            left.outer
+        );
+        assert_eq!(
+            sheet.warnings,
+            [
+                "hide.svg: a bad spot runs over the edge of the sheet outline, and what it covers is not used"
+            ],
+            "{layers:?}"
+        );
+    }
+}
+
+#[test]
+fn a_line_inside_a_bad_spot_belongs_to_it() {
+    let ring = r#"<circle cx="80" cy="60" r="12"/><circle cx="80" cy="60" r="9"/>"#;
+    let sheet = read_sheet(&hide(["Outline", "Outline"], ring));
+    let [outline] = &sheet.outlines[..] else {
+        panic!("{:?}", sheet.warnings);
+    };
+    assert_eq!(outline.outline_mm[0].holes.len(), 1);
+}
+
+#[test]
+fn two_sheets_stay_two_even_when_one_was_drawn_a_little_into_the_other() {
+    for (x, height) in [(112.0, 60), (109.5, 60), (70.0, 200)] {
+        let two = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="320mm" height="220mm" viewBox="0 0 320 220"><path d="M10 10h100v200h-100z"/><path d="M{x} 14h100v{height}h-100z"/></svg>"#
+        );
+        let sheet = read_sheet(&two);
+        assert_eq!(sheet.outlines.len(), 2, "{x}: {:?}", sheet.warnings);
+    }
+}

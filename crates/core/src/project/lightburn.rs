@@ -66,7 +66,7 @@ impl Library {
         format: Option<&str>,
         sheet_outline: Option<bool>,
     ) -> Result<Vec<ExportFile>> {
-        let prepared = request.prepare(self)?;
+        let prepared = request.prepare_for(self, layout)?;
         let report = prepared.report(layout)?;
         self.cut_files(request, layout, (&prepared, &report), format, sheet_outline)
     }
@@ -81,7 +81,7 @@ impl Library {
         sheet_outline: Option<bool>,
         papers: PaperOptions,
     ) -> Result<(Vec<ExportFile>, [ExportFile; 2])> {
-        let prepared = request.prepare(self)?;
+        let prepared = request.prepare_for(self, layout)?;
         let report = prepared.report(layout)?;
         let checked = (&prepared, &report);
         let cuts = self.cut_files(request, layout, checked, format, sheet_outline)?;
@@ -320,7 +320,7 @@ impl Library {
         format: &str,
         sheet_outline: Option<bool>,
     ) -> Result<String> {
-        let prepared = request.prepare(self)?;
+        let prepared = request.prepare_for(self, layout)?;
         let report = prepared.report(layout)?;
         report.cuttable()?;
         let job = &*report.checked_job(&prepared.job);

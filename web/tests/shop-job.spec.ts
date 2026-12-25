@@ -41,11 +41,11 @@ test('pockets, pin holes and grain are asked about before a cabinet is cut', asy
   await sheet.getByLabel('Margin').fill('10');
   await page.getByLabel('Edge spacing').fill('2');
   await expect(sheet).toContainText('Parts stay 12 mm from the sheet edge');
-  await sheet.getByText('Defects (0)').click();
-  for (const [label, value] of [['Defect x', '500'], ['Defect y', '0'], ['Defect w', '100'], ['Defect h', '100']]) {
+  await sheet.getByText('Bad spots (0)').click();
+  for (const [label, value] of [['Bad spot x', '500'], ['Bad spot y', '0'], ['Bad spot w', '100'], ['Bad spot h', '100']]) {
     await sheet.getByLabel(label).fill(value);
   }
-  await sheet.getByRole('button', { name: 'Add defect' }).click();
+  await sheet.getByRole('button', { name: 'Add bad spot' }).click();
   await expect(sheet).toContainText('500, 0 → 600, 100 mm');
 
   // An upright sheet beside one that lies flat would put the parts across its grain.

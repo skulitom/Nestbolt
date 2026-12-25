@@ -186,8 +186,8 @@ per-job number, tool revision, seed and the hardware; `python scripts/reproduce.
   never returned.
 - **Browser app** (`web/`): the same engine compiled to WebAssembly in Web
   Workers, automatic worker selection, a live view of the best layout, custom
-  saved sheet presets, collapsible **Quote & Offcuts** reporting with one-click
-  remnant SVG/DXF download, projects saved in the browser or as a ZIP, and five
+  saved sheet presets, a shelf of leftovers that keeps their true shape for the next job (newer than v0.5.0),
+  collapsible **Quote & Offcuts** reporting with one-click remnant SVG/DXF download, projects saved in the browser or as a ZIP, and five
   one-click examples. A project is still there after a reload (newer than v0.5.0). Files never leave the computer. An optional **Quick
   initial layout** setting (suggested automatically on 1,000+ part jobs) helps
   start large jobs. The browser checks and native comparisons are in the
@@ -373,8 +373,15 @@ can come from a `SHEET` layer in a drawing imported with the parts; `import` pri
 ]
 ```
 
-In the browser, tick **Use first** beside the sheet's count. For a price, `nestbolt quote run --sheet-cost 38 --stock-cost
+In the browser, load its outline with **Outline from a drawing…** at a sheet size: it is then one piece that is used first. **Leftovers**
+beside the sheet sizes keeps such pieces for other jobs, and **Keep the rest for another job** under a layout puts what is left
+of a sheet there (newer than v0.5.0). For a price, `nestbolt quote run --sheet-cost 38 --stock-cost
 leftover=0` makes that stock free; without `--stock-cost` (newer than v0.5.0) it is charged like a full sheet.
+
+**Cut from a roll.** `--sheet 1500xroll` (newer than v0.5.0) is a roll that is 1500 mm wide and as long as needed; in a request it is
+`{"width_mm": 1500, "roll": true}`, with `height_mm` for the length there is of it. Parts are packed from its end, and the summary
+says how much to cut off: `Cut 4.75 m off the roll.` The files, the report (`cut_off`) and a quote are about that piece. In the
+browser, choose **Fabric roll** among the sheet sizes and type its width.
 
 `nestbolt completions <shell>` prints a completion script for bash, zsh, fish,
 elvish or PowerShell, for example

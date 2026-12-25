@@ -55,8 +55,8 @@ test('the validator\'s answer and the board on screen are no changes', () => {
   const before = job({ result });
   const checked = { ...before, result: { ...result, validation: { valid: true, violation_count: 0, violations: [], metrics: null } as Report } };
   expect(stateOf(checked, { saved: { ...SAVED, job: before } })).toBe('saved');
-  const { request, library, locked, cut, kept, edited, choices, inventory, sheetMessages } = before;
-  const other = { request, library, result: null, locked, cut, kept, edited, choices, inventory, sheetMessages };
+  const { request, library, locked, cut, kept, edited, choices, inventory, sheetMessages, origins } = before;
+  const other = { request, library, result: null, locked, cut, kept, edited, choices, inventory, sheetMessages, origins };
   const left: Job = { ...before, board: { label: '6 mm', at: 0 }, boards: [{ ...other, label: '18 mm', at: 1 }] };
   const right: Job = { ...left, ...other, board: { label: '18 mm', at: 1 }, boards: [{ ...other, result, label: '6 mm', at: 0 }] };
   expect(stateOf(right, { saved: { ...SAVED, job: left } })).toBe('saved');

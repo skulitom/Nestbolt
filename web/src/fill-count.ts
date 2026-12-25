@@ -11,7 +11,8 @@ export function fillCountBlocker(request: NestRequest, locked = false): string |
   if (request.parts.length !== 1) return 'Keep one design to fill a sheet with copies of it.';
   if (request.sheets.length !== 1) return 'Keep one sheet size to fill it with copies of this design.';
   const [sheet] = request.sheets;
-  if (sheet.outline_mm?.length) return 'The count search needs a rectangular sheet: remove the remnant outline.';
+  if (sheet.roll) return 'A roll is as long as the parts need. To fill a piece of it, enter that piece as a sheet.';
+  if (sheet.outline_mm?.length) return 'The count search needs a rectangular sheet: press “Use the full rectangle” at this one, or choose another.';
   if (request.common_line?.search_bonus) return 'Turn off Search for more shared cuts: the count search does not use it.';
   const obstacles = sheet.defects_mm.length > 0 || locked;
   if (obstacles && request.common_line?.tool_paths) {
@@ -39,12 +40,14 @@ export function fillQuantity(part: Pick<LibraryPart, 'area_mm2'>, sheet: Pick<Re
 }
 
 /** The engine's reason, in the words `report.json` and the MCP reply use for it, told for the search that ran: the
- * count search keeps its last checked count, and no general search runs after it. */
-export function searchNote(reason: string, algorithm?: string): string {
+ * count search keeps its last checked count, and no general search runs after it. Null when there is nothing to say:
+ * several sheet sizes, an outline or filled sheets always take the general search, and nothing went wrong then. */
+export function searchNote(reason: string, algorithm?: string): string | null {
   const stopped = 'the count search stopped: ';
   if (reason.startsWith(stopped)) {
     return `The count search stopped (${reason.slice(stopped.length)}), so the layout keeps the last count it checked.`;
   }
+  if (algorithm !== FILL_COUNT && reason.startsWith('sheet separation supports ')) return null;
   if (algorithm !== FILL_COUNT) return `The fixed-sheet search did not apply (${reason}), so the general search ran instead. The layout is checked the same way.`;
   return `The count search could not add copies (${reason}), so the layout keeps the copies it had checked.`;
 }

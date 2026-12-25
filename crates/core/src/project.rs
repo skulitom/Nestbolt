@@ -28,6 +28,7 @@ mod list;
 mod missing;
 mod names;
 mod outcome;
+mod roll;
 mod shorthand;
 mod tally;
 mod warnings;
@@ -44,6 +45,7 @@ pub use list::{
 pub use missing::{Missing, MissingPart, MissingReason, NotAllPlaced, Shortage};
 pub use names::PartName;
 pub use outcome::outcome;
+pub use roll::{CutOff, cut_off_note};
 pub use shorthand::read_request;
 pub use tally::PartCount;
 pub use warnings::ImportWarning;
@@ -563,7 +565,8 @@ impl Library {
             let upright = request.sheets.first().is_some_and(|sheet| {
                 let outline = (sheet.from_import.as_ref())
                     .and_then(|id| self.sheet_outlines.iter().find(|s| s.id == *id));
-                outline.map_or(sheet.height_mm > sheet.width_mm, |s| {
+                // The grain of a roll runs along it.
+                outline.map_or(sheet.roll || sheet.height_mm > sheet.width_mm, |s| {
                     s.height_mm > s.width_mm
                 })
             });
@@ -814,6 +817,9 @@ pub struct NestReport {
     /// Applied translations in layout sheet order, when a placement anchor was requested.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub placement_anchor: Option<Vec<AnchorMove>>,
+    /// The pieces to cut off the rolls of the request.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cut_off: Vec<CutOff>,
     /// Engraving layers of the DXF files, and what those files leave out.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub engraving: Option<EngravingReport>,
@@ -895,6 +901,7 @@ impl NestReport {
             common_line: None,
             lead_in: None,
             placement_anchor: None,
+            cut_off: vec![],
             engraving: None,
             labels: None,
             guessed_sizes: vec![],
@@ -949,6 +956,10 @@ pub struct RequestPart {
 #[serde(deny_unknown_fields)]
 pub struct RequestSheet {
     pub id: Option<String>,
+    /// What the job sheet calls it, such as what is written on a leftover. Releases
+    /// up to v0.5.0 refuse this field as unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// An imported stock-outline id from Library.sheet_outlines. Omit dimensions
     /// to use its measured size, or supply those same dimensions explicitly.
     #[serde(default)]
@@ -979,6 +990,12 @@ pub struct RequestSheet {
     /// refuse this field as unknown.
     #[serde(default, skip_serializing_if = "is_false")]
     pub use_first: bool,
+    /// A roll: `width_mm` goes across it, and the parts are packed from its end.
+    /// `height_mm` is the length there is of it; without one it is as long as needed.
+    /// The report says how much to cut off, and the files show the piece of that
+    /// length. Releases up to v0.5.0 refuse this field as unknown.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub roll: bool,
 }
 
 /// What to nest. Lengths are millimetres.
@@ -1261,8 +1278,14 @@ impl Request {
                 } else {
                     (s.width_mm, s.height_mm, s.outline_mm.clone(), s.outline_tolerance_mm)
                 };
-                ensure!(tolerance.is_finite() && (0.0..=1.0).contains(&tolerance),
-                    "sheet outline tolerance must be between 0 and 1 mm");
+                let height = if s.roll && height == 0.0 { roll::AS_LONG_AS_NEEDED_MM } else { height };
+                ensure!(!s.roll || (outline.is_empty() && s.defects_mm.is_empty()),
+                    "a roll has no outline and no defects; give a leftover of it as a sheet");
+                ensure!(!s.roll || s.height_mm > 0.0 || self.mode == Mode::All,
+                    "a roll that is as long as needed cannot be filled: give the length that there is of it");
+                // More than anybody asks for: a small drawing was made a large sheet.
+                ensure!(tolerance.is_finite() && (0.0..=10.0).contains(&tolerance),
+                    "sheet outline tolerance must be between 0 and 10 mm");
                 stock_tolerance = stock_tolerance.max(tolerance);
                 Ok(Stock {
                 id: s

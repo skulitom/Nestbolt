@@ -2,14 +2,19 @@ import { SheetCanvas } from './canvas';
 import { keptLayout, keysOn } from './edit';
 import { fitsNoSheet } from './fit';
 import { PartThumb, SheetPreview } from './preview';
+import { cutToLength, piecesSoFar, rollSoFar } from './rolls';
+import { SheetRest } from './sheet-leftover';
 import { partGeometry } from './types';
 import type { Layout, Library, RequestSheet } from './types';
 import type { AppState } from './use-app';
 import type { Search } from './use-search';
+import type { Shelf } from './use-shelf';
 
 /** Until the first layout arrives: the sheet's own shape, shimmering, and what is happening. */
 export function Pending(props: { sheet: RequestSheet; label: string }) {
-  const { width_mm: w, height_mm: h } = props.sheet;
+  const { width_mm: w, height_mm, roll } = props.sheet;
+  // Nobody knows yet how much of a roll it takes.
+  const h = roll ? Math.min(height_mm, 2 * w) : height_mm;
   return (
     <div class="pending" role="status">
       <p class="hint">{props.label}</p>
@@ -23,11 +28,13 @@ export function Pending(props: { sheet: RequestSheet; label: string }) {
 
 /** The best layout so far. */
 export function LiveLayout({ app, live, library }: { app: AppState; live: NonNullable<Search['live']>; library: Library }) {
-  const { job: { request } } = app;
+  const { job, unit } = app;
+  const request = cutToLength(job, live.layout, piecesSoFar(job, library, live.layout), unit);
+  const length = rollSoFar(job, library, live.layout, unit);
   return (
     <div class="live" aria-live="off">
       <p class="hint">{live.missing ? `${live.layout.placements.length} of ${live.layout.placements.length + live.missing} parts placed so far. The layout can be used once every part has a place.`
-        : `Best layout so far (${live.material.toFixed(3)} sheets), updated while the search runs.`}</p>
+        : `Best layout so far (${length ? `${length} of the roll` : `${live.material.toFixed(3)} sheets`}), updated while the search runs.`}</p>
       <div class="sheets">
         {live.layout.sheets.map((s) => (
           <figure key={s.id}><SheetCanvas library={library} request={request} layout={live.layout} sheet={s.id} /></figure>
@@ -64,7 +71,7 @@ export function ReadyParts({ app }: { app: AppState }) {
 }
 
 /** Locked parts of a layout that was set aside: the next nest builds around them. */
-export function KeptParts({ app, kept, library }: { app: AppState; kept: Layout; library: Library }) {
+export function KeptParts({ app, kept, library, shelf }: { app: AppState; kept: Layout; library: Library; shelf: Shelf }) {
   const { job: { request, locked, cut }, set, unit } = app;
   return (
     <div class="kept">
@@ -78,6 +85,7 @@ export function KeptParts({ app, kept, library }: { app: AppState; kept: Layout;
           <figure key={s.id}>
             <SheetPreview library={library} request={request} layout={kept} sheet={s.id} unit={unit} edit={{ selected: null, locked, bad: new Set() }} />
             <figcaption>{s.id}{cut.has(s.id) ? ' · already cut' : ''}</figcaption>
+            {cut.has(s.id) ? <div class="rest"><SheetRest app={app} shelf={shelf} sheet={s.id} /></div> : null}
           </figure>
         ))}
       </div>

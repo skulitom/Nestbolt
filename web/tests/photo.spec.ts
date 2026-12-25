@@ -415,6 +415,8 @@ test('a photo of a leftover becomes its sheet in true size, and the parts are ne
   near([Number(await row.getByLabel('Width').inputValue()), Number(await row.getByLabel('Height').inputValue())], [640, 420], 2);
   await expect(row.getByLabel('Count')).toHaveValue('1');
   await expect(row.getByLabel('Use sheet size 1 first')).toBeChecked();
+  await expect(row.locator('.sheet-about')).toContainText('From leftover.jpg, 1 bad spot');
+  await expect(row.getByLabel('Name of sheet size 1')).toHaveValue('leftover');
   await expect(page.locator('.sheet-messages')).toContainText(/Sheet size 1: outline from leftover\.jpg, .* 1 bad spot\. Edge spacing is now/);
   const spacing = Number(await page.getByLabel('Edge spacing').inputValue());
   expect(spacing).toBeGreaterThan(1);

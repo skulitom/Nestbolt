@@ -4,6 +4,7 @@ import { partSize } from './fit';
 import { blankSheet, emptyJob, emptyRequest } from './job';
 import type { Job } from './job';
 import { PALETTE } from './preview';
+import { chosen, startingSheet } from './sheet-sizes';
 import { loadUnit, saveUnit } from './storage';
 import type { LibraryPart, NestRequest, NestResult, RequestPart, RequestSheet } from './types';
 import { lengthText, sizeText, unitFromAddress, withUnit } from './units';
@@ -31,10 +32,10 @@ export interface News {
 
 /** What every part of the page shares: the job and the ways to change it, the unit, what is going on, and what a part is called. */
 export function useApp(first?: Job) {
-  const { job, now, change: record, close, settle, file, canUndo, canRedo, go } = useJob(() => {
+  const { job, now, change: record, close, settle, learn, file, canUndo, canRedo, go } = useJob(() => {
     if (first) return first;
     const bed = parseBedSize(location.search);
-    return { ...emptyJob(), request: emptyRequest(blankSheet(bed?.width_mm, bed?.height_mm)), workers: Math.min(4, cores) };
+    return { ...emptyJob(), ...(bed ? { ...startingSheet(null), request: emptyRequest(blankSheet(bed.width_mm, bed.height_mm)) } : {}), workers: Math.min(4, cores) };
   });
   const { library, request, locked, board } = job;
 
@@ -77,7 +78,7 @@ export function useApp(first?: Job) {
   };
   const totalCopies = request.parts.reduce((sum, p) => sum + p.quantity, 0);
   const only = request.sheets.length === 1 ? request.sheets[0] : null;
-  const tooLarge = only ? `Larger than the ${lengthText(only.width_mm, unit)} × ${withUnit(only.height_mm, unit)} sheet` : 'Larger than every sheet';
+  const tooLarge = only?.roll ? `Too large for a roll ${withUnit(only.width_mm, unit)} wide` : only ? `Larger than the ${lengthText(only.width_mm, unit)} × ${withUnit(only.height_mm, unit)} sheet` : 'Larger than every sheet';
   /** In inch mode, a message from the engine that gives a length in millimetres. */
   const inMm = (text: string | null | undefined) => unit === 'in' && !!text && /\d\s*mm\b/.test(text);
   /** Boxes that keep what was typed or picked by themselves, such as a file's name, belong to one job and board. */
@@ -101,14 +102,14 @@ export function useApp(first?: Job) {
   const updatePart = (i: number, part: Partial<RequestPart>) => change((j) => (
     { ...j, request: { ...j.request, parts: j.request.parts.map((p, k) => (k === i ? { ...p, ...part } : p)) } }));
   const updateSheet = (i: number, sheet: Partial<RequestSheet>) => change((j) => (
-    { ...j, request: { ...j.request, sheets: j.request.sheets.map((s, k) => (k === i ? { ...s, ...sheet } : s)) } }));
+    { ...j, origins: chosen(j.origins, j.request.sheets[i]?.id), request: { ...j.request, sheets: j.request.sheets.map((s, k) => (k === i ? { ...s, ...sheet } : s)) } }));
 
   /** Whether New or Open has not put another job in place of the one of now: work that takes a while is not for that one. */
   const stay = () => { const { id } = now(); return () => now().id === id; };
   /** Runs the work of a button, and shows what went wrong. */
   const guarded = (work: () => Promise<void>) => () => { work().catch((e) => setError(messageOf(e))); };
 
-  return { job, now, change, replaced, set, close, settle, file, canUndo, canRedo, go, stay, update, updatePart, updateSheet, guarded, news, say,
+  return { job, now, change, replaced, set, close, settle, learn, file, canUndo, canRedo, go, stay, update, updatePart, updateSheet, guarded, news, say,
     unit, chooseUnit, busy, busyNow, setBusy, problem, setProblem, setError, error, editNote, setEditNote,
     result, kept, keeping, colors, partText, part, label, totalCopies, tooLarge, inMm, opened };
 }

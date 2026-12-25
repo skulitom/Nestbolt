@@ -135,6 +135,30 @@
       ],
       "type": "object"
     },
+    "CutOff": {
+      "description": "A piece to cut off a roll.",
+      "properties": {
+        "length_mm": {
+          "format": "double",
+          "type": "number"
+        },
+        "sheet_id": {
+          "description": "The sheet of the layout that it is.",
+          "type": "string"
+        },
+        "width_mm": {
+          "description": "The width of the roll.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "sheet_id",
+        "width_mm",
+        "length_mm"
+      ],
+      "type": "object"
+    },
     "EngravingLayer": {
       "description": "One engraving layer of the DXF files.",
       "properties": {
@@ -1183,6 +1207,13 @@
         "array",
         "null"
       ]
+    },
+    "cut_off": {
+      "description": "The pieces to cut off the rolls of the request.",
+      "items": {
+        "$ref": "#/$defs/CutOff"
+      },
+      "type": "array"
     },
     "cut_short": {
       "description": "The time ended before every part had been tried, so more of them may fit.",

@@ -103,8 +103,9 @@ export function useDrawings(app: AppState, lists: Lists, openProject: (file: Fil
 
   // Anywhere on the page: a drawing dropped beside the box would otherwise replace the app in the tab.
   useEffect(() => {
+    // A sheet size takes a drawing that is dropped on it for its outline.
     const holdsFiles = (event: DragEvent) => !!event.dataTransfer?.types.includes('Files')
-      && !(event.target instanceof Element && event.target.closest('input[type=file]'));
+      && !(event.target instanceof Element && event.target.closest('input[type=file], .sheet-row'));
     const over = (event: DragEvent) => { if (holdsFiles(event)) { event.preventDefault(); setDropping(true); } };
     const leave = (event: DragEvent) => { if (!event.relatedTarget) setDropping(false); };
     const drop = (event: DragEvent) => {
@@ -153,7 +154,7 @@ export function useDrawings(app: AppState, lists: Lists, openProject: (file: Fil
         if (files.length !== 1) throw new Error('Open one LightBurn project at a time.');
         const library = await importFiles(files);
         // A job of its own, on the sheets that are entered.
-        finish((j) => ({ ...openJob(j), name: files[0].name.replace(/\.lbrn2?$/i, ''), files, library, sheetMessages: j.sheetMessages,
+        finish((j) => ({ ...openJob(j), name: files[0].name.replace(/\.lbrn2?$/i, ''), files, library, sheetMessages: j.sheetMessages, origins: j.origins,
           request: { ...j.request, parts: library.parts.map((p) => newRow(p.id, 1)) } }));
         return;
       }

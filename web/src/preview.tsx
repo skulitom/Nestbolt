@@ -38,8 +38,9 @@ export function sheetUsage(library: Library, request: NestRequest, layout: Layou
     [x0, y0, x1, y1] = [Math.min(x0, b[0]), Math.min(y0, b[1]), Math.max(x1, b[2]), Math.max(y1, b[3])];
   }
   if (!Number.isFinite(x0)) return null;
+  // What is above the parts on a roll stays on it.
   return { box: [x0, y0, x1, y1] as const, width: stock.width_mm, height: stock.height_mm,
-    offcut: request.lead_in && !leads ? 0 : Math.max(0, stock.height_mm - y1) };
+    offcut: stock.roll || (request.lead_in && !leads) ? 0 : Math.max(0, stock.height_mm - y1) };
 }
 
 /**

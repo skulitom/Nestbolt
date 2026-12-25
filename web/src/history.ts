@@ -46,11 +46,13 @@ export function redo({ past, present, future: [next, ...future] }: History): His
   return next ? { past: [...past, present], present: next, future } : null;
 }
 
+/** Something that was learnt about the job and changes nothing in it is no step: every step knows it. */
+export const learn = (history: History, told: (job: Job) => Job): History => (
+  { ...history, past: history.past.map(told), present: told(history.present), future: history.future.map(told) });
+
 /** Give the validator's answer to every step that has this layout. */
-export function settle(history: History, layout: Layout, report: CheckReport): History {
-  const checked = (job: Job) => (job.result?.layout === layout ? { ...job, result: withReport(job.result, report) } : job);
-  return { ...history, past: history.past.map(checked), present: checked(history.present), future: history.future.map(checked) };
-}
+export const settle = (history: History, layout: Layout, report: CheckReport): History => (
+  learn(history, (job) => (job.result?.layout === layout ? { ...job, result: withReport(job.result, report) } : job)));
 
 /** A layout for `asked`, found after the job had gone on to ask for something else: it becomes the step it would have
  * been. Undo leads to it, and so does putting the request back. */

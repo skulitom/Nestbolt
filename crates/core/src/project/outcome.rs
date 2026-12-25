@@ -185,7 +185,9 @@ pub fn outcome(job: &Job, layout: &Layout, report: &Report) -> String {
         .iter()
         .find(|s| Some(&s.id) == m.last_sheet_id.as_ref())
         .and_then(|s| stock(&s.stock_id))
-        .filter(|s| s.outline.is_empty() && s.defects.is_empty());
+        .filter(|s| s.outline.is_empty() && s.defects.is_empty())
+        // Of what is cut off a roll, nothing is left.
+        .filter(|s| s.height - m.last_sheet_used_height >= 0.05);
     if let Some(last) = last.filter(|_| m.trailing_offcut_area > 0.0) {
         text += &format!(
             ", or {:.1}% of the material used when the top {} × {:.1} mm of {} is kept as an offcut",

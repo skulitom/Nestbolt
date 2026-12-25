@@ -312,17 +312,18 @@ test('common-line allows two inserts in a frame when hole placement is enabled',
 
 test('a remnant outline from a drawing is used as the sheet', async ({ page }) => {
   const sheet = await setUp(page, [example('parts.svg')], { 'parts-4': 12 }, 600, 400);
-  await sheet.getByLabel('Remnant outline for sheet size 1').setInputFiles(fixture('remnant-l.svg'));
-  await expect(sheet.getByText('Remnant outline')).toBeVisible();
+  await sheet.getByLabel('Outline from a drawing for sheet size 1').setInputFiles(fixture('remnant-l.svg'));
+  await expect(sheet.locator('.sheet-about')).toContainText('From remnant-l.svg');
   await expect(sheet.getByLabel('Width')).toHaveValue('150');
   await expect(sheet.getByLabel('Height')).toHaveValue('150');
-  await sheet.getByLabel('Count').fill('1');
+  // One piece, to use up first.
+  await expect(sheet.getByLabel('Count')).toHaveValue('1');
+  await expect(sheet.getByLabel('Use sheet size 1 first')).toBeChecked();
   await nest(page);
   await expect(page.locator('.summary')).toContainText('12/12');
   await expect(page.locator('svg.sheet path.stock')).toHaveCount(1);
-  // The fixed-sheet search needs a rectangle: the app says why the general
-  // search ran, as report.json and the MCP reply do.
-  await expect(page.locator('.search-note')).toContainText('one rectangular stock size');
+  // Which search ran is for report.json and the MCP reply: here it would read as if something went wrong.
+  await expect(page.locator('.search-note')).toHaveCount(0);
 });
 
 test('a prearranged drawing keeps CUT parts separate from its SHEET boundary', async ({ page }) => {
@@ -340,7 +341,7 @@ test('a prearranged drawing keeps CUT parts separate from its SHEET boundary', a
   // part-selection default for this same drawing.
   await sheet.getByRole('button', { name: 'Use the full rectangle for sheet size 1' }).click();
   await sheet.getByLabel('Width').fill('600');
-  await sheet.getByLabel('Remnant outline for sheet size 1').setInputFiles(source);
+  await sheet.getByLabel('Outline from a drawing for sheet size 1').setInputFiles(source);
   await expect(sheet.getByLabel('Width')).toHaveValue('200');
   await expect(sheet.getByLabel('Height')).toHaveValue('100');
 });
@@ -424,12 +425,12 @@ test('shop quote, offcut remnant round-trip, saved sheet presets, and large-job 
   const offcutPath = await offcutFile.path();
   const offcutSvg = readFileSync(offcutPath, 'utf8');
   expect(offcutSvg).toContain('id="SHEET"');
-  await sheet.getByLabel('Remnant outline for sheet size 1').setInputFiles({
+  await sheet.getByLabel('Outline from a drawing for sheet size 1').setInputFiles({
     name: offcutFile.suggestedFilename(),
     mimeType: 'image/svg+xml',
     buffer: Buffer.from(offcutSvg, 'utf8'),
   });
-  await expect(page.locator('.sheet-messages')).toContainText('Sheet size 1:');
+  await expect(sheet.locator('.sheet-about')).toContainText(`From ${offcutFile.suggestedFilename()}`);
   await nest(page);
   await expect(page.locator('.summary')).toContainText('4/4');
 });

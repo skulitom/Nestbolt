@@ -88,6 +88,8 @@ impl JsonSchema for Ask {
                             "width_mm": {"type": "number"},
                             "height_mm": {"type": "number"},
                             "count": {"type": "integer", "minimum": 0, "description": "Sheets of this size available; leave out for unlimited."},
+                            "name": {"type": "string", "description": "What the job sheet calls it."},
+                            "roll": {"type": "boolean", "default": false, "description": "As long as needed; height_mm may limit it. cut_off says how much."},
                             "use_first": {"type": "boolean", "default": false, "description": "Fill these before the other sheets, such as a leftover to use up; needs count. Otherwise the least material overall decides, whatever the order."},
                             "margins_mm": {
                                 "description": "Border to keep clear: a number, or an object with left, right, bottom and top. On an irregular sheet it is measured from the rectangle around it: use edge_spacing_mm for the outline itself.",

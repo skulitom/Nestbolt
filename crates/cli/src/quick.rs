@@ -378,7 +378,8 @@ pub struct Source {
     #[arg(long)]
     library: Option<PathBuf>,
     /// Sheet size in mm, as 600x400, 24x12in, or 600x400x3 for three sheets
-    /// (otherwise as many as needed). Repeat it for several sizes.
+    /// (otherwise as many as needed). 1500xroll is a roll that is 1500 mm wide
+    /// and as long as needed. Repeat it for several sizes.
     #[arg(
         long = "sheet",
         value_name = "WxH",
@@ -469,6 +470,8 @@ pub struct SheetSize {
     count: Option<u32>,
     /// Whether it was given in inches.
     inches: bool,
+    /// As long as needed; the height is 0.
+    roll: bool,
 }
 
 /// Millimetres from `5`, `5mm` or `0.25in`.
@@ -489,10 +492,25 @@ fn length(text: &str) -> Result<f64, String> {
 }
 
 pub fn sheet(text: &str) -> Result<SheetSize, String> {
-    let wrong = || format!("{text:?} is not a sheet size such as 600x400, 24x12in or 600x400x3");
+    let wrong = || {
+        format!(
+            "{text:?} is not a sheet size such as 600x400, 24x12in or 600x400x3, or 1500xroll for a roll"
+        )
+    };
     let lower = text.trim().to_ascii_lowercase().replace('×', "x");
     let fields: Vec<_> = lower.split('x').map(str::trim).collect();
     let (width, height, count) = match fields[..] {
+        // A roll is as long as needed, on whichever side of the x it is named.
+        ["roll", across] | [across, "roll"] => {
+            let width = length(across).ok().filter(|w| *w > 0.0).ok_or_else(wrong)?;
+            return Ok(SheetSize {
+                width,
+                height: 0.0,
+                count: None,
+                inches: lower.contains("in"),
+                roll: true,
+            });
+        }
         [w, h] => (w, h, None),
         [w, h, n] => (w, h, Some(n.parse().map_err(|_| wrong())?)),
         _ => return Err(wrong()),
@@ -510,6 +528,7 @@ pub fn sheet(text: &str) -> Result<SheetSize, String> {
         height: shared(height, width).map_err(|_| wrong())?,
         count,
         inches: lower.contains("in"),
+        roll: false,
     };
     (size.width > 0.0 && size.height > 0.0 && count != Some(0))
         .then_some(size)
@@ -688,7 +707,7 @@ fn flags(
         )),
     };
     // The parts and their numbers; those of a list keep its order and grain.
-    let upright = sheets.first().is_some_and(|s| s.height > s.width);
+    let upright = sheets.first().is_some_and(|s| s.roll || s.height > s.width);
     let listed = &library.listed;
     let mut copies: Vec<(&str, u32)> = listed.iter().map(|p| (p.id.as_str(), p.quantity)).collect();
     let unlisted = library.parts.iter().map(|p| p.id.as_str());
@@ -752,6 +771,10 @@ fn flags(
     if fill.is_some() {
         ensure!(sheets.len() == 1, "--fill takes one --sheet size");
         ensure!(
+            !sheets[0].roll,
+            "--fill needs a sheet with an end, such as --sheet 1500x3000: a roll is as long as needed"
+        );
+        ensure!(
             copies.len() == 1,
             "--fill takes one part; name it as --fill={}: {}",
             copies[0].0,
@@ -778,7 +801,7 @@ fn flags(
         .iter()
         .map(|s| {
             let count = s.count.or(fill.map(|_| 1));
-            json!({"width_mm": s.width, "height_mm": s.height, "margins_mm": margin, "count": count})
+            json!({"width_mm": s.width, "height_mm": s.height, "margins_mm": margin, "count": count, "roll": s.roll})
         })
         .collect();
     Ok(read_request(json!({
@@ -985,6 +1008,7 @@ mod tests {
             height: h,
             count,
             inches: false,
+            roll: false,
         };
         assert_eq!(sheet("600x400"), Ok(size(600.0, 400.0, None)));
         assert_eq!(sheet("600 × 400 X 3"), Ok(size(600.0, 400.0, Some(3))));
@@ -993,8 +1017,28 @@ mod tests {
         assert_eq!(sheet("24inx12"), Ok(inches));
         assert!(inches.inches);
         assert_eq!(sheet("24inx300mm").unwrap().height, 300.0);
+        let roll = SheetSize {
+            roll: true,
+            ..size(1500.0, 0.0, None)
+        };
+        for text in ["1500xroll", "roll x 1500", "1500mm × Roll"] {
+            assert_eq!(sheet(text), Ok(roll), "{text}");
+        }
+        assert_eq!(sheet("60inxroll").unwrap().width, 1524.0);
         for bad in [
-            "600", "600x", "0x400", "-6x4", "6x4x0", "6x4x1.5", "axb", "1x2x3x4", "infx3",
+            "600",
+            "600x",
+            "0x400",
+            "-6x4",
+            "6x4x0",
+            "6x4x1.5",
+            "axb",
+            "1x2x3x4",
+            "infx3",
+            "roll",
+            "rollxroll",
+            "0xroll",
+            "1500xrollx2",
         ] {
             assert!(sheet(bad).is_err(), "{bad}");
         }

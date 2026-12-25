@@ -32,7 +32,7 @@ export function useExamples(app: AppState, { setSelected }: Editing, { run }: Se
       const element = (p: LibraryPart) => p.source.split('#')[1]?.split(':')[0] ?? '';
       if (!here()) return;
       setSelected(null);
-      change((j) => ({ ...openJob(j), name: `Example: ${example.title}`, library: lib, seconds: example.seconds,
+      change((j) => ({ ...openJob(j), name: `Example: ${example.title}`, library: lib, seconds: example.seconds, origins: { [sheet.id!]: { start: 'example' } },
         request: { ...emptyRequest(sheet), spacing_mm: example.spacing, edge_spacing_mm: example.edge,
           parts: lib.parts.map((p) => ({ id: p.id, quantity: example.quantities[element(p)] ?? example.default_quantity ?? 1,
             rotations: example.overrides?.[element(p)] ?? example.rotations, allow_mirror: false, priority: 1 })) } }), by);

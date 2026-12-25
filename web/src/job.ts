@@ -2,7 +2,8 @@ import { joinBoards, splitBoards } from './boards.js';
 import { keptLayout, keysOn, placementKey } from './edit.js';
 import { UNTITLED } from './export-names.js';
 import type { ImportFailure } from './import-failures.js';
-import type { CheckReport, ImportSelection, Layout, Library, NestRequest, NestResult, PartsList, Project, RequestSheet, SavedBoard } from './types.js';
+import { startingSheet, withSheetIds } from './sheet-sizes.js';
+import type { CheckReport, ImportSelection, Layout, Library, NestRequest, NestResult, PartsList, Project, RequestSheet, SavedBoard, SheetOrigin } from './types.js';
 
 // What a job is, in one place. `BoardState` and `Job` list everything a person's work consists of: Undo and Redo
 // (history.ts), switching between boards and saved projects all follow from them. A field added to one of them is part
@@ -31,6 +32,8 @@ export interface BoardState {
   /** The layers and colours of the drawings at hand. */
   inventory: NonNullable<Library['imports']>;
   sheetMessages: SheetMessage[];
+  /** What the app knows of the sheet sizes beside what the engine asks, by their ids (sheet-sizes.ts). */
+  origins: Record<string, SheetOrigin>;
 }
 
 /** A board that is not on screen. */
@@ -66,8 +69,9 @@ export interface Job extends BoardState {
   repeatable: boolean;
 }
 
-export const blankSheet = (w = 600, h = 400, m = 5): RequestSheet => ({
-  width_mm: w, height_mm: h, count: null, margins_mm: { left: m, right: m, bottom: m, top: m }, defects_mm: [] });
+/** A plain rectangle. Every sheet size has an id of its own, which a layout knows it by. */
+export const blankSheet = (w = 600, h = 400, m = 5, id = 'sheet-type-1'): RequestSheet => ({
+  id, width_mm: w, height_mm: h, count: null, margins_mm: { left: m, right: m, bottom: m, top: m }, defects_mm: [] });
 
 export const emptyRequest = (sheet = blankSheet()): NestRequest => ({ parts: [], sheets: [sheet], spacing_mm: 1, edge_spacing_mm: 1, mode: 'all' });
 
@@ -78,11 +82,11 @@ export const noLayout = { result: null, edited: false, locked: NONE, cut: NONE, 
 export const layoutOf = ({ result, edited, locked, cut, kept }: BoardState): Pick<BoardState, keyof typeof noLayout> => (
   { result, edited, locked, cut, kept });
 
-const emptyBoard = (): BoardState => ({ library: null, request: emptyRequest(), ...noLayout, choices: {}, inventory: [], sheetMessages: [] });
+const emptyBoard = (): BoardState => ({ library: null, request: emptyRequest(), ...noLayout, choices: {}, inventory: [], sheetMessages: [], origins: {} });
 
 export const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 export const emptyJob = (): Job => ({ id: newId(), name: UNTITLED,
-  ...emptyBoard(), board: null, boards: [], files: [], closeGaps: false, gapLimit: 0.05, failures: [], lists: [], sets: 1, lightburnOutline: true,
+  ...emptyBoard(), ...startingSheet(), board: null, boards: [], files: [], closeGaps: false, gapLimit: 0.05, failures: [], lists: [], sets: 1, lightburnOutline: true,
   seconds: 30, workers: 4, seed: 0, repeatable: false });
 
 export const boardOf = (state: BoardState): BoardState =>
@@ -96,13 +100,14 @@ export const MOST_TEXT = 50_000_000;
 export const drawingsFit = ({ files }: Job): boolean => files.reduce((n, { text }) => n + text.length, 0) <= MOST_TEXT;
 
 function savedBoard(state: BoardState, withDrawings: boolean): SavedBoard {
-  const { library, request, result, edited, locked, cut, kept, choices, inventory, sheetMessages, ...forgotten } = state;
+  const { library, request, result, edited, locked, cut, kept, choices, inventory, sheetMessages, origins, ...forgotten } = state;
   forgotten satisfies Record<string, never>;
   return { library, request, result,
     ...(locked.size && (result || kept) ? { locked: [...locked] } : {}),
     ...(cut.size && (result || kept) ? { cutSheets: [...cut] } : {}),
     ...(kept && !result ? { kept } : {}), ...(edited ? { edited } : {}),
     ...(Object.keys(choices).length ? { choices } : {}), ...(sheetMessages.length ? { sheetMessages } : {}),
+    ...(Object.keys(origins).length ? { origins } : {}),
     // The layers of a drawing can only be chosen while the drawing itself is there.
     ...(withDrawings && inventory.length ? { inventory } : {}) };
 }
@@ -135,11 +140,11 @@ export function sameWork(a: Job, b: Job): boolean {
 }
 
 function openedBoard({ library, request, result, locked = [], cutSheets = [], kept, edited = false, choices = {}, inventory = [],
-  sheetMessages = [], ...unread }: SavedBoard): BoardState {
+  sheetMessages = [], origins = {}, ...unread }: SavedBoard): BoardState {
   unread satisfies Record<string, never>;
   const layout = result?.layout ?? kept;
   const cut = new Set(layout ? cutSheets : []);
-  return { library, request, result, edited, choices, inventory, sheetMessages, kept: (!result && kept) || null, cut,
+  return { library, request: withSheetIds(request), result, edited, choices, inventory, sheetMessages, origins, kept: (!result && kept) || null, cut,
     locked: new Set(layout ? [...locked, ...keysOn(layout, cut)] : []) };
 }
 
@@ -189,8 +194,10 @@ export function switchBoard(job: Job, to: OtherBoard): Job {
   const sheet = job.request.sheets[0];
   // What was typed for the first board mostly holds for the next: its size, margin and spacing, but not its defects.
   const request = to.fresh ? { ...job.request, parts: to.request.parts,
-    sheets: sheet ? [blankSheet(sheet.width_mm, sheet.height_mm, sheet.margins_mm.left)] : to.request.sheets } : to.request;
-  return { ...job, ...boardOf(to), request, board: { label: to.label, at: to.at },
+    sheets: sheet ? [{ ...blankSheet(sheet.width_mm, sheet.height_mm, sheet.margins_mm.left), ...(sheet.roll ? { roll: true } : {}) }] : to.request.sheets } : to.request;
+  const { length } = job.origins[sheet?.id ?? ''] ?? {};
+  const origins: BoardState['origins'] = to.fresh && sheet ? { 'sheet-type-1': { start: 'last', ...(length ? { length } : {}) } } : to.origins;
+  return { ...job, ...boardOf(to), request, origins, board: { label: to.label, at: to.at },
     boards: [...job.boards.filter((b) => b !== to), { ...boardOf(job), ...job.board! }] };
 }
 
@@ -211,12 +218,15 @@ export function same(a: unknown, b: unknown, nothing: (value: unknown) => boolea
   return [...new Set([...Object.keys(one), ...Object.keys(other)])].every((key) => same(one[key], other[key], nothing));
 }
 
+/** What a sheet is called is no question of what lies on it. */
+const unnamedSheets = (request: NestRequest) => ({ ...request, sheets: request.sheets.map(({ name: _, ...sheet }) => sheet) });
+
 /** Whether a layout for `a` is one for `b`: the same drawings for the same request. Ticking a box and clearing it again
  * leaves a `false` where nothing was, which asks for the same. So do the same parts in another order: opening one of
  * several drawings again puts its parts last. */
 export function asksTheSame(a: Pick<BoardState, 'library' | 'request'>, b: Pick<BoardState, 'library' | 'request'>): boolean {
   const nothing = (v: unknown) => v == null || v === false || (Array.isArray(v) && !v.length);
-  const [{ parts, ...rest }, { parts: others, ...rest2 }] = [a.request, b.request];
+  const [{ parts, ...rest }, { parts: others, ...rest2 }] = [unnamedSheets(a.request), unnamedSheets(b.request)];
   if (parts.length !== others.length || !same(rest, rest2, nothing)) return false;
   if (!parts.every((p, i) => same(p, others[i].id === p.id ? others[i] : others.find((q) => q.id === p.id), nothing))) return false;
   const [one, other] = [a.library, b.library];
@@ -253,12 +263,14 @@ export function withLayout(from: Job, to: Job, earlier: Job[]): Job {
     locked: new Set([...found.locked, ...next.locked]), cut: new Set([...found.cut, ...next.cut]) } : next;
 }
 
-/** The job with its layout changed by hand. It counts as invalid until the validator has answered. */
-export const withEdit = (job: Job, layout: Layout): Job => (job.result ? { ...job, edited: true, result: { ...job.result, layout,
-  validation: { ...job.result.validation, valid: false, violation_count: 0, violations: [], pending: true } } } : job);
+/** The result with another layout. It counts as invalid until the validator has answered. */
+export const unchecked = (result: NestResult, layout: Layout): NestResult => ({ ...result, layout,
+  validation: { ...result.validation, valid: false, violation_count: 0, violations: [], pending: true } });
+/** The job with its layout changed by hand. */
+export const withEdit = (job: Job, layout: Layout): Job => (job.result ? { ...job, edited: true, result: unchecked(job.result, layout) } : job);
 
 export const withReport = (result: NestResult, report: CheckReport): NestResult => ({ ...result, validation: report,
-  common_line: report.common_line ?? null, lead_in: report.lead_in ?? null, placement_anchor: null });
+  common_line: report.common_line ?? null, lead_in: report.lead_in ?? null, placement_anchor: null, cut_off: report.cut_off });
 
 /** What to say when Undo or Redo took "Already cut" off a sheet that is still there, or null. */
 export function marksTakenBack(from: Job, to: Job): string | null {

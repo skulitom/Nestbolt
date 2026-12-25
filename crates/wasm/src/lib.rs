@@ -244,6 +244,10 @@ fn nest_reply(
     if let Some(moves) = cutting.placement_anchor {
         reply["placement_anchor"] = serde_json::json!(moves);
     }
+    // The pieces to cut off its rolls.
+    if !cutting.cut_off.is_empty() {
+        reply["cut_off"] = serde_json::json!(cutting.cut_off);
+    }
     // Why a search did not run as asked (the fixed-sheet search did not
     // apply, or the count search kept its last checked count), as
     // `report.json` and the MCP reply say it, so the browser can show it too.

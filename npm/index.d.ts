@@ -231,6 +231,8 @@ export interface RequestPart {
 export interface Margins { left: number; right: number; bottom: number; top: number }
 export interface RequestSheet {
   id?: string | null;
+  /** What the job sheet calls it, such as what is written on a leftover. */
+  name?: string | null;
   from_import?: string | null;
   width_mm?: number;
   height_mm?: number;
@@ -241,6 +243,19 @@ export interface RequestSheet {
   outline_tolerance_mm?: number;
   /** Fill these sheets before the others, such as a leftover; needs a count. */
   use_first?: boolean;
+  /**
+   * A roll: `width_mm` goes across it, and the parts are packed from its end. `height_mm` is the
+   * length there is of it; without one it is as long as needed. `cut_off` of the result says how much to cut off.
+   */
+  roll?: boolean;
+}
+/** A piece to cut off a roll. */
+export interface CutOff {
+  /** The sheet of the layout that it is. */
+  sheet_id: string;
+  /** The width of the roll. */
+  width_mm: number;
+  length_mm: number;
 }
 export interface LeadOptions {
   kerf_mm: number;
@@ -344,6 +359,8 @@ export interface ValidationReport {
   missing?: Missing;
   /** From `validate`: the parts a fill mode left out, when the request has several. Newer than v0.5.0. */
   left_out?: MissingPart[];
+  /** From `validate`: the pieces to cut off the rolls of the request. Newer than v0.5.0. */
+  cut_off?: CutOff[];
 }
 /** Why copies of a part have no place. `too_large` and `too_little_area` are certain; `not_found` is not. */
 export type MissingReason = 'too_large' | 'too_little_area' | 'not_found';
@@ -426,6 +443,8 @@ export interface NestResult {
   lead_in: LeadReport | null;
   /** Present when the request asked for a placement anchor, in layout sheet order. */
   placement_anchor?: AnchorMove[];
+  /** The pieces to cut off the rolls of the request. Newer than v0.5.0. */
+  cut_off?: CutOff[];
   /** The search that produced the layout, as `report.json` names it: `nestbolt-fill-count-v1` for "as many as fit". */
   algorithm: string;
   /** Present when a search did not run as asked, why, as `report.json` says it: the fixed-sheet search did not apply

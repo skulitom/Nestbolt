@@ -1172,7 +1172,6 @@ impl Nestbolt {
         let library = self.library(&p.library_path)?;
         let prepared = request.prepare(&library)?;
         library.labels(&request)?;
-        let job = prepared.job.clone();
         let named = request.name.as_deref().and_then(run_name);
         let stamp = named.unwrap_or_else(|| {
             let now = std::time::SystemTime::now()
@@ -1217,6 +1216,7 @@ impl Nestbolt {
         };
         wanted()?;
         let layout = result.layout.clone();
+        let job = prepared.job_for(&layout)?;
         let dir = place.draft()?;
         dir.write("job.json", serde_json::to_string_pretty(&job)?.as_bytes())?;
         dir.write(
@@ -1239,6 +1239,7 @@ impl Nestbolt {
         report.common_line = cutting.common_line;
         report.lead_in = cutting.lead_in;
         report.placement_anchor = cutting.placement_anchor;
+        report.cut_off = cutting.cut_off;
         report.missing = cutting.missing;
         report.left_out = cutting.left_out;
         report.engraving = library.engraving(&request, &layout);
@@ -1269,6 +1270,7 @@ impl Nestbolt {
             outcome(&job, &layout, &report.validation)
                 + &report.missing_note()
                 + &nestbolt_core::project::guessed_sizes_note(&report.guessed_sizes)
+                + &nestbolt_core::project::cut_off_note(&report.cut_off)
                 + &cut_note
                 + &engraving.unwrap_or_default()
                 + &apart

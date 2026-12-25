@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { begin, close, file, record, redo, settle, undo } from './history';
+import { begin, close, file, learn, record, redo, settle, undo } from './history';
 import type { History } from './history';
 import type { Job } from './job';
 import type { CheckReport, Layout } from './types';
@@ -19,6 +19,7 @@ export function useJob(first: () => Job) {
     change: (to: (job: Job) => Job, by?: object) => put(record(latest.current, to(latest.current.present), by ?? typedIn())),
     close: () => put(close(latest.current)),
     settle: (layout: Layout, report: CheckReport) => put(settle(latest.current, layout, report)),
+    learn: (told: (job: Job) => Job) => put(learn(latest.current, told)),
     file: (asked: Job, nested: (job: Job) => Job) => put(file(latest.current, asked, nested)),
     canUndo: history.past.length > 0,
     canRedo: history.future.length > 0,

@@ -19,6 +19,7 @@ import { useUndoKeys } from './use-job';
 import { useLists } from './use-lists';
 import { useProjects } from './use-projects';
 import { useSearch } from './use-search';
+import { useShelf } from './use-shelf';
 
 /**
  * The page. What its parts share is in `use-app.ts`; each `use-*.ts` beside it holds one kind of work (drawings, lists,
@@ -35,6 +36,7 @@ export function App({ restored }: {
   const known = useMemo(() => everyPart(job), [job.library, job.boards]);
   const editing = useEditing(app);
   const search = useSearch(app, editing);
+  const shelf = useShelf(app);
   const projects = useProjects(app, { restored, lists, place, back: () => { search.leave(); step(true); } });
   const examples = useExamples(app, editing, search, projects.begun);
   const drawings = useDrawings(app, lists, projects.openFile);
@@ -74,11 +76,11 @@ export function App({ restored }: {
       <main>
         <aside>
           <PartsSection app={app} drawings={drawings} lists={lists} examples={examples} checking={editing.checking} />
-          <SheetsSection app={app} />
+          <SheetsSection app={app} shelf={shelf} undo={() => travel(true)} />
           <SettingsSection app={app} />
           <RunBar app={app} search={search} drawings={drawings} />
         </aside>
-        <ResultPanel app={app} editing={editing} search={search} coming={examples.coming} />
+        <ResultPanel app={app} editing={editing} search={search} shelf={shelf} coming={examples.coming} />
       </main>
       {lists.draft ? <ListDialog key={lists.turn} app={app} lists={lists} draft={lists.draft} imports={drawings} drawings={known} /> : null}
       <footer>

@@ -511,6 +511,19 @@ fn the_page_says_which_sheets_to_fetch() {
             json!({"id": "Leftover", "from_import": hide, "count": 1, "use_first": true}),
             "300 × 200 mm leftover, drawn in hides.svg Sheet 1",
         ),
+        // As the browser app writes them: with a name, beside an id that says nothing.
+        (
+            json!({"id": "sheet-type-2", "name": "Leftover 12", "width_mm": 200, "height_mm": 100, "count": 1, "use_first": true}),
+            "200 × 100 mm Leftover 12 Sheet 1",
+        ),
+        (
+            json!({"id": "sheet-type-2", "name": "door panel", "from_import": hide, "count": 1, "use_first": true}),
+            "300 × 200 mm leftover, door panel, drawn in hides.svg Sheet 1",
+        ),
+        (
+            json!({"id": "sheet-type-2", "width_mm": 200, "height_mm": 100}),
+            "200 × 100 mm Sheet 1",
+        ),
         // A plain rectangle that somebody drew.
         (
             json!({"id": "goat 2", "from_import": board, "count": 1}),

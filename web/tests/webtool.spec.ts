@@ -42,7 +42,7 @@ test('the address sizes only the initial sheet, and saved sheets keep their size
   await expect(sheet.getByLabel('Height')).toHaveValue('300');
   await expect(sheet.getByLabel('Margin')).toHaveValue('5');
   await page.getByLabel('Add a sheet size').selectOption('Diode laser 300×200');
-  await page.getByRole('button', { name: 'Remove sheet size 1', exact: true }).click();
+  await expect(page.locator('fieldset.sheet-row')).toHaveCount(1);
   await page.getByLabel('Project name').fill('Diode bed');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as a file' }).click()]);
