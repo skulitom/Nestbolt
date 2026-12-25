@@ -845,7 +845,10 @@ export function App() {
     .flatMap(({ file, report }) => guessedSize(file, report, importChoices[file]) ?? []);
   const unitSettled = (library?.imports ?? []).map(({ file }) => file)
     .filter((file) => sizes.some((s) => s.file === file) || unitChosen(file, importChoices[file]));
-  const lostParts = (library?.imports ?? []).flatMap(({ file, report }) => leftOutParts(file, report) ?? []);
+  // Parts of a drawing that is no longer in the list are not missed, and another board names its own.
+  const lostParts = (library?.imports ?? []).filter(({ file }) => request.parts.some((p) => part(p.id)?.source.startsWith(`${file}#`)))
+    .flatMap(({ file, report }) => leftOutParts(file, report) ?? [])
+    .map((lost) => ({ ...lost, parts: lost.parts.filter((p) => !boards.some((b) => b.label === p.layer)) })).filter((lost) => lost.parts.length);
   const importMessages = (library?.warnings ?? []).filter((w) => !isCovered(w, marks) && !isLeftOut(w, lostParts) && !isLeftLayer(w, leftOut) && !unitSettled.some((file) => isUnitMessage(w, file)));
   function settleUnit(files: string[], mm: number, apply: boolean) {
     const choices = { ...importChoices };
@@ -874,7 +877,8 @@ export function App() {
     (!!report.units && !report.units.declared) || !library?.parts.some((p) => p.source.startsWith(`${file}#`));
   const canRun = !!library && request.parts.length > 0 && request.sheets.length > 0 && !busy && commonValid && leadValid;
   const only = request.sheets.length === 1 ? request.sheets[0] : null;
-  const sizeOf = (s: RequestSheet) => `${lengthText(s.width_mm, unit)} × ${withUnit(s.height_mm, unit)}`;
+  // A remnant from a drawing in pixels has a size like 264.583333 mm.
+  const sizeOf = (s: RequestSheet) => { const [w, h] = [s.width_mm, s.height_mm].map((mm) => Math.round(mm * 100) / 100); return `${lengthText(w, unit)} × ${withUnit(h, unit)}`; };
   const tooLarge = only ? `Larger than the ${sizeOf(only)} sheet` : 'Larger than every sheet';
   const turned = turnedSheets(request.parts, request.sheets);
   const actualWorkers = library ? workersFor(library, request, workers) : workers;
@@ -959,9 +963,10 @@ export function App() {
               </div>
             </div>)}
             {lostParts.map((lost) => <div key={lost.file} class="left-out" role="group" aria-label={`Parts left out of ${lost.file}`}>
-              <p><strong>{leftOutText(lost)} {lost.parts.length === 1 ? 'was' : 'were'} left out.</strong> {lost.parts.length === 1 ? 'Its outline crosses or touches itself' : 'Their outlines cross or touch themselves'}. Correct {lost.parts.length === 1 ? 'it' : 'them'} in the drawing and open it again:</p>
+              <p><strong>{leftOutText(lost)} {lost.parts.length === 1 ? 'was' : 'were'} left out.</strong> {lost.parts.length === 1 ? 'Its outline crosses or touches itself' : 'Their outlines cross or touch themselves'}. Correct {lost.parts.length === 1 ? 'it' : 'them'} in the drawing and open it again. The first place found{lost.parts.length === 1 ? '' : ' in each'}:</p>
               <ul>{lost.parts.slice(0, 8).map((p) => <li>{leftOutPart(lost.file, p, unit)}</li>)}</ul>
-              {lost.parts.length > 8 ? <p class="hint">And {lost.parts.length - 8} more.</p> : null}
+              {lost.parts.length > 8 ? <details><summary>And {lost.parts.length - 8} more</summary>
+                <ul>{lost.parts.slice(8).map((p) => <li>{leftOutPart(lost.file, p, unit)}</li>)}</ul></details> : null}
             </div>)}
             {leftOut.map(({ file, layers }) => <div key={file} class="engrave" role="group" aria-label={`Other layers in ${file}`}>
               <p>{layers.length === 1 ? 'One layer' : `${layers.length} layers`} in {file} {layers.length === 1 ? 'is' : 'are'} not cut, and will be missing from {missingFrom(file)}. Keep pockets, drilling and engraving:</p>
@@ -1332,7 +1337,7 @@ export function App() {
           ) : null}
           {!result && !busy && !kept ? (library && request.parts.length ? (
             <div class="ready">
-              <p>{totalCopies.toLocaleString()} part{totalCopies === 1 ? '' : 's'} ready for {forSheets}. Check {request.parts.length === 1 ? 'its size' : 'their sizes'} and the <button type="button" class="link" onClick={() => sheetBox.current?.querySelector<HTMLInputElement>('.sheet-row input')?.focus()}>sheet size</button>, then press <strong>Nest</strong>.</p>
+              <p>{totalCopies.toLocaleString()} part{totalCopies === 1 ? '' : 's'} ready for {forSheets}. Check {request.parts.length === 1 ? 'its size' : 'their sizes'} and the <button type="button" class="link" onClick={() => sheetBox.current?.querySelector<HTMLInputElement>('.sheet-row input')?.focus()}>{only ? 'sheet size' : 'sheet sizes'}</button>, then press <strong>Nest</strong>.</p>
               <ul>
                 {request.parts.slice(0, 24).map((p) => {
                   const lp = part(p.id);

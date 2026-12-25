@@ -3,23 +3,25 @@ import { lengthText, withUnit } from './units';
 import type { Unit } from './units';
 import type { ImportReport, Point } from './types';
 
+const isSvg = (file: string) => /\.svg$/i.test(file);
 // The engine counts up; an SVG page counts down from its top.
 const placeText = (file: string, [x, y]: Point, unit: Unit) =>
-  `${lengthText(x, unit, 1)}, ${withUnit(/\.svg$/i.test(file) ? 0 - y : y, unit, 1)}`;
+  `${lengthText(x, unit, 1)}, ${withUnit(isSvg(file) ? 0 - y : y, unit, 1)}`;
 
 /** The parts of a drawing that were left out because their outlines cross themselves. */
-export interface LeftOut { file: string; parts: { name: string; at: Point | null }[] }
+export interface LeftOut { file: string; parts: { name: string; layer: string; at: Point | null }[] }
 
 export function leftOutParts(file: string, report: ImportReport): LeftOut | null {
   const parts = (report.entries ?? []).flatMap((e) => (e.kind === 'outline_crosses'
-    ? [{ name: e.source.id ?? `${e.source.entity} on layer ${e.source.layer}`, at: e.at_mm ?? null }] : []));
+    ? [{ name: e.source.id ?? (isSvg(file) ? e.source.entity : `${e.source.entity} on layer ${e.source.layer}`),
+      layer: e.source.layer, at: e.at_mm ?? null }] : []));
   return parts.length ? { file, parts } : null;
 }
 
 /** "2 parts of box.svg" */
 export const leftOutText = ({ file, parts }: LeftOut) => `${parts.length} part${parts.length === 1 ? '' : 's'} of ${file}`;
 
-/** "end1, near 277.0, 13.0 mm" */
+/** "end1, near 213.0, 13.0 mm" */
 export const leftOutPart = (file: string, { name, at }: LeftOut['parts'][number], unit: Unit) =>
   (at ? `${name}, near ${placeText(file, at, unit)}` : name);
 
@@ -42,6 +44,13 @@ export function plainReason({ file, message }: ImportFailure, unit: Unit): strin
     return /automatic repair is limited/.test(own) || !limit
       ? `${outlines}${place} The gap is too large to close here: join the lines in the drawing, or leave out their layer or colour below “Layers and colours” if they are not cut.`
       : `${outlines}${place} The gap is ${withUnit(limit, unit)} or less.`;
+  }
+  // Every part of the drawing was left out.
+  const crossed = [...own.matchAll(/outline crosses or touches itself(?: at \(([-\d.]+), ([-\d.]+)\) mm)?; part skipped/g)];
+  if (/^no closed part outlines found/.test(own) && crossed.length) {
+    const at = crossed.find((m) => m[1]);
+    const place = at ? ` ${crossed.length > 1 ? 'The first is near' : 'It is near'} ${placeText(file, [Number(at[1]), Number(at[2])], unit)}.` : '';
+    return `${crossed.length > 1 ? `${crossed.length} outlines cross or touch themselves` : 'An outline crosses or touches itself'}, and no part is left.${place} Correct ${crossed.length > 1 ? 'them' : 'it'} in the drawing and open it again.`;
   }
   if (/^no cutting geometry selected/.test(own)) {
     if (/ignored \d+ (text|TEXT|MTEXT) /.test(own)) return 'There is no outline to cut, only text. Convert the text to paths in your drawing program, and save it again.';

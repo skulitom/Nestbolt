@@ -67,6 +67,25 @@ test('parts left out for a crossing outline are named with the place, and the re
   await expect(page.locator('.left-out')).toHaveCount(0);
 });
 
+test('left-out parts are all listed, are told when none is left, and go with their drawing', async ({ page }) => {
+  await page.goto('/');
+  const crossed = (i: number) => `<path fill="none" stroke="#000" d="M${i * 24} 3h20l-3 -3v20h-17z"/>`;
+  await give(page, 'none.svg', drawing(crossed(0) + crossed(1)));
+  await expect(page.getByRole('alert')).toContainText('2 outlines cross or touch themselves, and no part is left. The first is near 17.0, 3.0 mm. Correct them in the drawing');
+  await give(page, 'many.svg', drawing(`${Array.from({ length: 9 }, (_, i) => crossed(i)).join('')}<rect x="10" y="60" width="20" height="20" fill="none" stroke="#000"/>`, 230));
+  const left = page.getByRole('group', { name: 'Parts left out of many.svg' });
+  await expect(left).toContainText('9 parts of many.svg were left out.');
+  await left.getByText('And 1 more').click();
+  await expect(left.getByRole('listitem')).toHaveCount(9);
+  await expect(left.getByRole('listitem').last()).toHaveText('path, near 209.0, 3.0 mm');
+  // Another drawing, and the first one's part taken off the list.
+  await give(page, 'plain.svg', drawing('<rect width="30" height="20"/>'));
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(2);
+  await expect(left).toBeVisible();
+  await page.getByRole('button', { name: 'Remove many-1' }).click();
+  await expect(left).toHaveCount(0);
+});
+
 test('an open outline is repaired from the error itself', async ({ page }) => {
   await page.goto('/');
   await give(page, 'open.svg', drawing('<path fill="none" stroke="#000" d="M10 10 L80 10 L80 60 L10 60 L10 10.6"/>'));
