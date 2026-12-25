@@ -1536,6 +1536,62 @@ fn a_failure_counts_the_parts_of_the_search_that_placed_the_most() {
 }
 
 #[test]
+fn a_failure_counts_the_parts_inside_others() {
+    let dir = temp("held");
+    let drawing = dir.join("frame.svg");
+    // A frame that takes many of the small squares, and a larger square.
+    fs::write(
+        &drawing,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm"
+        viewBox="0 0 200 100"><path fill-rule="evenodd" d="M0 0h48v48h-48zM4 4h40v40h-40z"/>
+        <path d="M60 0h5v5h-5z"/><path d="M80 0h20v20h-20z"/></svg>"#,
+    )
+    .unwrap();
+    let library = import(&dir, &[drawing]);
+    let clipped = json!([{"outer": [[0, 0], [100, 0], [100, 90], [90, 100], [0, 100]]}]);
+    // 88 of the 112 have a place. Counting a filled frame as one part, the
+    // plain sheet gave 24 and the clipped one 68.
+    for (name, outline, least) in [("plain", None, 50), ("clipped", Some(clipped), 76)] {
+        let mut sheet = json!({"width_mm": 100, "height_mm": 100, "count": 1});
+        if let Some(outline) = outline {
+            sheet["outline_mm"] = outline;
+        }
+        let request = dir.join(format!("{name}.json"));
+        let job = json!({
+            "parts": [{"id": "frame-1", "quantity": 4}, {"id": "frame-2", "quantity": 100},
+                {"id": "frame-3", "quantity": 8}],
+            "sheets": [sheet], "spacing_mm": 1, "edge_spacing_mm": 0
+        });
+        fs::write(&request, job.to_string()).unwrap();
+        let out = nestbolt(&[
+            "nest".as_ref(),
+            "--library".as_ref(),
+            library.as_os_str(),
+            "--request".as_ref(),
+            request.as_os_str(),
+            "--out-dir".as_ref(),
+            dir.join(name).as_os_str(),
+            "--seconds".as_ref(),
+            "2".as_ref(),
+            "--time-limit".as_ref(),
+            "120".as_ref(),
+            "--repeatable".as_ref(),
+        ]);
+        let errors = String::from_utf8_lossy(&out.stderr);
+        let (_, count) = errors
+            .split_once("The best layout found holds ")
+            .unwrap_or_else(|| panic!("{name}: {errors}"));
+        let held: u32 = count
+            .split_once(" of 112 parts")
+            .unwrap()
+            .0
+            .parse()
+            .unwrap();
+        assert!(held > least, "{name}: {held}");
+    }
+}
+
+#[test]
 fn version_names_the_command() {
     let out = nestbolt(&["--version".as_ref()]);
     assert!(out.status.success());
