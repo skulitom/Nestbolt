@@ -45,12 +45,12 @@ export function plainReason({ file, message }: ImportFailure, unit: Unit): strin
       ? `${outlines}${place} The gap is too large to close here: join the lines in the drawing, or leave out their layer or colour below “Layers and colours” if they are not cut.`
       : `${outlines}${place} The gap is ${withUnit(limit, unit)} or less.`;
   }
-  // Every part of the drawing was left out.
+  // Every part of the drawing was left out. The message holds the first few, so it gives no number.
   const crossed = [...own.matchAll(/outline crosses or touches itself(?: at \(([-\d.]+), ([-\d.]+)\) mm)?; part skipped/g)];
   if (/^no closed part outlines found/.test(own) && crossed.length) {
     const at = crossed.find((m) => m[1]);
     const place = at ? ` ${crossed.length > 1 ? 'The first is near' : 'It is near'} ${placeText(file, [Number(at[1]), Number(at[2])], unit)}.` : '';
-    return `${crossed.length > 1 ? `${crossed.length} outlines cross or touch themselves` : 'An outline crosses or touches itself'}, and no part is left.${place} Correct ${crossed.length > 1 ? 'them' : 'it'} in the drawing and open it again.`;
+    return `${crossed.length > 1 ? 'Several outlines cross or touch themselves' : 'An outline crosses or touches itself'}, and no part is left.${place} Correct ${crossed.length > 1 ? 'them' : 'it'} in the drawing and open it again.`;
   }
   if (/^no cutting geometry selected/.test(own)) {
     if (/ignored \d+ (text|TEXT|MTEXT) /.test(own)) return 'There is no outline to cut, only text. Convert the text to paths in your drawing program, and save it again.';

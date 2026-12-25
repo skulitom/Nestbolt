@@ -845,10 +845,12 @@ export function App() {
     .flatMap(({ file, report }) => guessedSize(file, report, importChoices[file]) ?? []);
   const unitSettled = (library?.imports ?? []).map(({ file }) => file)
     .filter((file) => sizes.some((s) => s.file === file) || unitChosen(file, importChoices[file]));
-  // Parts of a drawing that is no longer in the list are not missed, and another board names its own.
-  const lostParts = (library?.imports ?? []).filter(({ file }) => request.parts.some((p) => part(p.id)?.source.startsWith(`${file}#`)))
-    .flatMap(({ file, report }) => leftOutParts(file, report) ?? [])
-    .map((lost) => ({ ...lost, parts: lost.parts.filter((p) => !boards.some((b) => b.label === p.layer)) })).filter((lost) => lost.parts.length);
+  // Parts of a drawing that is on no board's list any more are not missed, and another board names its own.
+  const isListed = (file: string) => [{ library, request }, ...boards].some((b) => b.request.parts.some(({ id }) =>
+    b.library?.parts.find((p) => p.id === id)?.source.startsWith(`${file}#`)));
+  const lostParts = (library?.imports ?? []).flatMap(({ file, report }) => leftOutParts(file, report) ?? [])
+    .map((lost) => ({ ...lost, parts: lost.parts.filter((p) => !boards.some((b) => b.label === p.layer)) }))
+    .filter((lost) => lost.parts.length && isListed(lost.file));
   const importMessages = (library?.warnings ?? []).filter((w) => !isCovered(w, marks) && !isLeftOut(w, lostParts) && !isLeftLayer(w, leftOut) && !unitSettled.some((file) => isUnitMessage(w, file)));
   function settleUnit(files: string[], mm: number, apply: boolean) {
     const choices = { ...importChoices };

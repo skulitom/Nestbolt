@@ -71,7 +71,7 @@ test('left-out parts are all listed, are told when none is left, and go with the
   await page.goto('/');
   const crossed = (i: number) => `<path fill="none" stroke="#000" d="M${i * 24} 3h20l-3 -3v20h-17z"/>`;
   await give(page, 'none.svg', drawing(crossed(0) + crossed(1)));
-  await expect(page.getByRole('alert')).toContainText('2 outlines cross or touch themselves, and no part is left. The first is near 17.0, 3.0 mm. Correct them in the drawing');
+  await expect(page.getByRole('alert')).toContainText('Several outlines cross or touch themselves, and no part is left. The first is near 17.0, 3.0 mm. Correct them in the drawing');
   await give(page, 'many.svg', drawing(`${Array.from({ length: 9 }, (_, i) => crossed(i)).join('')}<rect x="10" y="60" width="20" height="20" fill="none" stroke="#000"/>`, 230));
   const left = page.getByRole('group', { name: 'Parts left out of many.svg' });
   await expect(left).toContainText('9 parts of many.svg were left out.');
@@ -84,6 +84,26 @@ test('left-out parts are all listed, are told when none is left, and go with the
   await expect(left).toBeVisible();
   await page.getByRole('button', { name: 'Remove many-1' }).click();
   await expect(left).toHaveCount(0);
+});
+
+test('with a board for each layer, a left-out part is told on its own board, whatever else its drawing holds', async ({ page }) => {
+  await page.goto('/');
+  const plate = (layer: string, points: number[][]) => ['0', 'LWPOLYLINE', '8', layer, '90', String(points.length), '70', '1',
+    ...points.flatMap(([x, y]) => ['10', String(x), '20', String(y)])];
+  const box = (x: number) => [[x, 0], [x + 20, 0], [x + 20, 20], [x, 20]];
+  const dxf = (...entities: string[][]) => Buffer.from(['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC',
+    '0', 'SECTION', '2', 'ENTITIES', ...entities.flat(), '0', 'ENDSEC', '0', 'EOF', ''].join('\n'));
+  await page.locator('.drop input[type=file]').setInputFiles([
+    { name: 'a.dxf', mimeType: 'image/vnd.dxf', buffer: dxf(plate('PLY18', box(0)), plate('PLY6', [[40, 3], [60, 3], [57, 0], [57, 20], [40, 20]])) },
+    { name: 'b.dxf', mimeType: 'image/vnd.dxf', buffer: dxf(plate('PLY18', box(0)), plate('PLY6', box(40))) }]);
+  const left = page.getByRole('group', { name: 'Parts left out of a.dxf' });
+  await expect(left).toContainText('LWPOLYLINE on layer PLY6, near 57.0, 3.0 mm');
+  const boards = page.getByRole('group', { name: 'Boards' });
+  await boards.getByRole('button', { name: 'Nest each layer on its own sheets' }).click();
+  await expect(boards.getByRole('button', { name: /^PLY18/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(left).toHaveCount(0);
+  await boards.getByRole('button', { name: /^PLY6/ }).click();
+  await expect(left).toBeVisible();
 });
 
 test('an open outline is repaired from the error itself', async ({ page }) => {
