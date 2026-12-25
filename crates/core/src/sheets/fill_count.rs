@@ -60,6 +60,7 @@ fn construct(
         },
         &mut control,
         material,
+        None,
         Fit::Scan,
         Some(clock),
         |_, _, _| {},
@@ -124,6 +125,7 @@ pub(super) fn optimize(
         finish.max(options.first_layout_seconds),
         options.seconds,
         material,
+        None,
         Fit::Scan,
         &mut |layout, metrics| report_first(clock, layout, metrics, &mut progress),
     )?;

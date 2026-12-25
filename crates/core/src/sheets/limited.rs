@@ -12,6 +12,7 @@ pub(super) fn optimize(
     clock: &Clock,
     budget: f64,
     material: Option<&crate::scoring::MaterialAreas>,
+    held: Option<&HashMap<String, usize>>,
     mut progress: impl FnMut(&Progress, &dyn Fn() -> Option<Layout>),
 ) -> Result<SheetResult> {
     let count = match job.stocks.as_slice() {
@@ -19,7 +20,7 @@ pub(super) fn optimize(
         _ => None,
     };
     let Some(count) = count.map(|c| c as usize) else {
-        return optimize_job(job, options, clock, budget, material, progress);
+        return optimize_job(job, options, clock, budget, material, held, progress);
     };
     let mut open = job.clone();
     open.stocks[0].count = None;
@@ -28,16 +29,19 @@ pub(super) fn optimize(
             progress(p, layout);
         }
     };
-    let mut result = optimize_job(&open, options, clock, budget, material, shown)?;
+    let mut result = optimize_job(&open, options, clock, budget, material, held, shown)?;
     if result.layout.sheets.len() > count {
         // What the fullest sheets hold.
         let mut sheets = std::collections::BTreeMap::<&str, Vec<String>>::new();
         for p in &result.layout.placements {
-            let held = sheets.entry(&p.sheet_id).or_default();
-            held.push(p.part_id.clone());
+            let parts = sheets.entry(&p.sheet_id).or_default();
+            parts.push(p.part_id.clone());
         }
         let mut sheets: Vec<_> = sheets.into_values().collect();
-        sheets.sort_by_key(|held| std::cmp::Reverse(held.len()));
+        let copies = |parts: &Vec<String>| -> usize {
+            held.map_or(parts.len(), |held| parts.iter().map(|id| held[id]).sum())
+        };
+        sheets.sort_by_key(|parts| std::cmp::Reverse(copies(parts)));
         return Err(Incomplete {
             seconds: options.seconds,
             placed: sheets.into_iter().take(count).flatten().collect(),
