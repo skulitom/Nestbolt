@@ -74,7 +74,7 @@ test('what is written down of a project tells later how it stood', () => {
   }
   expect((['unsaved', 'changed', 'file', 'saved'] as const).map((state) => lossOf({ state, typed: 0 })))
     .toEqual(['was not saved', 'has changes that were not saved', '', '']);
-  expect(lossOf({ state: 'saved', typed: 1 })).toBe('has a typed list that is not used yet');
+  expect(lossOf({ state: 'saved', typed: 1 })).toBe('has a parts list that is not used yet');
   const empty = emptyJob();
   expect(isNothing(describe(empty, 'e', [], { begun: empty }, false))).toBe(true);
   expect(isNothing(describe({ ...empty, name: 'Lamp' }, 'e', [], { begun: empty }, false))).toBe(false);
@@ -350,7 +350,7 @@ test('where tabs know nothing of each other, a project does not get the drawings
   await expect(rows(other)).toHaveCount(1);
   await drop(other).setInputFiles(svg('b.svg', 70, 20));
   await expect(rows(other)).toHaveCount(2);
-  await expect.poll(() => files(one)).toEqual(['b.svg']);
+  await expect.poll(() => files(one)).toEqual(['a.svg', 'b.svg']);
   await quantity(one, 'a-1').fill('6');
   await expect.poll(() => files(one)).toEqual(['a.svg']);
   await one.reload();

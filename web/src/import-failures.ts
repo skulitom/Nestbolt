@@ -1,9 +1,12 @@
 import { suggestedGap } from './fit.js';
+import type { RequestPart } from './types.js';
 import { lengthText, withUnit } from './units.js';
 import type { Unit } from './units.js';
 
 /** A drawing that was not imported, with the engine's message. */
-export interface ImportFailure { file: string; message: string }
+export interface ImportFailure { file: string; message: string;
+  /** The rows that an earlier version of it had in the parts table of each board, for when it opens again (drawings.ts). */
+  had?: Record<string, RequestPart[]> }
 
 /** The reason in a sentence or two. The engine's own message has every position, layer and colour. */
 export function plainReason({ file, message }: ImportFailure, unit: Unit): string {

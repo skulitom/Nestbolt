@@ -265,7 +265,7 @@ test('putting a number back brings the layout back, with its locks and its cut m
   await quantity.fill('5');
   await away(page);
   await expect(summary(page)).toHaveCount(0);
-  await expect(page.locator('.ready')).toContainText('8 parts ready');
+  await expect(page.locator('.ready')).toContainText('8 pieces of 4 parts ready');
   await quantity.fill('1');
   await expect(summary(page)).toContainText('valid');
   await expect(downloads(page)).toBeEnabled();
@@ -553,7 +553,7 @@ test('a list changed during the search never shows the layout of the old one, an
   await firstLayout(page);
   await expect(page.getByRole('alert')).toContainText('Undo leads back to the layout it found; Nest searches for the job as it is now.', { timeout: 30_000 });
   await expect(summary(page)).toHaveCount(0);
-  await expect(page.locator('.ready')).toContainText('7 parts ready');
+  await expect(page.locator('.ready')).toContainText('7 pieces of 4 parts ready');
   await undoButton(page).click();
   await expect(quantity).toHaveValue('2');
   await expect(summary(page)).toContainText('5/5');

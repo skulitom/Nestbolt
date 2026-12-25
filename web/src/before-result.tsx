@@ -21,8 +21,6 @@ export function Pending(props: { sheet: RequestSheet; label: string }) {
   );
 }
 
-/** The job without what these files gave it: parts of a drawing that no longer opens must not be nested. */
-
 /** The best layout so far. */
 export function LiveLayout({ app, live, library }: { app: AppState; live: NonNullable<Search['live']>; library: Library }) {
   const { job: { request } } = app;
@@ -39,14 +37,18 @@ export function LiveLayout({ app, live, library }: { app: AppState; live: NonNul
   );
 }
 
-/** The parts as they were read, to look at before the first nest. */
+/** The parts that will be cut as they were read, to look at before the first nest. */
 export function ReadyParts({ app }: { app: AppState }) {
   const { job: { request }, colors, partText, part, totalCopies, tooLarge } = app;
+  const parts = request.parts.filter((p) => p.quantity);
+  const out = request.parts.length - parts.length;
+  if (!parts.length) return <div class="ready"><p>Nothing to cut yet: every part has the quantity 0. Type how many you need in the Qty column under Parts.</p></div>;
   return (
     <div class="ready">
-      <p>{totalCopies.toLocaleString()} part{totalCopies === 1 ? '' : 's'} ready. Check {request.parts.length === 1 ? 'its size' : 'their sizes'}, then press <strong>Nest</strong>.</p>
+      <p>{totalCopies > parts.length ? `${totalCopies.toLocaleString('en')} pieces of ` : ''}{parts.length.toLocaleString('en')} part{parts.length === 1 ? '' : 's'} ready.
+        {' '}Check {parts.length === 1 ? 'its size' : 'their sizes'}, then press <strong>Nest</strong>.</p>
       <ul>
-        {request.parts.slice(0, 24).map((p) => {
+        {parts.slice(0, 24).map((p) => {
           const lp = part(p.id);
           return lp ? <li key={p.id}>
             <PartThumb polygons={partGeometry(lp)} color={colors.get(p.id) ?? '#888'} part={lp} />
@@ -55,7 +57,8 @@ export function ReadyParts({ app }: { app: AppState }) {
           </li> : null;
         })}
       </ul>
-      {request.parts.length > 24 ? <p class="hint">and {request.parts.length - 24} more designs</p> : null}
+      {parts.length > 24 ? <p class="hint">and {parts.length - 24} more parts</p> : null}
+      {out ? <p class="hint">{out === 1 ? 'One part has the quantity 0 and is not cut.' : `${out} parts have the quantity 0 and are not cut.`}</p> : null}
     </div>
   );
 }

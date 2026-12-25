@@ -200,6 +200,11 @@ the page:
 | `use-search.ts`: starting and stopping a search | `run-bar.tsx` with `failure-box.tsx` |
 | `use-editing.ts`: moving parts by hand, and the check after it | `result-panel.tsx` with `before-result.tsx`, `edit-actions.tsx`, `result-headline.tsx`, `cutting-reports.tsx`, `download-row.tsx`, `quote-panel.tsx`, `result-sheets.tsx` |
 
+What `use-drawings.ts` and `use-lists.ts` decide is in files that know nothing of the page, so tests can call them:
+`drawings.ts` says what a drawing that was read changes, on every board that has it; `parts-list.ts` what a list changes,
+and `drafts.ts` which list a file is, among those in the project and those that are not used yet. Lists that are not used
+are not part of the job: `use-lists.ts` keeps them by the job's id, so Undo after **New** has them back.
+
 A project is in the browser in two ways. **Saved** projects are in the database `nestbolt` (`storage.ts`) under their
 name, in the form of `Project`, which the project ZIP has too. What nobody saved is in `nestbolt-recent` (`recent.ts`) under
 the job's `id`: the whole `Job` of each open tab and the ten newest others, with the drawings apart, because they are

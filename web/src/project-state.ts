@@ -72,7 +72,7 @@ export const isWork = (r: Recent) => r.typed > 0 || (r.parts > 0 && r.state !== 
 
 /** What would be lost with it, after its name; empty when somebody has it in a file. */
 export const lossOf = ({ state, typed }: Pick<Recent, 'state' | 'typed'>): string => (
-  state === 'changed' ? 'has changes that were not saved' : state === 'unsaved' ? 'was not saved' : typed ? 'has a typed list that is not used yet' : '');
+  state === 'changed' ? 'has changes that were not saved' : state === 'unsaved' ? 'was not saved' : typed ? 'has a parts list that is not used yet' : '');
 
 export const MOST_RECENT = 10;
 /** Which of them have to go. The project of an open tab stays, and does not count. */

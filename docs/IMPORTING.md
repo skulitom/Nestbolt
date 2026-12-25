@@ -264,8 +264,17 @@ the number in each file's name, such as `bracket_x4.dxf` or `4x lid.svg`. The ap
 **In the app**, drop the list with its drawings, choose **Type sizes or paste a list…**, or paste cells from a
 spreadsheet anywhere on the page. The window shows how each row is read while you type, and names rows that cannot be used.
 Nothing changes until **Use these parts**, and Undo takes it back. Each material gets a tab with sheets of its own.
-**Change** opens a list again: only the rows that you change there are changed in the job, so a quantity set by hand
-stays. **Sets**, above the parts, makes everything on all tabs several times.
+
+- **Change** opens a list again: only the rows that you change there are changed in the project, so a quantity set by
+  hand stays.
+- What you type or correct stays until you use it or press **Discard**, also in another sheet of the workbook and after a
+  reload. A list that you only looked at goes when you close the window.
+- **Another file with the name of a list**, such as the next `order.csv`: the window asks whether to use it instead of
+  the one before, or to add it as another list, `order (2).csv`.
+- **While a nest runs**, a list can be opened and read. It can be used when the nest is done.
+- **A drawing belongs to all tabs**: an answer to a question about it, or a corrected file with the same name, changes it
+  on every tab that has it, and on no other. Quantities and rotations stay.
+- **Sets**, above the parts, makes everything on all tabs several times.
 
 MCP `import_parts` takes the list in `paths`, or its rows in `list_text`, with `list_sheet`,
 `material`, `sets`, `list_unit_mm` and `skip_rows`; each part in the reply then has a

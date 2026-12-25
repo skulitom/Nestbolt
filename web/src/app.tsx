@@ -28,8 +28,8 @@ export function App({ restored }: {
   /** What a reloaded tab goes on with. */
   restored: Restored | null }) {
   const app = useApp(restored?.job);
-  const { job, now, change, replaced, busy, busyNow, setError, setEditNote, news, say, canUndo, canRedo, go, unit, label } = app;
-  const lists = useLists({ job, now, change, unit, typed: restored?.typed,
+  const { job, now, change, replaced, busyNow, setError, setEditNote, news, say, canUndo, canRedo, go } = app;
+  const lists = useLists({ ...app, typed: restored?.typed,
     fail: (file, message) => change((j) => ({ ...j, failures: [...j.failures.filter((f) => f.file !== file), { file, message }] })) });
   /** What the rows of a list can name. */
   const known = useMemo(() => everyPart(job), [job.library, job.boards]);
@@ -80,8 +80,7 @@ export function App({ restored }: {
         </aside>
         <ResultPanel app={app} editing={editing} search={search} coming={examples.coming} />
       </main>
-      {lists.draft ? <ListDialog key={lists.draft.list.name} list={lists.draft.list} book={lists.draft.book} drawings={known} failures={job.failures} sets={job.sets} unit={unit} busy={!!busy}
-        used={lists.used} label={label} onChange={lists.edit} onSheet={lists.readSheet} onFiles={drawings.onFiles} onUse={lists.use} onRemove={lists.remove} onClose={lists.close} /> : null}
+      {lists.draft ? <ListDialog key={lists.turn} app={app} lists={lists} draft={lists.draft} imports={drawings} drawings={known} /> : null}
       <footer>
         Built on <a href="https://github.com/JeroenGar/jagua-rs">jagua-rs</a> and <a href="https://github.com/JeroenGar/sparrow">sparrow</a> by Jeroen Gardeyn et al. MIT licensed;{' '}
         <a href="./THIRD_PARTY_NOTICES.txt">third-party notices</a>. <a href="./results/">Benchmark results</a> against Deepnest, SVGnest and Sparrow.

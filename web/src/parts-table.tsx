@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { mirroredId } from './engine';
 import { fitsNoSheet } from './fit';
-import { NumberInput } from './number-input';
+import { NumberInput, selectNumber } from './number-input';
 import { PartThumb } from './preview';
 import { QuantityBox } from './quantity-box';
 import { GrainNote, RotationChoice } from './rotation-choice';
@@ -18,7 +18,7 @@ function Sets({ sets, most, onSets }: { sets: number; most: number; onSets: (set
     if (typed !== null && next !== sets) onSets(next);
     setTyped(null);
   };
-  return <p class="sets"><label>Sets <input type="number" min={1} max={most} value={typed ?? sets}
+  return <p class="sets"><label>Sets <input type="number" min={1} max={most} value={typed ?? sets} onFocus={selectNumber}
     onInput={(e) => setTyped(e.currentTarget.value)} onChange={take} onBlur={take} /></label>
     <small class="hint">{sets > 1 ? `The quantities are for ${sets} sets.` : 'To make everything several times.'}</small></p>;
 }

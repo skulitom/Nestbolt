@@ -1,4 +1,5 @@
 import { cutLayers } from './boards';
+import { asNamed } from './drawings';
 import { guessedSize, isUnitMessage, sizeQuestions, unitChosen, withSvgOrDxfUnit } from './drawing-size';
 import { EngineNote } from './engine-note';
 import { describe, isCovered, isLeftLayer, leftLayers, unengraved } from './engraving';
@@ -10,7 +11,7 @@ import type { Drawings } from './use-drawings';
 
 /** What only a person can say about the drawings: their size, what is engraved, how many to cut. Then what the import has to report. */
 export function ImportQuestions({ app, drawings }: { app: AppState; drawings: Drawings }) {
-  const { job, change, set, unit, busy, setError, inMm } = app;
+  const { job, change, unit, busy, setError, inMm } = app;
   const { library, board, files: lastFiles, choices: importChoices } = job;
   const { setImportChoices, importDrawings } = drawings;
   const marks = library?.lightburn ? [] : (library?.imports ?? [])
@@ -29,7 +30,7 @@ export function ImportQuestions({ app, drawings }: { app: AppState; drawings: Dr
     const choices = { ...importChoices };
     for (const file of files) choices[file] = withSvgOrDxfUnit(file, choices[file], mm);
     if (apply) void importDrawings({ choices });
-    else set({ choices });
+    else setImportChoices(() => choices);
   }
   /** Keep layers that are not cut, such as pockets and drilling, on their parts. */
   function keepLayers(file: string, names: string[]) {
@@ -80,10 +81,7 @@ export function ImportQuestions({ app, drawings }: { app: AppState; drawings: Dr
       {inNames.length ? <div class="engrave" role="group" aria-label="Quantities in file names">
         <p>{inNames.length === 1 ? `The name of ${inNames[0].file} asks for ${inNames[0].quantity} pieces.`
           : `The names of ${inNames.length} files say how many to cut: ${inNames.slice(0, 6).map((n) => `${n.file} (${n.quantity})`).join(', ')}${inNames.length > 6 ? ' and more' : ''}.`}</p>
-        <button type="button" disabled={!!busy} onClick={() => change((j) => {
-          const of = new Map(quantitiesInNames(j).flatMap((n) => n.ids.map((id) => [id, n.quantity * j.sets] as const)));
-          return { ...j, request: { ...j.request, parts: j.request.parts.map((p) => ({ ...p, quantity: of.get(p.id) ?? p.quantity })) } };
-        })}>Cut that many</button>{' '}
+        <button type="button" disabled={!!busy} onClick={() => change(asNamed)}>Cut that many</button>{' '}
         <button type="button" class="link" disabled={!!busy} onClick={() => setImportChoices((current) => ({ ...current,
           ...Object.fromEntries(inNames.map(({ file }) => [file, { ...current[file], ignoreQuantity: true }])) }))}>No, one of each</button>
       </div> : null}

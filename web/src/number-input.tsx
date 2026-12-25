@@ -1,6 +1,15 @@
 import { useState } from 'preact/hooks';
 import type { JSX } from 'preact';
 
+/** `onFocus` of a number box: the number in it is selected, so that what is typed takes its place and does not go beside it. */
+export function selectNumber({ currentTarget: box }: { currentTarget: HTMLInputElement }) {
+  box.select();
+  // The click that gives it the focus puts the caret between the digits after that. A click after typing may.
+  const again = () => { setTimeout(() => box.select()); };
+  box.addEventListener('mouseup', again, { once: true });
+  box.addEventListener('keydown', () => box.removeEventListener('mouseup', again), { once: true });
+}
+
 type Passed = Omit<JSX.InputHTMLAttributes<HTMLInputElement>, 'type' | 'value' | 'onInput' | 'onBlur'>;
 
 /**

@@ -1,37 +1,32 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { layerOf } from './boards';
+import { newRow, onEveryBoard, rowIds, rowsOf, withDrawings, withoutFiles } from './drawings';
 import { importFiles, inspectFiles, mirroredId, mirrorPart, readDrawingFile } from './engine';
 import type { ImportFailure } from './import-failures';
+import { boardsOf, openJob } from './job';
 import type { Job } from './job';
 import { isListFile } from './parts-list';
-import { ROTATIONS } from './rotation-choice';
-import type { Library, LibraryPart } from './types';
+import type { ImportSelection, Library } from './types';
 import { messageOf, sentence } from './use-app';
 import type { AppState } from './use-app';
 import type { Lists } from './use-lists';
 import { pastedDrawings, pastedRows } from './webtool';
 
-/** The job without what these files gave it: parts of a drawing that no longer opens must not be nested. */
-function withoutFiles(job: Job, names: string[]): Job {
-  const { library, request } = job;
-  if (!library) return job;
-  if (library.lightburn) return names.includes(library.lightburn.file) ? { ...job, library: null, request: { ...request, parts: [] } } : job;
-  const theirs = (source: string) => names.some((name) => source.startsWith(`${name}#`));
-  const parts = library.parts.filter((p) => !theirs(p.source));
-  const ids = new Set(parts.map((p) => p.id));
-  return { ...job, request: { ...request, parts: request.parts.filter((p) => ids.has(p.id)) },
-    library: { ...library, parts, sheet_outlines: (library.sheet_outlines ?? []).filter((s) => !theirs(s.source)),
-      warnings: library.warnings.filter((w) => !names.some((name) => w.startsWith(`${name}:`))),
-      imports: (library.imports ?? []).filter((r) => !names.includes(r.file)) } };
-}
+type Choices = Partial<Pick<Job, 'files' | 'choices' | 'inventory' | 'closeGaps' | 'gapLimit'>>;
 
 /** The drawings of the job: files that are chosen, dropped or pasted, and importing them with the choices made for them. */
 export function useDrawings(app: AppState, lists: Lists, openProject: (file: File) => Promise<void>) {
-  const { now, change, stay, busyNow, setBusy, setError, part } = app;
+  const { job, now, change, stay, busyNow, setBusy, setError, part } = app;
   const [dropping, setDropping] = useState(false);
+  /** News of an import that changed nothing on screen, until the next change. */
+  const [news, setNews] = useState<{ job: Job; text: string } | null>(null);
+  /** Why drawings were not opened at all: the list window says it too, for those that were dropped there. */
+  const refusal = useRef<AppState['problem']>(null);
+  function refuse(text: string) { refusal.current = { text }; app.setProblem(refusal.current); }
   /** Goes up when Undo or Redo changes the drawings at hand: the file box would still name the others. */
   const [emptied, setEmptied] = useState(0);
-  const setImportChoices = (to: (current: Job['choices']) => Job['choices']) => change((j) => ({ ...j, choices: to(j.choices) }));
+  /** For what choices a drawing was read, by its report in the job, which Undo takes back too: only for others is it read again. */
+  const readFor = useRef(new WeakMap<object, { choice?: ImportSelection; gap?: number }>());
+  const setImportChoices = (to: (current: Job['choices']) => Job['choices']) => change((j) => onEveryBoard(j, { choices: to(j.choices) }));
 
   /** Drawings and parts lists that were chosen, dropped or pasted, and a project file, which comes before them. */
   async function onFiles(files: FileList | File[] | null) {
@@ -39,32 +34,50 @@ export function useDrawings(app: AppState, lists: Lists, openProject: (file: Fil
     for (const file of [...files ?? []].filter(isProject)) try { await openProject(file); } catch (e) { setError(messageOf(e)); }
     const drawings = [...files ?? []].filter((f) => !isListFile(f.name) && !isProject(f));
     if (drawings.length) await openDrawings(drawings);
-    // After the drawings, whose names its rows may have.
+    // After the drawings, whose names its rows may have. A list can be looked at while a search runs.
     const tables = [...files ?? []].filter((f) => isListFile(f.name));
-    if (busyNow.current) return;
     if (tables.length) await lists.openFiles(tables);
-    else if (drawings.length) await lists.recheck();
+    else if (drawings.length && !busyNow.current) await lists.recheck();
   }
 
   async function openDrawings(list: File[]) {
-    if (busyNow.current) { setError('Wait for this to finish, or stop it, before opening another drawing.'); return; }
+    if (busyNow.current) return refuse('Wait for this to finish, or stop it, before opening another drawing.');
     const isLightburn = (file: { name: string }) => /\.lbrn2?$/i.test(file.name);
-    if (now().library?.lightburn && ![...list].some(isLightburn)) {
-      setError('Choose New before importing SVG/DXF parts into a separate project.');
-      return;
-    }
+    if (now().library?.lightburn && !list.some(isLightburn)) return refuse('Choose New before importing SVG/DXF parts into a separate project.');
     const here = stay();
     setError(null); setBusy('Importing…');
     const files: { name: string; text: string }[] = [];
     const unread: ImportFailure[] = [];
-    for (const file of [...list]) {
+    for (const file of list) {
       try { files.push(await readDrawingFile(file)); } catch (e) { unread.push({ file: file.name, message: messageOf(e) }); }
     }
     // A file that cannot be listed cannot be imported either, which says why.
-    const inventory = files.some(isLightburn) ? []
+    const layers = files.some(isLightburn) ? []
       : (await Promise.all(files.map((f) => inspectFiles([f]).catch(() => [])))).flat();
-    if (here()) await importDrawings({ files, choices: {}, inventory }, unread);
-    else setBusy(null);
+    if (!here()) { setBusy(null); return; }
+    // The others stay at hand with their questions and what was chosen for them, while there are parts of them, or parts
+    // that wait for one that failed.
+    const { files: before, choices, inventory } = now();
+    const atHand = new Map(before.filter((f) => Object.keys(rowsOf(now(), f.name)).length).map((f) => [f.name, f]));
+    for (const { file } of unread) atHand.delete(file);
+    // What was chosen for a drawing was meant for what was in it.
+    const others = new Set([...atHand].filter(([name, f]) => files.every((g) => g.name !== name || g.text === f.text)).map(([name]) => name));
+    for (const f of files) atHand.set(f.name, f);
+    await read(files, { files: [...atHand.values()], choices: Object.fromEntries(Object.entries(choices).filter(([file]) => others.has(file))),
+      inventory: [...layers, ...inventory.filter((r) => others.has(r.file) && !layers.some((l) => l.file === r.file))] }, true, unread);
+    if (here()) tell(files.map((f) => f.name));
+  }
+
+  /** A drawing that only other tabs have was replaced there, and nothing on screen shows it. */
+  function tell(files: string[]) {
+    const { board, failures } = now();
+    const elsewhere = files.filter((file) => !failures.some((f) => f.file === file))
+      .map((file) => ({ file, on: Object.keys(rowsOf(now(), file)) })).filter(({ on }) => board && on.length && !on.includes(board.label));
+    if (!elsewhere.length) return;
+    const some = elsewhere.slice(0, 5).map(({ file, on }) => `${file} (${on.join(', ')})`).join(', ');
+    setNews({ job: now(), text: elsewhere.length === 1
+      ? `${elsewhere[0].file} was replaced on the tab${elsewhere[0].on.length > 1 ? 's' : ''} ${elsewhere[0].on.join(', ')}. This tab does not have it.`
+      : `${elsewhere.length} drawings were replaced on their tabs: ${some}${elsewhere.length > 5 ? ` and ${elsewhere.length - 5} more` : ''}. This tab does not have them.` });
   }
 
   // The document listener stays mounted while the importer and its project state change.
@@ -75,10 +88,11 @@ export function useDrawings(app: AppState, lists: Lists, openProject: (file: Fil
   useEffect(() => {
     function paste(event: ClipboardEvent) {
       const target = event.target instanceof Element ? event.target : document.activeElement;
-      if (busyNow.current || !event.clipboardData || target?.closest('input, textarea')
+      if (!event.clipboardData || target?.closest('input, textarea')
         || (target instanceof HTMLElement && target.isContentEditable)) return;
-      const files = pastedDrawings(event.clipboardData);
-      const rows = pastedRows(event.clipboardData);
+      // While a search runs, rows can be looked at, but no drawing can be opened.
+      const files = busyNow.current ? [] : pastedDrawings(event.clipboardData);
+      const rows = busyNow.current && event.clipboardData.files.length ? '' : pastedRows(event.clipboardData);
       if (!files.length && !rows) return;
       event.preventDefault();
       void (files.length ? pasteImport.current(files) : pasteList.current(rows));
@@ -112,65 +126,66 @@ export function useDrawings(app: AppState, lists: Lists, openProject: (file: Fil
     };
   }, []);
 
-  /** Import the drawings at hand, as one step with `along`: what changes with them. `unreadable` are files that gave no text. */
-  async function importDrawings(along: Partial<Pick<Job, 'files' | 'choices' | 'inventory' | 'closeGaps' | 'gapLimit'>> = {}, unreadable?: ImportFailure[]) {
-    const { files, choices, closeGaps, gapLimit, failures, library, board } = { ...now(), ...along };
-    // Files that could not even be read stay listed when the others are imported again.
-    const unread = unreadable ?? failures.filter((f) => !files.some((g) => g.name === f.file));
+  /** Reads the drawings at hand again: with new choices in `along`, which change in the same step, those that they concern. */
+  async function importDrawings(along?: Choices) {
+    const { files, choices, closeGaps, gapLimit, failures } = { ...now(), ...along };
+    const reports = boardsOf(now()).flatMap((b) => b.library?.imports ?? []);
+    const other = ({ name }: { name: string }) => {
+      const report = reports.find((r) => r.file === name);
+      const last = report && readFor.current.get(report);
+      return !last || last.choice !== choices[name] || last.gap !== (closeGaps ? gapLimit : undefined);
+    };
+    await read(along ? files.filter(other) : files, along ?? {}, false);
+    // A list may have been waiting for a drawing that opens now.
+    const opens = ({ file }: ImportFailure) => files.some((f) => f.name === file) && !now().failures.some((f) => f.file === file);
+    if (failures.some(opens)) await lists.recheck();
+  }
+
+  /** Reads files and puts what is in them in the job. `opened`: a person opened them just now. `unread` gave no text. */
+  async function read(files: Job['files'], along: Choices, opened: boolean, unread: ImportFailure[] = []) {
+    const { choices, closeGaps, gapLimit } = { ...now(), ...along };
     const here = stay();
-    const finish = (to: (job: Job) => Job) => { if (here()) change((j) => to({ ...j, ...along, failures: [] })); };
+    const finish = (to: (job: Job) => Job) => { if (here()) change((j) => to({ ...j, ...along })); };
     setError(null);
     setBusy('Importing…');
     try {
-      const projectFiles = files.filter(f => /\.lbrn2?$/i.test(f.name));
-      if (projectFiles.length) {
+      if (files.some((f) => /\.lbrn2?$/i.test(f.name))) {
         if (files.length !== 1) throw new Error('Open one LightBurn project at a time.');
-        const next = await importFiles(files);
-        finish((j) => ({ ...j, board: null, boards: [], library: next, inventory: [], closeGaps: false, lightburnOutline: true,
-          name: files[0].name.replace(/\.lbrn2?$/i, ''),
-          request: { ...j.request, parts: next.parts.map(p => ({ id: p.id, quantity: 1, rotations: ROTATIONS[0].value, allow_mirror: false, priority: 1 })) } }));
+        const library = await importFiles(files);
+        // A job of its own, on the sheets that are entered.
+        finish((j) => ({ ...openJob(j), name: files[0].name.replace(/\.lbrn2?$/i, ''), files, library, sheetMessages: j.sheetMessages,
+          request: { ...j.request, parts: library.parts.map((p) => newRow(p.id, 1)) } }));
         return;
       }
-      // Part ids are `<file stem>-<n>`: importing a file again replaces its parts.
       const imported: Library[] = [];
       const failed = [...unread];
+      const gap = closeGaps ? gapLimit : undefined;
       for (const file of files) {
-        try { imported.push(await importFiles([file], 0, closeGaps ? gapLimit : undefined, choices[file.name])); } catch (e) { failed.push({ file: file.name, message: messageOf(e) }); }
-      }
-      const named = [...files.map((f) => f.name), ...unread.map((f) => f.file)];
-      if (!imported.length) { finish((j) => ({ ...withoutFiles(j, named), failures: failed })); return; }
-      const merged: Library = { version: 1, tolerance: imported[0].tolerance,
-        sheet_outlines: imported.flatMap((r) => r.sheet_outlines ?? []),
-        parts: imported.flatMap((r) => r.parts), warnings: imported.flatMap((r) => r.warnings), imports: imported.flatMap((r) => r.imports ?? []) };
-      // The same drawing again brings back this board's parts only.
-      if (board) {
-        const again = (p: LibraryPart) => !library?.imports?.some(({ file }) => p.source.startsWith(`${file}#`)) || layerOf(p) === board.label;
-        if (merged.parts.some(again)) merged.parts = merged.parts.filter(again);
+        const choice = choices[file.name];
+        try {
+          const library = await importFiles([file], 0, gap, choice);
+          for (const report of library.imports ?? []) readFor.current.set(report, { choice, gap });
+          imported.push(library);
+        } catch (e) { failed.push({ file: file.name, message: messageOf(e) }); }
       }
       // Mirror images were added in the app, so the drawing does not bring them back.
-      for (const original of [...merged.parts]) {
-        const copy = mirroredId(original.id);
-        if (!now().request.parts.some((p) => p.id === copy) || merged.parts.some((p) => p.id === copy)) continue;
-        try { merged.parts.splice(merged.parts.indexOf(original) + 1, 0, await mirrorPart(original)); }
-        catch (e) { merged.warnings.unshift(`${original.source.split('#')[0]}: ${messageOf(e)}`); }
+      const rows = rowIds(now());
+      for (const { parts, warnings } of imported) {
+        for (const original of [...parts]) {
+          const copy = mirroredId(original.id);
+          if (!rows.has(copy) || parts.some((p) => p.id === copy)) continue;
+          try { parts.splice(parts.indexOf(original) + 1, 0, await mirrorPart(original)); }
+          catch (e) { warnings.unshift(`${original.source.split('#')[0]}: ${messageOf(e)}`); }
+        }
       }
-      finish((j) => {
-        const { library: others, request: rest } = withoutFiles(j, named);
-        return { ...j, failures: failed,
-          // The layers of a file that failed stay listed, since leaving one out may be the repair.
-          inventory: files.flatMap((f) => merged.imports!.find((r) => r.file === f.name) ?? j.inventory.find((r) => r.file === f.name) ?? []),
-          library: { version: 1, tolerance: merged.tolerance, parts: [...(others?.parts ?? []), ...merged.parts],
-            sheet_outlines: [...(others?.sheet_outlines ?? []), ...(merged.sheet_outlines ?? [])],
-            warnings: [...(others?.warnings ?? []), ...merged.warnings], imports: [...(others?.imports ?? []), ...(merged.imports ?? [])] },
-          // The same drawing again keeps what was typed for its parts; engraving cannot be mirrored.
-          request: { ...rest, parts: [...rest.parts, ...merged.parts.map((p) => {
-            const known = j.request.parts.find((q) => q.id === p.id);
-            return known ? { ...known, allow_mirror: known.allow_mirror && !p.artwork?.elements?.length }
-              : { id: p.id, quantity: j.sets, rotations: ROTATIONS[0].value, allow_mirror: false, priority: 1 };
-          })] } };
-      });
+      const reports = imported.flatMap((r) => r.imports ?? []);
+      finish((j) => withDrawings(onEveryBoard(j, { choices: j.choices,
+        // The layers of a file that failed stay listed, since leaving one out may be the repair.
+        inventory: j.files.flatMap((f) => reports.find((r) => r.file === f.name) ?? j.inventory.find((r) => r.file === f.name) ?? []) }), imported, failed, opened));
     } catch (e) {
-      finish((j) => withoutFiles(j, files.map((f) => f.name)));
+      // A LightBurn project that did not open. The drawings that are there can still be read again without it.
+      const others = ({ name }: { name: string }) => files.every((f) => f.name !== name);
+      finish((j) => ({ ...withoutFiles(j, files.map((f) => f.name)), files: j.files.filter(others), failures: j.failures.filter((f) => f.had) }));
       if (here()) setError(`${sentence(e)} No parts from this import were kept. Correct the drawing or options and apply again.`);
     } finally {
       setBusy(null);
@@ -195,6 +210,7 @@ export function useDrawings(app: AppState, lists: Lists, openProject: (file: Fil
     }
   }
 
-  return { dropping, emptied, forgetFiles: () => setEmptied((n) => n + 1), setImportChoices, onFiles, importDrawings, addMirrored };
+  return { dropping, emptied, forgetFiles: () => setEmptied((n) => n + 1), setImportChoices, onFiles, importDrawings, addMirrored,
+    news: news?.job === job ? news.text : null, refused: app.problem && app.problem === refusal.current ? app.problem.text : null };
 }
 export type Drawings = ReturnType<typeof useDrawings>;
