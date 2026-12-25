@@ -1,4 +1,4 @@
-import type { ImportReport, ImportSelection, LibraryPart } from './types';
+import type { ImportReport, ImportSelection, LibraryPart } from './types.js';
 
 export const PIXEL_MM = 25.4 / 96;
 export const ILLUSTRATOR_MM = 25.4 / 72;

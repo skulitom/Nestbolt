@@ -290,12 +290,28 @@ export interface SavedBoard {
   cutSheets?: string[];
   /** Without a result: the locked parts of the layout before the last change, for the next nest to build on. */
   kept?: Layout;
+  /** The result was changed by hand. */
+  edited?: boolean;
+  /** What was chosen for each drawing. */
+  choices?: Record<string, ImportSelection>;
+  /** The layers and colours of the drawings in `files`. */
+  inventory?: NonNullable<Library['imports']>;
+  /** What is said above the sheet sizes (`SheetMessage` in job.ts). */
+  sheetMessages?: (string | { sheet: number; source: string; width_mm: number; height_mm: number })[];
 }
 
 export interface Project extends SavedBoard { lightburnOutline?: boolean;
   version: 1;
   name: string;
   savedAt: string;
+  /** The drawings, to read them again with other choices. Absent in projects saved before the field existed, and when
+   * they are too large to keep (`MOST_TEXT` in job.ts). */
+  files?: { name: string; text: string }[];
+  /** Drawings of the last import that were left out, with the engine's message. */
+  failures?: { file: string; message: string }[];
+  /** The gaps that were closed in the drawings, up to this many millimetres. */
+  closeGaps?: boolean;
+  gapLimit?: number;
   /** How many times to make everything: every quantity includes it. Absent for once. */
   sets?: number;
   lists?: PartsList[];

@@ -1,4 +1,5 @@
-// Projects stay in this browser (IndexedDB); nothing is uploaded.
+// Saved projects stay in this browser (IndexedDB); nothing is uploaded. Those that nobody saved are in recent.ts.
+import { nextName } from './project-state';
 import type { Pricing, Project, SheetPreset } from './types';
 import type { Unit } from './units';
 
@@ -25,12 +26,70 @@ async function run<T>(mode: IDBTransactionMode, body: (store: IDBObjectStore) =>
   });
 }
 
-export const saveProject = (project: Project) => run('readwrite', (s) => s.put(project));
+export interface SavedInfo { name: string; savedAt: string; parts: number }
+const infoOf = ({ name, savedAt, request, boards = [] }: Project): SavedInfo => (
+  { name, savedAt, parts: [{ request }, ...boards].reduce((n, b) => n + b.request.parts.length, 0) });
+
+/**
+ * Saves a project under its name. When another project has that name, one that was not saved at `mine`, nothing is written
+ * and the answer is what is in the way. `then` says what to do about it: replace it, or keep both under different names.
+ */
+export async function saveProject(project: Project, mine?: string, then: 'ask' | 'replace' | 'both' = 'ask'): Promise<{ saved: SavedInfo } | { taken: SavedInfo }> {
+  let result: { saved: SavedInfo } | { taken: SavedInfo };
+  await run('readwrite', (store) => {
+    const put = (p: Project) => { result = { saved: infoOf(p) }; store.put(p); };
+    const there: IDBRequest<Project | undefined> = store.get(project.name);
+    there.onsuccess = () => {
+      if (!there.result || there.result.savedAt === mine || then === 'replace') put(project);
+      else if (then === 'ask') result = { taken: infoOf(there.result) };
+      else {
+        const names = store.getAllKeys();
+        names.onsuccess = () => put({ ...project, name: nextName(project.name, names.result as string[]) });
+      }
+    };
+    return there;
+  });
+  if ('saved' in result!) tell(result.saved.name, result.saved.savedAt);
+  return result!;
+}
+
 export const loadProject = (name: string) => run<Project | undefined>('readonly', (s) => s.get(name));
-export const deleteProject = (name: string) => run('readwrite', (s) => s.delete(name));
-export const listProjects = () =>
-  run<Project[]>('readonly', (s) => s.getAll()).then((all) =>
-    all.map((p) => ({ name: p.name, savedAt: p.savedAt })).sort((a, b) => b.savedAt.localeCompare(a.savedAt)));
+
+/** Deletes a saved project, and hands it over so that it can be put back. */
+export async function deleteProject(name: string): Promise<Project | undefined> {
+  const project = await run<Project | undefined>('readwrite', (store) => {
+    const there = store.get(name);
+    there.onsuccess = () => store.delete(name);
+    return there;
+  });
+  tell(name, null);
+  return project;
+}
+
+/** The saved projects, the newest first. They are read one after the other: with their drawings they are large. */
+export async function listProjects(): Promise<SavedInfo[]> {
+  const all: SavedInfo[] = [];
+  await run('readonly', (store) => {
+    const cursor = store.openCursor();
+    cursor.onsuccess = () => {
+      if (!cursor.result) return;
+      all.push(infoOf(cursor.result.value));
+      cursor.result.continue();
+    };
+    return cursor;
+  });
+  return all.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+}
+
+// What is said to be saved in one tab can be deleted or replaced in another.
+const others = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('nestbolt.projects');
+let told: ((name: string, savedAt: string | null) => void) | null = null;
+function tell(name: string, savedAt: string | null) { told?.(name, savedAt); others?.postMessage({ name, savedAt }); }
+/** Calls back whenever a project is saved or deleted (then `savedAt` is null), here or in another tab. */
+export function watchProjects(back: (name: string, savedAt: string | null) => void) {
+  told = back;
+  if (others) others.onmessage = ({ data }) => back(data.name, data.savedAt);
+}
 
 const PRESETS_KEY = 'nestbolt.customSheetPresets.v1';
 const PRICING_KEY = 'nestbolt.shopPricing.v1';

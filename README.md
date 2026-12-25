@@ -186,7 +186,7 @@ per-job number, tool revision, seed and the hardware; `python scripts/reproduce.
   Workers, automatic worker selection, a live view of the best layout, custom
   saved sheet presets, collapsible **Quote & Offcuts** reporting with one-click
   remnant SVG/DXF download, projects saved in the browser or as a ZIP, and five
-  one-click examples. Files never leave the computer. An optional **Quick
+  one-click examples. A project is still there after a reload (newer than v0.5.0). Files never leave the computer. An optional **Quick
   initial layout** setting (suggested automatically on 1,000+ part jobs) helps
   start large jobs. The browser checks and native comparisons are in the
   [browser gate evidence](benchmarks/results/h4-depth-complete-20261016.md).
@@ -394,6 +394,8 @@ The **mm**/**in** switch beside Sheets shows and takes lengths in millimetres or
 `?units=in` in the address opens the app in inches; exports and saved projects stay in millimetres.
 **Undo** and **Redo** (Ctrl+Z and Ctrl+Y) take back any change to a job, from a part removed by mistake to **New**, and
 putting a number back brings back the layout made for it (newer than v0.5.0).
+Reloading the page brings your project back, and **Open** lists the ten newest that you left without saving, beside the
+saved ones (newer than v0.5.0). They stay in your browser; see [Privacy](docs/PRIVACY.md).
 Guides: [free nesting for laser cutting](https://skulitom.github.io/Nestbolt/free-nesting-software-laser-cutting/), [Nestbolt vs Deepnest and SVGnest](https://skulitom.github.io/Nestbolt/deepnest-alternative/), [nesting SVG and DXF in the browser](https://skulitom.github.io/Nestbolt/nest-svg-dxf-in-browser/) and [the five examples](https://skulitom.github.io/Nestbolt/nesting-examples/).
 
 ![The mechanical-kit example in the browser app: 138 parts on one plywood sheet in 30 seconds, inserts inside the frames, the clear offcut shaded above the dashed box around the parts](docs/images/browser-example.png)

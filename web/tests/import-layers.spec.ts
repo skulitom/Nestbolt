@@ -25,7 +25,7 @@ test('closed retraced holes survive cleanup with a visible warning', async ({ pa
   await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
   const message = 'retained 2 overlapping segment pair(s) to keep closed paths connected';
   await expect(page.locator('.warnings')).toContainText(message);
-  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
+  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as a file' }).click()]);
   const files = unzip(readFileSync(await archive.path()));
   const project: Project = JSON.parse(new TextDecoder().decode(files.get('project.json')));
   const library = project.library!;
@@ -110,7 +110,7 @@ test('an engraving layer has one use, and its lines and text stay with the part'
   await expect(cut).not.toBeChecked();
   await page.getByRole('button', { name: 'Apply import options' }).click();
   await expect(page.locator('.warnings').last()).toContainText('14 of them on engraving layers in DXF exports too');
-  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
+  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as a file' }).click()]);
   const files = unzip(readFileSync(await archive.path()));
   const project: Project = JSON.parse(new TextDecoder().decode(files.get('project.json')));
   expect(project.library!.parts).toHaveLength(1);
@@ -134,7 +134,7 @@ test('a drawing without layers is engraved by colour, and all of its text by one
   await page.getByRole('button', { name: 'Apply import options' }).click();
   await expect(page.locator('.warnings').last()).toContainText('2 of them on engraving layers in DXF exports too');
   await expect(text).toBeChecked();
-  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
+  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as a file' }).click()]);
   const project = new TextDecoder().decode(unzip(readFileSync(await archive.path())).get('project.json'));
   expect(project).toMatch(/"layer": ?"ENGRAVE-TEXT"/);
   expect(project).toMatch(/"layer": ?"ENGRAVE-WAS-FF0000"/);
@@ -178,9 +178,9 @@ test('a sheet marked Use first gets a count and is filled before the others', as
   await second.getByLabel('Use sheet size 2 first').check();
   await expect(second.getByLabel('Count')).toHaveValue('1');
   await page.getByRole('button', { name: 'Nest', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Project ZIP' })).toBeEnabled({ timeout: 60_000 });
+  await expect(page.getByRole('button', { name: 'Save as a file' })).toBeEnabled({ timeout: 60_000 });
   await expect(async () => {
-    const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
+    const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as a file' }).click()]);
     const project: Project = JSON.parse(new TextDecoder().decode(unzip(readFileSync(await archive.path())).get('project.json')));
     expect(JSON.stringify(project)).toContain('"stock_id":"sheet-type-2"');
   }).toPass({ timeout: 60_000 });

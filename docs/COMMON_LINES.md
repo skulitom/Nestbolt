@@ -23,7 +23,7 @@ nestbolt nest --library library.json --request request.json --out-dir nested --c
 The effective request is saved as `nested/request.json`. Reuse it when exporting
 the layout again. JSON requests, including MCP `nest` and `export_layout`, enable
 the same feature with `"common_line": {"kerf_mm": 0.2}`. Omit `common_line` for
-ordinary nesting. The browser Project ZIP retains this setting and its report.
+ordinary nesting. The browser app's project ZIP retains this setting and its report.
 
 **Search for more shared cuts** is optional and off by default. Enable it in the
 browser, add `--common-line-bonus` to the CLI example, or set

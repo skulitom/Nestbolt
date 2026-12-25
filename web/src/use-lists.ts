@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { decodeList, readList } from './engine';
 import type { Job } from './job';
 import type { Book } from './list-dialog';
@@ -11,16 +11,30 @@ import type { Unit } from './units';
 /** A list as it was last seen in the window: opened from a file, typed or changed there, or used as it is. */
 interface Draft { list: PartsList; book: Book | null; state: 'opened' | 'typed' | 'used' }
 
+const typedDrafts = (typed: PartsList[]): Record<string, Draft> => Object.fromEntries(typed.map((list) => [list.name, { list, book: null, state: 'typed' }]));
+
 /** The list window: which list is in it, and the lists that are not part of the job as they are. What is typed stays
- * at hand until another job is opened; a file that was only looked at can be opened again. */
+ * with its job; a file that was only looked at can be opened again. */
 export function useLists(app: { job: Job; now: () => Job; change: (to: (job: Job) => Job) => void; unit: Unit;
-  fail: (file: string, message: string) => void }) {
+  fail: (file: string, message: string) => void;
+  /** Typed lists that the first job comes with. */
+  typed?: PartsList[] }) {
   const { job, now, change, unit, fail } = app;
   const [open, setOpen] = useState<string | null>(null);
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [drafts, setDrafts] = useState<Record<string, Draft>>(() => typedDrafts(app.typed ?? []));
+  /** Those of the other jobs of this page, by the id of the job. */
+  const elsewhere = useRef(new Map<string, Record<string, Draft>>());
+  const whose = useRef(job.id);
   /** Lists that were dropped together are looked at one after the other. */
   const queue = useRef<File[]>([]);
-  useEffect(() => { setOpen(null); setDrafts({}); queue.current = []; }, [job.id]);
+  useEffect(() => {
+    if (whose.current === job.id) return;
+    elsewhere.current.set(whose.current, drafts);
+    whose.current = job.id;
+    setOpen(null); setDrafts(elsewhere.current.get(job.id) ?? {}); queue.current = [];
+  }, [job.id]);
+  /** Typed or changed there, and not used since: what would be lost with the page. */
+  const typed = useMemo(() => Object.values(drafts).filter((d) => d.state === 'typed' && d.list.text.trim()).map((d) => d.list), [drafts]);
 
   const isUsed = (name: string) => now().lists.some((l) => l.name === name);
   const of = (name: string): Draft => {
@@ -54,6 +68,9 @@ export function useLists(app: { job: Job; now: () => Job; change: (to: (job: Job
   return {
     /** The list in the window, if it is open. */
     draft,
+    typed,
+    /** Typed lists of a job that is about to be opened. */
+    bring: (id: string, lists: PartsList[]) => { elsewhere.current.set(id, typedDrafts(lists)); },
     used: !!draft && isUsed(draft.list.name),
     /** Typed or changed, but not part of the job as they are now. */
     waiting: Object.values(drafts).filter(({ list, state }) => list.text.trim() && (state === 'typed' || !isUsed(list.name))).map((d) => d.list.name),

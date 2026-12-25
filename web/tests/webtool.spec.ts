@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { isSvgDocument, parseBedSize, webToolHost } from '../src/webtool.js';
 import { nest } from './nest.js';
+import { openSaved } from './projects.js';
 
 const design = readFileSync(new URL('./fixtures/lightburn-design.svg', import.meta.url), 'utf8');
 const bed = '?bed_width=400&bed_height=300';
@@ -34,7 +35,7 @@ test('SVG text can start with XML declarations, comments and a doctype', () => {
     expect(isSvgDocument(text)).toBe(false);
 });
 
-test('the address sizes only the initial sheet, and saved sheets keep their sizes', async ({ page }) => {
+test('the address sizes only the initial sheet, and saved sheets keep their sizes', async ({ page, context }) => {
   await page.goto('/' + bed);
   const sheet = firstSheet(page);
   await expect(sheet.getByLabel('Width')).toHaveValue('400');
@@ -44,13 +45,17 @@ test('the address sizes only the initial sheet, and saved sheets keep their size
   await page.getByRole('button', { name: 'Remove sheet size 1', exact: true }).click();
   await page.getByLabel('Project name').fill('Diode bed');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
+  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as a file' }).click()]);
 
+  // A reload brings the project back with its own sheet; a new tab starts with the one of the address.
   await page.reload();
-  await expect(sheet.getByLabel('Width')).toHaveValue('400');
-  await page.getByLabel('Open saved project').selectOption('Diode bed');
   await expect(sheet.getByLabel('Width')).toHaveValue('300');
-  await expect(sheet.getByLabel('Height')).toHaveValue('200');
+  const tab = await context.newPage();
+  await tab.goto('/' + bed);
+  await expect(firstSheet(tab).getByLabel('Width')).toHaveValue('400');
+  await openSaved(tab, 'Diode bed');
+  await expect(firstSheet(tab).getByLabel('Width')).toHaveValue('300');
+  await expect(firstSheet(tab).getByLabel('Height')).toHaveValue('200');
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await expect(sheet.getByLabel('Width')).toHaveValue('600');
   await page.locator('input[accept=".zip"]').setInputFiles(await archive.path());

@@ -80,7 +80,8 @@ export const layoutOf = ({ result, edited, locked, cut, kept }: BoardState): Pic
 
 const emptyBoard = (): BoardState => ({ library: null, request: emptyRequest(), ...noLayout, choices: {}, inventory: [], sheetMessages: [] });
 
-export const emptyJob = (): Job => ({ id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`, name: UNTITLED,
+export const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+export const emptyJob = (): Job => ({ id: newId(), name: UNTITLED,
   ...emptyBoard(), board: null, boards: [], files: [], closeGaps: false, gapLimit: 0.05, failures: [], lists: [], sets: 1, lightburnOutline: true,
   seconds: 30, workers: 4, seed: 0, repeatable: false });
 
@@ -89,35 +90,56 @@ export const boardOf = (state: BoardState): BoardState =>
 
 // ---- Saved projects ----
 
-function savedBoard(state: BoardState): SavedBoard {
-  const { library, request, result, locked, cut, kept,
-    // Not saved: the drawings themselves are not, so there is nothing to choose for them.
-    edited, choices, inventory, sheetMessages, ...forgotten } = state;
+/** Drawings with more text than this, in characters, are not kept with their project: a few of them would take all the
+ * room that a browser gives. */
+export const MOST_TEXT = 50_000_000;
+export const drawingsFit = ({ files }: Job): boolean => files.reduce((n, { text }) => n + text.length, 0) <= MOST_TEXT;
+
+function savedBoard(state: BoardState, withDrawings: boolean): SavedBoard {
+  const { library, request, result, edited, locked, cut, kept, choices, inventory, sheetMessages, ...forgotten } = state;
   forgotten satisfies Record<string, never>;
   return { library, request, result,
     ...(locked.size && (result || kept) ? { locked: [...locked] } : {}),
     ...(cut.size && (result || kept) ? { cutSheets: [...cut] } : {}),
-    ...(kept && !result ? { kept } : {}) };
+    ...(kept && !result ? { kept } : {}), ...(edited ? { edited } : {}),
+    ...(Object.keys(choices).length ? { choices } : {}), ...(sheetMessages.length ? { sheetMessages } : {}),
+    // The layers of a drawing can only be chosen while the drawing itself is there.
+    ...(withDrawings && inventory.length ? { inventory } : {}) };
 }
 
-/** What Save and Project ZIP write. */
+/** What Save and "Save as a file" write. */
 export function projectOf(job: Job): Project {
-  const { name, lightburnOutline, board, boards, lists, sets,
-    // Not saved: what belongs to the drawings at hand, and how to search, which stays as it is set in the app.
-    id, files, closeGaps, gapLimit, failures, seconds, workers, seed, repeatable, ...state } = job;
+  const { name, files, closeGaps, gapLimit, failures, lightburnOutline, board, boards, lists, sets,
+    // Not saved: how to search, which stays as it is set in the app.
+    id, seconds, workers, seed, repeatable, ...state } = job;
   // What is left is the board's. A new field of `Job` has to be named above, to be saved or not.
   ({}) satisfies Record<Exclude<keyof typeof state, keyof BoardState>, never>;
-  return { lightburnOutline, version: 1, name, ...savedBoard(state), savedAt: new Date().toISOString(),
+  const withDrawings = drawingsFit(job);
+  return { lightburnOutline, version: 1, name, ...savedBoard(state, withDrawings), savedAt: new Date().toISOString(),
+    ...(withDrawings && files.length ? { files } : {}), ...(failures.length ? { failures } : {}), ...(closeGaps ? { closeGaps, gapLimit } : {}),
     ...(sets > 1 ? { sets } : {}), ...(lists.length ? { lists } : {}),
     ...(board ? { board: board.label, boards: boards.map(({ label, at, fresh, ...b }) => (
-      { label, at, ...(fresh ? { fresh } : {}), ...savedBoard(b) })) } : {}) };
+      { label, at, ...(fresh ? { fresh } : {}), ...savedBoard(b, withDrawings) })) } : {}) };
 }
 
-function openedBoard({ library, request, result, locked = [], cutSheets = [], kept, ...unread }: SavedBoard): BoardState {
+const BLANK = emptyBoard();
+/** Whether Save would keep the same of both. Which board is on screen makes no difference, and neither does the
+ * validator's answer to the same layout. */
+export function sameWork(a: Job, b: Job): boolean {
+  const work = (job: Job) => {
+    const { id, seconds, workers, seed, repeatable, board, ...rest } = job;
+    // The one on screen is compared as one of the boards.
+    return { ...rest, ...BLANK, boards: boardsOf(job).map(({ result, ...b }) => ({ ...b, layout: result?.layout })) };
+  };
+  return a === b || same(work(a), work(b));
+}
+
+function openedBoard({ library, request, result, locked = [], cutSheets = [], kept, edited = false, choices = {}, inventory = [],
+  sheetMessages = [], ...unread }: SavedBoard): BoardState {
   unread satisfies Record<string, never>;
   const layout = result?.layout ?? kept;
   const cut = new Set(layout ? cutSheets : []);
-  return { ...emptyBoard(), library, request, result, kept: (!result && kept) || null, cut,
+  return { library, request, result, edited, choices, inventory, sheetMessages, kept: (!result && kept) || null, cut,
     locked: new Set(layout ? [...locked, ...keysOn(layout, cut)] : []) };
 }
 
@@ -127,10 +149,10 @@ export function openJob(job: Job, project?: Project): Job {
   const empty = { ...emptyJob(), seconds, workers, seed, repeatable };
   if (!project) return empty;
   const { version, savedAt, name, lightburnOutline = true, board, boards = [], lists = [], sets = 1,
-    library, request, result, locked, cutSheets, kept, ...unread } = project;
-  unread satisfies Record<string, never>;
+    files = [], failures = [], closeGaps = false, gapLimit = empty.gapLimit, ...saved } = project;
+  ({}) satisfies Record<Exclude<keyof typeof saved, keyof SavedBoard>, never>;
   const others = boards.map(({ label, at, fresh, ...b }) => ({ label, at, ...(fresh ? { fresh } : {}), ...openedBoard(b) }));
-  return { ...empty, name, lightburnOutline, lists, sets, ...openedBoard({ library, request, result, locked, cutSheets, kept }), boards: others,
+  return { ...empty, name, files, failures, closeGaps, gapLimit, lightburnOutline, lists, sets, ...openedBoard(saved), boards: others,
     board: board !== undefined && others.length
       ? { label: board, at: [...others.keys(), others.length].find((at) => !others.some((b) => b.at === at)) ?? 0 } : null };
 }

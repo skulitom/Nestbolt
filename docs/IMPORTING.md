@@ -771,8 +771,9 @@ Open one `.lbrn` or `.lbrn2` project in the browser. Groups remain rigid units, 
 separate components shown in the preview. Layer modes, output flags and kerf
 values are displayed; kerf does not change part spacing automatically. Choose
 quantities, rotations, mirroring and sheet sizes as usual. Download one
-`<project>-sheet-<k>.lbrn2` per sheet, all sheets as a ZIP, or a Project ZIP that
-also retains the original XML and nesting request. The T1 sheet outline is on
+`<project>-sheet-<k>.lbrn2` per sheet, all sheets as a ZIP, or, with **Save as a file**
+(**Project ZIP** in v0.5.0 and earlier), a project ZIP that also retains the original XML
+and nesting request. The T1 sheet outline is on
 by default and can be turned off. The preview shows collision footprints;
 exports retain editable text, images, curves and project settings.
 
@@ -795,7 +796,7 @@ the LEADIN review paths. See [lead setup](LEAD_INS.md).
 Legacy `.lbrn` projects export as modern `.lbrn2`: compact path data is added,
 while the original path elements, attributes and comments are retained. Native
 LightBurn checks confirm that the retained legacy data does not duplicate cuts.
-The source stored in the library or Project ZIP remains unchanged.
+The source stored in the library or project ZIP remains unchanged.
 
 If movable text lacks embedded outlines, save a copy in LightBurn or convert
 the text to paths. If a group mixes cutting artwork with Tool or output-disabled

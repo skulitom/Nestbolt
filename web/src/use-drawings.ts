@@ -26,16 +26,18 @@ function withoutFiles(job: Job, names: string[]): Job {
 }
 
 /** The drawings of the job: files that are chosen, dropped or pasted, and importing them with the choices made for them. */
-export function useDrawings(app: AppState, lists: Lists) {
+export function useDrawings(app: AppState, lists: Lists, openProject: (file: File) => Promise<void>) {
   const { now, change, stay, busyNow, setBusy, setError, part } = app;
   const [dropping, setDropping] = useState(false);
   /** Goes up when Undo or Redo changes the drawings at hand: the file box would still name the others. */
   const [emptied, setEmptied] = useState(0);
   const setImportChoices = (to: (current: Job['choices']) => Job['choices']) => change((j) => ({ ...j, choices: to(j.choices) }));
 
-  /** Drawings and parts lists that were chosen, dropped or pasted. */
+  /** Drawings and parts lists that were chosen, dropped or pasted, and a project file, which comes before them. */
   async function onFiles(files: FileList | File[] | null) {
-    const drawings = [...files ?? []].filter((f) => !isListFile(f.name));
+    const isProject = (f: File) => /\.zip$/i.test(f.name);
+    for (const file of [...files ?? []].filter(isProject)) try { await openProject(file); } catch (e) { setError(messageOf(e)); }
+    const drawings = [...files ?? []].filter((f) => !isListFile(f.name) && !isProject(f));
     if (drawings.length) await openDrawings(drawings);
     // After the drawings, whose names its rows may have.
     const tables = [...files ?? []].filter((f) => isListFile(f.name));

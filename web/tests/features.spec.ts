@@ -19,7 +19,7 @@ type ProjectFile = { request: Project['request'];
   result: { layout: Layout; validation: { valid: boolean } } };
 
 async function project(page: Page): Promise<ProjectFile> {
-  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
+  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as a file' }).click()]);
   return JSON.parse(zipEntry(await archive.path(), 'project.json'));
 }
 
@@ -72,7 +72,7 @@ test('lead allowances expose flags, reserve offcuts and export a separate review
   expect(await page.locator('svg.sheet').first().evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThan(150);
   await wide.evaluate((style) => (style as Element).remove());
   await expect(page.locator('[role=alert]')).toHaveCount(0);
-  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
+  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as a file' }).click()]);
   const saved = JSON.parse(zipEntry(await archive.path(), 'project.json'));
   expect(saved.request.lead_in.style).toBe('arc');
   expect(saved.result.validation.metrics.placed_area).toBeCloseTo(391.68, 5);
@@ -147,7 +147,7 @@ test('drawn tool paths cut the shared edge once and survive reopening', async ({
   await expect(page.getByLabel('Kerf mm', { exact: true })).toHaveCount(0);
   await nest(page);
   await expect(page.locator('.common-line-report')).toContainText('30.0 mm saved');
-  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
+  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as a file' }).click()]);
   const path = await archive.path();
   const saved: ProjectFile = JSON.parse(zipEntry(path, 'project.json'));
   expect(saved.request.common_line).toEqual({ tool_paths: true, search_bonus: true });
@@ -179,7 +179,7 @@ test('quick initial layout is optional and survives project export and reopening
   const saved = await project(page);
   expect(saved.request.quick_start).toBe(true);
   expect(saved.result.validation.valid).toBe(true);
-  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP', exact: true }).click()]);
+  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as a file', exact: true }).click()]);
   const path = await archive.path();
   expect(zipEntry(path, `sheets/${saved.result.layout.sheets[0].id}.svg`)).toContain('<svg');
   await page.getByRole('button', { name: 'New', exact: true }).click();
@@ -201,11 +201,11 @@ test('background archives keep individual cutting files and release their worker
     const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: format, exact: true }).first().click()]);
     baseline[format.toLowerCase()] = readFileSync(await file.path(), 'utf8');
   }
-  for (const name of ['Project ZIP', 'Download all sheets (ZIP)']) {
+  for (const name of ['Save as a file', 'Download all sheets (ZIP)']) {
     const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name, exact: true }).click()]);
     const path = await file.path();
     for (const format of ['svg', 'dxf']) expect(zipEntry(path, `sheets/${sheet}.${format}`)).toBe(baseline[format]);
-    if (name === 'Project ZIP') expect(JSON.parse(zipEntry(path, 'project.json')).result.validation.valid).toBe(true);
+    if (name === 'Save as a file') expect(JSON.parse(zipEntry(path, 'project.json')).result.validation.valid).toBe(true);
     else expect(() => zipEntry(path, 'project.json')).toThrow();
     // Only the existing import/individual-export utility remains alive.
     await expect.poll(() => page.workers().length).toBe(1);
@@ -222,7 +222,7 @@ test('a rejected archive reports the validation error and releases its worker', 
     buffer: Buffer.from(zip([{ name: 'project.json', data: JSON.stringify(saved) }])) });
   let downloads = 0;
   page.on('download', () => downloads++);
-  await page.getByRole('button', { name: 'Project ZIP', exact: true }).click();
+  await page.getByRole('button', { name: 'Save as a file', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('layout failed independent validation');
   await expect.poll(() => page.workers().length).toBe(1);
   expect(downloads).toBe(0);

@@ -5,6 +5,7 @@ import type { History } from '../src/history.js';
 import { asksTheSame, emptyJob, openJob, projectOf, same, withEdit } from '../src/job.js';
 import type { Job } from '../src/job.js';
 import type { CheckReport, Layout, Library, NestResult, Placement, Project } from '../src/types.js';
+import { openSaved } from './projects.js';
 import { zipEntry } from './zip-entry.js';
 
 // Undo and Redo for the whole job, layouts that come back when a number is put back, and what a search or an engine
@@ -251,7 +252,7 @@ const stopEngine = (page: Page) => expect.poll(() => page.evaluate(() => {
   return !!asked;
 })).toBe(true);
 async function project(page: Page): Promise<Project> {
-  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
+  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as a file' }).click()]);
   return JSON.parse(zipEntry(await archive.path(), 'project.json'));
 }
 const away = (page: Page) => page.getByRole('heading', { name: 'Nestbolt', exact: true }).click();
@@ -334,10 +335,9 @@ test('an import, a nest, New, Open and an example are one step each', async ({ p
   const name = page.getByLabel('Project name');
   await name.fill('Lamp');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  const [zip] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
+  const [zip] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as a file' }).click()]);
   const zipPath = await zip.path();
-  const saved = page.getByLabel('Open saved project');
-  await expect(saved.locator('option')).toHaveCount(2);
+  await expect(page.locator('header').getByRole('status')).toHaveText('Saved');
   const isLamp = async () => {
     await expect(name).toHaveValue('Lamp');
     await expect(rows(page)).toHaveCount(4);
@@ -355,7 +355,7 @@ test('an import, a nest, New, Open and an example are one step each', async ({ p
   await isLamp();
   await redoButton(page).click();
   await isEmpty();
-  for (const open of [() => saved.selectOption('Lamp'), () => page.locator('input[type=file][accept*="zip"]').setInputFiles(zipPath)]) {
+  for (const open of [() => openSaved(page, 'Lamp'), () => page.locator('input[type=file][accept*="zip"]').setInputFiles(zipPath)]) {
     await open();
     await isLamp();
     await undoButton(page).click();
@@ -732,7 +732,7 @@ test('locked parts that wait for the next nest are in the saved project', async 
   await page.getByLabel('Project name').fill('Lamp');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('button', { name: 'New', exact: true }).click();
-  await page.getByLabel('Open saved project').selectOption('Lamp');
+  await openSaved(page, 'Lamp');
   await expect(page.locator('.kept figcaption')).toHaveText('sheet-0 · already cut');
   await nest(page);
   const after = await project(page);

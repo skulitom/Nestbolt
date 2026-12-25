@@ -75,7 +75,7 @@ test('violations name the parts once, in plain words', () => {
 });
 
 async function project(page: Page): Promise<Project> {
-  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
+  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as a file' }).click()]);
   return JSON.parse(zipEntry(await archive.path(), 'project.json'));
 }
 
@@ -280,7 +280,7 @@ test('parts are added to a nested layout without moving what is already placed',
   expect(after.request.keep).toBeUndefined();
 
   // Reopening the saved project restores the locks.
-  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
+  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as a file' }).click()]);
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await expect(page.locator('.summary')).toHaveCount(0);
   await page.locator('input[type=file][accept*="zip"]').setInputFiles(await archive.path());

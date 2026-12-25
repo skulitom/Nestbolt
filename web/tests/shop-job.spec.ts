@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openSaved } from './projects.js';
 import { zipEntry } from './zip-entry.js';
 
 const entity = (kind: string, layer: string, pairs: [number, string | number][]) =>
@@ -150,7 +151,7 @@ test('one drawing for two boards is nested on sheets of their own', async ({ pag
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await expect(boards).toHaveCount(0);
-  await page.getByRole('combobox', { name: 'Open saved' }).or(page.locator('header select')).first().selectOption('Lund');
+  await openSaved(page, 'Lund');
   await expect(rows).toHaveCount(1);
   await boards.getByRole('button', { name: /^18MM_CUT/ }).click();
   await expect(page.locator('.summary')).toContainText('3/3');

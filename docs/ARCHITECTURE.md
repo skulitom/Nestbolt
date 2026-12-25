@@ -194,10 +194,24 @@ the page:
 
 | Work | Part of the page |
 |---|---|
+| `use-projects.ts`: New, Open and Save, and keeping the project without them | `header.tsx` with `open-panel.tsx`, `news-line.tsx` |
 | `use-drawings.ts`, `use-lists.ts`, `use-examples.ts`: files, parts lists and examples | `parts-section.tsx` with `drop-box.tsx`, `boards-bar.tsx`, `import-questions.tsx`, `parts-table.tsx`, `import-options.tsx`; `list-dialog.tsx` |
 | | `sheets-section.tsx` with `sheet-settings.tsx`; `settings-section.tsx` with `cutting-options.tsx` |
 | `use-search.ts`: starting and stopping a search | `run-bar.tsx` with `failure-box.tsx` |
 | `use-editing.ts`: moving parts by hand, and the check after it | `result-panel.tsx` with `before-result.tsx`, `edit-actions.tsx`, `result-headline.tsx`, `cutting-reports.tsx`, `download-row.tsx`, `quote-panel.tsx`, `result-sheets.tsx` |
+
+A project is in the browser in two ways. **Saved** projects are in the database `nestbolt` (`storage.ts`) under their
+name, in the form of `Project`, which the project ZIP has too. What nobody saved is in `nestbolt-recent` (`recent.ts`) under
+the job's `id`: the whole `Job` of each open tab and the ten newest others, with the drawings apart, because they are
+large and seldom change. `project-state.ts` says how the two compare and has no part of the browser in it.
+
+- `use-projects.ts` writes the job down at a change, and at most every 0.8 s while more follow. Do not leave it to
+  `pagehide`: Chromium drops a write that begins there when none came in the half minute before. What is still on its
+  way when the page closes also goes into localStorage, which takes it at once, and the next page moves it.
+- A tab remembers its project's id in sessionStorage and holds a Web Lock on it (`tab.ts`). So a reload finds its own
+  project, a new tab offers only what no other has open, and a duplicated tab goes on with a copy.
+- What is said of the project as a whole goes through `say` to the line under the header (`news-line.tsx`): news, a
+  question or a problem. The next change takes it away.
 
 ## MCP and distribution
 

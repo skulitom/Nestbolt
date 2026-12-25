@@ -19,8 +19,8 @@ async function download(page: Page, button: string) {
   return file.path();
 }
 
-/** The Project ZIP's project.json, as text. */
-const projectText = async (page: Page) => zipEntry(await download(page, 'Project ZIP'), 'project.json');
+/** The project.json that "Save as a file" writes, as text. */
+const projectText = async (page: Page) => zipEntry(await download(page, 'Save as a file'), 'project.json');
 const projectJson = async (page: Page) => JSON.parse(await projectText(page));
 
 /** Import a drawing (parts.svg by default) and keep only `keep`, one worker, so the request is small. */
@@ -166,7 +166,7 @@ test('kerf and lead kerf stay exactly equal when typed in inches', async ({ page
   await expect(page.getByText('(at least 0.00197 in)', { exact: false })).toBeVisible();
 });
 
-test('switching units changes no export: sheet SVG, DXF and the Project ZIP stay byte for byte', async ({ page }) => {
+test('switching units changes no export: sheet SVG, DXF and the project file stay byte for byte', async ({ page }) => {
   await page.goto('/');
   await importParts(page, { 'parts-3': 4, 'parts-2': 3 });
   const sheet = firstSheet(page);
@@ -177,7 +177,7 @@ test('switching units changes no export: sheet SVG, DXF and the Project ZIP stay
   const exported = async () => {
     const svg = readFileSync(await download(page, 'SVG'), 'utf8');
     const dxf = readFileSync(await download(page, 'DXF'), 'utf8');
-    const zip = await download(page, 'Project ZIP');
+    const zip = await download(page, 'Save as a file');
     const json = zipEntry(zip, 'project.json');
     const id = JSON.parse(json).result.layout.sheets[0].id;
     return { svg, dxf, zipSvg: zipEntry(zip, `sheets/${id}.svg`), json: json.replace(/"savedAt": *"[^"]*"/, '"savedAt": ""') };

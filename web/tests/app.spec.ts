@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { openSaved, saveAsFile } from './projects.js';
 
 const parts = fileURLToPath(new URL('../../examples/parts.svg', import.meta.url));
 
@@ -78,13 +79,13 @@ test('projects save to the browser and to a ZIP', async ({ page }) => {
   await importAndConfigure(page);
   await page.getByLabel('Project name').fill('Bracket run');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  // The list names the project once it is stored; a reload before that loses it.
-  await expect(page.getByLabel('Open saved project').locator('option', { hasText: 'Bracket run' })).toHaveCount(1);
-  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
-  const zipPath = await archive.path();
+  await expect(page.locator('header').getByRole('status')).toHaveText('Saved');
+  const zipPath = await saveAsFile(page);
 
   await page.reload();
-  await page.getByLabel('Open saved project').selectOption('Bracket run');
+  await page.getByRole('button', { name: 'New' }).click();
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(0);
+  await openSaved(page, 'Bracket run');
   await expect(page.getByLabel('Quantity of parts-2')).toHaveValue('6');
 
   await page.getByRole('button', { name: 'New' }).click();
@@ -110,10 +111,10 @@ test('downloads carry the project name, so two jobs do not both save sheet-0', a
   expect(await saved('Download all sheets (ZIP)')).toBe('Bracket_run_v2-sheets.zip');
   await page.getByLabel('Project name').fill('棚板 6mm');
   expect(await saved('DXF')).toBe('棚板_6mm-sheet-0.dxf');
-  expect(await saved('Project ZIP')).toBe('棚板_6mm.zip');
+  expect(await saved('Save as a file')).toBe('棚板_6mm.zip');
   await page.getByLabel('Project name').fill('..');
   expect(await saved('DXF')).toBe('sheet-0.dxf');
-  expect(await saved('Project ZIP')).toBe('nestbolt.zip');
+  expect(await saved('Save as a file')).toBe('nestbolt.zip');
 });
 
 test('a project the browser cannot save says so', async ({ page }) => {
@@ -128,8 +129,10 @@ test('a project the browser cannot save says so', async ({ page }) => {
   await importAndConfigure(page);
   await page.getByLabel('Project name').fill('Bracket run');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Use Project ZIP to keep it.');
-  await expect(page.getByLabel('Open saved project').locator('option')).toHaveCount(1);
+  await expect(page.getByRole('alert')).toContainText('Use “Save as a file” to keep it.');
+  await expect(page.locator('header').getByRole('status')).toHaveText('Not saved yet');
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Saved in this browser' })).toContainText('Nothing yet.');
 });
 
 test('defects, several sheet sizes and fill mode reach the solver', async ({ page }) => {

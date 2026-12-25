@@ -106,7 +106,7 @@ try {
   const zipName = sheetsOnly ? 'sheets.zip' : 'project.zip';
   const [download] = await Promise.all([
     page.waitForEvent('download', { timeout: 600_000 }),
-    page.getByRole('button', { name: sheetsOnly ? 'Download all sheets (ZIP)' : 'Project ZIP', exact: true }).click(),
+    page.getByRole('button', { name: sheetsOnly ? 'Download all sheets (ZIP)' : 'Save as a file', exact: true }).click(),
   ]);
   await download.saveAs(`${plan.out}/${zipName}`);
   record.zip_bytes = (await stat(`${plan.out}/${zipName}`)).size;
@@ -118,7 +118,7 @@ try {
     await mark('save_start');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     const name = await page.getByLabel('Project name', { exact: true }).inputValue();
-    await expect(page.getByLabel('Open saved project').locator('option').filter({ hasText: name })).toHaveCount(1);
+    await expect(page.locator('header').getByRole('status')).toHaveText('Saved');
     const project = await page.evaluate(name => new Promise((resolve, reject) => {
       const open = indexedDB.open('nestbolt', 1);
       open.onerror = () => reject(open.error);

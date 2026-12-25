@@ -18,9 +18,21 @@ export const sentence = (e: unknown) => messageOf(e).replace(/([^.!?])$/, '$1.')
 export const emptyBox = (e: Event) => { (e.target as HTMLInputElement).value = ''; };
 export const cores = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2) - 1));
 
+/** Said under the header, about the project as a whole. */
+export interface News {
+  text: string;
+  /** A question waits for one of its answers, and a problem says what to do. Without a look it is news. */
+  look?: 'question' | 'problem';
+  /** The answers, or the way back or on. */
+  ways?: { label: string; go: () => void }[];
+  /** The next change does not take it away. */
+  stays?: boolean;
+}
+
 /** What every part of the page shares: the job and the ways to change it, the unit, what is going on, and what a part is called. */
-export function useApp() {
+export function useApp(first?: Job) {
   const { job, now, change: record, close, settle, file, canUndo, canRedo, go } = useJob(() => {
+    if (first) return first;
     const bed = parseBedSize(location.search);
     return { ...emptyJob(), request: emptyRequest(blankSheet(bed?.width_mm, bed?.height_mm)), workers: Math.min(4, cores) };
   });
@@ -43,6 +55,7 @@ export function useApp() {
   const error = problem && (problem.left && problem.left === job.result ? `${problem.text} Your layout is as it was before.` : problem.text);
   /** Said under the result until the next change. */
   const [editNote, setEditNote] = useState<string | null>(null);
+  const [news, say] = useState<News | null>(null);
 
   /** The layout on screen. A search or an import leaves the job alone until it has something, so its layout is only out of sight. */
   const result = busy ? null : job.result;
@@ -72,11 +85,16 @@ export function useApp() {
 
   // ---- Changes to the job: each is one step that Undo takes back ----
 
+  /** Told whenever another job has taken the place of the one of before: by New, Open or an example, or because that was `undone`. */
+  const replaced = useRef<(before: Job, undone: boolean) => void>(() => {});
   /** Every change goes through here. `by` joins several into one step; typing in a box needs none (history.ts). */
   function change(to: (job: Job) => Job, by?: object) {
-    // It spoke of the layout as it was.
+    // They spoke of the layout and the project as they were.
     setEditNote(null);
+    say((n) => (n?.stays ? n : null));
+    const before = now();
     record(to, by);
+    if (now().id !== before.id) replaced.current(before, false);
   }
   const set = (part: Partial<Job>) => change((j) => ({ ...j, ...part }));
   const update = (part: Partial<NestRequest>) => change((j) => ({ ...j, request: { ...j.request, ...part } }));
@@ -90,7 +108,7 @@ export function useApp() {
   /** Runs the work of a button, and shows what went wrong. */
   const guarded = (work: () => Promise<void>) => () => { work().catch((e) => setError(messageOf(e))); };
 
-  return { job, now, change, set, close, settle, file, canUndo, canRedo, go, stay, update, updatePart, updateSheet, guarded,
+  return { job, now, change, replaced, set, close, settle, file, canUndo, canRedo, go, stay, update, updatePart, updateSheet, guarded, news, say,
     unit, chooseUnit, busy, busyNow, setBusy, problem, setProblem, setError, error, editNote, setEditNote,
     result, kept, keeping, colors, partText, part, label, totalCopies, tooLarge, inMm, opened };
 }

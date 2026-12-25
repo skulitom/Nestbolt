@@ -130,7 +130,7 @@ test('"As many as fit" fills one sheet with one design and says how many copies 
   // places at least that many.
   expect(placed).toBeGreaterThanOrEqual(8);
   await expect(page.locator('.search-note')).toHaveCount(0);
-  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
+  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as a file' }).click()]);
   const saved = JSON.parse(zipEntry(await archive.path(), 'project.json'));
   expect(saved.request.mode).toBe('fill_area');
   expect(saved.request.sheets).toHaveLength(1);

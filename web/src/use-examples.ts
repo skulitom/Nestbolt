@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'preact/hooks';
 import { importFiles } from './engine';
-import { blankSheet, emptyRequest, openJob } from './job';
+import { blankSheet, emptyRequest, noLayout, openJob, sameWork } from './job';
 import type { Example, LibraryPart, RequestSheet } from './types';
 import { messageOf } from './use-app';
 import type { AppState } from './use-app';
 import type { Editing } from './use-editing';
 import type { Search } from './use-search';
 
-/** The examples that an empty job offers. */
-export function useExamples(app: AppState, { setSelected }: Editing, { run }: Search) {
-  const { change, stay, setBusy, setError } = app;
+/** The examples that an empty job offers. `begun` is told that the job on screen is an example as it comes. */
+export function useExamples(app: AppState, { setSelected }: Editing, { run }: Search, begun: () => void) {
+  const { now, change, stay, setBusy, setError } = app;
   const [examples, setExamples] = useState<Example[]>([]);
   /** The sheet of an example that is still loading, so that the skeleton already has its shape. */
   const [coming, setComing] = useState<RequestSheet | null>(null);
@@ -36,7 +36,11 @@ export function useExamples(app: AppState, { setSelected }: Editing, { run }: Se
         request: { ...emptyRequest(sheet), spacing_mm: example.spacing, edge_spacing_mm: example.edge,
           parts: lib.parts.map((p) => ({ id: p.id, quantity: example.quantities[element(p)] ?? example.default_quantity ?? 1,
             rotations: example.overrides?.[element(p)] ?? example.rotations, allow_mirror: false, priority: 1 })) } }), by);
+      begun();
+      const plain = now();
       await run(by);
+      // The layout belongs to the example, but not what somebody changed while it was made.
+      if (sameWork({ ...now(), ...noLayout }, plain)) begun();
     } catch (e) {
       if (here()) setError(messageOf(e));
     } finally {

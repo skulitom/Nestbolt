@@ -38,7 +38,7 @@ test('a hole drawn in inches matches the browser SVG geometry', async ({ page })
   await page.goto('/');
   await page.locator('.drop input[type=file]').setInputFiles({ name: 'inch-hole.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(source) });
   await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
-  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
+  const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as a file' }).click()]);
   const entries = unzip(readFileSync(await archive.path()));
   const project: Project = JSON.parse(new TextDecoder().decode(entries.get('project.json')));
   const holes = project.library!.parts[0].polygon.holes;

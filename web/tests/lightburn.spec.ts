@@ -26,7 +26,7 @@ test('standalone LightBurn strokes nest and download as unchanged open paths', a
   expect(await page.getByRole('alert').allTextContents()).toEqual([]);
   await expect(page.locator('.summary')).toContainText('4/4');
   await expect(page.locator('.summary')).toContainText('valid');
-  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP', exact: true }).click()]);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as a file', exact: true }).click()]);
   await download.saveAs(info.outputPath('open-lines.zip'));
   const files = entries(await download.path());
   const saved = JSON.parse(files.get('project.json')!);
@@ -102,7 +102,7 @@ test('LightBurn leads download separate cutting files and preserve the editable 
   const svgText = readFileSync(await svg.path(),'utf8');
   const [dxf] = await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Cutting DXF',exact:true}).click()]);
   expect(dxf.suggestedFilename()).toBe('lead-group-sheet-1-cuts.dxf');
-  const [project] = await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Project ZIP',exact:true}).click()]);
+  const [project] = await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Save as a file',exact:true}).click()]);
   await project.saveAs(info.outputPath('lead-group.zip'));
   const files=entries(await project.path());
   const saved=JSON.parse(files.get('project.json')!);
@@ -260,7 +260,7 @@ test('LightBurn rigid units nest and download as editable per-sheet projects', a
   await page.getByLabel('Include sheet outline on T1').uncheck();
   const [without] = await Promise.all([page.waitForEvent('download'), buttons.first().click()]);
   expect(readFileSync(await without.path(), 'utf8')).not.toMatch(/Type="Rect"[^>]*W="34"[^>]*H="24"/);
-  const [project] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
+  const [project] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as a file' }).click()]);
   await project.saveAs(info.outputPath('project.zip'));
   const saved = JSON.parse(entries(await project.path()).get('project.json')!);
   expect(saved.library.lightburn.xml).toBe(source);
@@ -288,7 +288,7 @@ test('LightBurn import diagnostics describe fallback geometry and survive a proj
   await expect(all).not.toContainText('LightBurn shape 3 (Path): nesting uses a bounding rectangle');
   const messages = await all.locator('li').allTextContents();
   expect(new Set(messages).size).toBe(messages.length);
-  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP', exact: true }).click()]);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as a file', exact: true }).click()]);
   const path = info.outputPath('native-diagnostics.zip');
   await download.saveAs(path);
   const saved = JSON.parse(entries(path).get('project.json')!);
