@@ -92,6 +92,7 @@ impl Library {
                 let options = crate::export::Options {
                     sheet_outline: sheet_outline.unwrap_or(*format == "lbrn2"),
                     dxf_arcs: request.dxf_arcs,
+                    dxf_inches: request.dxf_inches,
                 };
                 let cut_name = |extension| {
                     if sidecars {
@@ -284,6 +285,7 @@ impl Library {
         let options = crate::export::Options {
             sheet_outline: sheet_outline.unwrap_or(format == "lbrn2"),
             dxf_arcs: request.dxf_arcs,
+            dxf_inches: request.dxf_inches,
         };
         let review = report.review(layout, sheet_id)?;
         match (&self.lightburn, format) {

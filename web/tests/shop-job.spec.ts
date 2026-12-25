@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { quarterTurn } from '../src/fit.js';
 import { zipEntry } from './zip-entry.js';
 
 const entity = (kind: string, layer: string, pairs: [number, string | number][]) =>
@@ -259,4 +261,44 @@ test('sheets that are the same are named, and rows of sheets have no empty space
   // A cut sheet has no file that could serve for the others.
   for (const id of ['sheet-0', 'sheet-1', 'sheet-2', 'sheet-3']) await page.getByLabel(`${id} is already cut`).check();
   await expect(note).toHaveCount(0);
+});
+
+test('DXF files and offcuts can be in inches', async ({ page }) => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="8in" height="4in" viewBox="0 0 8 4"><rect width="8" height="4"/></svg>`;
+  await page.goto('/');
+  await page.locator('.drop input').setInputFiles({ name: 'shelf.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg) });
+  await page.locator('table.parts tbody tr').first().waitFor();
+  await page.getByLabel('Time').fill('1');
+  await page.getByRole('button', { name: 'Nest', exact: true }).click();
+  await expect(page.locator('.summary').getByText('1/1')).toBeVisible({ timeout: 60_000 });
+  const read = async (button: string | RegExp, entry?: RegExp) => {
+    const got = page.waitForEvent('download');
+    await page.getByRole('button', { name: button, exact: true }).first().click();
+    const path = await (await got).path();
+    const text = (entry ? zipEntry(path, entry) : readFileSync(path, 'utf8')).replace(/\r/g, '');
+    const xs = [...text.split('\nENTITIES\n')[1].matchAll(/\n10\n(.*)\n20\n/g)].map((m) => Number(m[1]));
+    return { unit: /\$INSUNITS\n *70\n(\d+)/.exec(text)![1], width: Math.max(...xs) - Math.min(...xs) };
+  };
+  const inches = page.getByLabel('DXF files in inches');
+  await expect(inches).toHaveCount(0);
+  await page.getByRole('radio', { name: 'in' }).check();
+  // Millimetres until asked otherwise: the file says its unit.
+  const mm = await read('DXF');
+  expect(mm.unit).toBe('4');
+  await inches.check();
+  for (const file of [await read('DXF'), await read(/^Download .*ZIP/, /sheet-0\.dxf$/)]) {
+    expect(file.unit).toBe('1');
+    expect(file.width).toBeCloseTo(mm.width / 25.4, 5);
+  }
+  const offcut = await read('Offcut DXF');
+  expect(offcut.unit).toBe('1');
+  expect(offcut.width).toBeCloseTo(600 / 25.4, 5);
+});
+
+test('a drawn sheet turns with its outline and defects', () => {
+  const sheet = { width_mm: 200, height_mm: 100, defects_mm: [{ outer: [[0, 0], [10, 0], [10, 5]] as [number, number][], holes: [] }],
+    outline_mm: [{ outer: [[0, 0], [200, 0], [0, 100]] as [number, number][], holes: [[[10, 10], [20, 10], [10, 20]] as [number, number][]] }] };
+  expect(quarterTurn(sheet)).toEqual({ width_mm: 100, height_mm: 200, defects_mm: [{ outer: [[100, 0], [100, 10], [95, 10]], holes: [] }],
+    outline_mm: [{ outer: [[100, 0], [100, 200], [0, 0]], holes: [[[90, 10], [90, 20], [80, 10]]] }] });
+  expect(quarterTurn({ width_mm: 200, height_mm: 100, defects_mm: [] })).toEqual({ width_mm: 100, height_mm: 200, defects_mm: [] });
 });

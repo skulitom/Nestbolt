@@ -68,6 +68,9 @@ enum Command {
         /// 0.01 mm, for software that cannot read them.
         #[arg(long)]
         dxf_arcs: bool,
+        /// Write the DXF files in inches, for software that does not read their unit.
+        #[arg(long)]
+        dxf_inches: bool,
         /// Draw sheet boundaries in exports (in their own group/layer).
         #[arg(long, num_args = 0..=1, default_missing_value = "true")]
         sheet_outline: Option<bool>,
@@ -130,6 +133,9 @@ enum Command {
         /// 0.01 mm, for software that cannot read them.
         #[arg(long)]
         dxf_arcs: bool,
+        /// Write the DXF files in inches, for software that does not read their unit.
+        #[arg(long)]
+        dxf_inches: bool,
         #[arg(long, value_hint = ValueHint::DirPath)]
         out_dir: PathBuf,
         #[arg(long, num_args = 0..=1, default_missing_value = "true")]
@@ -422,7 +428,16 @@ fn stock_cost(text: &str) -> Result<(String, f64), String> {
         .ok_or_else(|| "give a stock id and its cost, like leftover=0".into())
 }
 
+/// Windows gives the first thread 1 MB, which an unoptimised build fills with the
+/// options alone.
 fn main() -> Result<()> {
+    let command = std::thread::Builder::new().stack_size(8 << 20).spawn(run)?;
+    command
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+fn run() -> Result<()> {
     #[cfg(windows)]
     if explorer::started_it() && Cli::try_parse().is_err() {
         explorer::explain();
@@ -464,6 +479,7 @@ fn main() -> Result<()> {
             threads,
             seed,
             dxf_arcs,
+            dxf_inches,
             sheet_outline,
             repeatable,
             quick_start,
@@ -487,6 +503,7 @@ fn main() -> Result<()> {
             let (library, library_text, mut request, name) = source.open()?;
             request.quick_start |= quick_start;
             request.dxf_arcs |= dxf_arcs;
+            request.dxf_inches |= dxf_inches;
             if let Some(keep) = keep {
                 ensure!(
                     request.keep.is_none(),
@@ -647,10 +664,12 @@ fn main() -> Result<()> {
             run,
             out_dir,
             dxf_arcs,
+            dxf_inches,
             sheet_outline,
         } => {
             let (library, mut request, layout) = run.open()?;
             request.dxf_arcs |= dxf_arcs;
+            request.dxf_inches |= dxf_inches;
             let (job, _) = request.job(&library)?;
             let report = nestbolt_validator::job::validate(&job, &layout)?;
             ensure!(
@@ -706,7 +725,12 @@ fn main() -> Result<()> {
                 }
                 if format == "both" || format == "dxf" {
                     let path = out_dir.join(format!("{}.dxf", remnant.id));
-                    write_new(&path, remnant.to_dxf()?.as_bytes())?;
+                    let text = if request.dxf_inches {
+                        remnant.to_dxf_inches()
+                    } else {
+                        remnant.to_dxf()
+                    };
+                    write_new(&path, text?.as_bytes())?;
                     files.push(path.display().to_string());
                 }
             }

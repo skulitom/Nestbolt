@@ -209,7 +209,9 @@ pub fn png(
     let row = 2.0 * size;
     let column = lines.iter().map(|l| l.1 * size).fold(0.0, f64::max) + 3.5 * size;
     let columns = ((width as f64 / column) as usize).max(1);
-    let sheets_height = pixels(tall) + 1;
+    // A line under every sheet says which one it is.
+    let caption = pixels(tall) as f64 + 1.0 + 1.5 * size;
+    let sheets_height = pixels(tall) + 1 + (2.0 * size) as usize;
     let height = sheets_height + (lines.len().div_ceil(columns) as f64 * row + 6.0) as usize;
     // A long name on a narrow sheet still gets its room.
     let width = width.max(column.ceil() as usize);
@@ -268,6 +270,12 @@ pub fn png(
             if let Some((at, size)) = drawn.filter_map(place).next() {
                 canvas.write(number, size, at, true);
             }
+        }
+        let measure = format!("{}  {:.0} x {:.0} mm", sheet.id, stock.width, stock.height);
+        let names = [measure.as_str(), &sheet.id].map(letters);
+        let fits = |name: &&Lettering| name.1 * size <= pixels(stock.width) as f64;
+        if let Some(name) = names.iter().find(fits) {
+            canvas.write(name, size, [left as f64 + 2.0, caption], false);
         }
         left += pixels(stock.width) + GAP;
     }

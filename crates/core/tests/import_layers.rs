@@ -727,3 +727,40 @@ fn incomplete_polyline_in_paper_block_keeps_model_geometry() {
             .any(|w| w.contains("POLYLINE") && w.contains("paper-space"))
     );
 }
+
+#[test]
+#[cfg(feature = "search")]
+fn drawings_with_different_cut_layers_import_together() {
+    use nestbolt_core::project::Library;
+    let drawing = |layer: &str| {
+        let shape = |layer: &str, x: u32| {
+            format!(r#"<g id="{layer}"><rect x="{x}" width="10" height="20"/></g>"#)
+        };
+        let shapes = shape(layer, 0) + &shape("NOTES", 30);
+        format!(r#"<svg width="50mm" height="50mm" viewBox="0 0 50 50">{shapes}</svg>"#)
+    };
+    let files = [("side.svg", "CUT"), ("leftover.svg", "Outline")]
+        .map(|(name, layer)| (name.to_owned(), drawing(layer)));
+    let import = |layers: &[&str]| {
+        let options = Options {
+            layers: Some(layers.iter().map(|l| l.to_string()).collect()),
+            ..Default::default()
+        };
+        Library::import(&files, &options).map_err(|e| format!("{e:#}"))
+    };
+    let library = import(&["cut", "OUTLINE"]).unwrap();
+    let ids: Vec<_> = library.parts.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(ids, ["side-1", "leftover-1"]);
+    let told = |w: &str| library.warnings.iter().any(|x| x == w);
+    assert!(told(
+        r#"side.svg: has no layer ["OUTLINE"]; its cut outlines are from ["cut"] only"#
+    ));
+    // A layer that no drawing has is still refused, and so is a drawing with none of them.
+    let error = import(&["CUT", "Outline", "misspelled"]).unwrap_err();
+    assert!(error.contains("unknown layer \"misspelled\""), "{error}");
+    let error = import(&["CUT"]).unwrap_err();
+    assert!(
+        error.contains("leftover.svg") && error.contains("unknown layer"),
+        "{error}"
+    );
+}

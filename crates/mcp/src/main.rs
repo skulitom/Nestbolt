@@ -166,6 +166,8 @@ struct ExportParams {
     sheet_outline: Option<bool>,
     /// As in a request, for this export.
     dxf_arcs: Option<bool>,
+    /// The same.
+    dxf_inches: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -552,7 +554,7 @@ impl Nestbolt {
         description = "Nest library parts on fixed sheets. Writes one SVG and DXF cut file per sheet \
         (LBRN2 for LightBurn), layout.json, preview.png and reports into a new folder, and returns a \
         summary, each sheet's part counts and the independently checked figures. In mode all, small \
-        parts may go inside the holes of larger ones. The same inputs repeat the same layout. \
+        parts may go inside the holes of larger ones. The same inputs repeat the layout. \
         Part outlines in the cut files stay as drawn, without kerf compensation: unless the drawing \
         already includes the kerf, tell the user to set it in the laser software (COMMON lines of a \
         common_line job already have it). The first sheet is sheet-0: tell the user \
@@ -610,6 +612,7 @@ impl Nestbolt {
                 layout,
             } = self.finished(&p.layout_path, p.library_path.as_deref(), p.request)?;
             request.dxf_arcs = p.dxf_arcs.unwrap_or(request.dxf_arcs);
+            request.dxf_inches = p.dxf_inches.unwrap_or(request.dxf_inches);
             let (job, _) = request.job(&library)?;
             let report = nestbolt_validator::job::validate(&job, &layout)?;
             ensure!(
@@ -722,7 +725,12 @@ impl Nestbolt {
                 Self::write_new(&svg_path, remnant.to_svg()?.as_bytes())?;
                 files.push(self.rel(&svg_path));
                 let dxf_path = dir.join(format!("{}.dxf", remnant.id));
-                Self::write_new(&dxf_path, remnant.to_dxf()?.as_bytes())?;
+                let text = if request.dxf_inches {
+                    remnant.to_dxf_inches()
+                } else {
+                    remnant.to_dxf()
+                };
+                Self::write_new(&dxf_path, text?.as_bytes())?;
                 files.push(self.rel(&dxf_path));
             }
             let report_path = dir.join("offcut-report.json");
@@ -939,6 +947,7 @@ impl Nestbolt {
         let cut_note = nestbolt_core::project::same_sheets_note(&layout, &request.cut_sheets)
             + &request.cut_sheets_note();
         let cut_sheets = request.cut_sheets.clone();
+        let unit = if request.dxf_inches { "inches" } else { "mm" };
         let curves = !request.dxf_arcs && library.has_free_curves(&request);
         let run = Run {
             version: 1,
@@ -981,8 +990,9 @@ impl Nestbolt {
         reply["layout_path"] = json!(self.rel(&dir.join("layout.json")));
         reply["preview_path"] = json!(self.rel(&picture_path));
         if files.iter().any(|f| f.ends_with(".dxf")) {
-            let mut note = "0,0 in the DXF files is the sheet's lower left corner and the outlines are on layer CUT."
-                .to_owned();
+            let mut note = format!(
+                "The DXF files are in {unit}, 0,0 is the sheet's lower left corner and the outlines are on layer CUT."
+            );
             if p.sheet_outline != Some(true) {
                 note += " Software that places a file by its bounding box would shift the parts: tell the user, or set \
                          sheet_outline.";

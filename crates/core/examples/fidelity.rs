@@ -146,6 +146,7 @@ fn measure(task: &Task) -> Result<serde_json::Value> {
         keep: None,
         cut_sheets: vec![],
         dxf_arcs: false,
+        dxf_inches: false,
         quick_start: false,
         placement_anchor: Default::default(),
         lead_in: None,
@@ -165,6 +166,7 @@ fn measure(task: &Task) -> Result<serde_json::Value> {
             .collect(),
         sheets: vec![RequestSheet {
             from_import: None,
+            turn_degrees: 0,
             outline_tolerance_mm: 0.0,
             use_first: false,
             id: None,

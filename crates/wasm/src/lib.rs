@@ -362,7 +362,8 @@ pub fn export_offcut(remnant_json: &str, format: &str) -> Result<String, JsValue
     match format {
         "svg" => remnant.to_svg().map_err(|e| fail(format!("{e:#}"))),
         "dxf" => remnant.to_dxf().map_err(|e| fail(format!("{e:#}"))),
-        _ => Err(fail("offcut format must be svg or dxf")),
+        "dxf_inches" => remnant.to_dxf_inches().map_err(|e| fail(format!("{e:#}"))),
+        _ => Err(fail("offcut format must be svg, dxf or dxf_inches")),
     }
 }
 

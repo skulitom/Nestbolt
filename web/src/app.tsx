@@ -13,7 +13,7 @@ import type { SheetEdit } from './preview';
 import { betterResult, missingCopies, replacesShown } from './scoring';
 import { boardStem, fileStem, UNTITLED } from './export-names';
 import { fillCountBlocker, fillCountLine, fillQuantity, searchNote } from './fill-count';
-import { fitsNoSheet, turnedSheets, partSize } from './fit';
+import { fitsNoSheet, quarterTurn, turnedSheets, partSize } from './fit';
 import { gapForAll, plainReason } from './import-failures';
 import type { ImportFailure } from './import-failures';
 import { LengthInput } from './length-input';
@@ -163,6 +163,7 @@ export function App() {
   const [importChoices, setImportChoices] = useState<Record<string, ImportSelection>>({});
   const [sheetMarks, setSheetMarks] = useState(false);
   const [dxfArcs, setDxfArcs] = useState(false);
+  const [dxfInches, setDxfInches] = useState(false);
   const curved = useMemo(() => !!library && !library.lightburn && hasFreeCurves(library, request), [library, request]);
   const [opened, setOpened] = useState(0);
   /** A job with parts for several boards shows one of them; the others wait here, with what is only in this tab. */
@@ -258,7 +259,7 @@ export function App() {
       throw new Error(`No usable ${mode} offcut left on ${sheetId} (minimum ${lengthText(50, unit)}×${withUnit(50, unit)} area and ${withUnit(25, unit)} width/height).`);
     }
     const primary = report.remnants.reduce((a, b) => (b.area_mm2 > a.area_mm2 ? b : a));
-    const text = await exportOffcut(primary, format);
+    const text = await exportOffcut(primary, format === 'dxf' && dxfInches ? 'dxf_inches' : format);
     download(named(`${primary.id}.${format}`), text, format === 'svg' ? 'image/svg+xml' : 'application/dxf');
   }
 
@@ -605,7 +606,7 @@ export function App() {
 
   const project = (): Project => ({ lightburnOutline, version: 1, name, library, request, result,
     ...(result && locked.size ? { locked: [...locked] } : {}),
-    ...(result && cut.size ? { cutSheets: [...cut] } : {}), savedAt: new Date().toISOString(), ...(sheetMarks ? { sheetMarks } : {}), ...(dxfArcs ? { dxfArcs } : {}),
+    ...(result && cut.size ? { cutSheets: [...cut] } : {}), savedAt: new Date().toISOString(), ...(sheetMarks ? { sheetMarks } : {}), ...(dxfArcs ? { dxfArcs } : {}), ...(dxfInches ? { dxfInches } : {}),
     ...(board ? { board: board.label, boards: boards.map(({ choices: _, inventory: _i, kept: _k, ...b }) => b) } : {}) });
 
   /** The board on screen, to put it with the others. */
@@ -645,7 +646,7 @@ export function App() {
       ? { label: p.board, at: [...others.keys(), others.length].find((at) => !others.some((b) => b.at === at)) ?? 0 } : null);
     // What was typed or picked for the last project, such as a file name, goes with it.
     setOpened((n) => n + 1);
-    setLightburnOutline(p.lightburnOutline ?? true); setSheetMarks(p.sheetMarks ?? false); setDxfArcs(p.dxfArcs ?? false);
+    setLightburnOutline(p.lightburnOutline ?? true); setSheetMarks(p.sheetMarks ?? false); setDxfArcs(p.dxfArcs ?? false); setDxfInches(p.dxfInches ?? false);
     setLastFiles([]); setFailures([]);
     setImportChoices({}); setImportInventory([]);
     setSheetMessages([]);
@@ -1087,8 +1088,7 @@ export function App() {
                 <label>Width <LengthInput limits={LIMITS.sheet} unit={unit} mm={s.width_mm} onMm={(v) => updateSheet(i, { width_mm: v })} /> {unit}</label>
                 <label>Height <LengthInput limits={LIMITS.sheet} unit={unit} mm={s.height_mm} onMm={(v) => updateSheet(i, { height_mm: v })} /> {unit}</label>
                 {turned.includes(i) ? <div class="turned-sheet" role="note">Another sheet {s.width_mm > s.height_mm ? 'stands upright and this one lies flat' : 'lies flat and this one stands upright'}. If the grain runs along the long side of both, parts would be cut across it here.{' '}
-                  {s.outline_mm?.length || s.defects_mm.length ? 'Enter this sheet the other way round.'
-                    : <button type="button" disabled={!!busy} onClick={() => updateSheet(i, { width_mm: s.height_mm, height_mm: s.width_mm })}>Turn it to {lengthText(s.height_mm, unit)} × {withUnit(s.width_mm, unit)}</button>}</div> : null}
+                  <button type="button" disabled={!!busy} onClick={() => updateSheet(i, quarterTurn(s))}>Turn it to {lengthText(s.height_mm, unit)} × {withUnit(s.width_mm, unit)}</button></div> : null}
                 <label>Count <NumberInput min={1} placeholder="∞" value={s.count ?? null}
                   toValue={(t) => t ? Math.max(1, Number(t)) : null} onValue={(v) => updateSheet(i, { count: v, ...(v ? {} : { use_first: undefined }) })} /></label>
                 {request.sheets.length > 1 || s.use_first ? <label title="Fill these sheets before the others, for example to use up a leftover. Without it, the search uses the least material overall.">
@@ -1421,6 +1421,8 @@ export function App() {
               </div>
               {!library?.lightburn ? <label class="check sheet-marks"><input type="checkbox" checked={sheetMarks} onChange={(e) => setSheetMarks((e.target as HTMLInputElement).checked)} />
                 <span>Draw the sheet{request.sheets.some((s) => s.defects_mm.length) ? ' and its defects' : ''} in the files too <small class="hint">on layer{request.sheets.some((s) => s.defects_mm.length) ? 's SHEET and DEFECT' : ' SHEET'}, to line up by. Don’t cut {request.sheets.some((s) => s.defects_mm.length) ? 'them' : 'it'}.</small></span></label> : null}
+              {unit === 'in' || dxfInches ? <label class="check sheet-marks"><input type="checkbox" checked={dxfInches} onChange={(e) => setDxfInches((e.target as HTMLInputElement).checked)} />
+                <span>DXF files in inches <small class="hint">for software that takes their numbers as inches. Otherwise they are in millimetres, and say so.</small></span></label> : null}
               {curved ? <label class="check sheet-marks"><input type="checkbox" checked={dxfArcs} onChange={(e) => setDxfArcs((e.target as HTMLInputElement).checked)} />
                 <span>Only lines and arcs in the DXF files <small class="hint">within 0.01 mm of the drawing, for software that can’t read splines or ellipses.</small></span></label> : null}
               {showHelp || editNote || (!checking && !result.validation.valid) ? <div class="edit-bar">
@@ -1456,7 +1458,7 @@ export function App() {
                       {library.lightburn && !cut.has(s.id) ? <button disabled={blocked} onClick={guarded(async () => download(exportFilename(library, result.layout, s.id, 'lbrn2'), await exportSheet(library, request, result.layout, s.id, 'lbrn2', lightburnOutline), 'application/xml'))}>LightBurn</button> : null}
                       {(!library.lightburn || lead) && !cut.has(s.id) ? <>
                         <button disabled={blocked} onClick={guarded(async () => download(cutName(s.id, 'svg'), await exportSheet(library, request, result.layout, s.id, 'svg', sheetMarks), 'image/svg+xml'))}>{library.lightburn ? 'Cutting SVG' : 'SVG'}</button>
-                        <button disabled={blocked} onClick={guarded(async () => download(cutName(s.id, 'dxf'), await exportSheet(library, forFiles(request, dxfArcs), result.layout, s.id, 'dxf', sheetMarks), 'application/dxf'))}>{library.lightburn ? 'Cutting DXF' : 'DXF'}</button>
+                        <button disabled={blocked} onClick={guarded(async () => download(cutName(s.id, 'dxf'), await exportSheet(library, forFiles(request, { dxfArcs, dxfInches }), result.layout, s.id, 'dxf', sheetMarks), 'application/dxf'))}>{library.lightburn ? 'Cutting DXF' : 'DXF'}</button>
                       </> : null}
                     </figcaption>
                   </figure>

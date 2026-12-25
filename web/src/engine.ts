@@ -93,7 +93,7 @@ export async function extractOffcuts(library: Library, request: NestRequest, lay
     layout: JSON.stringify(layout), sheet, options: JSON.stringify(options) }));
 }
 
-export async function exportOffcut(remnant: Remnant, format: 'svg' | 'dxf'): Promise<string> {
+export async function exportOffcut(remnant: Remnant, format: 'svg' | 'dxf' | 'dxf_inches'): Promise<string> {
   return tool().call('export_offcut', { remnant: JSON.stringify(remnant), format });
 }
 

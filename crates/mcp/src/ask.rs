@@ -72,7 +72,7 @@ impl JsonSchema for Ask {
                                     {"type": "object"}
                                 ]
                             },
-                            "allow_mirror": {"type": "boolean", "default": false, "description": "Copies may be turned over to save material. For left and right pairs use mirrored_copies in import_parts."},
+                            "allow_mirror": {"type": "boolean", "default": false, "description": "Copies may be turned over. For left and right pairs use mirrored_copies in import_parts."},
                             "priority": {"type": "number", "default": 1, "description": "For mode fill_priority."}
                         }
                     }
@@ -87,24 +87,25 @@ impl JsonSchema for Ask {
                             "width_mm": {"type": "number"},
                             "height_mm": {"type": "number"},
                             "count": {"type": "integer", "minimum": 0, "description": "Sheets of this size available, those already cut or kept included; leave out for unlimited."},
-                            "use_first": {"type": "boolean", "default": false, "description": "Fill these first, such as a leftover to use up; needs count. Otherwise the least material decides, whatever the order."},
+                            "use_first": {"type": "boolean", "default": false, "description": "Fill these first, such as a leftover to use up; needs count. Otherwise the least material decides."},
                             "margins_mm": {
-                                "description": "Border to keep clear: one number, or an object with left, right, bottom and top. On an irregular sheet it counts from the rectangle around the outline: use edge_spacing_mm to keep clear of the outline itself.",
+                                "description": "Border to keep clear: one number, or an object with left, right, bottom and top. On an irregular sheet it counts from the rectangle around it: use edge_spacing_mm for the outline itself.",
                                 "anyOf": [{"type": "number"}, {"type": "object"}]
                             },
                             "from_import": {"type": "string", "description": "Instead of a size: a sheet_outlines id, or a part id whose drawing is the sheet, such as a leftover."},
+                            "turn_degrees": {"enum": [0, 90, 180, 270], "description": "Turn that drawing or outline_mm counterclockwise, to line up its grain."},
                             "id": {"type": "string", "description": "Your name for this size."},
-                            "defects_mm": {"type": "array", "items": {"type": "object"}, "description": "Areas to keep clear (by edge_spacing_mm too): polygons {\"outer\": [[x, y], ...]}, origin at the sheet's bottom left. List one damaged sheet as its own entry: count 1, an id, use_first."},
+                            "defects_mm": {"type": "array", "items": {"type": "object"}, "description": "Areas to keep clear, by edge_spacing_mm too: polygons {\"outer\": [[x, y], ...]}, origin at the sheet's bottom left. List one damaged sheet as its own entry: count 1, an id, use_first."},
                             "outline_mm": {"type": "array", "items": {"type": "object"}, "description": "An irregular sheet's outline, like defects_mm."},
                             "outline_tolerance_mm": {"type": "number", "default": 0}
                         }
                     }
                 },
-                "spacing_mm": {"type": "number", "default": 0, "description": "Minimum gap between parts, kerf included."},
+                "spacing_mm": {"type": "number", "default": 0, "description": "Least gap between parts, kerf included."},
                 "edge_spacing_mm": {"type": "number", "default": 0, "description": "Gap between parts and the sheet's edge, outline or defects. Adds to margins_mm: for one plain edge distance, give only one of them."},
                 "mode": {"type": "string", "enum": ["all", "fill_area", "fill_priority"], "default": "all",
-                    "description": "all: place every copy or fail; small parts may go inside larger parts' holes (under a larger part with free rotation, only small parts with free rotation), which the fill modes do not use. fill_area: place as many as fit on the sheets given (set count). fill_priority: highest total priority first."},
-                "quick_start": {"type": "boolean", "default": false, "description": "Quicker first layout for large jobs; may use more material."},
+                    "description": "all: place every copy or fail; small parts may go inside larger parts' holes (in one with free rotation, only parts with free rotation), which the fill modes do not use. fill_area: place as many as fit on the sheets given (set count). fill_priority: highest total priority first."},
+                "quick_start": {"type": "boolean", "default": false, "description": "Quicker first layout; may use more material."},
                 "placement_anchor": {"type": "string", "enum": ["none", "bottom-left", "bottom-right"], "default": "none",
                     "description": "Move each finished sheet's parts into that corner. Not with use_first."},
                 "common_line": {
@@ -115,14 +116,14 @@ impl JsonSchema for Ask {
                         "kerf_mm": {"type": "number"},
                         "tool_paths": {"type": "boolean"},
                         "search_bonus": {"type": "boolean", "description": "Look for more shared edges."},
-                        "allow_part_in_hole": {"type": "boolean", "description": "Let small parts go inside holes in mode all, as without common_line."}
+                        "allow_part_in_hole": {"type": "boolean", "description": "Let small parts go inside holes in mode all."}
                     }
                 },
                 "lead_in": {
                     "type": "object",
                     "additionalProperties": false,
                     "required": ["kerf_mm"],
-                    "description": "Reserve room for lead-ins and draw them on a LEADIN layer for review.",
+                    "description": "Reserve room for lead-ins and draw them on layer LEADIN.",
                     "properties": {
                         "kerf_mm": {"type": "number"},
                         "length_mm": {"type": "number", "default": 3},
@@ -131,9 +132,10 @@ impl JsonSchema for Ask {
                         "hole_angle_degrees": {"type": "number", "default": 90}
                     }
                 },
-                "keep": {"type": "object", "description": "Placements that must stay: an earlier layout.json cut down to them and their sheets, which other copies may join. For a whole layout or cut sheets, use keep_layout_path."},
-                "cut_sheets": {"type": "array", "items": {"type": "string"}, "description": "Sheet ids in keep that are already cut: nothing is added to them. Set by the cut_sheets argument beside keep_layout_path."},
-                "dxf_arcs": {"type": "boolean", "default": false, "description": "DXF splines and ellipses as circular arcs (within 0.01 mm), for software that cannot read them."}
+                "keep": {"type": "object", "description": "Placements that must stay, with their sheets, as in layout.json. For a whole layout or cut sheets, use keep_layout_path."},
+                "cut_sheets": {"type": "array", "items": {"type": "string"}, "description": "Set by the cut_sheets argument beside keep_layout_path."},
+                "dxf_arcs": {"type": "boolean", "default": false, "description": "DXF splines and ellipses as arcs, for software that needs it."},
+                "dxf_inches": {"type": "boolean", "default": false, "description": "DXF files in inches, not mm."}
             }
         })
     }

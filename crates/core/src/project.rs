@@ -346,7 +346,9 @@ impl Library {
         let mut minor = vec![];
         let mut imports = vec![];
         let mut sheet_outlines = vec![];
-        for (name, text) in files {
+        let chosen = own_layers(files, options);
+        let wanted = options.layers.as_deref().unwrap_or_default();
+        for ((name, text), options) in files.iter().zip(&chosen) {
             let lower = name.to_ascii_lowercase();
             let import: Import = if lower.ends_with(".svg") {
                 import_svg(text, options)
@@ -409,6 +411,13 @@ impl Library {
             }
             let (own, undefined) = undefined_layers(import.warnings, &import.report.entries);
             warnings.extend(own.into_iter().map(|w| format!("{name}: {w}")));
+            let used = options.layers.as_deref().unwrap_or_default();
+            let missing: Vec<_> = wanted.iter().filter(|l| !used.contains(l)).collect();
+            if !missing.is_empty() {
+                warnings.push(format!(
+                    "{name}: has no layer {missing:?}; its cut outlines are from {used:?} only"
+                ));
+            }
             minor.extend(undefined.map(|w| (name.clone(), w)));
             imports.push(FileImportReport {
                 file: name.clone(),
@@ -786,6 +795,12 @@ pub struct RequestSheet {
     pub width_mm: f64,
     #[serde(default)]
     pub height_mm: f64,
+    /// Turn the drawn outline, from `from_import` or `outline_mm`, by 90, 180 or
+    /// 270 degrees counterclockwise, for example to line up a leftover's grain
+    /// with the other sheets. Width, height, margins and defects are those of the
+    /// turned sheet. Releases up to v0.5.0 refuse this field as unknown.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub turn_degrees: u16,
     /// Available sheets of this size; absent means unlimited.
     pub count: Option<u32>,
     #[serde(default)]
@@ -869,10 +884,51 @@ pub struct Request {
     /// keep the drawn curves. Releases up to v0.5.0 refuse this field as unknown.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dxf_arcs: bool,
+    /// Write DXF files in inches instead of millimetres, for software that does
+    /// not read their unit. Everything else stays in mm. Releases up to v0.5.0
+    /// refuse this field as unknown.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dxf_inches: bool,
 }
 
 fn default_mode() -> Mode {
     Mode::All
+}
+
+/// The options for each file. Drawings imported together may have their cut
+/// lines on different layers: a file is asked only for those it has, as long as
+/// it has one. A layer that no file has stays, to be refused.
+fn own_layers(files: &[(String, String)], options: &ImportOptions) -> Vec<ImportOptions> {
+    let mut own = vec![options.clone(); files.len()];
+    let Some(layers) = options.layers.as_ref().filter(|l| l.len() > 1) else {
+        return own;
+    };
+    let had: Vec<Vec<bool>> = (files.iter())
+        .map(|(name, text)| {
+            let report = if name.to_ascii_lowercase().ends_with(".svg") {
+                crate::import::inspect_svg(text, options)
+            } else {
+                crate::import::inspect_dxf(text, options)
+            };
+            let has = |layer: &String| {
+                (report.as_ref()).is_ok_and(|r| {
+                    let same = |name: &str| name.to_lowercase() == layer.to_lowercase();
+                    r.layers.iter().any(|l| same(&l.name))
+                })
+            };
+            layers.iter().map(has).collect()
+        })
+        .collect();
+    let somewhere = |i: usize| had.iter().any(|h| h[i]);
+    for (options, had) in own.iter_mut().zip(&had).filter(|(_, h)| h.contains(&true)) {
+        let kept = (layers.iter().enumerate()).filter(|(i, _)| had[*i] || !somewhere(*i));
+        options.layers = Some(kept.map(|(_, layer)| layer.clone()).collect());
+    }
+    own
+}
+
+fn is_zero(value: &u16) -> bool {
+    *value == 0
 }
 
 pub(crate) fn is_false(value: &bool) -> bool {
@@ -1082,18 +1138,29 @@ impl Request {
             .map(|(i, s)| {
                 let (width, height, outline, tolerance) = if let Some(id) = &s.from_import {
                     let imported = library.sheet_outline(id)?;
+                    let (outline, width, height) = sheet::turned(&imported.outline_mm, imported.width_mm, imported.height_mm, s.turn_degrees)?;
                     ensure!(s.outline_mm.is_empty() && s.outline_tolerance_mm == 0.0,
                         "sheet {id}: use from_import or an explicit outline, not both");
-                    ensure!((s.width_mm == 0.0 || s.width_mm == imported.width_mm)
-                        && (s.height_mm == 0.0 || s.height_mm == imported.height_mm),
+                    ensure!((s.width_mm == 0.0 || s.width_mm == width)
+                        && (s.height_mm == 0.0 || s.height_mm == height),
                         "sheet {id}: omit width_mm/height_mm or use the imported dimensions; imported outlines are not rescaled");
-                    (imported.width_mm, imported.height_mm, imported.outline_mm.clone(), imported.tolerance_mm)
+                    (width, height, outline, imported.tolerance_mm)
                 } else {
                     {
                         // An outline alone gives the size of the rectangle around it.
+                        ensure!(s.turn_degrees == 0 || !s.outline_mm.is_empty(),
+                            "sheet {}: turn_degrees is for a drawn sheet; for a plain one, swap width_mm and height_mm", i + 1);
                         let far = |axis: usize| s.outline_mm.iter().flat_map(|p| &p.outer).map(|p| p[axis]).fold(0.0, f64::max);
                         let or = |given: f64, axis| if given == 0.0 { far(axis) } else { given };
-                        (or(s.width_mm, 0), or(s.height_mm, 1), s.outline_mm.clone(), s.outline_tolerance_mm)
+                        let (mut size, mut outline) = ([or(s.width_mm, 0), or(s.height_mm, 1)], s.outline_mm.clone());
+                        if s.turn_degrees != 0 {
+                            // A given size is the turned sheet's; the drawing's own is needed to turn it.
+                            let quarter = usize::from(s.turn_degrees % 180 != 0);
+                            let drawn = [or([s.width_mm, s.height_mm][quarter], 0), or([s.height_mm, s.width_mm][quarter], 1)];
+                            let (turned, width, height) = sheet::turned(&outline, drawn[0], drawn[1], s.turn_degrees)?;
+                            (size, outline) = ([width, height], turned);
+                        }
+                        (size[0], size[1], outline, s.outline_tolerance_mm)
                     }
                 };
                 ensure!(tolerance.is_finite() && (0.0..=1.0).contains(&tolerance),

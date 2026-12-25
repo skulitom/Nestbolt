@@ -55,6 +55,8 @@ pub struct Options {
     /// Write splines and elliptical arcs in DXF files as circular arcs and
     /// lines, within 0.01 mm.
     pub dxf_arcs: bool,
+    /// Write DXF files in inches, as `$INSUNITS` then says, not in millimetres.
+    pub dxf_inches: bool,
 }
 
 /// Locally verified LightBurn 2.1.01 operation colours (docs/LBRN2.md).
@@ -656,6 +658,8 @@ fn xml_escape(s: &str) -> String {
 struct Dxf {
     /// Only lines and circular arcs: see `Options::dxf_arcs`.
     arcs: bool,
+    /// Lengths in inches: see `Options::dxf_inches`.
+    inches: bool,
     text: String,
     handle: u32,
 }
@@ -705,7 +709,7 @@ impl Dxf {
                 self.entity("TEXT", layer);
                 self.pair(100, "AcDbText");
                 self.point(10, at);
-                self.pair(40, num(height));
+                self.pair(40, self.length(height));
                 self.pair(1, crate::import::engraving::dxf_characters(line));
                 self.pair(50, num(rotation));
                 self.pair(41, num(width));
@@ -719,6 +723,31 @@ impl Dxf {
             }
         }
         Ok(())
+    }
+    /// A length given in mm, in the file's unit. Inches have three more digits,
+    /// so that points apart in one unit are apart in the other.
+    fn length(&self, mm: f64) -> String {
+        if !self.inches {
+            return num(mm);
+        }
+        let s = format!("{:.9}", mm / nestbolt_validator::Units::Inch.to_mm());
+        let s = s.trim_end_matches('0').trim_end_matches('.');
+        if s == "-0" { "0".into() } else { s.into() }
+    }
+    /// The whole drawing: the template with this one's layers and entities.
+    fn finish(self, layer_count: usize, layers: &str) -> String {
+        const MM: &str = "$INSUNITS\n 70\n4\n";
+        let unit = if self.inches {
+            MM.replace("\n4\n", "\n1\n")
+        } else {
+            MM.into()
+        };
+        AC1021_TEMPLATE
+            .replacen(MM, &unit, 1)
+            .replacen("{handseed}", &format!("{:X}", self.handle + 1), 1)
+            .replacen("{layer_count}", &layer_count.to_string(), 1)
+            .replacen("{layers}\n", layers, 1)
+            .replacen("{entities}\n", &self.text, 1)
     }
     fn pair(&mut self, code: i32, value: impl std::fmt::Display) {
         writeln!(self.text, "{code}\n{value}").expect("string write");
@@ -735,8 +764,8 @@ impl Dxf {
         self.pair(62, 256);
     }
     fn point(&mut self, code: i32, p: [f64; 2]) {
-        self.pair(code, num(p[0]));
-        self.pair(code + 10, num(p[1]));
+        self.pair(code, self.length(p[0]));
+        self.pair(code + 10, self.length(p[1]));
         self.pair(code + 20, 0);
     }
     fn spline(&mut self, layer: &str, degree: usize, points: &[[f64; 2]]) {
@@ -787,12 +816,12 @@ impl Dxf {
                         self.entity("CIRCLE", layer);
                         self.pair(100, "AcDbCircle");
                         self.point(10, *center);
-                        self.pair(40, num(r));
+                        self.pair(40, self.length(r));
                     } else {
                         self.entity("ARC", layer);
                         self.pair(100, "AcDbCircle");
                         self.point(10, *center);
-                        self.pair(40, num(r));
+                        self.pair(40, self.length(r));
                         self.pair(100, "AcDbArc");
                         self.pair(50, num((a0 + rotation).to_degrees().rem_euclid(360.0)));
                         self.pair(51, num((a1 + rotation).to_degrees().rem_euclid(360.0)));
@@ -839,7 +868,8 @@ const AC1021_TEMPLATE: &str = include_str!("export/ac1021_template.dxf");
 /// The template's own layers and `Layer::ALL`.
 const LAYER_RECORDS: usize = 6;
 
-/// One sheet as an AutoCAD 2007 (AC1021) DXF in millimetres, with true-colour layers.
+/// One sheet as an AutoCAD 2007 (AC1021) DXF with true-colour layers, in
+/// millimetres unless `Options::dxf_inches` is set.
 pub fn dxf(
     job: &Job,
     layout: &Layout,
@@ -905,6 +935,7 @@ pub fn dxf_with_review_paths(
     let layer_count = LAYER_RECORDS + engraving_layers.len() + usize::from(defect_layer);
     let mut w = Dxf {
         arcs: options.dxf_arcs,
+        inches: options.dxf_inches,
         handle: 0x100,
         ..Default::default()
     };
@@ -978,11 +1009,7 @@ pub fn dxf_with_review_paths(
         }
     }
     w.pair(0, "ENDSEC");
-    Ok(AC1021_TEMPLATE
-        .replacen("{handseed}", &format!("{:X}", w.handle + 1), 1)
-        .replacen("{layer_count}", &layer_count.to_string(), 1)
-        .replacen("{layers}\n", &layers, 1)
-        .replacen("{entities}\n", &w.text, 1))
+    Ok(w.finish(layer_count, &layers))
 }
 
 /// Export one or more closed remnant polygons (outer + holes, in mm, Y-up) on
@@ -1032,10 +1059,12 @@ pub fn remnant_svg(
 }
 
 /// Export one or more closed remnant polygons (in mm, Y-up) as an AC1021 DXF on
-/// the SHEET layer (ACI 30 / LightBurn T1 true-colour `#f36926`).
-pub fn remnant_dxf(polygons: &[nestbolt_validator::Polygon]) -> Result<String> {
+/// the SHEET layer (ACI 30 / LightBurn T1 true-colour `#f36926`). `inches` is
+/// the file's unit: see `Options::dxf_inches`.
+pub fn remnant_dxf(polygons: &[nestbolt_validator::Polygon], inches: bool) -> Result<String> {
     ensure!(!polygons.is_empty(), "remnant needs at least one polygon");
     let mut w = Dxf {
+        inches,
         handle: 0x100,
         ..Default::default()
     };
@@ -1053,11 +1082,7 @@ pub fn remnant_dxf(polygons: &[nestbolt_validator::Polygon]) -> Result<String> {
         }
     }
     w.pair(0, "ENDSEC");
-    Ok(AC1021_TEMPLATE
-        .replacen("{handseed}", &format!("{:X}", w.handle + 1), 1)
-        .replacen("{layer_count}", &LAYER_RECORDS.to_string(), 1)
-        .replacen("{layers}\n", &layers, 1)
-        .replacen("{entities}\n", &w.text, 1))
+    Ok(w.finish(LAYER_RECORDS, &layers))
 }
 
 #[cfg(test)]
@@ -1094,7 +1119,7 @@ mod tests {
                 .chain(&original.holes)
                 .map(|c| c.transformed(&transform))
                 .collect();
-            let mut w = Dxf { text: "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n".into(), handle: 0x100, arcs: false };
+            let mut w = Dxf { text: "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n".into(), handle: 0x100, arcs: false, inches: false };
             for contour in &contours {
                 let mut from = contour.start;
                 for segment in &contour.segments {

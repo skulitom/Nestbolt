@@ -88,7 +88,12 @@ impl Remnant {
 
     /// Export this remnant as an AutoCAD 2007 DXF on the `SHEET` layer (ACI 30 / `#f36926`).
     pub fn to_dxf(&self) -> Result<String> {
-        remnant_dxf(&self.outline_mm)
+        remnant_dxf(&self.outline_mm, false)
+    }
+
+    /// The same drawing in inches, as `Request::dxf_inches` asks for.
+    pub fn to_dxf_inches(&self) -> Result<String> {
+        remnant_dxf(&self.outline_mm, true)
     }
 }
 

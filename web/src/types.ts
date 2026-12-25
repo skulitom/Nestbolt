@@ -99,6 +99,7 @@ export interface NestRequest {
   mode: Mode;
   /** Splines and ellipses in DXF files as circular arcs, within 0.01 mm. Set for exports only. */
   dxf_arcs?: boolean;
+  dxf_inches?: boolean;
   /** Placements that stay where they are; the remaining copies are nested around them. */
   keep?: Layout;
   /** Ids of sheets in `keep` that are already cut: nothing is added to them. */
@@ -164,6 +165,8 @@ export interface Project { lightburnOutline?: boolean;
   sheetMarks?: boolean;
   /** DXF files have circular arcs in place of splines and ellipses. */
   dxfArcs?: boolean;
+  /** DXF files are in inches, not mm. */
+  dxfInches?: boolean;
   /** With parts for several boards: the label of the one above, and the others. */
   board?: string;
   boards?: Board[];

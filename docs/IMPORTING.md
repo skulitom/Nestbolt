@@ -188,6 +188,10 @@ not participate in cleanup of the chosen cutting geometry.
 
 ## Layers and colours
 
+*Newer than v0.5.0.* Drawings imported together may have their cut outlines on different layers. Name them all: each file
+uses those that it has, and a warning names the ones it lacks. A layer that no file has is refused, and so is a file with
+none of them.
+
 The browser shows a per-file list of layers and colours with entity counts,
 including ignored entities. Automatic selection prefers layer names containing
 `cut`, `outline` or `profile`; otherwise it uses closed contours. Choose individual
@@ -490,7 +494,12 @@ browser app, add `--dxf-arcs` to `nestbolt nest` or `nestbolt export`, or set `"
 Drawn lines and circular arcs stay exact, SVG files keep the drawn curves, and gaps between parts can shrink by up to
 0.02 mm.
 
-DXF export is now AutoCAD 2007 (`AC1021`), in millimetres. Entities use BYLAYER
+*Newer than v0.5.0.* DXF files are in millimetres and say so. For software that ignores the unit and takes the numbers as
+inches, tick **DXF files in inches** in the browser app (shown while its lengths are in inches), add `--dxf-inches` to
+`nestbolt nest` or `nestbolt export`, or set `"dxf_inches": true` in the request. Offcut drawings of that run are then in
+inches too. Requests, reports and SVG files stay in millimetres.
+
+DXF export is now AutoCAD 2007 (`AC1021`). Entities use BYLAYER
 colour; each layer records both its exact RGB and an ACI fallback. SVG uses the
 same RGB strokes. True-size closed part outlines remain on CUT, except that an
 SVG part with [kept colours or artwork](#svg-export-of-parts-with-artwork)
@@ -560,7 +569,8 @@ A nesting request can select the returned ID without copying its geometry:
 This works with CLI `nest` and MCP `nest`, `validate_layout`, `export_layout` and
 `estimate_sheets`. `from_import` resolves against the same part library. A drawing
 that is only the sheet, such as a leftover on layer 0, imports as a part: give that
-part's id (newer than v0.5.0). It is then not cut unless `parts` names it.
+part's id (newer than v0.5.0). It is then not cut unless `parts` names it. `"turn_degrees": 90` turns the drawn sheet
+counterclockwise, for example to line up a leftover's grain with the other sheets (newer than v0.5.0).
 Dimensions may be omitted or set to the measured values; conflicting sizes are
 rejected, never used to stretch the stock. Count, margins and defects remain
 request settings. MCP returns bounded summaries; complete outline geometry is

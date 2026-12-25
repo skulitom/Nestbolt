@@ -16,5 +16,6 @@ export function hasFreeCurves(library: Library, request: NestRequest): boolean {
 }
 
 /** The request as the cut files are written from it. */
-export const forFiles = (request: NestRequest, arcs: boolean | undefined): NestRequest =>
-  arcs ? { ...request, dxf_arcs: true } : request;
+export const forFiles = (request: NestRequest, options: { dxfArcs?: boolean; dxfInches?: boolean }): NestRequest => ({
+  ...request, ...(options.dxfArcs ? { dxf_arcs: true } : {}), ...(options.dxfInches ? { dxf_inches: true } : {}),
+});

@@ -248,3 +248,68 @@ fn a_drawing_without_a_sheet_layer_can_be_the_sheet() {
         .unwrap();
     assert_eq!((job.stocks[0].width, job.stocks[0].height), (200.0, 150.0));
 }
+
+#[test]
+fn a_drawn_sheet_can_be_turned_to_line_up_its_grain() {
+    let corners =
+        json!([{"outer": [[0, 0], [200, 0], [200, 50], [100, 50], [100, 150], [0, 150]]}]);
+    let tag = r#"<svg width="50mm" height="50mm" viewBox="0 0 50 50"><rect width="40" height="20"/></svg>"#;
+    let leftover = r#"<svg width="300mm" height="200mm" viewBox="0 0 300 200"><path d="M10 160V10H110V110H210V160Z"/></svg>"#;
+    let files = [
+        ("leftover.svg".into(), leftover.into()),
+        ("tag.svg".into(), tag.into()),
+    ];
+    let library = Library::import(&files, &Options::default()).unwrap();
+    let stock = |sheet: serde_json::Value| {
+        let request: Request = serde_json::from_value(json!({"sheets": [sheet]})).unwrap();
+        request
+            .job(&library)
+            .map(|(mut job, _)| job.stocks.remove(0))
+    };
+    let mut typed = json!({"outline_mm": corners});
+    let mut drawn = json!({"from_import": "leftover-1"});
+    let area = |s: &nestbolt_validator::job::Stock| {
+        (s.outline.iter())
+            .map(nestbolt_core::curves::polygon_area)
+            .sum::<f64>()
+    };
+    // Where the missing 100 x 100 corner is after each turn: it starts at the upper right.
+    for (degrees, size, missing) in [
+        (0, (200.0, 150.0), [200.0, 150.0]),
+        (90, (150.0, 200.0), [0.0, 200.0]),
+        (180, (200.0, 150.0), [0.0, 0.0]),
+        (270, (150.0, 200.0), [150.0, 0.0]),
+    ] {
+        for sheet in [&mut typed, &mut drawn] {
+            sheet["turn_degrees"] = json!(degrees);
+            let stock = stock(sheet.clone()).unwrap();
+            assert_eq!((stock.width, stock.height), size);
+            assert!((area(&stock) - 20_000.0).abs() < 1e-6);
+            let corners = [[0.0, 0.0], [size.0, 0.0], [size.0, size.1], [0.0, size.1]];
+            for corner in corners {
+                let drawn = stock.outline[0].outer.contains(&corner);
+                assert_eq!(drawn, corner != missing, "{degrees}: {corner:?}");
+            }
+        }
+    }
+    // A given size is the turned sheet's.
+    typed["turn_degrees"] = json!(90);
+    (typed["width_mm"], typed["height_mm"]) = (json!(150), json!(200));
+    assert_eq!(
+        stock(typed.clone()).unwrap().outline[0].outer[0],
+        [150.0, 0.0]
+    );
+    for (sheet, why) in [
+        (
+            json!({"width_mm": 100, "height_mm": 50, "turn_degrees": 90}),
+            "swap width_mm",
+        ),
+        (
+            json!({"from_import": "leftover-1", "turn_degrees": 45}),
+            "0, 90, 180 or 270",
+        ),
+    ] {
+        let error = format!("{:#}", stock(sheet).unwrap_err());
+        assert!(error.contains(why), "{error}");
+    }
+}

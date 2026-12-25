@@ -1,7 +1,7 @@
 //! A nest's result in words, for people and agents.
 use nestbolt_validator::{
     Footprint, RigidTransform,
-    job::{Job, Layout, Mode, Placement, Report, Rotations},
+    job::{Job, Layout, Mode, Placement, Report, Rotations, Stock},
 };
 
 /// Thousandths of a millimetre: summaries do not need a float's last digits.
@@ -82,11 +82,26 @@ fn across_the_grain(job: &Job, layout: &Layout) -> Option<String> {
         };
         format!(
             " Check the grain: parts that may not turn by 90° are on sheets that lie flat ({}) and on sheets that stand \
-             upright ({}). If the grain runs along the long side of both, swap width_mm and height_mm of one kind and \
-             nest again.",
+             upright ({}). If the grain runs along the long side of both, swap width_mm and height_mm of one kind (or give \
+             its drawing turn_degrees 90) and nest again.",
             some(&flat),
             some(&upright)
         )
+    })
+}
+
+/// Offcuts are kept at the top of a sheet. On a long sheet that lies flat and
+/// has much left, one across the short side is often worth more: say how.
+fn short_side_note(job: &Job, layout: &Layout, last: &Stock, id: &str) -> Option<String> {
+    let on_it = layout.placements.iter().filter(|p| p.sheet_id == id);
+    let covered: f64 = on_it
+        .filter_map(|p| job.parts.iter().find(|part| part.id == p.part_id))
+        .flat_map(|part| part.geometry.iter().map(crate::curves::polygon_area))
+        .sum();
+    (last.width > 1.3 * last.height && covered < 0.7 * last.width * last.height).then(|| {
+        " The offcut is always kept at the top. For one across the short side, make the sheet stand upright (swap \
+         width_mm and height_mm, and turn the rotations of parts that follow the grain); the cut files then stand \
+         upright too.".to_owned()
     })
 }
 
@@ -173,6 +188,10 @@ pub fn outcome(job: &Job, layout: &Layout, report: &Report) -> String {
         );
     }
     text += ".";
+    let id = m.last_sheet_id.as_deref().unwrap_or_default();
+    text += &last
+        .and_then(|s| short_side_note(job, layout, s, id))
+        .unwrap_or_default();
     text += &near_own_edges(job, layout).unwrap_or_default();
     text += &across_the_grain(job, layout).unwrap_or_default();
     // A leftover offered to the search but not cut from: easy to miss, and maybe not what was meant.

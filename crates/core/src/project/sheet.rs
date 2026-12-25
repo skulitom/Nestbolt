@@ -57,6 +57,33 @@ impl SheetOutline {
     }
 }
 
+/// A drawn sheet turned counterclockwise by whole quarter turns, its lower-left
+/// corner at 0,0 again, and its width and height.
+pub(super) fn turned(
+    outline: &[Polygon],
+    width: f64,
+    height: f64,
+    degrees: u16,
+) -> Result<(Vec<Polygon>, f64, f64)> {
+    let turn: fn([f64; 2], [f64; 2]) -> [f64; 2] = match degrees {
+        0 => |p, _| p,
+        90 => |[x, y], [_, h]| [h - y, x],
+        180 => |[x, y], [w, h]| [w - x, h - y],
+        270 => |[x, y], [w, _]| [y, w - x],
+        _ => anyhow::bail!("turn_degrees must be 0, 90, 180 or 270, not {degrees}"),
+    };
+    let ring = |r: &Vec<[f64; 2]>| r.iter().map(|&p| turn(p, [width, height])).collect();
+    let polygons = outline.iter().map(|p| Polygon {
+        outer: ring(&p.outer),
+        holes: p.holes.iter().map(ring).collect(),
+    });
+    let (width, height) = match degrees % 180 {
+        0 => (width, height),
+        _ => (height, width),
+    };
+    Ok((polygons.collect(), width, height))
+}
+
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 pub struct SheetImport {
     pub outlines: Vec<SheetOutline>,

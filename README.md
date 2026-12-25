@@ -367,7 +367,8 @@ newer large-drawing features are in v0.5.0, the hosted app and a local build.
 The best layout so far is drawn while the search runs, and each sheet shows the
 box around its parts and the clear offcut left above them.
 The **mm**/**in** switch beside Sheets shows and takes lengths in millimetres or inches, and
-`?units=in` in the address opens the app in inches; exports and saved projects stay in millimetres.
+`?units=in` in the address opens the app in inches; exports and saved projects stay in millimetres, unless
+**DXF files in inches** is ticked under the result (newer than v0.5.0).
 Guides: [free nesting for laser cutting](https://skulitom.github.io/Nestbolt/free-nesting-software-laser-cutting/), [Nestbolt vs Deepnest and SVGnest](https://skulitom.github.io/Nestbolt/deepnest-alternative/), [nesting SVG and DXF in the browser](https://skulitom.github.io/Nestbolt/nest-svg-dxf-in-browser/) and [the five examples](https://skulitom.github.io/Nestbolt/nesting-examples/).
 
 ![The mechanical-kit example in the browser app: 138 parts on one plywood sheet in 30 seconds, inserts inside the frames, the clear offcut shaded above the dashed box around the parts](docs/images/browser-example.png)

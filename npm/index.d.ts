@@ -144,6 +144,8 @@ export interface RequestSheet {
   margins_mm?: Margins;
   defects_mm?: Polygon[];
   outline_mm?: Polygon[];
+  /** Turns the drawn outline counterclockwise, for example to line up a leftover's grain. */
+  turn_degrees?: 0 | 90 | 180 | 270;
   outline_tolerance_mm?: number;
   /** Fill these sheets before the others, such as a leftover; needs a count. */
   use_first?: boolean;
@@ -179,6 +181,8 @@ export interface NestRequest {
   cut_sheets?: string[];
   /** Splines and elliptical arcs in DXF files as circular arcs and lines, within 0.01 mm. */
   dxf_arcs?: boolean;
+  /** DXF files in inches instead of millimetres. */
+  dxf_inches?: boolean;
 }
 export type PlacementAnchor = 'none' | 'bottom-left' | 'bottom-right';
 /** The translation applied to one layout sheet by a placement anchor, or why it stayed. */
@@ -361,7 +365,7 @@ export interface OffcutReport extends Required<OffcutOptions> { remnants: Remnan
 export function extractOffcuts(library: Document<Library>, request: Document<NestRequest>, layout: Document<Layout>,
   sheetId?: string | null, options?: Document<OffcutOptions>): OffcutReport;
 /** Export one remnant on the SHEET layer. */
-export function exportOffcut(remnant: Document<Remnant>, options?: { format?: 'svg' | 'dxf' }): string;
+export function exportOffcut(remnant: Document<Remnant>, options?: { format?: 'svg' | 'dxf' | 'dxf_inches' }): string;
 
 export interface Pricing {
   sheet_cost?: number | null;

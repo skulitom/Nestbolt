@@ -299,6 +299,13 @@
           "format": "double",
           "type": "number"
         },
+        "turn_degrees": {
+          "description": "Turn the drawn outline, from `from_import` or `outline_mm`, by 90, 180 or\n270 degrees counterclockwise, for example to line up a leftover's grain\nwith the other sheets. Width, height, margins and defects are those of the\nturned sheet. Releases up to v0.5.0 refuse this field as unknown.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
         "use_first": {
           "description": "Fill these sheets before any other, such as a leftover to use up; needs a\n`count`. Without it the search uses the least material overall, whatever\nthe order of the sheets, and may leave a leftover unused. The other sheets\nthen take what is left. Not with `placement_anchor`. Releases up to v0.5.0\nrefuse this field as unknown.",
           "type": "boolean"
@@ -451,6 +458,10 @@
     },
     "dxf_arcs": {
       "description": "Write splines and elliptical arcs in DXF files as circular arcs and lines,\nwithin 0.01 mm of the drawing, for software that cannot read them. SVG files\nkeep the drawn curves. Releases up to v0.5.0 refuse this field as unknown.",
+      "type": "boolean"
+    },
+    "dxf_inches": {
+      "description": "Write DXF files in inches instead of millimetres, for software that does\nnot read their unit. Everything else stays in mm. Releases up to v0.5.0\nrefuse this field as unknown.",
       "type": "boolean"
     },
     "edge_spacing_mm": {

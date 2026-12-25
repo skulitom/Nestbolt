@@ -18,7 +18,7 @@ self.onmessage = async (event: MessageEvent<{ project: Project; includeProject: 
     }
     if (library && result) {
       await init();
-      const lib = JSON.stringify(library), req = JSON.stringify(forFiles(request, project.dxfArcs)), layout = JSON.stringify(result.layout);
+      const lib = JSON.stringify(library), req = JSON.stringify(forFiles(request, project)), layout = JSON.stringify(result.layout);
       const formats: ('svg' | 'dxf' | 'lbrn2')[] = library.lightburn
         ? (request.lead_in ? ['lbrn2', 'svg', 'dxf'] : ['lbrn2']) : ['svg', 'dxf'];
       // A second file for a sheet that is already cut would invite cutting it twice.

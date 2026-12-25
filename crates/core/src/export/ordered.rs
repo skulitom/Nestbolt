@@ -7,7 +7,7 @@
 //! LightBurn's rational-spline importer otherwise exceeds the 0.01 mm gate.
 use anyhow::{Result, ensure};
 
-use super::{Contour, Dxf, PI, Segment, num, same_as_written};
+use super::{Contour, Dxf, PI, Segment, same_as_written};
 use crate::curves::{Point, arcs};
 use crate::import::engraving::whole;
 
@@ -182,8 +182,8 @@ impl Dxf {
         self.pair(90, vertices.len());
         self.pair(70, u8::from(closed));
         for (p, bulge) in vertices {
-            self.pair(10, num(p[0]));
-            self.pair(20, num(p[1]));
+            self.pair(10, self.length(p[0]));
+            self.pair(20, self.length(p[1]));
             self.pair(42, format!("{bulge:.16}"));
         }
         Ok(true)
@@ -237,8 +237,8 @@ impl Dxf {
             }
         }
         for p in &points {
-            self.pair(10, num(p[0]));
-            self.pair(20, num(p[1]));
+            self.pair(10, self.length(p[0]));
+            self.pair(20, self.length(p[1]));
             self.pair(30, 0);
         }
         Ok(())

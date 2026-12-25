@@ -233,4 +233,16 @@ fn a_dxf_can_have_only_lines_and_arcs() {
     };
     let (a, b) = (area(drawn), area(plain));
     assert!((a - b).abs() < 2.0, "{a} {b}");
+
+    // In inches a file has other numbers and says so: read back, it is the same drawing.
+    assert!(!export(&request, "dxf").contains("$INSUNITS\n 70\n1\n"));
+    request.dxf_inches = true;
+    for (arcs, mm) in [(true, b), (false, a)] {
+        request.dxf_arcs = arcs;
+        let inches = export(&request, "dxf");
+        assert!(inches.contains("$INSUNITS\n 70\n1\n"));
+        let read = area(inches);
+        assert!((read - mm).abs() < 1e-3, "{read} {mm}");
+    }
+    assert_eq!(export(&request, "svg"), svg);
 }
