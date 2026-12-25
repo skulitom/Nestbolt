@@ -590,6 +590,7 @@ fn main() -> Result<()> {
                 "result failed independent validation"
             );
             let summary = nestbolt_core::project::outcome(job, &result.layout, &result.validation)
+                + &nestbolt_core::project::same_sheets_note(&result.layout, &request.cut_sheets)
                 + &request.cut_sheets_note();
             if !folder.has_library {
                 write_new(&out_dir.join("library.json"), library_text.as_bytes())?;

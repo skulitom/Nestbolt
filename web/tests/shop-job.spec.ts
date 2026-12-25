@@ -231,3 +231,32 @@ test('a quote has a price per sheet size and design, and says what it leaves out
   await expect(quote.locator('.part-costs tbody tr')).toHaveCount(2);
   await expect(quote.locator('.part-costs tbody tr').first()).toContainText('5.65');
 });
+
+test('sheets that are the same are named, and rows of sheets have no empty space', async ({ page }) => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="180mm" height="80mm" viewBox="0 0 180 80">
+    <rect width="180" height="80" fill="none" stroke="#f00"/></svg>`;
+  await page.setViewportSize({ width: 1360, height: 1100 });
+  await page.goto('/');
+  await page.locator('.drop input').setInputFiles({ name: 'plate.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg) });
+  await page.getByLabel('Quantity of plate-1').fill('4');
+  const sheet = page.getByRole('group', { name: 'Sheet size 1' });
+  await sheet.getByLabel('Width').fill('200');
+  await sheet.getByLabel('Height').fill('100');
+  await page.getByLabel('Time').fill('1');
+  await page.getByRole('button', { name: 'Nest', exact: true }).click();
+  const captions = page.locator('.results > .sheets figcaption');
+  await expect(captions).toHaveCount(4, { timeout: 60_000 });
+  const note = page.locator('.same-sheets');
+  await expect(note).toContainText('different cut files are enough for these 4 sheets');
+  await expect(captions.filter({ hasText: 'same as sheet-' }).first()).toBeVisible();
+
+  const empty = await page.locator('.results > .sheets figure').first().evaluate((figure) => {
+    const { width, height } = figure.querySelector('svg')!.getBoundingClientRect();
+    return height - width / 2;
+  });
+  expect(empty).toBeLessThan(10);
+
+  // A cut sheet has no file that could serve for the others.
+  for (const id of ['sheet-0', 'sheet-1', 'sheet-2', 'sheet-3']) await page.getByLabel(`${id} is already cut`).check();
+  await expect(note).toHaveCount(0);
+});

@@ -936,7 +936,9 @@ impl Nestbolt {
             &dir.join("report.json"),
             serde_json::to_string_pretty(&report)?.as_bytes(),
         )?;
-        let cut_note = request.cut_sheets_note();
+        let cut_note = nestbolt_core::project::same_sheets_note(&layout, &request.cut_sheets)
+            + &request.cut_sheets_note();
+        let cut_sheets = request.cut_sheets.clone();
         let curves = !request.dxf_arcs && library.has_free_curves(&request);
         let run = Run {
             version: 1,
@@ -973,7 +975,7 @@ impl Nestbolt {
         if let Some(reply) = reply.as_object_mut() {
             reply.remove("unsupported");
         }
-        reply["sheets"] = json!(contents(&job, &layout));
+        reply["sheets"] = json!(contents(&job, &layout, &cut_sheets));
         reply["validation"] = Self::summary(&report.validation);
         reply["out_dir"] = json!(self.rel(&dir));
         reply["layout_path"] = json!(self.rel(&dir.join("layout.json")));
@@ -1013,8 +1015,13 @@ impl Nestbolt {
 }
 
 /// How many copies of each part every sheet holds, and how full it is.
-fn contents(job: &nestbolt_validator::job::Job, layout: &Layout) -> Vec<Value> {
+fn contents(job: &nestbolt_validator::job::Job, layout: &Layout, cut: &[String]) -> Vec<Value> {
     use nestbolt_core::curves::polygon_area;
+    let same = nestbolt_core::project::same_sheets(layout, cut);
+    let same_as = |id: &str| {
+        let mut kinds = same.iter();
+        kinds.find_map(|(first, others)| others.contains(&id).then_some(*first))
+    };
     layout
         .sheets
         .iter()
@@ -1033,8 +1040,12 @@ fn contents(job: &nestbolt_validator::job::Job, layout: &Layout) -> Vec<Value> {
                 [] => s.width * s.height,
                 outline => outline.iter().map(polygon_area).sum(),
             });
-            json!({"id": sheet.id, "number": i + 1, "stock_id": sheet.stock_id, "parts": parts,
-                "used_percent": (covered / area.max(1e-9) * 1000.0).round() / 10.0})
+            let mut held = json!({"id": sheet.id, "number": i + 1, "stock_id": sheet.stock_id, "parts": parts,
+                "used_percent": (covered / area.max(1e-9) * 1000.0).round() / 10.0});
+            if let Some(first) = same_as(&sheet.id) {
+                held["same_as"] = json!(first);
+            }
+            held
         })
         .collect()
 }

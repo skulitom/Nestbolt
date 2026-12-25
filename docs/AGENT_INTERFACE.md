@@ -241,6 +241,9 @@ Use `{"from_import":"arranged-sheet-1","count":1}` as a request sheet. A drawing
 such as a leftover, imports as a part: give that part's id. The same
 request is used for nesting, validation, re-export and estimation.
 
+A large order often repeats a sheet. `summary` then says how many times to cut which file, and each repeated
+entry of `sheets` in the reply has a `same_as` with the first sheet of its kind.
+
 The search uses the least material overall and ignores the order of the sheets. To use up a leftover
 first, give its request sheet a `count` and `"use_first": true`: it is filled before the other sheets, which take the rest. In `quote_layout`,
 `"pricing": {"sheet_cost": 38, "stock_costs": {"leftover": 0}}` keeps a leftover with the request `id`

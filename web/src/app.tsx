@@ -2,6 +2,7 @@ import { partGeometry } from './types';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fitting, keptLayout, keysOn, nextRotation, placementKey, problems, reoriented, usedSheets, violating, withTransform } from './edit';
 import { forFiles, hasFreeCurves } from './curves';
+import { sameSheets } from './same-sheets';
 import { enginePricing, sheetSizes, sizeKey } from './pricing';
 import { exportArchive, exportFilename, exportOffcut, exportSheet, extractOffcuts, importFiles, importSheet, inspectFiles, mirroredId, mirrorPart, quoteLayout, readDrawingFile, validate, Portfolio } from './engine';
 import { SheetCanvas } from './canvas';
@@ -193,6 +194,7 @@ export function App() {
   const [kept, setKept] = useState<Layout | null>(null);
   /** Sheets marked as already cut. Their parts are always locked, and Nest adds nothing to them. */
   const [cut, setCut] = useState<ReadonlySet<string>>(new Set());
+  const same = useMemo(() => result ? sameSheets(result.layout, cut) : new Map<string, string[]>(), [result, cut]);
   const [selected, setSelected] = useState<string | null>(null);
   const [undo, setUndo] = useState<Layout[]>([]);
   const [checking, setChecking] = useState(false);
@@ -1429,12 +1431,15 @@ export function App() {
                 </ul> : null}
                 {editNote ? <p class="hint" role="status">{editNote}</p> : null}
               </div> : null}
+              {same.size ? <p class="hint same-sheets">{result.layout.sheets.length - cut.size - [...same.values()].reduce((n, ids) => n + ids.length, 0)} different cut files are enough for these {result.layout.sheets.length - cut.size} sheets: {[...same].slice(0, 6).map(([id, ids]) => `${id} ${ids.length + 1} times`).join(', ')}{same.size > 6 ? ' and others' : ''}.</p> : null}
               <div class="sheets" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undoEdit(); } }}>
                 {result.layout.sheets.map((s) => (
                   <figure key={s.id}>
                     <SheetPreview library={library} request={request} layout={result.layout} sheet={s.id} unit={unit} leads={result.lead_in ?? undefined} edit={sheetEdit} />
                     <figcaption>
                       {s.id}
+                      {same.has(s.id) ? <strong title={`Also for ${same.get(s.id)!.join(', ')}`}>file for {same.get(s.id)!.length + 1} sheets</strong> : null}
+                      {[...same].filter(([, ids]) => ids.includes(s.id)).map(([first]) => <span class="usage">same as {first}</span>)}
                       <label class="check" title="Nest adds nothing to this sheet and leaves its parts where they are"><input type="checkbox" aria-label={`${s.id} is already cut`}
                         checked={cut.has(s.id)} disabled={blocked && !cut.has(s.id)} onChange={() => toggleCut(s.id)} /> Already cut</label>
                       {(() => {
