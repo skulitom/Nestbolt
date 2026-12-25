@@ -16,7 +16,7 @@ test('imported parts are in view with their sizes, and layer choices stay out of
   const row = page.locator('table.parts tbody tr');
   await expect(row).toContainText('120 × 50 mm');
   await expect(row).toBeInViewport();
-  await expect(page.locator('.ready')).toContainText('1 part ready');
+  await expect(page.locator('.ready')).toContainText('1 part ready for 600 × 400 mm sheets. Check its size and the sheet size');
   await expect(page.locator('.import-channels')).not.toHaveAttribute('open');
 });
 
@@ -30,6 +30,41 @@ test('a part larger than every sheet is marked, and the refusal is in view besid
   await expect(alert).toContainText('big-1 is 900.0 × 500.0 mm; the largest sheet has 590.0 × 390.0 mm inside its margins', { timeout: 60_000 });
   await expect(alert).toBeInViewport();
   await expect(page.getByRole('button', { name: 'Nest', exact: true })).toBeInViewport();
+});
+
+test('the sheet size is named before and after a nest, and one press leads to its boxes', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto('/');
+  await give(page, 'panels.svg', drawing(Array.from({ length: 8 }, (_, i) => `<rect x="${i * 24}" width="20" height="${10 + i}"/>`).join('')));
+  const width = page.getByRole('group', { name: 'Sheet size 1' }).getByLabel('Width');
+  await expect(page.locator('.ready')).toContainText('8 parts ready for 600 × 400 mm sheets');
+  await expect(width).not.toBeInViewport();
+  await page.getByRole('button', { name: 'sheet size', exact: true }).click();
+  await expect(width).toBeInViewport();
+  await expect(width).toBeFocused();
+  await width.fill('300');
+  await page.getByLabel('Count', { exact: true }).fill('1');
+  await expect(page.locator('.ready')).toContainText('8 parts ready for one 300 × 400 mm sheet.');
+  await page.getByRole('button', { name: 'Nest', exact: true }).click();
+  await expect(page.locator('.results figcaption .size')).toHaveText('300 × 400 mm', { timeout: 60_000 });
+});
+
+test('parts left out for a crossing outline are named with the place, and the result says they are missing', async ({ page }) => {
+  await page.goto('/');
+  const crossed = (id: string, x: number) => `<path id="${id}" fill="none" stroke="#000" d="M${x} 3H${x + 20}L${x + 17} 0V20H${x}Z"/>`;
+  await give(page, 'box.svg', drawing(`<rect x="150" width="20" height="20" fill="none" stroke="#000"/>${crossed('end1', 0)}${crossed('end2', 40)}`));
+  const left = page.getByRole('group', { name: 'Parts left out of box.svg' });
+  await expect(left).toContainText('2 parts of box.svg were left out. Their outlines cross or touch themselves.');
+  // Counted down from the top of the page, as drawing programs show it.
+  await expect(left.getByRole('listitem')).toHaveText(['end1, near 17.0, 3.0 mm', 'end2, near 57.0, 3.0 mm']);
+  await expect(page.locator('.warnings')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Nest', exact: true }).click();
+  await expect(page.locator('.summary')).toContainText('1/1', { timeout: 60_000 });
+  await expect(page.locator('.results .left-out')).toHaveText('Not in this layout: 2 parts of box.svg, left out at import because an outline crosses itself.');
+  // The corrected drawing brings them back.
+  await give(page, 'box.svg', drawing('<rect x="150" width="20" height="20" fill="none" stroke="#000"/><rect id="end1" width="17" height="20" fill="none" stroke="#000"/>'));
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(2);
+  await expect(page.locator('.left-out')).toHaveCount(0);
 });
 
 test('an open outline is repaired from the error itself', async ({ page }) => {

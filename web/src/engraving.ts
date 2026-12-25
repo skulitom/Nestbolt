@@ -1,5 +1,8 @@
 import type { ImportReport, LibraryPart } from './types';
 
+/** Which of the downloaded files miss what is not cut: an SVG drawing's own marks stay on its parts in SVG files. */
+export const missingFrom = (file: string) => (/\.svg$/i.test(file) ? 'the DXF files' : 'the DXF and SVG files');
+
 /** What a drawing has on its parts that is neither cut nor chosen for engraving, so that DXF files miss it. */
 export interface Unengraved { file: string; texts: number; lines: number }
 

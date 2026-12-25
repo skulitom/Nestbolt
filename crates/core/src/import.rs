@@ -553,6 +553,12 @@ fn thin(ring: Vec<Point>) -> Vec<Point> {
 
 /// Collision shapes are single precision: distinct vertices must stay distinct.
 fn simple_in_f32(ring: &[Point]) -> bool {
+    touch_in_f32(ring).is_none()
+}
+
+/// Where a ring first meets itself once rounded to single precision: a vertex
+/// it passes twice, or the point where two non-adjacent edges cross or touch.
+fn touch_in_f32(ring: &[Point]) -> Option<Point> {
     let mut points: Vec<(u32, u32)> = ring
         .iter()
         .map(|p| ((p[0] as f32).to_bits(), (p[1] as f32).to_bits()))
@@ -561,15 +567,15 @@ fn simple_in_f32(ring: &[Point]) -> bool {
     if points.len() > 1 && points.first() == points.last() {
         points.pop();
     }
-    let mut seen = std::collections::HashSet::with_capacity(points.len());
-    if !points.iter().all(|&p| seen.insert(p)) {
-        return false;
-    }
-    // No two non-adjacent edges may touch once rounded to single precision.
     let v: Vec<[f64; 2]> = points
         .iter()
         .map(|&(x, y)| [f64::from(f32::from_bits(x)), f64::from(f32::from_bits(y))])
         .collect();
+    let mut seen = std::collections::HashSet::with_capacity(points.len());
+    if let Some(twice) = points.iter().position(|&p| !seen.insert(p)) {
+        return Some(v[twice]);
+    }
+    // No two non-adjacent edges may touch once rounded to single precision.
     let n = v.len();
     let cross = |o: [f64; 2], a: [f64; 2], b: [f64; 2]| {
         (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
@@ -587,16 +593,26 @@ fn simple_in_f32(ring: &[Point]) -> bool {
             cross(a, b, c),
             cross(a, b, d),
         );
+        for (d, p, on) in [
+            (d1, a, on(c, d, a)),
+            (d2, b, on(c, d, b)),
+            (d3, c, on(a, b, c)),
+            (d4, d, on(a, b, d)),
+        ] {
+            if d == 0.0 && on {
+                return Some(p);
+            }
+        }
         ((d1 > 0.0) != (d2 > 0.0)
             && (d3 > 0.0) != (d4 > 0.0)
             && d1 != 0.0
             && d2 != 0.0
             && d3 != 0.0
             && d4 != 0.0)
-            || (d1 == 0.0 && on(c, d, a))
-            || (d2 == 0.0 && on(c, d, b))
-            || (d3 == 0.0 && on(a, b, c))
-            || (d4 == 0.0 && on(a, b, d))
+            .then(|| {
+                let t = d1 / (d1 - d2);
+                [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]
+            })
     };
     let mut edges: Vec<usize> = (0..n).collect();
     let min_x = |i: usize| v[i][0].min(v[(i + 1) % n][0]);
@@ -611,12 +627,12 @@ fn simple_in_f32(ring: &[Point]) -> bool {
             if j == (i + 1) % n || i == (j + 1) % n {
                 continue;
             }
-            if touch(a, b, v[j], v[(j + 1) % n]) {
-                return false;
+            if let Some(p) = touch(a, b, v[j], v[(j + 1) % n]) {
+                return Some(p);
             }
         }
     }
-    true
+    None
 }
 
 /// The nesting polygon checked as the validator will, repaired if needed.
@@ -658,11 +674,18 @@ fn checked_polygon(
             return Some(p);
         }
     }
+    // A ring that meets another ring instead has no place to name here.
+    let at_mm = std::iter::once(&polygon.outer)
+        .chain(&polygon.holes)
+        .find_map(|ring| touch_in_f32(ring))
+        .map(|p| p.map(|v| (v * 1000.0).round() / 1000.0));
+    let place = at_mm.map_or_else(String::new, |[x, y]| format!(" at ({x:.3}, {y:.3}) mm"));
     warnings.push(
         ImportEntry::OutlineCrosses {
             source: source.location.clone(),
+            at_mm,
         },
-        format!("{source}: outline crosses or touches itself; part skipped"),
+        format!("{source}: outline crosses or touches itself{place}; part skipped"),
     );
     None
 }
@@ -2519,7 +2542,7 @@ mod tests {
             [150.000_001, 100.0],
             [0.0, 200.0],
         ];
-        assert!(!simple_in_f32(&pinch));
+        assert_eq!(touch_in_f32(&pinch), Some([150.0, 100.0]));
         // A vertex 1e-6 mm from a non-adjacent edge touches it in f32 (whose
         // spacing near 150 is 1.5e-5).
         let near = [
@@ -2537,6 +2560,39 @@ mod tests {
             thin(vec![[0.0, 0.0], [5e-5, 0.0], [10.0, 0.0], [10.0, 10.0]]).len(),
             3
         );
+    }
+
+    /// A part left out for a crossing names the place, or its owner cannot find it.
+    #[test]
+    fn a_crossing_outline_is_left_out_with_its_position() {
+        let plate = |d: &str| {
+            format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm" viewBox="0 0 100 50"><g fill="none" stroke="#000"><rect x="60" width="20" height="20"/><path id="end" d="{d}"/></g></svg>"##
+            )
+        };
+        for (drawing, at, text) in [
+            // Edges that cross, and a corner on another edge.
+            (
+                "M0 3L20 3L17 0L17 20L0 20Z",
+                [17.0, -3.0],
+                "(17.000, -3.000)",
+            ),
+            ("M0 0L40 0L40 30L10 0L0 30Z", [10.0, 0.0], "(10.000, 0.000)"),
+        ] {
+            let import = import_svg(&plate(drawing), &Options::default()).unwrap();
+            assert_eq!(import.parts.len(), 1, "{drawing}");
+            assert_eq!(
+                import.warnings,
+                [format!(
+                    "end: outline crosses or touches itself at {text} mm; part skipped"
+                )]
+            );
+            let [ImportEntry::OutlineCrosses { source, at_mm }] = &import.report.entries[..] else {
+                panic!("{:?}", import.report.entries);
+            };
+            assert_eq!(source.id.as_deref(), Some("end"));
+            assert_eq!(*at_mm, Some(at));
+        }
     }
 
     /// Exported DXF writes each segment as an entity: the relief SPLINE that

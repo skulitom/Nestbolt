@@ -1,6 +1,31 @@
 import { suggestedGap } from './fit';
 import { lengthText, withUnit } from './units';
 import type { Unit } from './units';
+import type { ImportReport, Point } from './types';
+
+// The engine counts up; an SVG page counts down from its top.
+const placeText = (file: string, [x, y]: Point, unit: Unit) =>
+  `${lengthText(x, unit, 1)}, ${withUnit(/\.svg$/i.test(file) ? 0 - y : y, unit, 1)}`;
+
+/** The parts of a drawing that were left out because their outlines cross themselves. */
+export interface LeftOut { file: string; parts: { name: string; at: Point | null }[] }
+
+export function leftOutParts(file: string, report: ImportReport): LeftOut | null {
+  const parts = (report.entries ?? []).flatMap((e) => (e.kind === 'outline_crosses'
+    ? [{ name: e.source.id ?? `${e.source.entity} on layer ${e.source.layer}`, at: e.at_mm ?? null }] : []));
+  return parts.length ? { file, parts } : null;
+}
+
+/** "2 parts of box.svg" */
+export const leftOutText = ({ file, parts }: LeftOut) => `${parts.length} part${parts.length === 1 ? '' : 's'} of ${file}`;
+
+/** "end1, near 277.0, 13.0 mm" */
+export const leftOutPart = (file: string, { name, at }: LeftOut['parts'][number], unit: Unit) =>
+  (at ? `${name}, near ${placeText(file, at, unit)}` : name);
+
+/** Whether an import message says only that a part of one of these drawings was left out. */
+export const isLeftOut = (warning: string, found: LeftOut[]): boolean => found.some(({ file }) =>
+  warning.startsWith(`${file}: `) && /: outline crosses or touches itself( at \([^)]*\) mm)?; part skipped$/.test(warning));
 
 /** A drawing that was not imported, with the engine's message. */
 export interface ImportFailure { file: string; message: string }
@@ -11,9 +36,7 @@ export function plainReason({ file, message }: ImportFailure, unit: Unit): strin
   if (/open path from/.test(own)) {
     const open = Number(/(\d+) selected contour\(s\) remain open/.exec(own)?.[1] ?? (own.match(/open path from/g) ?? []).length);
     const at = /open path from \(([-\d.]+), ([-\d.]+)\)/.exec(own);
-    // The engine counts up; an SVG page counts down from its top.
-    const y = at ? Number(at[2]) * (/\.svg$/i.test(file) ? -1 : 1) + 0 : 0;
-    const place = at ? ` ${open > 1 ? 'The first is near' : 'It is near'} ${lengthText(Number(at[1]), unit, 1)}, ${withUnit(y, unit, 1)}.` : '';
+    const place = at ? ` ${open > 1 ? 'The first is near' : 'It is near'} ${placeText(file, [Number(at[1]), Number(at[2])], unit)}.` : '';
     const limit = suggestedGap(own);
     const outlines = open > 1 ? `${open} outlines are not closed.` : 'An outline is not closed.';
     return /automatic repair is limited/.test(own) || !limit
