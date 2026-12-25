@@ -187,6 +187,9 @@ enum Command {
         /// Speed along score and engraving lines in mm/min; without it, their time is left out.
         #[arg(long)]
         mark_speed: Option<f64>,
+        /// Passes along every cut, each with its own pierce [default: 1].
+        #[arg(long)]
+        passes: Option<u32>,
         /// Dwell / pierce seconds per closed contour.
         #[arg(long, default_value_t = 0.0)]
         pierce_seconds: f64,
@@ -199,6 +202,10 @@ enum Command {
         /// Currency code or symbol (default USD).
         #[arg(long)]
         currency: Option<String>,
+        /// The run folder of an earlier layout of this order: also give what changed since, at the
+        /// same prices.
+        #[arg(long, value_name = "RUN", value_hint = ValueHint::DirPath)]
+        since: Option<PathBuf>,
         /// Output format: json, csv or markdown.
         #[arg(long, default_value = "json", value_parser = ["json", "csv", "markdown"])]
         format: String,
@@ -754,10 +761,12 @@ fn run() -> Result<()> {
             credit_offcut,
             cut_speed,
             mark_speed,
+            passes,
             pierce_seconds,
             machine_rate,
             setup_cost,
             currency,
+            since,
             format,
         } => {
             let (library, request, layout) = run.open()?;
@@ -807,12 +816,21 @@ fn run() -> Result<()> {
                 credit_offcut,
                 cut_speed_mm_per_min: cut_speed,
                 mark_speed_mm_per_min: mark_speed,
+                passes,
                 pierce_seconds,
                 machine_rate_per_hour: machine_rate,
                 setup_cost,
                 currency,
             };
-            let quote = nestbolt_core::quote::for_request(&request, &library, &layout, &pricing)?;
+            let mut quote =
+                nestbolt_core::quote::for_request(&request, &library, &layout, &pricing)?;
+            if let Some(folder) = since {
+                let (library, request, layout) = Run::from(folder).open()?;
+                let before =
+                    nestbolt_core::quote::for_request(&request, &library, &layout, &pricing)
+                        .context("cannot quote the earlier layout")?;
+                quote = quote.since(&before);
+            }
             match format.as_str() {
                 "csv" => print!("{}", quote.to_csv()),
                 "markdown" => print!("{}", quote.to_markdown()),

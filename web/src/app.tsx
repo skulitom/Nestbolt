@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fitting, keptLayout, keysOn, nextRotation, placementKey, problems, reoriented, usedSheets, violating, withTransform } from './edit';
 import { forFiles, hasFreeCurves } from './curves';
 import { sameSheets } from './same-sheets';
-import { enginePricing, sheetSizes, sizeKey } from './pricing';
+import { changeText, enginePricing, sheetSizes, sizeKey } from './pricing';
 import { exportArchive, exportFilename, exportOffcut, exportSheet, extractOffcuts, importFiles, importSheet, inspectFiles, mirroredId, mirrorPart, quoteLayout, readDrawingFile, validate, Portfolio } from './engine';
 import { SheetCanvas } from './canvas';
 import { ILLUSTRATOR_MM, PIXEL_MM, guessedSize, isUnitMessage, sizeQuestions, unitChosen, withSvgOrDxfUnit } from './drawing-size';
@@ -195,6 +195,9 @@ export function App() {
   const [kept, setKept] = useState<Layout | null>(null);
   /** Sheets marked as already cut. Their parts are always locked, and Nest adds nothing to them. */
   const [cut, setCut] = useState<ReadonlySet<string>>(new Set());
+  /** The order when its first sheet was marked as cut: the quote says what changed since. */
+  const [before, setBefore] = useState<Project['before']>();
+  const [priceChange, setPriceChange] = useState<string | null>(null);
   const same = useMemo(() => result ? sameSheets(result.layout, cut) : new Map<string, string[]>(), [result, cut]);
   const [selected, setSelected] = useState<string | null>(null);
   const [undo, setUndo] = useState<Layout[]>([]);
@@ -220,6 +223,16 @@ export function App() {
       .catch(() => { if (!cancelled) { setQuote(null); setQuoting(false); } });
     return () => { cancelled = true; };
   }, [library, request, result, pricing, checking]);
+
+  useEffect(() => {
+    if (!quote || !before || !library) { setPriceChange(null); return; }
+    let cancelled = false;
+    // A design deleted since then can't be priced any more: no comparison is better than a wrong one.
+    quoteLayout(library, before.request, before.layout, enginePricing(pricing, before.request))
+      .then((q) => { if (!cancelled) setPriceChange(changeText(quote.quote, q.quote)); })
+      .catch(() => { if (!cancelled) setPriceChange(null); });
+    return () => { cancelled = true; };
+  }, [quote, before]);
 
   const updatePricing = (patch: Partial<ShopPricing>) => {
     setPricing((current) => {
@@ -280,7 +293,7 @@ export function App() {
   };
   /** Drop the result and every lock: another project, or another drawing in place of this one. */
   const forget = () => {
-    setResult(null); setKept(null); setLocked(new Set()); setCut(new Set()); setSelected(null); setUndo([]); setEditNote(null); setDraft(null);
+    setResult(null); setKept(null); setLocked(new Set()); setCut(new Set()); setBefore(undefined); setSelected(null); setUndo([]); setEditNote(null); setDraft(null);
   };
   const update = (change: Partial<NestRequest>) => { setRequest((r) => ({ ...r, ...change })); setAside(); };
   /** "As many as fit" for the one design on the one sheet size: Fill the sheets, Count 1, and a quantity above what
@@ -552,6 +565,7 @@ export function App() {
       setKept(null);
       setLocked(new Set((asked.keep?.placements ?? []).map(placementKey)));
       setCut(new Set(done));
+      if (!done.length) setBefore(undefined);
     } catch (e) {
       if (String(e).includes('cancelled')) setError('Cancelled.');
       else setError(messageOf(e));
@@ -606,11 +620,11 @@ export function App() {
 
   const project = (): Project => ({ lightburnOutline, version: 1, name, library, request, result,
     ...(result && locked.size ? { locked: [...locked] } : {}),
-    ...(result && cut.size ? { cutSheets: [...cut] } : {}), savedAt: new Date().toISOString(), ...(sheetMarks ? { sheetMarks } : {}), ...(dxfArcs ? { dxfArcs } : {}), ...(dxfInches ? { dxfInches } : {}),
+    ...(result && cut.size ? { cutSheets: [...cut], ...(before ? { before } : {}) } : {}), savedAt: new Date().toISOString(), ...(sheetMarks ? { sheetMarks } : {}), ...(dxfArcs ? { dxfArcs } : {}), ...(dxfInches ? { dxfInches } : {}),
     ...(board ? { board: board.label, boards: boards.map(({ choices: _, inventory: _i, kept: _k, ...b }) => b) } : {}) });
 
   /** The board on screen, to put it with the others. */
-  const thisBoard = (): OtherBoard => ({ ...board!, library, request, result, locked: [...locked], cutSheets: [...cut],
+  const thisBoard = (): OtherBoard => ({ ...board!, library, request, result, locked: [...locked], cutSheets: [...cut], before,
     choices: importChoices, inventory: importInventory, kept });
   function showBoard(b: OtherBoard, others: OtherBoard[]) {
     setOpened((n) => n + 1);
@@ -620,7 +634,7 @@ export function App() {
     setLibrary(b.library); setRequest(b.request);
     forget();
     setResult(b.result); setKept(b.kept ?? null);
-    setCut(new Set(b.cutSheets ?? [])); setLocked(new Set(b.locked ?? []));
+    setCut(new Set(b.cutSheets ?? [])); setBefore(b.before); setLocked(new Set(b.locked ?? []));
   }
   function switchBoard(to: OtherBoard) {
     const first = request.sheets[0];
@@ -659,6 +673,7 @@ export function App() {
     setResult(p.result);
     const done = new Set(p.result ? p.cutSheets ?? [] : []);
     setCut(done);
+    setBefore(done.size ? p.before : undefined);
     setLocked(new Set(p.result ? [...p.locked ?? [], ...keysOn(p.result.layout, done)] : []));
     setError(null);
   }
@@ -733,6 +748,8 @@ export function App() {
     const next = new Set(cut);
     if (!next.delete(sheet)) next.add(sheet);
     setCut(next);
+    if (!next.size) setBefore(undefined);
+    else if (!cut.size) setBefore({ request, layout: result.layout });
     setLocked(new Set([...locked, ...keysOn(result.layout, next)]));
     // Undo could move a part that is cut by now.
     setUndo([]);
@@ -1384,6 +1401,8 @@ export function App() {
                           value={pricing.sizes?.[key] ?? pricing.sheet_cost} toValue={optNum} onValue={(v) => updatePricing({ sizes: { ...pricing.sizes, [key]: v ?? 0 } })} /></label>; })}
                     <label>Cut speed ({unit}/min) <LengthInput limits={LIMITS.speed} unit={unit} placeholder={unit === 'mm' ? '1200' : '47'} aria-label={`Cut speed ${unit} per min`}
                       mm={pricing.cut_speed_mm_per_min} onMm={(v, text) => updatePricing({ cut_speed_mm_per_min: text.trim() && Number.isFinite(v) && v > 0 ? v : undefined })} /></label>
+                    <label>Passes <NumberInput min={1} step={1} placeholder="1" aria-label="Cutting passes"
+                      value={pricing.passes} toValue={(t) => { const n = Math.round(Number(t)); return t.trim() && n >= 1 && n <= 1000 ? n : undefined; }} onValue={(v) => updatePricing({ passes: v })} /></label>
                     {quote.quote.mark_length_mm ? <label>Score/engrave ({unit}/min) <LengthInput limits={LIMITS.speed} unit={unit} placeholder="–" aria-label={`Engraving speed ${unit} per min`}
                       mm={pricing.mark_speed_mm_per_min} onMm={(v, text) => updatePricing({ mark_speed_mm_per_min: text.trim() && Number.isFinite(v) && v > 0 ? v : undefined })} /></label> : null}
                     <label>Pierce (s) <NumberInput min={0} step={0.1} placeholder="0" aria-label="Pierce seconds"
@@ -1396,7 +1415,7 @@ export function App() {
                       value={pricing.currency ?? ''} onInput={(e) => updatePricing({ currency: (e.target as HTMLInputElement).value.trim() || undefined })} /></label>
                   </div>
                   {sheetSizes(request).length > 1 ? <p class="hint">Each size has its own price. Enter 0 for a leftover that costs you nothing.</p> : null}
-                  {pricing.cut_speed_mm_per_min ? <p class="hint">Cutting at {lengthText(pricing.cut_speed_mm_per_min / 60, unit)} {unit} per second{quote.quote.estimated_mark_seconds && pricing.mark_speed_mm_per_min ? `, score and engraving lines at ${lengthText(pricing.mark_speed_mm_per_min / 60, unit)}` : ''}.</p> : null}
+                  {pricing.cut_speed_mm_per_min ? <p class="hint">Cutting at {lengthText(pricing.cut_speed_mm_per_min / 60, unit)} {unit} per second{(pricing.passes ?? 1) > 1 ? `, ${pricing.passes} passes` : ''}{quote.quote.estimated_mark_seconds && pricing.mark_speed_mm_per_min ? `, score and engraving lines at ${lengthText(pricing.mark_speed_mm_per_min / 60, unit)}` : ''}.</p> : null}
                   {quote.quote.mark_length_mm ? quote.quote.estimated_mark_seconds
                     ? <p class="hint">Filled engraving takes longer than its lines: enter a lower speed for it, or add it to Setup.</p>
                     : <p class="price-gap">{cutLengthText(quote.quote.mark_length_mm, unit)} of score and engraving lines {quote.quote.costs ? 'are not in this price' : 'are not counted'}. Enter their speed to add them.</p> : null}
@@ -1410,6 +1429,7 @@ export function App() {
                     {' · '}<strong>Total {quote.quote.costs.currency} {quote.quote.costs.total_cost.toFixed(2)}</strong>
                     {quote.quote.costs.cost_per_part !== undefined ? ` (${quote.quote.costs.currency} ${quote.quote.costs.cost_per_part.toFixed(2)}/part${(quote.quote.costs.parts?.length ?? 0) > 1 ? ' on average' : ''})` : ''}
                   </p> : null}
+                  {priceChange ? <p class="quote-change">Since you marked the first sheet as cut: <strong>{priceChange}</strong></p> : null}
                   {(quote.quote.costs?.parts?.length ?? 0) > 1 ? <table class="part-costs"><thead><tr><th>Part</th><th>Copies</th><th>Each ({quote.quote.costs!.currency})</th></tr></thead>
                     <tbody>{quote.quote.costs!.parts!.map((p) => <tr key={p.part_id}><td>{label(p.part_id)}</td><td>{p.copies}</td><td>{p.cost_each.toFixed(2)}</td></tr>)}</tbody></table> : null}
                   <div class="quote-actions">

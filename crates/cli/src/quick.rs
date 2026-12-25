@@ -443,6 +443,17 @@ pub struct Run {
     layout: Option<PathBuf>,
 }
 
+impl From<PathBuf> for Run {
+    fn from(folder: PathBuf) -> Self {
+        Self {
+            run: Some(folder),
+            library: None,
+            request: None,
+            layout: None,
+        }
+    }
+}
+
 impl Run {
     pub fn folder(&self) -> Option<&Path> {
         self.run.as_deref()

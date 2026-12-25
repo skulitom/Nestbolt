@@ -1,5 +1,57 @@
 {
   "$defs": {
+    "Change": {
+      "description": "How much more, or less if negative, this layout takes than an earlier one of\nthe same order at the same prices. Setup is in both, so it is not in here.",
+      "properties": {
+        "estimated_seconds": {
+          "description": "Cutting, and scoring and engraving where that is timed.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "machine_cost": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "material_cost": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "net_cut_length_mm": {
+          "format": "double",
+          "type": "number"
+        },
+        "placed_parts": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "sheets": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "total_cost": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "sheets",
+        "placed_parts",
+        "net_cut_length_mm"
+      ],
+      "type": "object"
+    },
     "CostBreakdown": {
       "properties": {
         "cost_per_part": {
@@ -278,6 +330,17 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
+    "change": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Change"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "What changed since an earlier layout of the order: see `JobQuote::since`."
+    },
     "common_line_saved_mm": {
       "format": "double",
       "type": "number"

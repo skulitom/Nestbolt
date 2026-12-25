@@ -115,9 +115,9 @@ struct OffcutParams {
     library_path: Option<String>,
     /// Only with library_path. Leave both out to use the run's own.
     request: Option<SameAsk>,
-    /// New output directory for SHEET-layer remnant SVG/DXF files and `offcut-report.json`.
+    /// New output directory.
     out_dir: String,
-    /// Optional single sheet id; omit to inspect every sheet in the layout.
+    /// Only this sheet; omit for every sheet.
     sheet_id: Option<String>,
     /// `rectangular` (guillotine slab, default) or `exact` (true-shape subtraction).
     mode: Option<nestbolt_core::offcut::OffcutMode>,
@@ -135,9 +135,10 @@ struct QuoteParams {
     library_path: Option<String>,
     /// Only with library_path. Leave both out to use the run's own.
     request: Option<SameAsk>,
-    /// Optional shop pricing and machine-rate parameters.
     #[serde(default)]
     pricing: nestbolt_core::quote::Pricing,
+    /// An earlier layout of this order, to also price the change since.
+    since_layout_path: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -782,7 +783,19 @@ impl Nestbolt {
                 request,
                 layout,
             } = self.finished(&p.layout_path, p.library_path.as_deref(), p.request)?;
-            let quote = nestbolt_core::quote::for_request(&request, &library, &layout, &p.pricing)?;
+            let mut quote =
+                nestbolt_core::quote::for_request(&request, &library, &layout, &p.pricing)?;
+            if let Some(path) = &p.since_layout_path {
+                let old = self.finished(path, None, None)?;
+                let before = nestbolt_core::quote::for_request(
+                    &old.request,
+                    &old.library,
+                    &old.layout,
+                    &p.pricing,
+                )
+                .context("cannot quote the earlier layout")?;
+                quote = quote.since(&before);
+            }
             let markdown = quote.to_markdown();
             let mut reply = json!({"quote": quote, "markdown": markdown});
             if let Some(engraving) = library.engraving(&request, &layout)

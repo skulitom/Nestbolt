@@ -739,6 +739,11 @@ async fn export_offcut_and_quote_layout_work_end_to_end_over_stdio() {
         assert!(quoted["quote"]["net_cut_length_mm"].as_f64().unwrap() > 100.0);
         assert!(quoted["quote"]["costs"]["total_cost"].as_f64().unwrap() > 5.0);
         assert!(quoted["markdown"].as_str().unwrap().contains("# Nestbolt Job Quote"));
+        // Nothing changed since the layout itself.
+        let same = call("quote_layout", json!({"layout_path": "nested", "since_layout_path": "nested",
+            "pricing": {"sheet_cost": 20, "passes": 2}})).await.unwrap().structured_content.unwrap();
+        assert_eq!(same["quote"]["change"]["sheets"], 0);
+        assert_eq!(same["quote"]["change"]["total_cost"], 0.0);
 
         let offcut = call(
             "export_offcut",

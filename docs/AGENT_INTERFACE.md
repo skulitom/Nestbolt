@@ -10,7 +10,7 @@ same core as the CLI. It needs no network, account or credentials.
 | `validate_layout` | Checks a layout file against a request with the independent validator; each violation has a `code`, a `message` and, for one about particular parts, `placements` (indexes into the layout's placements) |
 | `export_layout` | Writes per-sheet SVG/DXF or preserving LBRN2 files from a valid layout; arcs and splines stay curves |
 | `export_offcut` | Extracts reusable rectangular (guillotine) or exact (true-shape) leftover remnants from a valid layout and writes `SHEET`-layer SVG/DXF files ready to re-import as stock outlines in future jobs |
-| `quote_layout` | Computes exact curve cut lengths (deducting verified common-line savings), pierce counts, material utilization, trailing offcut area, estimated cut time and optional shop costs, with a price for each design. Give `mark_speed_mm_per_min` to count score and engraving lines |
+| `quote_layout` | Computes exact curve cut lengths (deducting verified common-line savings), pierce counts, material utilization, trailing offcut area, estimated cut time and optional shop costs, with a price for each design. Give `mark_speed_mm_per_min` to count score and engraving lines, `passes` for cuts that take several (newer than v0.5.0), and `since_layout_path`, an earlier layout of the order, for what a change costs (`quote.change`, newer than v0.5.0) |
 | `estimate_sheets` | Net part area over usable sheet area: a necessary lower bound, never a layout; flags parts that fit no sheet |
 
 ## An ordinary job
@@ -84,7 +84,8 @@ still valid. Only the named sheets then stay as they are: nothing is added to th
 copies on the other sheets are nested again, and no cut files are written for them, so
 none is cut twice. Quantities still include the copies already cut, and `count` the sheets.
 A part that a new revision replaces stays in the request with the quantity already cut; add the
-new one beside it. `quote_layout` then also gives what is still to cut, under `to_cut`.
+new one beside it. `quote_layout` then also gives what is still to cut, under `to_cut`, and with
+`since_layout_path`, the layout before the change, what the change costs, under `change`.
 
 To keep only some placements, put a layout
 with just those placements and their sheets in the request's `"keep"` field

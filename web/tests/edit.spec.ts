@@ -192,10 +192,20 @@ test('nothing is added to a sheet that is marked as already cut', async ({ page 
   expect(() => zipEntry(zipPath, 'sheets/sheet-0.dxf')).toThrow('not in');
   expect(zipEntry(zipPath, 'sheets/sheet-1.dxf')).toContain('ENTITIES');
 
+  // The quote says what the two extra parts cost: one more sheet at 40, and nothing for the setup.
+  await page.locator('.quote-report summary').click();
+  const change = page.locator('.quote-change');
+  await expect(change).toContainText('+1 sheet · +2 parts');
+  await page.getByLabel('Sheet cost').fill('40');
+  await page.getByLabel('Setup cost').fill('25');
+  await expect(change).toContainText('USD +40.00');
+  expect(after.before!.layout.placements).toHaveLength(2);
+
   // Taking the mark back offers the files again and leaves the parts locked.
   await page.getByLabel('sheet-0 is already cut').uncheck();
   await expect(page.getByRole('button', { name: 'DXF', exact: true })).toHaveCount(2);
   await expect(status(page)).toHaveText('2 of 4 parts locked.');
+  await expect(change).toHaveCount(0);
 });
 
 test('a part moved or turned by hand is checked by the validator as it moves', async ({ page }) => {

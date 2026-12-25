@@ -375,6 +375,8 @@ export interface Pricing {
   cut_speed_mm_per_min?: number | null;
   /** Along score and engraving lines; without it, their time is left out. */
   mark_speed_mm_per_min?: number | null;
+  /** Passes along every cut, each with its own pierce; 1 by default. */
+  passes?: number | null;
   pierce_seconds?: number;
   machine_rate_per_hour?: number | null;
   setup_cost?: number;

@@ -2226,6 +2226,23 @@ fn drawings_nest_in_one_step_and_the_run_folder_is_enough() {
 
     let (quote, _) = done(&["quote", "parts-nested"]);
     assert!(serde_json::from_str::<Value>(&quote).unwrap().is_object());
+    // From three washers to all eleven parts, at one price.
+    let prices = ["--cut-speed", "600", "--machine-rate", "60"];
+    let quoted = |more: &[&str]| -> Value {
+        serde_json::from_str(&done(&[&["quote"], more, &prices].concat()).0).unwrap()
+    };
+    let cost = |quote: &Value| quote["costs"]["total_cost"].as_f64().unwrap();
+    let since = quoted(&["parts-nested", "--passes", "2", "--since", "washers"]);
+    let (now, was) = (
+        quoted(&["parts-nested"]),
+        quoted(&["washers", "--passes", "2"]),
+    );
+    assert!((cost(&since) - 2.0 * cost(&now)).abs() < 1e-6);
+    assert_eq!(since["change"]["placed_parts"], 8);
+    assert_eq!(since["change"]["sheets"], 0);
+    let more = since["change"]["total_cost"].as_f64().unwrap();
+    assert!((more - (cost(&since) - cost(&was))).abs() < 1e-6 && more > 0.0);
+    assert!(now.get("change").is_none());
     done(&["offcut", "parts-nested"]);
     assert!(
         dir.join("parts-nested/offcuts/offcut-report.json")

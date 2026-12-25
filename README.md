@@ -331,7 +331,8 @@ add parts to a layout. Releases through v0.2.0 refuse the field.
 **A sheet is already cut.** Add `--cut-sheets sheet-0` to `--keep layout.json` (newer than v0.5.0; the MCP
 `nest` tool takes `cut_sheets`). Nothing is added to that sheet and it gets no second cut file; the parts on
 the other sheets are nested again. Without it, `--keep` may add parts to a sheet you have already cut. In the browser, tick
-**Already cut** under the sheet; the ZIP download then leaves it out.
+**Already cut** under the sheet; the ZIP download then leaves it out. `quote <new run> --since <earlier run>` says what the
+change costs at the same prices, and so does the quote in the browser once a sheet is marked as cut.
 
 **Use up a leftover first.** The search uses the least material overall, whatever order the
 sheets are listed in, so it may leave a leftover unused; the summary then says `Not used`.

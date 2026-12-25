@@ -160,6 +160,8 @@ export interface Project { lightburnOutline?: boolean;
   locked?: string[];
   /** Sheets of the result that are already cut: their parts are locked, nothing is added, and the ZIP leaves them out. */
   cutSheets?: string[];
+  /** The order when its first sheet was marked as cut, to price what changed since. */
+  before?: { request: NestRequest; layout: Layout };
   savedAt: string;
   /** Files show the sheet and its damaged areas, on layers SHEET and DEFECT. */
   sheetMarks?: boolean;
@@ -182,6 +184,8 @@ export interface Board {
   result: NestResult | null;
   locked?: string[];
   cutSheets?: string[];
+  /** The order when its first sheet was marked as cut, to price what changed since. */
+  before?: { request: NestRequest; layout: Layout };
   /** Not opened since the split: it takes over the sheet size and settings of the board before it. */
   fresh?: boolean;
 }
@@ -234,6 +238,7 @@ export interface Pricing {
   cut_speed_mm_per_min?: number;
   /** Along score and engraving lines; without it, their time is left out. */
   mark_speed_mm_per_min?: number;
+  passes?: number;
   pierce_seconds?: number;
   machine_rate_per_hour?: number;
   setup_cost?: number;

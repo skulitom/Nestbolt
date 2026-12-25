@@ -232,6 +232,17 @@ test('a quote has a price per sheet size and design, and says what it leaves out
   await expect(quote.locator('.price-gap')).toHaveCount(0);
   await expect(quote.locator('.part-costs tbody tr')).toHaveCount(2);
   await expect(quote.locator('.part-costs tbody tr').first()).toContainText('5.65');
+
+  // Passes multiply the time to cut, not the time to mark.
+  await page.getByLabel('Cut speed mm per min').fill('100');
+  await page.getByLabel('Machine rate per hour').fill('60');
+  const total = async () => Number(/Machine ([\d.]+)/.exec(await page.locator('.quote-totals').innerText())![1]);
+  await expect.poll(total).toBeGreaterThan(0);
+  await page.getByLabel('Engraving speed mm per min').fill('');
+  await expect(page.locator('.price-gap')).toBeVisible();
+  const once = await total();
+  await page.getByLabel('Cutting passes').fill('3');
+  await expect.poll(total).toBeCloseTo(3 * once, 1);
 });
 
 test('sheets that are the same are named, and rows of sheets have no empty space', async ({ page }) => {

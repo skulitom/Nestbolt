@@ -90,6 +90,50 @@ fn each_design_and_each_sheet_size_has_its_own_price() {
     assert!((sum - costs.total_cost).abs() < 1e-9 && (sum - 18.0).abs() < 1e-9);
     assert!(all.to_markdown().contains("| small-1 | 2 | 3.00 | 6.00 |"));
 
+    // Three passes take three times as long to cut, pierces included, but not to mark.
+    let once = quote(&Pricing {
+        pierce_seconds: 2.0,
+        ..pricing.clone()
+    });
+    let thrice = quote(&Pricing {
+        pierce_seconds: 2.0,
+        passes: Some(3),
+        ..pricing.clone()
+    });
+    let cut = |q: &nestbolt_core::quote::JobQuote| q.estimated_cut_seconds.unwrap();
+    assert!((cut(&thrice) - 3.0 * cut(&once)).abs() < 1e-9);
+    assert_eq!(thrice.estimated_mark_seconds, once.estimated_mark_seconds);
+    let costs = thrice.costs.as_ref().unwrap();
+    let sum: f64 = (costs.parts.iter())
+        .map(|p| p.copies as f64 * p.cost_each)
+        .sum();
+    assert!((sum - costs.total_cost).abs() < 1e-9);
+    let none = Pricing {
+        passes: Some(0),
+        ..pricing.clone()
+    };
+    assert!(for_request(&request, &library, &layout, &none).is_err());
+
+    // Without the second small part: a sheet and its half minute less to pay before.
+    let mut before: nestbolt_validator::job::Layout = layout.clone();
+    before.sheets.pop();
+    before.placements.truncate(1);
+    let mut fewer = request.clone();
+    fewer.parts.retain(|p| p.id == "big-1");
+    let before = for_request(&fewer, &library, &before, &pricing).unwrap();
+    let now = quote(&pricing).since(&before);
+    let change = now.change.as_ref().unwrap();
+    assert_eq!((change.sheets, change.placed_parts), (1, 2));
+    assert!(
+        (change.total_cost.unwrap() - 13.0).abs() < 1e-9,
+        "{change:?}"
+    );
+    assert!((change.material_cost.unwrap() - 12.0).abs() < 1e-9);
+    assert!(
+        now.to_markdown()
+            .contains("earlier layout:** +1 sheets, +2 parts, +1.0 min, USD +13.00")
+    );
+
     // Setup alone is shared by piece.
     let setup = quote(&Pricing {
         setup_cost: 9.0,

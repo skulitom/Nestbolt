@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::export::Outline;
 
-/// Optional shop pricing and machine-rate parameters for quoting a layout.
+/// Shop prices and machine rates.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Pricing {
@@ -23,22 +23,25 @@ pub struct Pricing {
     /// Cost per sheet by stock id: 0 for a leftover.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub stock_costs: BTreeMap<String, f64>,
-    /// Alternative material cost per square metre of sheet area.
+    /// Or the cost per square metre of sheet.
     pub material_cost_per_m2: Option<f64>,
-    /// Credit the trailing offcut's share of the material cost (default false).
+    /// Credit the trailing offcut's share of the material cost.
     pub credit_offcut: bool,
     /// Cutting speed in mm/min, such as 1200 for a laser in plywood.
     pub cut_speed_mm_per_min: Option<f64>,
     /// Speed along score and engraving lines in mm/min. Without it, their time is left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mark_speed_mm_per_min: Option<f64>,
-    /// Pierce dwell time per cutting contour in seconds (default 0).
+    /// Passes along every cut, each with its own pierce (default 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passes: Option<u32>,
+    /// Pierce time per cutting contour in seconds (default 0).
     pub pierce_seconds: f64,
-    /// Hourly machine + operator rate (requires `cut_speed_mm_per_min` or `pierce_seconds > 0`).
+    /// Hourly machine and operator rate; needs a speed or `pierce_seconds`.
     pub machine_rate_per_hour: Option<f64>,
     /// Fixed setup fee per job (default 0).
     pub setup_cost: f64,
-    /// Currency code or symbol to show (default USD).
+    /// Code or symbol to show (default USD).
     pub currency: Option<String>,
 }
 
@@ -69,12 +72,20 @@ impl Pricing {
                 "{name} must be finite and positive"
             );
         }
+        ensure!(
+            self.passes.is_none_or(|n| (1..=1000).contains(&n)),
+            "passes must be from 1 to 1000"
+        );
         nonneg("pierce_seconds", self.pierce_seconds)?;
         if let Some(rate) = self.machine_rate_per_hour {
             nonneg("machine_rate_per_hour", rate)?;
         }
         nonneg("setup_cost", self.setup_cost)?;
         Ok(())
+    }
+
+    fn passes(&self) -> f64 {
+        f64::from(self.passes.unwrap_or(1))
     }
 
     fn has_any_cost(&self) -> bool {
@@ -155,6 +166,24 @@ pub struct ToCut {
     pub estimated_mark_seconds: Option<f64>,
 }
 
+/// How much more, or less if negative, this layout takes than an earlier one of
+/// the same order at the same prices. Setup is in both, so it is not in here.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct Change {
+    pub sheets: i64,
+    pub placed_parts: i64,
+    pub net_cut_length_mm: f64,
+    /// Cutting, and scoring and engraving where that is timed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub estimated_seconds: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub material_cost: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub machine_cost: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_cost: Option<f64>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct CostBreakdown {
     pub currency: String,
@@ -204,6 +233,9 @@ pub struct JobQuote {
     /// When some sheets are already cut: the part of the figures above that is left.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to_cut: Option<ToCut>,
+    /// What changed since an earlier layout of the order: see `JobQuote::since`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change: Option<Change>,
     pub sheets: Vec<SheetQuote>,
 }
 
@@ -386,10 +418,10 @@ fn compute_checked(
             0.0
         };
 
-        let dwell = pierce_count as f64 * pricing.pierce_seconds;
+        let dwell = pierce_count as f64 * pricing.pierce_seconds * pricing.passes();
         let est_seconds = pricing
             .cut_speed_mm_per_min
-            .map(|speed| net_cut / speed * 60.0 + dwell)
+            .map(|speed| net_cut * pricing.passes() / speed * 60.0 + dwell)
             .or_else(|| (pricing.pierce_seconds > 0.0).then_some(dwell));
         if let Some(s) = est_seconds {
             total_est_seconds += s;
@@ -478,9 +510,9 @@ fn compute_checked(
                 let (cuts, area) = &part_metrics[id];
                 let pierces = (cuts.outer + cuts.holes + cuts.open) as f64;
                 let speed = pricing.cut_speed_mm_per_min;
-                let seconds = speed.map_or(0.0, |v| cuts.length * scale / v * 60.0)
-                    + pierces * pricing.pierce_seconds
-                    + mark_seconds(cuts.marks_mm).unwrap_or(0.0);
+                let once = speed.map_or(0.0, |v| cuts.length * scale / v * 60.0)
+                    + pierces * pricing.pierce_seconds;
+                let seconds = once * pricing.passes() + mark_seconds(cuts.marks_mm).unwrap_or(0.0);
                 (id, copies, *area, seconds)
             })
             .collect();
@@ -528,6 +560,7 @@ fn compute_checked(
         mark_length_mm,
         estimated_mark_seconds,
         to_cut: None,
+        change: None,
         sheets,
     })
 }
@@ -658,6 +691,29 @@ pub fn for_request(
 }
 
 impl JobQuote {
+    /// Add what changed since `earlier`, a quote of the order as it was, with
+    /// the same `Pricing`.
+    pub fn since(mut self, earlier: &Self) -> Self {
+        let more = |a: usize, b: usize| a as i64 - b as i64;
+        let seconds = |q: &Self| {
+            let cut = q.estimated_cut_seconds?;
+            Some(cut + q.estimated_mark_seconds.unwrap_or(0.0))
+        };
+        let cost = |of: fn(&CostBreakdown) -> f64| {
+            Some(of(self.costs.as_ref()?) - of(earlier.costs.as_ref()?))
+        };
+        self.change = Some(Change {
+            sheets: more(self.sheets_used, earlier.sheets_used),
+            placed_parts: more(self.placed_parts, earlier.placed_parts),
+            net_cut_length_mm: self.net_cut_length_mm - earlier.net_cut_length_mm,
+            estimated_seconds: seconds(&self).zip(seconds(earlier)).map(|(a, b)| a - b),
+            material_cost: cost(|c| c.net_material_cost),
+            machine_cost: cost(|c| c.machine_cost),
+            total_cost: cost(|c| c.total_cost),
+        });
+        self
+    }
+
     /// RFC 4180 CSV summary with one row per sheet plus a TOTAL row.
     pub fn to_csv(&self) -> String {
         let mut out = String::from(
@@ -762,6 +818,19 @@ impl JobQuote {
                     (cut + mark) / 60.0
                 );
             }
+        }
+        if let Some(change) = &self.change {
+            let mut text = format!(
+                "- **Change since the earlier layout:** {:+} sheets, {:+} parts",
+                change.sheets, change.placed_parts
+            );
+            if let Some(seconds) = change.estimated_seconds {
+                let _ = write!(text, ", {:+.1} min", seconds / 60.0);
+            }
+            if let (Some(cost), Some(costs)) = (change.total_cost, &self.costs) {
+                let _ = write!(text, ", {} {cost:+.2}", costs.currency);
+            }
+            let _ = writeln!(out, "{text}");
         }
         if let Some(left) = &self.to_cut {
             let time = (left.estimated_cut_seconds)
