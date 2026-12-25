@@ -156,6 +156,10 @@ mod order_tests {
         for part in &mut job.parts {
             part.quantity = 14;
             part.allow_mirror = true;
+            // Turns that differ in size, which a shuffled search must not mix up.
+            part.rotations = Rotations::List {
+                degrees: vec![0.0, 90.0, 180.0],
+            };
         }
         (job.stocks[0].width, job.stocks[0].height) = (200.0, 140.0);
         job.stocks[0].count = Some(1);

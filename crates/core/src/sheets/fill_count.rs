@@ -120,7 +120,7 @@ pub(super) fn optimize(
         job,
         options.seed,
         clock,
-        now + (finish - now).max(0.0) * 0.1,
+        &|| now + (finish - now).max(0.0) * 0.1,
         finish,
         finish.max(options.first_layout_seconds),
         options.seconds,
