@@ -9,7 +9,8 @@ install, and your files stay on this computer:
     https://skulitom.github.io/Nestbolt/
 
 For a PC with no network, download nestbolt-app.html on another one and copy it
-over. It is the same app in one file, and it opens in the browser there:
+over. It is the same app in one file, and it opens in the browser there (Chrome
+or Edge 109 or later, or Firefox 115 or later):
 
     https://github.com/skulitom/Nestbolt/releases/latest
 
@@ -19,8 +20,8 @@ The programs in this folder have no buttons. You type commands in a terminal:
     nestbolt-mcp.exe    the server for AI agents (MCP); the agent's app starts it
 
 If you double-click nestbolt.exe, Windows may first say that it protected your
-PC from an unrecognised app, because the program is not signed. The steps below
-need no double-click.
+PC from an unrecognised app, because the program is not signed. You can close
+that message: a double-click only shows where to find the app with buttons.
 
 To try the command-line tool:
 
@@ -33,12 +34,17 @@ To try the command-line tool:
     .\nestbolt.exe nest drawing.dxf --sheet 600x400
 
 The sheets, as SVG and DXF files, are then in a new folder named after your
-drawing, here drawing-nested. The search takes up to a minute.
+drawing, here drawing-nested. The search takes about a minute.
 
-For several drawings, name each file and say how many copies you need. plate-1
-is the first part in plate.dxf. A part without a number is left out:
+For several drawings, name each file and say how many copies you need:
 
     .\nestbolt.exe nest plate.dxf bracket.dxf --sheet 1000x600 --quantity plate-1=4 --quantity bracket-1=8
+
+plate-1=4 means 4 copies of the first part in plate.dxf. A second part in that
+drawing is plate-2. Once you number one part, every part without a number is left
+out. With no numbers at all, you get one of each. If a name has spaces, put quotes
+around all of it: --quantity "cover plate-1=2". The new folder is named after the
+first drawing, here plate-nested.
 
 This lists every command:
 
