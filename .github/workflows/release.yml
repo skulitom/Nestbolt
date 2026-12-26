@@ -318,6 +318,8 @@ jobs:
     needs: npm-package
     runs-on: windows-latest
     timeout-minutes: 30
+    env:
+      DRY_RUN: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.tag == '') }}
     defaults:
       run:
         shell: bash
@@ -359,11 +361,11 @@ jobs:
           ls -l
           code=0
           ./nestbolt-app.exe --self-test | cat || code=$?
-          case $code in
-            0) ;;
-            3) echo "::warning::This machine has no WebView2, so only the way round it was tested, not the window." ;;
-            *) exit "$code" ;;
-          esac
+          if [[ $code == 3 && "$DRY_RUN" == true ]]; then
+            echo "::warning::This machine has no WebView2, so the window was not tested. A release would stop here."
+          else
+            exit "$code"
+          fi
       - name: Upload the Windows app (including dry runs)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

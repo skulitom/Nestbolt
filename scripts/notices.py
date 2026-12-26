@@ -162,7 +162,8 @@ def main():
         ROOT / "desktop/THIRD_PARTY_NOTICES" if args.desktop else OUTPUT)))
     if args.check:
         if not output.exists() or output.read_text(encoding="utf-8") != expected:
-            raise SystemExit("THIRD_PARTY_NOTICES is stale. Run python scripts/notices.py")
+            kind = next((f" --{name}" for name in ("historical", "lbf", "sparrow", "desktop") if getattr(args, name)), "")
+            raise SystemExit(f"{output.relative_to(ROOT).as_posix()} is stale. Run python scripts/notices.py{kind}")
         print("Dependency notices match Cargo.lock.")
     else:
         output.write_text(expected, encoding="utf-8", newline="\n")

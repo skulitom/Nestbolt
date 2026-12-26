@@ -1,4 +1,5 @@
 // Put into the page by `nestbolt-app.exe --self-test`: works the app as a person would, then tells the program.
+// web/tests/offline.spec.ts runs it in a browser, so that a change of the app's words fails there first.
 addEventListener('load', async () => {
   const until = async (what, probe, seconds = 90) => {
     for (const end = performance.now() + seconds * 1000; performance.now() < end; await new Promise((next) => setTimeout(next, 50))) {
@@ -26,9 +27,15 @@ addEventListener('load', async () => {
     (await until('import', () => document.querySelectorAll('table.parts tbody tr').length === 2 && button('Nest', 'button.primary'))).click();
     (await until('first layout', () => button('Stop and use this layout') || document.querySelector('.summary'))).click();
     done.push(await layout('self-test.svg'));
-    const saved = new Promise((resolve) => addEventListener('nestbolt-saved', (event) => resolve(event.detail), { once: true }));
+    // Two, almost at once. Real clicks as quick as these also need the permission app.rs gives; a script's do not, so
+    // this does not test it.
+    const saved = [];
+    addEventListener('nestbolt-saved', (event) => saved.push(event.detail));
     (await until('SVG button', () => button('SVG', 'figcaption button'))).click();
-    if (!await Promise.race([saved, new Promise((late) => setTimeout(late, 20000))])) throw new Error('the SVG file was not saved');
+    await new Promise((next) => setTimeout(next, 100));
+    (await until('DXF button', () => button('DXF', 'figcaption button'))).click();
+    await until('two saved files', () => saved.length === 2, 20);
+    if (saved.includes(null)) throw new Error('a file was not saved');
 
     for (let i = 0; ; i++) {
       button('New').click();

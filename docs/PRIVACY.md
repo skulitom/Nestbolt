@@ -14,7 +14,7 @@ Nestbolt is local software: a command-line tool (`nestbolt`), an MCP server for 
 
 **The browser app as one file**, `nestbolt-app.html` (on `main`, after v0.5.0), is the same app in an HTML file that you keep on your own disk and open in your browser. It works with no network, and reads and saves files in the same way.
 
-**`nestbolt-app.exe`, the Windows program** (on `main`, after v0.5.0), shows that same file, which it holds inside, in a window of its own. The files you download go to your Downloads folder under a name that is free there, and it opens no network port. Where Microsoft WebView2, which draws the window, is missing or does not start, the program writes the file to `%LOCALAPPDATA%\Nestbolt\nestbolt-app.html` and opens it in your default browser.
+**`nestbolt-app.exe`, the Windows program** (on `main`, after v0.5.0), shows that same file, which it holds inside, in a window of its own. The files you download go to your Downloads folder under a name that is free there, and it opens no network port. Where Microsoft WebView2, which draws the window, is missing, too old or does not start, the program writes the file to `%LOCALAPPDATA%\Nestbolt\nestbolt-app.html` and opens it in your default browser.
 
 ## What it keeps between runs
 
@@ -60,7 +60,7 @@ The browser app is a static site on GitHub Pages. It loads only its own files an
 
 The one-file app loads and sends nothing: everything it needs is in the file, and the file's own [content security policy](../web/offline/index.html) tells the browser to refuse every network request the page makes. Its links open in a new tab, only if you click them.
 
-In the Windows program the same policy holds, and links open in your default browser. WebView2, a part of Windows made by Microsoft, sends data to Microsoft on its own account, as [Microsoft describes](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy): required data on performance and reliability, crash reports, and optional data if **Diagnostic data** is on in Windows' settings. Nestbolt adds nothing to it and cannot see it. SmartScreen, which would send Microsoft more, is off in this window, because it shows only the page inside the program. If you want none of this, open `nestbolt-app.html` in a browser you trust.
+In the Windows program the same policy holds, and links open in your default browser. WebView2, a part of Windows made by Microsoft, sends data to Microsoft on its own account, as [Microsoft describes](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy): required data on performance and reliability, crash reports, and optional data if **Diagnostic data** is on in Windows' settings. It also asks Microsoft's servers for its own settings. Nestbolt adds nothing to this and cannot see it. SmartScreen, which would send Microsoft more, is off in this window, because it shows only the page inside the program. If you want none of this, open `nestbolt-app.html` in a browser you trust.
 
 ## Contact
 

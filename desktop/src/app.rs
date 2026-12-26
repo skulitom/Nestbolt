@@ -17,8 +17,8 @@ use tao::{
     window::{Icon, Window, WindowBuilder},
 };
 use wry::{
-    NewWindowResponse, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows,
-    http::Response,
+    NewWindowResponse, PermissionKind, PermissionResponse, WebContext, WebView, WebViewBuilder,
+    WebViewBuilderExtWindows, http::Response,
 };
 
 const PAGE: &[u8] = include_bytes!(env!("NESTBOLT_APP_PAGE"));
@@ -27,6 +27,9 @@ const VERSION: &str = env!("NESTBOLT_VERSION");
 const ADDRESS: &str = "nestbolt://localhost/";
 /// The same address as WebView2 names it.
 const ORIGIN: &str = "http://nestbolt.localhost/";
+/// The oldest WebView2 that can run the page: it follows Chrome's versions, and web/vite.offline.config.ts builds for
+/// Chrome 109.
+const OLDEST: u32 = 109;
 /// `--self-test` gives up after this long. It takes about 10 seconds on a desktop PC.
 const PATIENCE: Duration = Duration::from_secs(300);
 
@@ -176,7 +179,7 @@ fn open(
     context: &mut WebContext,
     test_downloads: Option<PathBuf>,
 ) -> Result<(Window, WebView), String> {
-    let version = wry::webview_version().map_err(|error| error.to_string())?;
+    let version = webview()?;
     let window = WindowBuilder::new()
         .with_title("Nestbolt")
         .with_window_icon(Icon::from_resource(1, None).ok())
@@ -221,6 +224,12 @@ fn open(
             link(Message::Link(address));
             NewWindowResponse::Deny
         })
+        // Two quick clicks on download buttons make WebView2 ask whether this site may save several files, and hold back
+        // every later one until that is answered. The page saves only what was clicked.
+        .with_permission_handler(|kind| match kind {
+            PermissionKind::AutomaticDownloads => PermissionResponse::Allow,
+            _ => PermissionResponse::Default,
+        })
         .with_download_started_handler(move |_, file| {
             // WebView2 proposes the user's Downloads folder, wherever that is, and a name that is free there.
             if let (Some(folder), Some(name)) = (&test_downloads, file.file_name()) {
@@ -247,6 +256,24 @@ fn open(
     }
     let view = page.build(&window).map_err(|error| error.to_string())?;
     Ok((window, view))
+}
+
+/// The version of WebView2 here, if it can run the page. A PC that is never online keeps the one it came with.
+fn webview() -> Result<String, String> {
+    let version = wry::webview_version().map_err(|error| error.to_string())?;
+    if new_enough(&version) {
+        Ok(version)
+    } else {
+        Err(format!("WebView2 {version} is older than {OLDEST}"))
+    }
+}
+
+fn new_enough(version: &str) -> bool {
+    version
+        .split('.')
+        .next()
+        .and_then(|major| major.parse::<u32>().ok())
+        .is_none_or(|major| major >= OLDEST)
 }
 
 /// The page says where a download went, because Windows' own box for it does not open here.
@@ -276,7 +303,7 @@ fn follow(address: &str, desktop: &dyn Fn(Desktop)) {
 fn without_webview(data: &Path, desktop: &dyn Fn(Desktop)) -> io::Result<()> {
     let page = write_page(data)?;
     desktop(Desktop::Tell(
-        "Microsoft WebView2, which draws Nestbolt's window, is missing or does not start on this PC, \
+        "Microsoft WebView2, which draws Nestbolt's window, is missing, too old or does not start on this PC, \
          so Nestbolt opens in your browser instead.",
     ));
     desktop(Desktop::Open(page.as_os_str()));
@@ -300,10 +327,10 @@ fn self_test(data: &Path) -> Result<ExitCode, String> {
     if cfg!(placeholder) {
         return Err("this build holds no app: run python scripts/build_web.py --offline, then build it again".into());
     }
-    if let Err(error) = wry::webview_version() {
+    if let Err(error) = webview() {
         let page = write_page(data).map_err(|error| error.to_string())?;
         println!(
-            "no WebView2 here ({error}). The page would open in the browser, from a file like {}",
+            "no usable WebView2 here ({error}). The page would open in the browser, from a file like {}",
             page.display()
         );
         return Ok(ExitCode::from(3));
@@ -318,13 +345,13 @@ fn self_test(data: &Path) -> Result<ExitCode, String> {
         "no answer from the page in {} s",
         PATIENCE.as_secs()
     ));
-    let mut saved = None;
+    let mut saved = Vec::new();
     events.run_return(|event, _, flow| {
         *flow = ControlFlow::WaitUntil(deadline);
         match event {
             Event::UserEvent(Message::Saved(file)) => {
                 tell_page(&view, file.as_deref());
-                saved = file;
+                saved.extend(file);
             }
             Event::UserEvent(Message::Tested(outcome)) => {
                 result = outcome;
@@ -335,11 +362,16 @@ fn self_test(data: &Path) -> Result<ExitCode, String> {
         }
     });
     let done = result?;
-    let file = saved.ok_or("no file was saved")?;
-    let drawing =
-        fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
-    if !drawing.contains("<g id=\"CUT\"") {
-        return Err(format!("{} is not a cutting file", file.display()));
+    // The two that src/self_test.js clicks on: one after the other, and both cutting files.
+    let [svg, dxf] = &saved[..] else {
+        return Err(format!("not two files were saved: {saved:?}"));
+    };
+    for (file, mark) in [(svg, "<g id=\"CUT\""), (dxf, "\nCUT\n")] {
+        let text =
+            fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+        if !text.contains(mark) {
+            return Err(format!("{} is not a cutting file", file.display()));
+        }
     }
     println!("{done}");
     Ok(ExitCode::SUCCESS)
@@ -414,6 +446,12 @@ mod tests {
             opened.into_inner(),
             ["Open(\"https://github.com/skulitom/Nestbolt\")"]
         );
+    }
+
+    #[test]
+    fn a_webview2_too_old_for_the_page_is_none() {
+        assert!(new_enough("109.0.1518.140") && new_enough("159.0.4402.78"));
+        assert!(!new_enough("108.0.1462.54") && !new_enough("87.0.664.8"));
     }
 
     #[test]

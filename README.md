@@ -395,8 +395,9 @@ versions for Windows 7. Before you move or replace the file, download a **Projec
 project ([why](docs/PRIVACY.md#what-it-keeps-between-runs)).
 
 **In a window of its own, on Windows** (on `main`, after v0.5.0): `nestbolt-app.exe` shows that same
-file with no browser around it and saves to your Downloads folder. It needs Microsoft WebView2, which
-Windows 11 has and most Windows 10 PCs too; without it the program opens the file in the browser.
+file with no browser around it and saves to your Downloads folder. It needs 64-bit Windows 10 or 11
+and Microsoft WebView2, which Windows 11 has and most Windows 10 PCs too; without that part it opens
+the file in the browser.
 Releases after v0.5.0 attach both as `nestbolt-app-windows-x64.zip`. To build it on Windows, run the
 command above, then `cargo build --release --manifest-path desktop/Cargo.toml`.
 

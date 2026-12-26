@@ -129,6 +129,8 @@ test('in the Windows program it says where a download went, and speaks of a wind
   });
   await start(page);
   await expect(page.locator('.offline')).toContainText('in a window that needs no network');
+  await expect(page.locator('.privacy')).toContainText('Everything runs in this program');
+  await expect(page.locator('.app')).not.toContainText(/browser/i);
   const note = page.locator('.offline .saved');
   await expect(note).toBeHidden();
   const tell = (path: string | null) => page.evaluate((detail) => dispatchEvent(new CustomEvent('nestbolt-saved', { detail })), path);
@@ -140,6 +142,16 @@ test('in the Windows program it says where a download went, and speaks of a wind
   await expect(note).toContainText('could not be saved');
   await note.getByRole('button', { name: 'Close this note' }).click();
   await expect(note).toBeHidden();
+});
+
+test("the Windows program's own test of itself passes on the page", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.assign(window, { ipc: { postMessage: (text: string) => { (window as unknown as { told: string }).told = text; } } });
+  });
+  await page.addInitScript({ path: repository('desktop/src/self_test.js') });
+  page.on('download', (download) => page.evaluate((detail) => dispatchEvent(new CustomEvent('nestbolt-saved', { detail })), download.suggestedFilename()));
+  await page.goto(file.href);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { told?: string }).told), { timeout: 150_000 }).toMatch(/^self-test placed and checked: self-test\.svg 2\/2, /);
 });
 
 test('a renamed copy finds the saved projects in Chromium and starts empty in Firefox, as the privacy page says', async ({ page, browserName }, info) => {
