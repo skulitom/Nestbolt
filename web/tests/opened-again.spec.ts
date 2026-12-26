@@ -37,7 +37,7 @@ async function cutOut(page: Page): Promise<string[]> {
   }).sort();
 }
 /** What an import says about parts that are no longer in the drawing. */
-const changes = (page: Page) => page.locator('.warnings li').filter({ hasText: /any more|no longer/ });
+const changes = (page: Page) => page.locator('.warnings li').filter({ hasText: /any more|changed or gone/ });
 const start = async (page: Page) => {
   await page.goto('/');
   // Too narrow for the long plate, which has to be turned.
@@ -108,7 +108,7 @@ test('name tags of one outline are not taken for each other', async ({ page }) =
   const cut = (await page.locator('title').allTextContents()).filter((t) => /#1/.test(t)).findIndex((t) => t.startsWith('tags-1'));
   await page.getByLabel('Already cut').nth(cut).check();
   await give(page, 'tags.dxf', drawing(tag('BOB', 0)));
-  await expect(changes(page)).toContainText(['these parts on sheets already cut are no longer drawn like that, so nothing on the list counts as cut for them: tags-1 (60 × 25 mm)']);
+  await expect(changes(page)).toContainText(['these parts on sheets already cut are changed or gone in the drawing, so nothing on the list counts as cut for them: tags-1 (60 × 25 mm)']);
   await nest(page);
   await expect(page.locator('.summary')).toContainText('1/1');
   await expect(page.locator('title').filter({ hasText: '(locked)' })).toHaveCount(0);
@@ -121,7 +121,7 @@ test('a corrected part does not take the place of the one that was cut, and the 
   await nest(page);
   await page.getByLabel('Already cut').first().check();
   await give(page, 'job.dxf', dxf([100, 0, 60, 50], [0, 0, 80, 41]));
-  await expect(page.locator('.warnings')).toContainText('job.dxf: these parts on sheets already cut are no longer drawn like that, so nothing on the list counts as cut for them: job-2 (80 × 40 mm)');
+  await expect(page.locator('.warnings')).toContainText('job.dxf: these parts on sheets already cut are changed or gone in the drawing, so nothing on the list counts as cut for them: job-2 (80 × 40 mm)');
   await nest(page);
   await expect(page.locator('.summary')).toContainText('3/3');
   await expect(page.locator('title').filter({ hasText: '(locked)' })).toHaveText(['job-1 #1 (locked)']);

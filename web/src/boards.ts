@@ -104,8 +104,8 @@ export function freedText(before: LibraryPart[], layout: Layout, now: ReadonlyMa
     return [...new Set(freed.map(({ part }) => part.source.split('#')[0]))]
       .map((file) => `${file}: ${what}: ${copiesOf(freed.filter(({ part }) => isFrom(part, file)))}`);
   };
-  return [...texts(true, 'these parts on sheets already cut are no longer drawn like that, so nothing on the list counts as cut for them'),
-    ...texts(false, 'these locked parts are no longer drawn like that, so their places are free')];
+  return [...texts(true, 'these parts on sheets already cut are changed or gone in the drawing, so nothing on the list counts as cut for them'),
+    ...texts(false, 'these locked parts are changed or gone in the drawing, so their places are free')];
 }
 
 /** A drawing's parts under ids that no part of another drawing has. The engine numbers them `<file stem>-<n>`, the same for
@@ -161,7 +161,7 @@ export const strayText = (file: string, stray: LibraryPart[], board: string): st
 export const alsoText = (file: string, parts: LibraryPart[], boards: string[]): string =>
   `${file}: ${parts.map((p) => p.id).join(', ')} also on board ${boards.join(', ')}; each board cuts its own copies`;
 /** What an import said about one board, which no longer holds once its parts are with the others. */
-const isOfBoard = (warning: string) => /: no board is for layer .*, so these parts are on board |: no part matches these of the earlier drawing any more, |: these (?:locked parts|parts on sheets already cut) are no longer drawn like that, |; each board cuts its own copies$/.test(warning);
+const isOfBoard = (warning: string) => /: no board is for layer .*, so these parts are on board |: no part matches these of the earlier drawing any more, |: these (?:locked parts|parts on sheets already cut) are changed or gone in the drawing, |; each board cuts its own copies$/.test(warning);
 
 type Import = NonNullable<Library['imports']>[number];
 
