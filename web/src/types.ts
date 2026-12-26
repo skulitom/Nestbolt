@@ -18,7 +18,7 @@ export interface SheetOutline { id: string; source: string; width_mm: number; he
 export interface SheetImport { outlines: SheetOutline[]; warnings: string[]; imports: { file: string; report: ImportReport }[] }
 export interface LightBurnProject { file: string; xml: string; unit_ids: string[]; fixed_top_level: number; mirror_x: boolean; mirror_y: boolean; layers: { index: number; image: boolean; name: string; mode: string; output: boolean; hidden: boolean; cuts: boolean; kerf_mm: number }[] }
 export const partGeometry = (part: LibraryPart): Polygon[] => part.components?.length ? part.components : [part.polygon];
-export interface Library { lightburn?: LightBurnProject; version: number; tolerance: number; parts: LibraryPart[]; warnings: string[]; imports?: { file: string; report: ImportReport; newer?: NewerDrawing[] }[]; sheet_outlines?: SheetOutline[] }
+export interface Library { lightburn?: LightBurnProject; version: number; tolerance: number; parts: LibraryPart[]; warnings: string[]; imports?: { file: string; report: ImportReport; drawing?: string; newer?: NewerDrawing[] }[]; sheet_outlines?: SheetOutline[] }
 /** A drawing was imported on another board later: the parts in which it differs from what `board` has of it.
  * Without any, only the numbers in the part ids can differ. */
 export interface NewerDrawing { board: string; added: NamedSize[]; gone: NamedSize[] }

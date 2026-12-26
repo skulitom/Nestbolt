@@ -18,7 +18,7 @@ import { gapForAll, isLeftOut, leftOutPart, leftOutParts, leftOutText, plainReas
 import type { ImportFailure } from './import-failures';
 import { LengthInput } from './length-input';
 import { NumberInput } from './number-input';
-import { changesText, cutLayers, earlierIds, joinBoards, namedSizes, outdated, partsFor, splitBoards, strayText, withNewer } from './boards';
+import { changesText, cutLayers, earlierIds, fingerprint, goneText, joinBoards, namedSizes, outdated, partsFor, splitBoards, strayText, withNewer } from './boards';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
 import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
 import { workersFor } from './worker-policy';
@@ -424,7 +424,8 @@ export function App() {
       if (!imported.length) { discardFailedImport(named.map((name) => ({ name }))); return; }
       const merged: Library = { version: 1, tolerance: imported[0].tolerance,
         sheet_outlines: imported.flatMap((r) => r.sheet_outlines ?? []),
-        parts: imported.flatMap((r) => r.parts), warnings: imported.flatMap((r) => r.warnings), imports: imported.flatMap((r) => r.imports ?? []) };
+        parts: imported.flatMap((r) => r.parts), warnings: imported.flatMap((r) => r.warnings), imports: imported.flatMap((r) => r.imports ?? [])
+          .map((i) => ({ ...i, drawing: fingerprint(files.find((f) => f.name === i.file)!.text) })) };
       // The layers of a file that failed stay listed, since leaving one out may be the repair.
       setImportInventory((current) => files.flatMap((f) => merged.imports!.find((r) => r.file === f.name) ?? current.find((r) => r.file === f.name) ?? []));
       const retained = (library?.parts ?? []).filter((p) => !named.some((f) => p.source.startsWith(`${f}#`)));
@@ -434,15 +435,23 @@ export function App() {
           ...partsFor({ ...board, library, request, result }, boards, file, merged.parts.filter((p) => p.source.startsWith(`${file}#`))) }));
         for (const { file, stray } of shares) if (stray.length) merged.warnings.unshift(strayText(file, stray, board.label));
         const rest = shares.flatMap((s) => s.rest);
-        setBoards(boards.map((b) => withNewer(b, merged, rest)));
+        // What a drawing changes for another board is read with the import options chosen there.
+        const asThere = async (b: OtherBoard): Promise<Library> => ({ ...merged, parts: (await Promise.all(files.map(async (file) => {
+          const here = merged.parts.filter((p) => p.source.startsWith(`${file.name}#`));
+          const options = b.choices?.[file.name];
+          return JSON.stringify(options) === JSON.stringify(choices[file.name]) ? here
+            : importFiles([file], 0, gaps, options).then((l) => l.parts, () => here);
+        }))).flat() });
+        setBoards(await Promise.all(boards.map(async (b) => withNewer(b, await asThere(b), rest))));
         merged.parts = shares.flatMap((s) => s.taken);
       }
       const earlier = (library?.parts ?? []).filter((p) => named.some((f) => p.source.startsWith(`${f}#`)) && !p.id.endsWith('-mirrored'));
       const was = earlierIds(merged.parts, earlier);
       const found = new Set(was.values());
-      for (const p of earlier) {
-        const asked = request.parts.find((q) => q.id === p.id);
-        if (asked && asked.quantity > 1 && !found.has(p.id)) merged.warnings.unshift(`${p.source.split('#')[0]}: no part matches the earlier ${namedSizes([{ id: p.id, size_mm: partSize(p) }], 'mm')} any more; its ${asked.quantity} copies are off the list`);
+      for (const { file } of merged.imports!) {
+        const gone = earlier.filter((p) => p.source.startsWith(`${file}#`) && !found.has(p.id))
+          .flatMap((p) => request.parts.filter((q) => q.id === p.id).map(({ quantity }) => ({ part: p, quantity })));
+        if (gone.length) merged.warnings.unshift(goneText(file, gone));
       }
       // Mirror images were added in the app, so the drawing does not bring them back.
       for (const original of [...merged.parts]) {

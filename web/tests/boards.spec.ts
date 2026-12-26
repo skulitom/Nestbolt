@@ -102,17 +102,42 @@ test('one small drawing on two boards has as many copies as on both of them', as
   await expect(page.locator('.left-out')).toHaveCount(0);
 });
 
+test('import options of one board are no change for another, and a pocket kept on one stays when they are joined', async ({ page }) => {
+  await page.goto('/');
+  await give(page, 'boards.dxf', corrected);
+  await page.getByRole('button', { name: 'Nest each layer on its own sheets' }).click();
+  // The same drawing again, with the other board's layer switched off.
+  await give(page, 'boards.dxf', corrected);
+  await page.locator('.import-channels summary').click();
+  await page.getByLabel('Layer PLY6 in boards.dxf', { exact: true }).uncheck();
+  await page.getByRole('button', { name: 'Apply import options' }).click();
+  await listed(page).toEqual(['17 × 20 mm: 1', '80 × 40 mm: 1']);
+  await expect(page.locator('.left-out')).toHaveCount(0);
+  const knob = dxf(plate('CUT', box(0, 12, 12)), plate('POCKET', box(3, 5, 5)));
+  await give(page, 'knob.dxf', knob);
+  await show(page, 'PLY6');
+  await give(page, 'knob.dxf', knob);
+  await page.getByRole('button', { name: 'Keep POCKET' }).click();
+  await expect(page.locator('.left-out')).toHaveCount(0);
+  await together(page);
+  await listed(page).toEqual(['12 × 12 mm: 1', '12 × 12 mm: 1', '17 × 20 mm: 1', '60 × 50 mm: 1', '80 × 40 mm: 1']);
+});
+
 test('quantities stay with their parts when a drawing is imported again', async ({ page }) => {
   await page.goto('/');
   // 129.38125 mm is 5 3/32 in: half a step of the comparison, so a moved part must not look like another one.
   const inch = box(300, 129.38125, 50.8);
   await give(page, 'job.dxf', dxf(plate('CUT', box(0, 100, 50)), plate('CUT', box(150, 80, 40)), plate('CUT', inch)));
   for (const [id, copies] of [['job-1', '4'], ['job-2', '2'], ['job-3', '5']]) await page.getByLabel(`Quantity of ${id}`).fill(copies);
-  // Every part one size smaller: the parts keep their numbers.
-  await give(page, 'job.dxf', dxf(plate('CUT', box(0, 80, 40)), plate('CUT', box(150, 60, 30)), plate('CUT', inch)));
-  await listed(page).toEqual(['129.4 × 50.8 mm: 5', '60 × 30 mm: 2', '80 × 40 mm: 4']);
-  // One part more in front, one gone, and one moved.
-  await give(page, 'job.dxf', dxf(plate('CUT', box(500, 17, 20)), plate('CUT', box(0, 80, 40)), plate('CUT', box(333.3, 129.38125, 50.8)), plate('CUT', box(700, 25, 25))));
-  await listed(page).toEqual(['129.4 × 50.8 mm: 5', '17 × 20 mm: 1', '25 × 25 mm: 1', '80 × 40 mm: 4']);
-  await expect(page.locator('.warnings')).toContainText('job.dxf: no part matches the earlier job-2 (60 × 30 mm) any more; its 2 copies are off the list');
+  // A corrected part keeps its number, and so its quantity.
+  await give(page, 'job.dxf', dxf(plate('CUT', box(0, 100, 50)), plate('CUT', box(150, 80, 45)), plate('CUT', inch)));
+  await listed(page).toEqual(['100 × 50 mm: 4', '129.4 × 50.8 mm: 5', '80 × 45 mm: 2']);
+  await give(page, 'job.dxf', dxf(plate('CUT', box(0, 100, 50)), plate('CUT', box(150, 80, 40)), plate('CUT', inch)));
+  // The first part drawn last, and the wide one moved.
+  await give(page, 'job.dxf', dxf(plate('CUT', box(150, 80, 40)), plate('CUT', box(333.3, 129.38125, 50.8)), plate('CUT', box(0, 100, 50))));
+  await listed(page).toEqual(['100 × 50 mm: 4', '129.4 × 50.8 mm: 5', '80 × 40 mm: 2']);
+  // One part more in front, and one gone.
+  await give(page, 'job.dxf', dxf(plate('CUT', box(500, 17, 20)), plate('CUT', box(150, 80, 40)), plate('CUT', box(0, 100, 50)), plate('CUT', box(700, 25, 25))));
+  await listed(page).toEqual(['100 × 50 mm: 4', '17 × 20 mm: 1', '25 × 25 mm: 1', '80 × 40 mm: 2']);
+  await expect(page.locator('.warnings')).toContainText('job.dxf: no part matches these of the earlier drawing any more, so they are off the list: job-2 (129.4 × 50.8 mm), 5 copies');
 });
