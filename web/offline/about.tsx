@@ -1,7 +1,7 @@
 const DIALOG = 'about';
 
-export function openAbout(event: Event) {
-  event.preventDefault();
+export function openAbout(event?: Event) {
+  event?.preventDefault();
   (document.getElementById(DIALOG) as HTMLDialogElement).showModal();
 }
 

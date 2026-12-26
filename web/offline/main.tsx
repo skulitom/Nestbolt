@@ -57,3 +57,5 @@ options.vnode = (vnode) => {
 const root = document.getElementById('app')!;
 root.textContent = '';
 render(<><App /><About version={bundled.version} files={bundled.files} /></>, root);
+// Where its link was opened in a tab of its own.
+if (location.hash === '#about') openAbout();

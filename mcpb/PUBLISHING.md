@@ -64,7 +64,8 @@ git push origin vX.Y.Z
 
 The tag must be `v` plus that version: `X.Y.Z` for a stable release, or a SemVer
 prerelease such as `0.2.0-alpha.1` for a preview. Build metadata (`+...`) is not
-accepted. A manual Release run also requires an existing tag. Never reuse a tag
+accepted. A manual Release run also requires an existing tag; dispatch it from that tag
+(`--ref vX.Y.Z`), since the workflow and the scripts it calls change together. Never reuse a tag
 for changed bytes. The manifest
 template has no version: the builder inserts Cargo's. `server.json` stays
 metadata-only; the entry writer stamps the release version, bundle URL and

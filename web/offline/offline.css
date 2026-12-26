@@ -1,3 +1,8 @@
+/* Firefox before 121 has no :has(), with which styles.css marks the chosen unit: there the radio buttons show. */
+@supports not selector(:has(*)) {
+  .units label { display: flex; align-items: center; gap: 4px; }
+  .units input { position: static; width: auto; height: auto; opacity: 1; }
+}
 .offline { max-width: 1400px; margin: 0 auto; padding: 0 16px 8px; color: var(--muted); font-size: 13px; }
 .offline a { color: var(--accent); }
 .offline dialog { width: min(80ch, 100% - 32px); max-height: calc(100% - 32px); border: 1px solid var(--line); border-radius: 8px; padding: 16px;

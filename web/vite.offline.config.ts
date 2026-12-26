@@ -58,10 +58,13 @@ const oneFile = (): Plugin => ({
     // These three would end or escape an inline script; \x3C is the same character in JavaScript's strings and patterns.
     const code = script.replace(/<(?=!--|\/?script)/gi, '\\x3C');
     const tags: [RegExp, string][] = [
-      [/<script type="module"[^>]*><\/script>/, `<script type="text/plain" id="engine">${engine}</script>
-    <script type="application/json" id="bundled">${bundled}</script>
-    <script type="module">${code}</script>`],
       [/<link rel="stylesheet"[^>]*>/, `<style>${styles}</style>`],
+      [/<script type="module"[^>]*><\/script>/, ''],
+      // Last in the page: see its own script.
+      [/<\/body>/, `<script type="text/plain" id="engine">${engine}</script>
+    <script type="application/json" id="bundled">${bundled}</script>
+    <script type="module">${code}</script>
+  </body>`],
     ];
     let html = page;
     for (const [tag, content] of tags) {

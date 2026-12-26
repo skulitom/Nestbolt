@@ -20,11 +20,13 @@
     <script type="module" src="./main.tsx"></script>
     <script>
       // For browsers that cannot run the app, so in words the oldest of them understand. The app's script runs before
-      // this event and replaces the line above; where that has not happened, the script did not parse or it stopped.
+      // this event and replaces the line above; where that has not happened, the script did not parse, it stopped, or
+      // the end of the file is missing. The build puts the app and its data after this script for that last case, and
+      // so that the line above shows while they are read.
       window.onload = function () {
         var boot = document.querySelector('.boot');
-        if (boot) boot.textContent = 'Nestbolt cannot start in this browser: it is too old, or WebAssembly is switched off in it. ' +
-          'Please open this file in Chrome or Edge 109 or later, or in Firefox 115 or later.';
+        if (boot) boot.textContent = 'Nestbolt cannot start: this browser is too old or has WebAssembly switched off, or this copy of the file is incomplete. ' +
+          'Copy the file again, or open it in Chrome or Edge 109 or later, or in Firefox 115 or later.';
       };
     </script>
   </body>

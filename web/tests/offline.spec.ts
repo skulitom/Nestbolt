@@ -1,6 +1,6 @@
 import { expect, test as base, type Page } from '@playwright/test';
-import { existsSync, readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { nest } from './nest.js';
 import { zipEntry } from './zip-entry.js';
 
@@ -18,9 +18,12 @@ const test = base.extend<{ requests: string[] }>({
   }, { auto: true }],
 });
 
-async function start(page: Page) {
+// Firefox as people have it: Playwright's treats all files on disk as one site.
+test.use({ launchOptions: { firefoxUserPrefs: { 'security.fileuri.strict_origin_policy': true } } });
+
+async function start(page: Page, address = file.href) {
   if (!existsSync(file)) throw new Error('build the file first: python scripts/build_web.py --offline');
-  await page.goto(file.href);
+  await page.goto(address);
   await expect(page.locator('.app header h1')).toHaveText('Nestbolt');
 }
 
@@ -119,6 +122,21 @@ test('it names its version, carries the licences, and its links lead to full add
   await expect(page.getByRole('link', { name: 'Benchmark results' })).toHaveAttribute('href', 'https://skulitom.github.io/Nestbolt/results/');
 });
 
+test('a renamed copy finds the saved projects in Chromium and starts empty in Firefox, as the privacy page says', async ({ page, browserName }, info) => {
+  const copy = info.outputPath('Nestbolt, 100% #2.html');
+  copyFileSync(file, copy);
+  await start(page);
+  await page.getByLabel('Project name').fill('Workshop');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const saved = page.getByLabel('Open saved project').locator('option', { hasText: 'Workshop' });
+  await expect(saved).toHaveCount(1);
+  await start(page, pathToFileURL(copy).href);
+  await page.getByRole('button', { name: 'Try an example: interlocking gears' }).waitFor();
+  await expect(saved).toHaveCount(browserName === 'firefox' ? 0 : 1);
+  await start(page);
+  await expect(saved).toHaveCount(1);
+});
+
 test('it cannot use the network, even where there is one', async ({ page, requests }) => {
   await start(page);
   const outcome = await page.evaluate(async () => {
@@ -135,6 +153,16 @@ test('it cannot use the network, even where there is one', async ({ page, reques
   requests.length = 0;
 });
 
+test('an incomplete copy says so', async ({ page }, info) => {
+  const whole = readFileSync(file);
+  for (const share of [0.5, 0.999]) {
+    const part = info.outputPath(`${share}.html`);
+    writeFileSync(part, whole.subarray(0, Math.floor(whole.length * share)));
+    await page.goto(pathToFileURL(part).href);
+    await expect(page.locator('#app')).toContainText('this copy of the file is incomplete');
+  }
+});
+
 for (const [what, breakIt] of [
   ['has no WebAssembly', () => { delete (window as { WebAssembly?: unknown }).WebAssembly; }],
   ['cannot read the engine', () => { WebAssembly.validate = () => false; }],
@@ -142,6 +170,6 @@ for (const [what, breakIt] of [
   test(`a browser that ${what} gets a sentence instead of an app that does not work`, async ({ page }) => {
     await page.addInitScript(breakIt);
     await page.goto(file.href);
-    await expect(page.locator('#app')).toHaveText(/^Nestbolt cannot start in this browser: .* Please open this file in Chrome or Edge \d+ or later, or in Firefox \d+ or later\.$/);
+    await expect(page.locator('#app')).toHaveText(/^Nestbolt cannot start: this browser is too old .* in Chrome or Edge \d+ or later, or in Firefox \d+ or later\.$/);
   });
 }
