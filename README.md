@@ -19,6 +19,8 @@ can call. It opens and writes LightBurn projects (a preview feature), and
 [Connect an AI agent](docs/AGENT_INTERFACE.md) ·
 [Use it as a nesting library in your own program](docs/EMBEDDING.md)
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-skulitom-nestbolt-e8035e22/badge.svg)](https://www.tensorblock.co/mcp/servers/github-skulitom-nestbolt-e8035e22)
+
 [![skulitom/Nestbolt MCP server](https://glama.ai/mcp/servers/skulitom/Nestbolt/badges/score.svg)](https://glama.ai/mcp/servers/skulitom/Nestbolt)
 
 ![451 letter outlines nested on one sheet, small letters inside the holes of large ones](docs/images/showcase.png)

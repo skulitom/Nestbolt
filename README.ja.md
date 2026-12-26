@@ -1,5 +1,7 @@
 # Nestbolt
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-skulitom-nestbolt-e8035e22/badge.svg)](https://www.tensorblock.co/mcp/servers/github-skulitom-nestbolt-e8035e22)
+
 [English](https://github.com/skulitom/Nestbolt/blob/main/README.md) · [简体中文](https://github.com/skulitom/Nestbolt/blob/main/README.zh-CN.md) · 日本語
 
 > このページは英語版 README の冒頭部分を要約した翻訳です。内容に違いがある場合は[英語版 README](https://github.com/skulitom/Nestbolt/blob/main/README.md) が優先されます。
