@@ -18,7 +18,7 @@ import { gapForAll, isLeftOut, leftOutPart, leftOutParts, leftOutText, plainReas
 import type { ImportFailure } from './import-failures';
 import { LengthInput } from './length-input';
 import { NumberInput } from './number-input';
-import { changesText, cutLayers, earlierIds, fingerprint, goneText, joinBoards, namedSizes, outdated, partsFor, splitBoards, strayText, withNewer } from './boards';
+import { alsoText, changesText, cutLayers, earlierIds, fingerprint, goneText, joinBoards, namedSizes, outdated, partsFor, splitBoards, strayText, withNewer } from './boards';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
 import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
 import { workersFor } from './worker-policy';
@@ -425,7 +425,7 @@ export function App() {
       const merged: Library = { version: 1, tolerance: imported[0].tolerance,
         sheet_outlines: imported.flatMap((r) => r.sheet_outlines ?? []),
         parts: imported.flatMap((r) => r.parts), warnings: imported.flatMap((r) => r.warnings), imports: imported.flatMap((r) => r.imports ?? [])
-          .map((i) => ({ ...i, drawing: fingerprint(files.find((f) => f.name === i.file)!.text) })) };
+          .map((i) => ({ ...i, drawing: fingerprint(files.find((f) => f.name === i.file)!.text, choices[i.file]), options: choices[i.file] })) };
       // The layers of a file that failed stay listed, since leaving one out may be the repair.
       setImportInventory((current) => files.flatMap((f) => merged.imports!.find((r) => r.file === f.name) ?? current.find((r) => r.file === f.name) ?? []));
       const retained = (library?.parts ?? []).filter((p) => !named.some((f) => p.source.startsWith(`${f}#`)));
@@ -433,21 +433,28 @@ export function App() {
       if (board) {
         const shares = merged.imports!.map(({ file }) => ({ file,
           ...partsFor({ ...board, library, request, result }, boards, file, merged.parts.filter((p) => p.source.startsWith(`${file}#`))) }));
-        for (const { file, stray } of shares) if (stray.length) merged.warnings.unshift(strayText(file, stray, board.label));
+        for (const { file, stray, also } of shares) {
+          if (stray.length) merged.warnings.unshift(strayText(file, stray, board.label));
+          if (also.parts.length) merged.warnings.unshift(alsoText(file, also.parts, also.boards));
+        }
         const rest = shares.flatMap((s) => s.rest);
-        // What a drawing changes for another board is read with the import options chosen there.
+        // What a drawing changes for another board is read with the import options chosen there, but for its unit.
         const asThere = async (b: OtherBoard): Promise<Library> => ({ ...merged, parts: (await Promise.all(files.map(async (file) => {
           const here = merged.parts.filter((p) => p.source.startsWith(`${file.name}#`));
-          const options = b.choices?.[file.name];
-          return JSON.stringify(options) === JSON.stringify(choices[file.name]) ? here
-            : importFiles([file], 0, gaps, options).then((l) => l.parts, () => here);
+          const there = b.library?.imports?.find((i) => i.file === file.name);
+          if (!there || there.drawing === fingerprint(file.text, choices[file.name])) return here;
+          const chosen = choices[file.name] ?? {};
+          const options = { ...there.options, dxfUnitMm: chosen.dxfUnitMm ?? there.options?.dxfUnitMm, svgUnitMm: chosen.svgUnitMm ?? there.options?.svgUnitMm };
+          const closed = there.report.close_gaps_mm ?? gaps;
+          const key = (o: ImportSelection) => JSON.stringify([o.layers, o.colors, o.dxfUnitMm, o.svgUnitMm, o.sheetLayers, o.engraveLayers]);
+          return closed === gaps && key(options) === key(chosen) ? here : importFiles([file], 0, closed, options).then((l) => l.parts, () => here);
         }))).flat() });
         setBoards(await Promise.all(boards.map(async (b) => withNewer(b, await asThere(b), rest))));
         merged.parts = shares.flatMap((s) => s.taken);
       }
-      const earlier = (library?.parts ?? []).filter((p) => named.some((f) => p.source.startsWith(`${f}#`)) && !p.id.endsWith('-mirrored'));
-      const was = earlierIds(merged.parts, earlier);
-      const found = new Set(was.values());
+      const earlier = (library?.parts ?? []).filter((p) => named.some((f) => p.source.startsWith(`${f}#`)));
+      const was = earlierIds(merged.parts, earlier.filter((p) => !p.id.endsWith('-mirrored')));
+      const found = new Set([...was.values()].flatMap((id) => [id, mirroredId(id)]));
       for (const { file } of merged.imports!) {
         const gone = earlier.filter((p) => p.source.startsWith(`${file}#`) && !found.has(p.id))
           .flatMap((p) => request.parts.filter((q) => q.id === p.id).map(({ quantity }) => ({ part: p, quantity })));

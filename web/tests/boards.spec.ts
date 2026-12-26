@@ -6,8 +6,11 @@ const plate = (layer: string, points: number[][]) => ['0', 'LWPOLYLINE', '8', la
 const box = (x: number, w: number, h: number) => [[x, 0], [x + w, 0], [x + w, h], [x, h]];
 const dxf = (...entities: string[][]) => Buffer.from(['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC',
   '0', 'SECTION', '2', 'ENTITIES', ...entities.flat(), '0', 'ENDSEC', '0', 'EOF', ''].join('\n'));
-const give = (page: Page, name: string, buffer: Buffer) =>
-  page.locator('.drop input[type=file]').setInputFiles({ name, mimeType: 'image/vnd.dxf', buffer });
+const give = async (page: Page, name: string, buffer: Buffer) => {
+  await page.locator('.drop input[type=file]').setInputFiles({ name, mimeType: 'image/vnd.dxf', buffer });
+  await page.waitForTimeout(50);
+  await page.waitForFunction(() => !/Importing…/.test(document.body.innerText));
+};
 const boards = (page: Page) => page.getByRole('group', { name: 'Boards', exact: true });
 const show = (page: Page, label: string) => boards(page).getByRole('button', { name: new RegExp(`^${label}`) }).click();
 const together = (page: Page) => page.getByRole('button', { name: 'Put all parts together again' }).click();
@@ -95,6 +98,7 @@ test('one small drawing on two boards has as many copies as on both of them', as
   await page.getByLabel('Quantity of knob-1').fill('3');
   await page.getByLabel('Allow mirroring knob-1').check();
   await listed(page).toEqual(['12 × 12 mm: 3', '60 × 50 mm: 1']);
+  await expect(page.locator('.warnings')).toContainText('knob.dxf: knob-1 also on board PLY18; each board cuts its own copies');
   await together(page);
   await expect(page.locator('.warnings')).toContainText('knob-1 had other settings on board PLY6 than on board PLY18.');
   await expect(page.getByLabel('Allow mirroring knob-1')).not.toBeChecked();
@@ -137,7 +141,43 @@ test('quantities stay with their parts when a drawing is imported again', async 
   await give(page, 'job.dxf', dxf(plate('CUT', box(150, 80, 40)), plate('CUT', box(333.3, 129.38125, 50.8)), plate('CUT', box(0, 100, 50))));
   await listed(page).toEqual(['100 × 50 mm: 4', '129.4 × 50.8 mm: 5', '80 × 40 mm: 2']);
   // One part more in front, and one gone.
+  await page.getByRole('button', { name: 'Add the mirror image of job-2' }).click();
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(4);
   await give(page, 'job.dxf', dxf(plate('CUT', box(500, 17, 20)), plate('CUT', box(150, 80, 40)), plate('CUT', box(0, 100, 50)), plate('CUT', box(700, 25, 25))));
   await listed(page).toEqual(['100 × 50 mm: 4', '17 × 20 mm: 1', '25 × 25 mm: 1', '80 × 40 mm: 2']);
-  await expect(page.locator('.warnings')).toContainText('job.dxf: no part matches these of the earlier drawing any more, so they are off the list: job-2 (129.4 × 50.8 mm), 5 copies');
+  await expect(page.locator('.warnings')).toContainText('job.dxf: no part matches these of the earlier drawing any more, so they are off the list: job-2 (129.4 × 50.8 mm), 5 copies; job-2-mirrored (129.4 × 50.8 mm), 5 copies');
+  // One more, and another corrected: which is which cannot be told, so the earlier one is named.
+  await give(page, 'job.dxf', dxf(plate('CUT', box(500, 17, 20)), plate('CUT', box(900, 15, 15)), plate('CUT', box(150, 81, 40)), plate('CUT', box(0, 100, 50)), plate('CUT', box(700, 25, 25))));
+  await listed(page).toEqual(['100 × 50 mm: 4', '15 × 15 mm: 1', '17 × 20 mm: 1', '25 × 25 mm: 1', '81 × 40 mm: 1']);
+  await expect(page.locator('.warnings')).toContainText('off the list: job-2 (80 × 40 mm), 2 copies');
+});
+
+test('what a board lacks is still said after joining and splitting, and what was kept on it after saving', async ({ page }) => {
+  await page.goto('/');
+  const pocket = plate('POCKET', [[210, 10], [220, 10], [220, 20], [210, 20]]);
+  const drawing = (width: number) => dxf(plate('PLY18', box(0, width, 40)), plate('PLY6', box(200, 60, 50)), pocket);
+  const split = page.getByRole('button', { name: 'Nest each layer on its own sheets' });
+  const changes = page.getByRole('group', { name: 'Changes in boards.dxf' });
+  await give(page, 'boards.dxf', drawing(80));
+  await split.click();
+  await show(page, 'PLY6');
+  await give(page, 'boards.dxf', drawing(90));
+  await expect(changes).toContainText('Board PLY18 does not match');
+  await together(page);
+  await split.click();
+  await show(page, 'PLY6');
+  await give(page, 'boards.dxf', drawing(90));
+  await expect(changes).toContainText('Board PLY18 does not match boards.dxf as imported last. In that drawing, boards-1 (90 × 40 mm) is new, and boards-1 (80 × 40 mm) is gone.');
+  // The pocket is a hole until it is kept as a pocket, on this board only.
+  await page.locator('.import-channels summary').click();
+  await page.getByLabel('Engraving layer POCKET in boards.dxf', { exact: true }).check();
+  await page.getByRole('button', { name: 'Apply import options' }).click();
+  await page.getByLabel('Project name').fill('Kept');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.locator('header select').first().selectOption('Kept');
+  await show(page, 'PLY18');
+  await give(page, 'boards.dxf', drawing(95));
+  await listed(page).toEqual(['95 × 40 mm: 1']);
+  await expect(changes).toHaveCount(0);
 });
