@@ -265,7 +265,9 @@ It is not on npm, and its name there is not decided.
 
 A web page can carry this package and nest on the user's own computer, and so can an add-on whose palette is a web
 page. Serve the page over HTTP or HTTPS, with the `.wasm` file as `application/wasm`: when the page is opened from disk
-(`file://`), Chromium refuses both the module Worker and the engine file. No add-on's embedded browser was tried here.
+(`file://`), Chromium refuses both the module Worker and the engine file. A page that has to work from disk can carry both
+inside itself, as the browser app's [one-file form](../web/offline/main.tsx) does: classic Workers made from blobs, each with the engine in
+its own code. No add-on's embedded browser was tried here.
 v0.4.0 and earlier releases have no package file.
 
 **What the file holds:** `index.js` (the [functions](../npm/README.md#api)) and `index.d.ts` (their TypeScript types);

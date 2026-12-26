@@ -1,6 +1,6 @@
 # Privacy
 
-Last updated 22 December 2026; changes to this page are in its history on GitHub. It applies to Nestbolt v0.3.0, v0.4.0 and v0.5.0 and to `main`.
+Last updated 26 December 2026; changes to this page are in its history on GitHub. It applies to Nestbolt v0.3.0, v0.4.0 and v0.5.0 and to `main`.
 
 Nestbolt is local software: a command-line tool (`nestbolt`), an MCP server for AI agents (`nestbolt-mcp`) and a browser app. It has no accounts, telemetry, analytics or update check, and it sends nothing to its maintainers. This page covers the files it reads and writes, what it keeps between runs, how to delete that, and what it sends over the network or shares.
 
@@ -11,6 +11,8 @@ Nestbolt is local software: a command-line tool (`nestbolt`), an MCP server for 
 **`nestbolt-mcp`, the MCP server**, talks only to the program that started it, over standard input and output, and opens no network port. It accepts only paths inside one workspace folder: the folder it was started in, or the folder in the `NESTBOLT_WORKSPACE` environment variable. The Windows bundle for Claude Desktop (`nestbolt-windows-x64.mcpb`) sets that variable to the folder you choose when you install it, by default your home folder. The server refuses paths outside the workspace or containing `..`. It checks the folder a path is in, not the file itself, so a symbolic link placed in the workspace is followed to its target when read, and so is a link placed where its default `nestbolt\` folder goes, when it writes there; the check is not an operating-system sandbox. It writes new files only, never over an existing one. By default it puts part libraries in `nestbolt\` and each nest in its own `nestbolt\runs\` folder named after the time and the seed; a library or a nest can instead go to another new file or folder inside the workspace, and exports and offcuts always go to a new or empty folder there, named by you or your AI agent.
 
 **The browser app** at <https://skulitom.github.io/Nestbolt/> opens the drawings, sheet outlines and project ZIPs you pick or drop on the page. It reads and nests them inside the page, in Web Workers that run Nestbolt's WebAssembly engine, and does not upload them. Your browser saves the files you download.
+
+**The browser app as one file**, `nestbolt-app.html` (on `main`, after v0.5.0), is the same app in an HTML file that you keep on your own disk and open in your browser. It works with no network, and reads and saves files in the same way.
 
 ## What it keeps between runs
 
@@ -23,13 +25,20 @@ The browser app keeps four things in your browser's storage for `skulitom.github
 - **Your shop pricing**, in localStorage under `nestbolt.shopPricing.v1`: sheet cost, offcut credit, cutting speed, pierce time, machine rate, setup cost and currency, saved when you edit a pricing field.
 - **Your choice of millimetres or inches**, in localStorage under `nestbolt.units.v1`.
 
+The one-file app keeps the same four things in the browser you open it with, but not under `skulitom.github.io`, so it does not see what you saved in the hosted app. Where it finds them again depends on the browser:
+
+- **Firefox** ties them to the file's name and folder. If you move or rename the file, or open a copy, it starts empty.
+- **Chrome and Edge** keep one store for all HTML files opened from disk. A moved or newer copy finds your projects, and any other HTML file you open from disk in that browser could read them.
+
+So download a **Project ZIP** of each project you want to keep before you move, rename or replace the file; **Open ZIP** brings it back in any browser.
+
 ## Retention and deletion
 
 Nestbolt sets no expiry and never deletes anything by itself. What it stores stays until you delete it or, in the browser app, until your browser clears the site's storage, for example when a private window closes.
 
 Delete the command-line tool's output files and folders as you would any other file. For the MCP server, delete the `nestbolt` folder in its workspace and any other output file or folder you or your agent named there. To remove the programs, run `winget uninstall skulitom.Nestbolt` if you installed them with winget, delete `nestbolt` and `nestbolt-mcp` from `~/.local/bin` if you used the install script, or delete the folder you unzipped the release into; if you installed the Claude Desktop bundle, remove the Nestbolt extension in Claude Desktop.
 
-In the browser app, **Delete** removes the saved project whose name is in the project name box. The app has no control that removes a saved sheet preset, the pricing or the choice of units. To remove those and every saved project at once, clear the site data for `skulitom.github.io` in your browser's settings; that also clears what other pages on `skulitom.github.io` stored.
+In the browser app, **Delete** removes the saved project whose name is in the project name box. The app has no control that removes a saved sheet preset, the pricing or the choice of units. To remove those and every saved project at once, clear the site data for `skulitom.github.io` in your browser's settings; that also clears what other pages on `skulitom.github.io` stored. In the one-file app **Delete** does the same; the rest goes when you clear the browser's stored site data as a whole. Deleting the file does not delete what the browser stored.
 
 ## What is sent over the network or shared
 
@@ -44,6 +53,8 @@ The install scripts (`scripts/install.sh` and `scripts/install.ps1`) download th
 Opening an SVG never fetches anything: links, scripts and external images in it are dropped, and only images embedded in the file are kept.
 
 The browser app is a static site on GitHub Pages. It loads only its own files and bundled examples from that site: no third-party script, font, analytics or tracking. Its links to other sites, such as GitHub, are followed only if you click them. Like every GitHub Pages site, GitHub logs the IP address of each visit for security, under the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+
+The one-file app loads and sends nothing: everything it needs is in the file, and the file's own [content security policy](../web/offline/index.html) tells the browser to refuse every network request the page makes. Its links open in a new tab, only if you click them.
 
 ## Contact
 

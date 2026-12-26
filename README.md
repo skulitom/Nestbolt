@@ -386,6 +386,14 @@ npm --prefix web run preview
 `python scripts/build_web.py --test` also runs the Playwright tests in Chromium
 and Firefox.
 
+**With no network** (on `main`, after v0.5.0): `python scripts/build_web.py --offline` also writes the
+whole app into one HTML file of about 7.5 MB, `target/offline-app/nestbolt-app.html`; releases after
+v0.5.0 attach it. Copy it to a computer and open it in the browser there. It imports, nests and saves
+files like the hosted app, and its own policy keeps it off the network. It was tried in Chrome and
+Edge 159 and Firefox 162, and in Playwright's builds of Chromium 109 and Firefox 115, the last
+versions for Windows 7. Before you move or replace the file, download a **Project ZIP** of each saved
+project ([why](docs/PRIVACY.md#what-it-keeps-between-runs)).
+
 ## Use from agents
 
 Register the MCP server with an absolute path, for example in Claude Code:

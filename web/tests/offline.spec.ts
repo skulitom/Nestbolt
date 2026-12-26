@@ -1,0 +1,147 @@
+import { expect, test as base, type Page } from '@playwright/test';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { nest } from './nest.js';
+import { zipEntry } from './zip-entry.js';
+
+// The browser app as one HTML file (offline/, vite.offline.config.ts), opened from disk as its users open it.
+const file = new URL('../../target/offline-app/nestbolt-app.html', import.meta.url);
+const repository = (path: string) => fileURLToPath(new URL(`../../${path}`, import.meta.url));
+
+/** Every request a page makes that is not to the file itself, a data: address or a blob: address. */
+const test = base.extend<{ requests: string[] }>({
+  requests: [async ({ page }, use) => {
+    const requests: string[] = [];
+    page.on('request', (request) => { if (!/^(file|data|blob):/.test(request.url())) requests.push(request.url()); });
+    await use(requests);
+    expect(requests).toEqual([]);
+  }, { auto: true }],
+});
+
+async function start(page: Page) {
+  if (!existsSync(file)) throw new Error('build the file first: python scripts/build_web.py --offline');
+  await page.goto(file.href);
+  await expect(page.locator('.app header h1')).toHaveText('Nestbolt');
+}
+
+async function save(page: Page, button: string) {
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: button, exact: true }).first().click()]);
+  return { name: download.suggestedFilename(), path: await download.path() };
+}
+
+/** One closed outline in a DXF file of its own, in millimetres. */
+const plate = (points: number[][]) => Buffer.from(['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC',
+  '0', 'SECTION', '2', 'ENTITIES', '0', 'LWPOLYLINE', '8', 'CUT', '90', String(points.length), '70', '1',
+  ...points.flatMap(([x, y]) => ['10', String(x), '20', String(y)]), '0', 'ENDSEC', '0', 'EOF', ''].join('\n'));
+
+test.describe('with no network', () => {
+  test.use({ offline: true });
+
+  test('drawings with one part each nest, every download works, and a saved project outlives the page', async ({ page }) => {
+    await start(page);
+    await page.locator('.drop input[type=file]').setInputFiles([
+      { name: 'bracket.dxf', mimeType: 'image/vnd.dxf', buffer: plate([[0, 0], [80, 0], [80, 20], [20, 20], [20, 60], [0, 60]]) },
+      { name: 'lid.dxf', mimeType: 'image/vnd.dxf', buffer: plate([[0, 0], [60, 0], [60, 40], [0, 40]]) },
+      { name: 'foot.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="30mm" height="30mm" viewBox="0 0 30 30"><circle cx="15" cy="15" r="14"/></svg>') },
+    ]);
+    await expect(page.locator('table.parts tbody tr')).toHaveCount(3);
+    await page.getByLabel(/^Quantity of bracket/).fill('4');
+    await page.getByLabel('Time').fill('3');
+    await nest(page);
+    await expect(page.locator('.summary')).toContainText('6/6');
+
+    expect(readFileSync((await save(page, 'SVG')).path, 'utf8')).toContain('<g id="CUT"');
+    expect(readFileSync((await save(page, 'DXF')).path, 'utf8')).toContain('\nCUT\n');
+    expect(readFileSync((await save(page, 'Offcut DXF')).path, 'utf8')).toContain('\nSHEET\n');
+    expect(zipEntry((await save(page, 'Download all sheets (ZIP)')).path, /^sheets\/.*\.dxf$/)).toContain('\nCUT\n');
+    await page.getByText('Cut summary & quote').click();
+    expect(readFileSync((await save(page, 'Download quote CSV')).path, 'utf8')).toContain('sheet-0,');
+
+    await page.getByLabel('Project name').fill('Workshop');
+    const project = await save(page, 'Project ZIP');
+    expect(project.name).toBe('Workshop.zip');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByLabel('Open saved project').locator('option', { hasText: 'Workshop' })).toHaveCount(1);
+    await page.reload();
+    await page.getByLabel('Open saved project').selectOption('Workshop');
+    await expect(page.locator('.summary')).toContainText('6/6');
+    await page.getByRole('button', { name: 'New', exact: true }).click();
+    await page.locator('header input[type=file]').setInputFiles(project.path);
+    await expect(page.locator('.summary')).toContainText('6/6');
+  });
+
+  test('a LightBurn project nests and comes back as one', async ({ page }) => {
+    await start(page);
+    await page.locator('.drop input[type=file]').setInputFiles(repository('web/public/examples/desk-kit.lbrn2'));
+    await expect(page.locator('table.parts tbody tr').first()).toBeVisible();
+    await page.getByLabel('Time').fill('3');
+    await nest(page);
+    const saved = await save(page, 'LightBurn');
+    expect(saved.name).toMatch(/\.lbrn2$/);
+    expect(readFileSync(saved.path, 'utf8')).toContain('<LightBurnProject');
+  });
+
+  const examples: { title: string; file: string }[] = JSON.parse(readFileSync(repository('web/public/examples/examples.json'), 'utf8'));
+  for (const example of examples) {
+    test(`the example "${example.title}" is in the file, shows a layout as it searches and nests every part`, async ({ page }) => {
+      await start(page);
+      await page.getByRole('button', { name: `Try an example: ${example.title}` }).click();
+      // The live view comes from the workers' progress; Stop is offered once every part has a place.
+      await page.getByRole('button', { name: 'Stop and use this layout' }).click({ timeout: 90_000 });
+      await expect(page.locator('.summary')).toContainText(/(\d+)\/\1(?!\d)/);
+      await expect(page.locator('.summary')).toContainText('valid');
+    });
+  }
+});
+
+test('it names its version, carries the licences, and its links lead to full addresses beside the app', async ({ page }) => {
+  await start(page);
+  const [, version] = /^version = "([^"]+)"/m.exec(readFileSync(repository('Cargo.toml'), 'utf8'))!;
+  await expect(page.locator('.offline')).toContainText(`Nestbolt ${version}`);
+  await expect(page.locator('.offline')).toContainText('LightBurn projects is a preview feature');
+  // The line is the window's last, and the app keeps the rest of it.
+  await expect(page.locator('.offline a').first()).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
+
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeHidden();
+  await page.getByRole('link', { name: 'third-party notices' }).click();
+  await expect(dialog).toBeVisible();
+  for (const text of ['Project ZIP', '## preact', 'jagua-rs', 'FreeSewing', 'Permission is hereby granted']) await expect(dialog).toContainText(text);
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toBeHidden();
+
+  const links = await page.locator('a[href]').evaluateAll((all) => all.map((a) => [a.getAttribute('href')!, a.getAttribute('target')]));
+  expect(links.length).toBeGreaterThan(4);
+  for (const [href, target] of links) {
+    if (href !== '#about') expect([href, target], href!).toEqual([expect.stringMatching(/^https:\/\//), '_blank']);
+  }
+  await expect(page.getByRole('link', { name: 'Benchmark results' })).toHaveAttribute('href', 'https://skulitom.github.io/Nestbolt/results/');
+});
+
+test('it cannot use the network, even where there is one', async ({ page, requests }) => {
+  await start(page);
+  const outcome = await page.evaluate(async () => {
+    const refused: string[] = [];
+    document.addEventListener('securitypolicyviolation', (event) => refused.push(event.effectiveDirective));
+    const attempt = await fetch('https://skulitom.github.io/Nestbolt/').then(() => 'sent', () => 'refused');
+    const picture = new Image();
+    const loaded = new Promise((resolve) => { picture.onload = () => resolve('loaded'); picture.onerror = () => resolve('refused'); });
+    picture.src = 'https://skulitom.github.io/Nestbolt/og/app.png';
+    return { attempt, picture: await loaded, refused: refused.sort() };
+  });
+  expect(outcome).toEqual({ attempt: 'refused', picture: 'refused', refused: ['connect-src', 'img-src'] });
+  // Chromium names these two as requests although it refused to send them. No other test may ask for any.
+  requests.length = 0;
+});
+
+for (const [what, breakIt] of [
+  ['has no WebAssembly', () => { delete (window as { WebAssembly?: unknown }).WebAssembly; }],
+  ['cannot read the engine', () => { WebAssembly.validate = () => false; }],
+] as const) {
+  test(`a browser that ${what} gets a sentence instead of an app that does not work`, async ({ page }) => {
+    await page.addInitScript(breakIt);
+    await page.goto(file.href);
+    await expect(page.locator('#app')).toHaveText(/^Nestbolt cannot start in this browser: .* Please open this file in Chrome or Edge \d+ or later, or in Firefox \d+ or later\.$/);
+  });
+}
