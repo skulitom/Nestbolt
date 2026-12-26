@@ -27,7 +27,7 @@ export function pathData(polygon: Polygon, t: Transform | null, height: number):
   return [polygon.outer, ...polygon.holes].map(ring).join(' ');
 }
 
-function stockOf(request: NestRequest, layout: Layout, sheet: string) {
+export function stockOf(request: NestRequest, layout: Layout, sheet: string) {
   const stockId = layout.sheets.find((s) => s.id === sheet)?.stock_id;
   const index = Number(stockId?.replace('sheet-type-', '')) - 1;
   return request.sheets[Number.isFinite(index) ? index : 0] ?? request.sheets[0];

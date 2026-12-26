@@ -391,8 +391,8 @@ Things to know:
   the import warns about each. Engraving outside every part, or across an outline, is left out and counted.
 - Text belongs to the part that holds its starting (or centre, or right-hand) point. Keep all of it
   inside the outline: lettering can come out wider or narrower than in the drawing.
-- Text, lines and images that you do not name stay in the SVG exports and are missing from the DXF
-  ones. The import warns about text, and the summary of a nest counts the parts concerned.
+- Text, lines and images on the parts of an SVG drawing that you do not name stay in the SVG exports and are
+  missing from the DXF ones. From a DXF drawing they are missing from both. The import warns about text, and the summary of a nest counts the parts concerned.
 - Contents of drawing layer `0` are written to `ENGRAVE`. A layer called `CUT`, `COMMON`, `LEADIN` or
   `SHEET` cannot be engraved, since exports write cuts and sheets there.
 - The search never turns a part with engraving over. `quote` gives the length of its
@@ -653,6 +653,12 @@ A rational spline imported partly as cubic Béziers gives
 `{"kind":"rational_spline_approximated","source":{"layer":"CUT","entity":"SPLINE"},"within_mm":0.00005}`,
 where `within_mm` is the largest distance allowed between those Béziers and the
 spline.
+
+A part whose outline crosses or touches itself is left out with an
+`outline_crosses` entry. After v0.5.0 the entry and its sentence say where, as
+`at_mm`: the first such place, in the same coordinates as the parts (Y up). It is
+absent when a ring crosses another ring instead. The browser app lists these
+parts beside the drawing and again beside the result.
 
 Sources refer to the effective DXF layer or SVG group. A single SVG entity can
 also carry its original `id`. Grouped warnings carry a count. For a joined

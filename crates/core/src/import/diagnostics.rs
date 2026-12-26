@@ -79,8 +79,12 @@ pub enum ImportEntry {
         source: ImportSource,
         closed_under_mm: f64,
     },
+    /// A part left out because its outline, or one of its holes, crosses or
+    /// touches itself, with the first such place in the frame of the parts.
     OutlineCrosses {
         source: ImportSource,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at_mm: Option<[f64; 2]>,
     },
     DegenerateContour {
         source: ImportSource,

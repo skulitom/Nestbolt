@@ -74,6 +74,7 @@ button.icon { padding: 0 6px; border: none; background: none; font-size: 18px; l
 .parts small { display: block; color: var(--muted); }
 .parts small.too-large, .ready small.too-large { color: var(--danger); }
 .ready p { margin: 0 0 12px; }
+.ready button.link { display: inline; font: inherit; }
 .ready ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 16px 12px; }
 .ready small { color: var(--muted); }
 .ready li { display: flex; flex-direction: column; align-items: center; gap: 6px; }
@@ -148,8 +149,9 @@ button.link { display: block; padding: 2px 0; border: none; background: none; co
 .engraving { fill: none; stroke: #1a1a1a; stroke-width: 1; pointer-events: none; }
 .parts .thumb .engraving { stroke-width: 0.4; }
 .guessed-size .choices, .error-box .choices { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.engrave, .guessed-size { background: var(--ask); border: 1px solid var(--ask-line); border-radius: 6px; padding: 8px 10px; margin: 8px 0; }
-.engrave p, .guessed-size p { margin: 0 0 6px; }
+.engrave, .guessed-size, .left-out { background: var(--ask); border: 1px solid var(--ask-line); border-radius: 6px; padding: 8px 10px; margin: 8px 0; }
+.engrave p, .guessed-size p, .left-out p { margin: 0 0 6px; }
+.left-out ul { margin: 0; padding-left: 18px; }
 .sheet .part.editable { cursor: grab; }
 .sheet .part.editable.locked { cursor: default; }
 .sheet .part.dragging { cursor: grabbing; opacity: 0.8; }

@@ -7,14 +7,14 @@ import { changeText, enginePricing, sheetSizes, sizeKey } from './pricing';
 import { exportArchive, exportFilename, exportOffcut, exportSheet, extractOffcuts, importFiles, importSheet, inspectFiles, mirroredId, mirrorPart, quoteLayout, readDrawingFile, validate, Portfolio } from './engine';
 import { SheetCanvas } from './canvas';
 import { ILLUSTRATOR_MM, PIXEL_MM, guessedSize, isUnitMessage, sizeQuestions, unitChosen, withSvgOrDxfUnit } from './drawing-size';
-import { describe, isCovered, unengraved, isLeftLayer, leftLayers } from './engraving';
-import { PALETTE, PartThumb, SheetPreview, sheetUsage } from './preview';
+import { describe, isCovered, unengraved, isLeftLayer, leftLayers, missingFrom } from './engraving';
+import { PALETTE, PartThumb, SheetPreview, sheetUsage, stockOf } from './preview';
 import type { SheetEdit } from './preview';
 import { betterResult, missingCopies, replacesShown } from './scoring';
 import { boardStem, fileStem, UNTITLED } from './export-names';
 import { fillCountBlocker, fillCountLine, fillQuantity, searchNote } from './fill-count';
 import { fitsNoSheet, quarterTurn, turnedSheets, partSize } from './fit';
-import { gapForAll, plainReason } from './import-failures';
+import { gapForAll, isLeftOut, leftOutPart, leftOutParts, leftOutText, plainReason } from './import-failures';
 import type { ImportFailure } from './import-failures';
 import { LengthInput } from './length-input';
 import { NumberInput } from './number-input';
@@ -182,6 +182,7 @@ export function App() {
   const [quote, setQuote] = useState<QuoteResult | null>(null);
   const [live, setLive] = useState<{ layout: Layout; material: number; missing: number } | null>(null);
   const portfolio = useRef<Portfolio | null>(null);
+  const sheetBox = useRef<HTMLElement>(null);
   /** Stop was pressed with a usable layout on screen: keep that layout. */
   const keepShown = useRef(false);
   const errorBox = useRef<HTMLDivElement>(null);
@@ -844,7 +845,13 @@ export function App() {
     .flatMap(({ file, report }) => guessedSize(file, report, importChoices[file]) ?? []);
   const unitSettled = (library?.imports ?? []).map(({ file }) => file)
     .filter((file) => sizes.some((s) => s.file === file) || unitChosen(file, importChoices[file]));
-  const importMessages = (library?.warnings ?? []).filter((w) => !isCovered(w, marks) && !isLeftLayer(w, leftOut) && !unitSettled.some((file) => isUnitMessage(w, file)));
+  // Parts of a drawing that is on no board's list any more are not missed, and another board names its own.
+  const isListed = (file: string) => [{ library, request }, ...boards].some((b) => b.request.parts.some(({ id }) =>
+    b.library?.parts.find((p) => p.id === id)?.source.startsWith(`${file}#`)));
+  const lostParts = (library?.imports ?? []).flatMap(({ file, report }) => leftOutParts(file, report) ?? [])
+    .map((lost) => ({ ...lost, parts: lost.parts.filter((p) => !boards.some((b) => b.label === p.layer)) }))
+    .filter((lost) => lost.parts.length && isListed(lost.file));
+  const importMessages = (library?.warnings ?? []).filter((w) => !isCovered(w, marks) && !isLeftOut(w, lostParts) && !isLeftLayer(w, leftOut) && !unitSettled.some((file) => isUnitMessage(w, file)));
   function settleUnit(files: string[], mm: number, apply: boolean) {
     const choices = { ...importChoices };
     for (const file of files) choices[file] = withSvgOrDxfUnit(file, choices[file], mm);
@@ -872,10 +879,13 @@ export function App() {
     (!!report.units && !report.units.declared) || !library?.parts.some((p) => p.source.startsWith(`${file}#`));
   const canRun = !!library && request.parts.length > 0 && request.sheets.length > 0 && !busy && commonValid && leadValid;
   const only = request.sheets.length === 1 ? request.sheets[0] : null;
-  const tooLarge = only ? `Larger than the ${lengthText(only.width_mm, unit)} × ${withUnit(only.height_mm, unit)} sheet` : 'Larger than every sheet';
+  // A remnant from a drawing in pixels has a size like 264.583333 mm.
+  const sizeOf = (s: RequestSheet) => { const [w, h] = [s.width_mm, s.height_mm].map((mm) => Math.round(mm * 100) / 100); return `${lengthText(w, unit)} × ${withUnit(h, unit)}`; };
+  const tooLarge = only ? `Larger than the ${sizeOf(only)} sheet` : 'Larger than every sheet';
   const turned = turnedSheets(request.parts, request.sheets);
   const actualWorkers = library ? workersFor(library, request, workers) : workers;
   const totalCopies = request.parts.reduce((sum, p) => sum + p.quantity, 0);
+  const forSheets = !only ? `${request.sheets.length} sheet sizes` : only.count === 1 ? `one ${sizeOf(only)} sheet` : `${sizeOf(only)} sheets`;
   const allPresets = [...customPresets, ...PRESETS];
   /** In inch mode, a message from the engine that gives a length in millimetres. */
   const inMm = (text: string | null | undefined) => unit === 'in' && !!text && /\d\s*mm\b/.test(text);
@@ -954,15 +964,21 @@ export function App() {
                 <small class="hint">{s.svg ? `${withUnit(s.otherMm, unit, 1)} if it comes from Illustrator.` : `${withUnit(s.otherMm, unit, 1)} if it was drawn in inches.`}</small>
               </div>
             </div>)}
+            {lostParts.map((lost) => <div key={lost.file} class="left-out" role="group" aria-label={`Parts left out of ${lost.file}`}>
+              <p><strong>{leftOutText(lost)} {lost.parts.length === 1 ? 'was' : 'were'} left out.</strong> {lost.parts.length === 1 ? 'Its outline crosses or touches itself' : 'Their outlines cross or touch themselves'}. Correct {lost.parts.length === 1 ? 'it' : 'them'} in the drawing and open it again. The first place found{lost.parts.length === 1 ? '' : ' in each'}:</p>
+              <ul>{lost.parts.slice(0, 8).map((p) => <li>{leftOutPart(lost.file, p, unit)}</li>)}</ul>
+              {lost.parts.length > 8 ? <details><summary>And {lost.parts.length - 8} more</summary>
+                <ul>{lost.parts.slice(8).map((p) => <li>{leftOutPart(lost.file, p, unit)}</li>)}</ul></details> : null}
+            </div>)}
             {leftOut.map(({ file, layers }) => <div key={file} class="engrave" role="group" aria-label={`Other layers in ${file}`}>
-              <p>{layers.length === 1 ? 'One layer' : `${layers.length} layers`} in {file} {layers.length === 1 ? 'is' : 'are'} not cut, and will be missing from the DXF files. Keep pockets, drilling and engraving:</p>
+              <p>{layers.length === 1 ? 'One layer' : `${layers.length} layers`} in {file} {layers.length === 1 ? 'is' : 'are'} not cut, and will be missing from {missingFrom(file)}. Keep pockets, drilling and engraving:</p>
               <ul class="left-layers">{layers.slice(0, 8).map(({ name, count }) => <li key={name}>
                 <button disabled={!!busy} onClick={() => keepLayers(file, [name])}>Keep {name}</button> <small class="hint">{count} {count === 1 ? 'shape' : 'shapes'}</small></li>)}</ul>
               {layers.length > 8 ? <p class="hint">And {layers.length - 8} more under Layers and colours, below.</p> : null}
               <small class="hint">A kept layer moves with its part and stays a layer of its own.</small>
             </div>)}
             {marks.length ? <div class="engrave" role="group" aria-label="Engraving">
-              {marks.map((u) => <p key={u.file}>{describe(u)} in {u.file} {u.texts + u.lines === 1 ? 'is' : 'are'} not cut, and will be missing from the DXF files.</p>)}
+              {marks.map((u) => <p key={u.file}>{describe(u)} in {u.file} {u.texts + u.lines === 1 ? 'is' : 'are'} not cut, and will be missing from {missingFrom(u.file)}.</p>)}
               {marks.some((u) => lastFiles.some((f) => f.name === u.file))
                 ? <><button disabled={!!busy} onClick={engraveMarks}>Engrave {marks.reduce((n, u) => n + u.texts + u.lines, 0) === 1 ? 'it' : 'them'}</button>
                   <small class="hint"> on layers of their own. Text becomes plain single lines.</small></>
@@ -1083,7 +1099,7 @@ export function App() {
               {lastFiles.length ? <button disabled={!!busy} onClick={() => importDrawings(lastFiles)}>Apply import options</button> : null}
             </div> : null}
           </section>
-          <section aria-labelledby="sheets-title">
+          <section aria-labelledby="sheets-title" ref={sheetBox}>
             <div class="section-head">
               <h2 id="sheets-title">Sheets</h2>
               <div class="units" role="radiogroup" aria-label="Units" title="Lengths are shown and typed in this unit. Files, projects and exports stay in millimetres.">
@@ -1323,7 +1339,7 @@ export function App() {
           ) : null}
           {!result && !busy && !kept ? (library && request.parts.length ? (
             <div class="ready">
-              <p>{totalCopies.toLocaleString()} part{totalCopies === 1 ? '' : 's'} ready. Check {request.parts.length === 1 ? 'its size' : 'their sizes'}, then press <strong>Nest</strong>.</p>
+              <p>{totalCopies.toLocaleString()} part{totalCopies === 1 ? '' : 's'} ready for {forSheets}. Check {request.parts.length === 1 ? 'its size' : 'their sizes'} and the <button type="button" class="link" onClick={() => sheetBox.current?.querySelector<HTMLInputElement>('.sheet-row input')?.focus()}>{only ? 'sheet size' : 'sheet sizes'}</button>, then press <strong>Nest</strong>.</p>
               <ul>
                 {request.parts.slice(0, 24).map((p) => {
                   const lp = part(p.id);
@@ -1365,6 +1381,7 @@ export function App() {
                 {result.parts_in_holes ? <div><dt>In holes</dt><dd>{result.parts_in_holes}</dd></div> : null}
               </dl>
               {fillLine ? <p class="fill-count-result" role="status">{fillLine}</p> : null}
+              {lostParts.length ? <p class="left-out">Not in this layout: {lostParts.map(leftOutText).join(', ')}, left out at import because an outline crosses itself.</p> : null}
               {result.unsupported ? <p class="hint search-note" role="note">{searchNote(result.unsupported, result.algorithm)}</p> : null}
               {result.common_line?.length ? <div class="common-line-report">
                 <h3>Common-line cuts</h3>
@@ -1454,7 +1471,7 @@ export function App() {
                   <figure key={s.id}>
                     <SheetPreview library={library} request={request} layout={result.layout} sheet={s.id} unit={unit} leads={result.lead_in ?? undefined} edit={sheetEdit} />
                     <figcaption>
-                      {s.id}
+                      {s.id} <span class="size">{sizeOf(stockOf(request, result.layout, s.id))}</span>
                       {same.has(s.id) ? <strong title={`Also for ${same.get(s.id)!.join(', ')}`}>file for {same.get(s.id)!.length + 1} sheets</strong> : null}
                       {[...same].filter(([, ids]) => ids.includes(s.id)).map(([first]) => <span class="usage">same as {first}</span>)}
                       <label class="check" title="Nest adds nothing to this sheet and leaves its parts where they are"><input type="checkbox" aria-label={`${s.id} is already cut`}

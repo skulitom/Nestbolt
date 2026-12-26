@@ -97,7 +97,7 @@ test('an engraving layer has one use, and its lines and text stay with the part'
   await page.locator('.drop input[type=file]').setInputFiles({ name: 'plate.dxf', mimeType: 'application/dxf',
     buffer: readFileSync(new URL('../../crates/core/tests/fixtures/engraved-plate.dxf', import.meta.url)) });
   await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
-  await expect(page.getByRole('group', { name: 'Engraving' })).toContainText('in plate.dxf are not cut, and will be missing from the DXF files.');
+  await expect(page.getByRole('group', { name: 'Engraving' })).toContainText('in plate.dxf are not cut, and will be missing from the DXF and SVG files.');
   await page.getByText('Layers and colours — plate.dxf').click();
   await expect(page.getByLabel('Engraving layer CUT in plate.dxf', { exact: true })).toHaveCount(0);
   const etch = page.getByLabel('Engraving layer ETCH in plate.dxf', { exact: true });
