@@ -225,13 +225,19 @@ impl Source {
         self.library.as_deref()
     }
 
+    /// Whether flags say what to nest, not a request file.
+    pub fn by_flags(&self) -> bool {
+        self.request.is_none()
+    }
+
     /// Whether `--fill` was given.
     pub fn fills(&self) -> bool {
         self.fill.is_some()
     }
 
-    /// The library, its JSON for the run folder, the request, and the folder's name.
-    pub fn open(self) -> Result<(Library, String, Request, String)> {
+    /// The library, its JSON for the run folder, the request, the folder's name, and
+    /// the parts that nobody said a number for, which are not nested.
+    pub fn open(self) -> Result<(Library, String, Request, String, Vec<String>)> {
         let first = self
             .library
             .as_deref()
@@ -275,13 +281,23 @@ impl Source {
                 self.fill.as_deref(),
             )?,
         };
+        // `--fill` is about one part, and a plain number or `=0` is an answer too.
+        let mut left_out = library.left_out(&request);
+        let named = self.quantity.iter().map(|q| q.rsplit_once('='));
+        if self.fill.is_some() || named.clone().any(|q| q.is_none()) {
+            left_out.clear();
+        }
+        for (id, _) in named.flatten() {
+            let id = &library.parts[find(&library, id)?].id;
+            left_out.retain(|p| p != id);
+        }
         if !from_library && !library.warnings.is_empty() {
             note(
                 &json!({"stage": "import", "warnings": import_messages(&library)}),
                 || import_messages(&library).join("\n"),
             );
         }
-        Ok((library, text, request, name))
+        Ok((library, text, request, name, left_out))
     }
 }
 

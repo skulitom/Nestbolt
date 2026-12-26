@@ -507,7 +507,8 @@ fn run() -> Result<()> {
         } => {
             let library_path = source.library().map(PathBuf::from);
             let fills = source.fills();
-            let (library, library_text, mut request, name) = source.open()?;
+            let by_flags = source.by_flags();
+            let (library, library_text, mut request, name, left_out) = source.open()?;
             request.quick_start |= quick_start;
             request.dxf_arcs |= dxf_arcs;
             request.dxf_inches |= dxf_inches;
@@ -613,7 +614,12 @@ fn run() -> Result<()> {
                 result.validation.valid,
                 "result failed independent validation"
             );
+            let mut left_out_note = library.left_out_note(&left_out);
+            if by_flags && !left_out.is_empty() {
+                left_out_note += " For one of each, add --quantity 1.";
+            }
             let summary = nestbolt_core::project::outcome(job, &result.layout, &result.validation)
+                + &left_out_note
                 + &nestbolt_core::project::same_sheets_note(&result.layout, &request.cut_sheets)
                 + &request.cut_sheets_note();
             if !folder.has_library {
@@ -644,6 +650,7 @@ fn run() -> Result<()> {
             report.lead_in = cutting.lead_in;
             report.placement_anchor = cutting.placement_anchor;
             report.guessed_sizes = library.guessed_sizes(&request);
+            report.left_out = left_out;
             let summary = summary
                 + &nestbolt_core::project::guessed_sizes_note(&report.guessed_sizes)
                 + &engraving.as_ref().map(|e| e.note()).unwrap_or_default();

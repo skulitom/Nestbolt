@@ -237,6 +237,40 @@ impl Library {
             .collect()
     }
 
+    /// The parts that the request does not name, so that no copy of them is
+    /// nested. A drawing of a sheet is not a part to nest, and a request
+    /// without parts asks for all of them.
+    pub fn left_out(&self, request: &Request) -> Vec<String> {
+        let named = |id: &str| {
+            request.parts.iter().any(|p| p.id == id)
+                || (request.sheets.iter()).any(|s| s.from_import.as_deref() == Some(id))
+        };
+        (self.parts.iter())
+            .filter(|p| !request.parts.is_empty() && !named(&p.id))
+            .map(|p| p.id.clone())
+            .collect()
+    }
+
+    /// `left_out` in words, for a summary, with the drawing of each part.
+    pub fn left_out_note(&self, ids: &[String]) -> String {
+        let shown = ids.iter().take(10).map(|id| {
+            let part = self.parts.iter().find(|p| p.id == *id);
+            match part.and_then(|p| p.source.rsplit_once('#')) {
+                Some((file, _)) => format!("{id} ({file})"),
+                None => id.clone(),
+            }
+        });
+        let shown = shown.collect::<Vec<_>>().join(", ");
+        match ids.len() {
+            0 => String::new(),
+            1..=10 => format!(" LEFT OUT, since no copies were asked for: {shown}."),
+            n => format!(
+                " LEFT OUT, since no copies were asked for: {shown} and {} more.",
+                n - 10
+            ),
+        }
+    }
+
     /// A sheet by its id in `sheet_outlines`, or a part whose drawing is the sheet.
     fn sheet_outline(&self, id: &str) -> Result<SheetOutline> {
         if let Some(outline) = self.sheet_outlines.iter().find(|o| o.id == id) {
@@ -704,6 +738,9 @@ pub struct NestReport {
     /// their parts may have the wrong size.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub guessed_sizes: Vec<String>,
+    /// Parts of the library that the request does not name: no copy is nested.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<String>,
 }
 
 /// `NestReport::guessed_sizes` in words, for a summary.
@@ -747,6 +784,7 @@ impl NestReport {
             placement_anchor: None,
             engraving: None,
             guessed_sizes: vec![],
+            left_out: vec![],
         }
     }
 }
