@@ -165,6 +165,13 @@ impl Library {
         })
     }
 
+    /// The parts to cut out: a drawing of a sheet gives a part too, but it is
+    /// stock, unless the library holds nothing else.
+    fn to_cut(&self) -> impl Iterator<Item = &LibraryPart> {
+        let only_sheets = (self.parts.iter()).all(|p| self.same_as_sheet(p).is_some());
+        (self.parts.iter()).filter(move |p| only_sheets || self.same_as_sheet(p).is_none())
+    }
+
     /// Whether a layout has parts with engraving, which quotes do not time.
     pub fn engraves(&self, layout: &nestbolt_validator::job::Layout) -> bool {
         let engraved = |id: &str| {
@@ -245,7 +252,7 @@ impl Library {
             request.parts.iter().any(|p| p.id == id)
                 || (request.sheets.iter()).any(|s| s.from_import.as_deref() == Some(id))
         };
-        (self.parts.iter())
+        self.to_cut()
             .filter(|p| !request.parts.is_empty() && !named(&p.id))
             .map(|p| p.id.clone())
             .collect()
@@ -737,9 +744,11 @@ pub struct NestReport {
     /// Drawings that do not say how big they are, read at the default scale:
     /// their parts may have the wrong size.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
     pub guessed_sizes: Vec<String>,
     /// Parts of the library that the request does not name: no copy is nested.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
     pub left_out: Vec<String>,
 }
 
@@ -1071,14 +1080,8 @@ impl Request {
         // preserving exports, even when a library JSON has been edited.
         let lightburn_geometry = library.lightburn_geometry()?;
         let wanted: Vec<RequestPart> = if self.parts.is_empty() {
-            let every_part_is_a_sheet = library
-                .parts
-                .iter()
-                .all(|p| library.same_as_sheet(p).is_some());
             library
-                .parts
-                .iter()
-                .filter(|p| every_part_is_a_sheet || library.same_as_sheet(p).is_none())
+                .to_cut()
                 .filter(|p| {
                     let mut used = self.sheets.iter().filter_map(|s| s.from_import.as_ref());
                     !used.any(|id| *id == p.id)
