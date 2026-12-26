@@ -55,7 +55,9 @@ pub(super) fn optimize(
     Ok(result)
 }
 
-/// Whether the parts' area leaves any hope for the limit.
+/// Whether the parts' area leaves any hope for the limit, and the search can
+/// take the job. The shapes are not imported to find out: the first layout
+/// would wait for it, and its own construction imports the same outlines.
 fn could_fit(job: &Job) -> bool {
     let stock = &job.stocks[0];
     let m = stock.margins;
@@ -67,5 +69,5 @@ fn could_fit(job: &Job) -> bool {
         })
         .sum();
     (stock.count).is_some_and(|c| c > 0 && f64::from(c) * usable >= parts)
-        && Model::new(job).is_ok()
+        && Model::check(job).is_ok()
 }

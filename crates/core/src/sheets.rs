@@ -231,6 +231,12 @@ fn circular_distance(a: f64, b: f64) -> f64 {
     d.min(std::f64::consts::TAU - d)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How often this thread imported a job's shapes for the separation.
+    static IMPORTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The job translated into one fixed-width strip per sheet.
 struct Model<'a> {
     job: &'a Job,
@@ -248,7 +254,8 @@ struct Model<'a> {
 }
 
 impl<'a> Model<'a> {
-    fn new(job: &'a Job) -> Result<Self> {
+    /// What the separation cannot take, told without importing the shapes.
+    fn check(job: &Job) -> Result<()> {
         ensure!(
             job.mode == Mode::All,
             "sheet separation supports all-parts jobs"
@@ -263,6 +270,25 @@ impl<'a> Model<'a> {
             job.stocks[0].defects.is_empty() || job.edge_clearance <= job.clearance,
             "sheet separation keeps defect clearance only up to the part clearance"
         );
+        let (height, full, separation, _) = Self::strip(job);
+        ensure!(
+            height > separation && full > separation,
+            "sheet margins and clearances leave no usable area"
+        );
+        for part in &job.parts {
+            if let Rotations::Step { degrees } = part.rotations {
+                ensure!(
+                    (360.0 / degrees).ceil() <= 65536.0,
+                    "rotation step exceeds 65,536 angles"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// The strip's height and full width, the engine's separation, and how far
+    /// the strip reaches past the usable sheet.
+    fn strip(job: &Job) -> (f64, f64, f64, f64) {
         let stock = &job.stocks[0];
         let guard = conversion_guard(job);
         // Jagua inflates items and deflates the strip by half the separation.
@@ -275,10 +301,16 @@ impl<'a> Model<'a> {
         let m = stock.margins;
         let height = stock.width - m.left - m.right + 2.0 * expand;
         let full = stock.height - m.bottom - m.top + 2.0 * expand;
-        ensure!(
-            height > separation && full > separation,
-            "sheet margins and clearances leave no usable area"
-        );
+        (height, full, separation, expand)
+    }
+
+    fn new(job: &'a Job) -> Result<Self> {
+        Self::check(job)?;
+        #[cfg(test)]
+        IMPORTS.set(IMPORTS.get() + 1);
+        let stock = &job.stocks[0];
+        let m = stock.margins;
+        let (height, full, separation, expand) = Self::strip(job);
         let (a, b) = (m.bottom - expand, stock.width - m.right + expand);
         let frame = Affine {
             m: [[0.0, 1.0], [-1.0, 0.0]],
@@ -301,7 +333,6 @@ impl<'a> Model<'a> {
                 Rotations::List { degrees } => json!({"mode":"discrete","angles":shift(degrees)}),
                 Rotations::Step { degrees } => {
                     let count = (360.0 / degrees).ceil();
-                    ensure!(count <= 65536.0, "rotation step exceeds 65,536 angles");
                     let all: Vec<_> = (0..count as u32).map(|i| f64::from(i) * degrees).collect();
                     json!({"mode":"discrete","angles":shift(&all)})
                 }
@@ -926,33 +957,48 @@ fn optimize_job(
         Timing::Wall => budget - 0.25,
         Timing::Work => budget,
     };
-    let model = Model::new(job);
-    if std::env::var_os("NESTBOLT_DEBUG").is_some() {
-        eprintln!(
-            "debug phase model: real {:.2} clock {:.2}",
-            clock.real(),
-            clock.now()
-        );
-    }
+    // The first construction needs no model, and importing the shapes can take as
+    // long as that layout: the warm start asks for the model only after reporting
+    // it. Two routes still ask first: a job Sparrow takes over, and a quick start.
+    let model = std::cell::OnceCell::new();
+    let imported = || {
+        model.get_or_init(|| {
+            let from = clock.real();
+            let model = Model::new(job);
+            if std::env::var_os("NESTBOLT_DEBUG").is_some() {
+                eprintln!(
+                    "debug phase model: real {:.2} clock {:.2} took {:.2}",
+                    clock.real(),
+                    clock.now(),
+                    clock.real() - from
+                );
+            }
+            model
+        })
+    };
     // Several stock sizes or remnant outlines: the separator then works on the
     // one rectangular size the warm start used, a sub-job whose layouts stay
     // valid for the whole job.
-    let restrictable = model.is_err()
-        && job.stocks.len() > 1
-        && job
-            .stocks
-            .iter()
-            .any(|s| Model::new(&single_stock(job, s)).is_ok());
-    let warm_until = if model.is_ok() || restrictable {
-        budget * options.warm_fraction
-    } else {
-        finish
+    let restrictable = std::cell::LazyCell::new(|| {
+        imported().is_err()
+            && job.stocks.len() > 1
+            && job
+                .stocks
+                .iter()
+                .any(|s| Model::new(&single_stock(job, s)).is_ok())
+    });
+    let warm_until = || {
+        if imported().is_ok() || *restrictable {
+            budget * options.warm_fraction
+        } else {
+            finish
+        }
     };
     // Sparrow's own problem (hole-free parts whose area fits one sheet, one
     // rectangular stock without defects): the first complete repacking is kept as
     // the fallback and unmodified Sparrow gets the rest of the budget, as its
     // own command-line run would. Its layouts count only when they fit the sheet.
-    let quick = model.is_ok() && sparrow_shaped(job) && clock.timing() == Timing::Wall;
+    let quick = clock.timing() == Timing::Wall && sparrow_shaped(job) && imported().is_ok();
     // A part that fits no sheet fails at once, rather than after the warm start.
     let fit = if job.mode == Mode::All {
         Fit::Require
@@ -971,7 +1017,7 @@ fn optimize_job(
             job,
             options.seed,
             clock,
-            0.0,
+            &|| 0.0,
             finish,
             first_by,
             options.seconds,
@@ -993,7 +1039,7 @@ fn optimize_job(
             job,
             options.seed,
             clock,
-            warm_until,
+            &warm_until,
             finish,
             first_by,
             options.seconds,
@@ -1041,7 +1087,8 @@ fn optimize_job(
     let restricted: Option<Job>;
     // The full job's own warm start, when a single-size start replaced it.
     let mut fallback: Option<(Layout, Report)> = None;
-    let model = match model {
+    let restrictable = *restrictable;
+    let model = match model.into_inner().expect("`restrictable` asked for it") {
         Ok(model) => {
             restricted = None;
             model
@@ -1427,7 +1474,7 @@ fn warm_start(
         job,
         seed,
         clock,
-        warm_until,
+        &|| warm_until,
         finish,
         finish,
         seconds,
@@ -1440,12 +1487,13 @@ fn warm_start(
 
 /// [`warm_start`], calling `first` once with its first complete valid layout. On
 /// the clock, the first construction may run until `first_by`, not only `finish`.
+/// `warm_until` is asked for only once the first construction is finished.
 #[allow(clippy::too_many_arguments)]
 fn warm_start_reporting(
     job: &Job,
     seed: u64,
     clock: &Clock,
-    warm_until: f64,
+    warm_until: &dyn Fn() -> f64,
     finish: f64,
     first_by: f64,
     seconds: f64,
@@ -1500,7 +1548,7 @@ fn warm_start_reporting(
             let mut probe = || {
                 let now = clock.now();
                 let deadline = if constructed.get() { finish } else { first_by };
-                (now >= deadline || (complete.get() && now >= warm_until))
+                (now >= deadline || (complete.get() && now >= warm_until()))
                     .then_some(StopReason::Deadline)
             };
             let mut control = Control::new(None, Some(&mut probe));
@@ -1547,7 +1595,7 @@ fn warm_start_reporting(
                 let now = clock.now();
                 if now.is_infinite() {
                     Some(StopReason::Deadline)
-                } else if initial_finished.get() && now >= warm_until {
+                } else if initial_finished.get() && now >= warm_until() {
                     Some(StopReason::WorkLimit)
                 } else {
                     None
@@ -2220,6 +2268,42 @@ mod tests {
                 seen[0].elapsed_seconds,
                 warm.elapsed_seconds
             );
+        }
+    }
+
+    #[test]
+    fn the_first_layout_does_not_wait_for_the_separation_model() {
+        let mut open = job(Rotations::Free, false);
+        open.parts[0].quantity = 14;
+        let mut limited = open.clone();
+        limited.stocks[0].count = Some(14);
+        let mut two_sizes = open.clone();
+        two_sizes.stocks.push(Stock {
+            id: "wide".into(),
+            width: 90.0,
+            ..open.stocks[0].clone()
+        });
+        for (name, job) in [
+            ("open", open),
+            ("limited", limited),
+            ("two sizes", two_sizes),
+        ] {
+            for timing in [Timing::Work, Timing::Wall] {
+                IMPORTS.set(0);
+                let mut before_first = None;
+                let options = Options {
+                    seconds: 1.5,
+                    timing,
+                    time_limit: Some(120.0),
+                    ..Options::default()
+                };
+                optimize(&job, options, |p, _| {
+                    before_first.get_or_insert((p.stage, IMPORTS.get()));
+                })
+                .unwrap();
+                assert_eq!(before_first, Some((FIRST, 0)), "{name}, {timing:?}");
+                assert!(IMPORTS.get() > 0, "{name}, {timing:?}: no model at all");
+            }
         }
     }
 
