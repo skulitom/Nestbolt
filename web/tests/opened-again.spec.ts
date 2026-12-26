@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { nest } from './nest.js';
@@ -73,6 +74,27 @@ for (const how of ['locked', 'already cut'] as const) {
   });
 }
 
+test('round and finely drawn parts that only moved are known again', async ({ page }) => {
+  await start(page);
+  const circle = (x: number, y: number) => ['0', 'CIRCLE', '8', 'CUT', '10', String(x), '20', String(y), '40', '9'];
+  // 90 points with four decimals, so each of them is rounded anew after a move.
+  const blob = (x: number, y: number) => ['0', 'LWPOLYLINE', '8', 'CUT', '90', '90', '70', '1', ...Array.from({ length: 90 }, (_, i) => {
+    const [turn, r] = [i * Math.PI / 45, 15 + 3 * Math.sin(i * Math.PI / 15)];
+    return ['10', (x + r * Math.cos(turn)).toFixed(4), '20', (y + r * Math.sin(turn)).toFixed(4)];
+  }).flat()];
+  const drawing = (...entities: string[][]) => Buffer.from(['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC',
+    '0', 'SECTION', '2', 'ENTITIES', ...entities.flat(), '0', 'ENDSEC', '0', 'EOF', ''].join('\n'));
+  await give(page, 'round.dxf', drawing(circle(9, 9), blob(60, 20)));
+  await page.getByLabel('Quantity of round-1').fill('3');
+  await nest(page);
+  await page.getByRole('button', { name: 'Lock all', exact: true }).click();
+  await give(page, 'round.dxf', drawing(blob(131.23456, 77.65432), circle(1000.123, 40.7)));
+  await expect(page.locator('.kept')).toContainText('4 locked parts are kept in place');
+  await expect(changes(page)).toHaveCount(0);
+  await nest(page);
+  await expect(page.locator('.summary')).toContainText('4/4');
+});
+
 test('a corrected part does not take the place of the one that was cut, and the app says so', async ({ page }) => {
   await start(page);
   await give(page, 'job.dxf', first);
@@ -104,6 +126,28 @@ test('a drawing that cannot be read in between loses neither locks nor quantitie
   const after = await cutOut(page);
   for (const part of before) expect(after).toContain(part);
   await expect(page.locator('.summary')).toContainText('5/5');
+});
+
+test('a LightBurn project opened again keeps its locks and quantities, after a version that failed too', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Time').fill('1');
+  const project = readFileSync(fileURLToPath(new URL('../../crates/core/tests/fixtures/roundtrip.lbrn2', import.meta.url)));
+  await give(page, 'r.lbrn2', project);
+  await page.getByLabel('Quantity of r-unit-1').fill('2');
+  await nest(page);
+  await page.getByRole('button', { name: 'Lock all', exact: true }).click();
+  for (const failing of [false, true]) {
+    if (failing) {
+      await give(page, 'r.lbrn2', Buffer.from('<LightBurnProject'));
+      await expect(page.getByRole('alert')).toBeVisible();
+    }
+    await give(page, 'r.lbrn2', project);
+    await expect(page.locator('.kept')).toContainText('4 locked parts are kept in place');
+    await expect(page.getByLabel('Quantity of r-unit-1')).toHaveValue('2');
+  }
+  await nest(page);
+  await expect(page.locator('.summary')).toContainText('4/4');
+  await expect(page.locator('title').filter({ hasText: '(locked)' })).toHaveCount(4);
 });
 
 test('two drawings that differ only in their ending are both listed and nested', async ({ page }) => {

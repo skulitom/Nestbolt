@@ -313,6 +313,7 @@ export function App() {
   function discardFailedImport(files: { name: string }[]) {
     if (library?.lightburn) {
       if (files.some(f => f.name === library.lightburn!.file)) {
+        setFailed({ parts: library.parts, asked: request.parts });
         setLibrary(null); update({ parts: [] });
       }
       return;
@@ -409,17 +410,25 @@ export function App() {
     setBusy('Importing…');
     try {
       const known = [...(library?.parts ?? []), ...failed.parts];
+      const asked = [...request.parts, ...failed.asked];
+      // The same drawing again keeps what was typed for its parts; engraving cannot be mirrored.
+      const typed = (parts: LibraryPart[], was: Map<string, string>): RequestPart[] => parts.map((p) => {
+        const before = asked.find((q) => q.id === was.get(p.id));
+        return before ? { ...before, id: p.id, allow_mirror: before.allow_mirror && !p.artwork?.elements?.length }
+          : { id: p.id, quantity: 1, rotations: ROTATIONS[0].value, allow_mirror: false, priority: 1 };
+      });
       const held = result && locked.size ? keptLayout(result.layout, locked) : kept;
       const projectFiles = files.filter(f => /\.lbrn2?$/i.test(f.name));
       if (projectFiles.length) {
         if (files.length !== 1) throw new Error('Open one LightBurn project at a time.');
         const next = await importFiles(files);
-        const now = stillDrawn(next.parts, known, earlierIds(next.parts, known));
+        const was = earlierIds(next.parts, known);
+        const now = stillDrawn(next.parts, known, was);
         if (held) next.warnings.unshift(...freedText(known.filter((p) => p.source.startsWith(`${files[0].name}#`)), held, now, cut));
         setBoard(null); setBoards([]);
         setLibrary(next); setImportInventory([]); setCloseGaps(false); setLightburnOutline(true);
         setName(files[0].name.replace(/\.lbrn2?$/i, ''));
-        update({ parts: next.parts.map(p => ({ id: p.id, quantity: 1, rotations: ROTATIONS[0].value, allow_mirror: false, priority: 1 })) });
+        update({ parts: typed(next.parts, was) });
         follow(held, now); setFailed(NONE);
         return;
       }
@@ -473,7 +482,6 @@ export function App() {
         merged.parts = shares.flatMap((s) => s.taken);
       }
       const earlier = known.filter((p) => isNamed(p) && !waiting.includes(p));
-      const asked = [...request.parts, ...failed.asked];
       const was = earlierIds(merged.parts, earlier.filter((p) => !p.id.endsWith('-mirrored')));
       const found = new Set([...was.values()].flatMap((id) => [id, mirroredId(id)]));
       for (const { file } of merged.imports!) {
@@ -501,17 +509,7 @@ export function App() {
         warnings: [...(library?.warnings ?? []).filter((w) => !named.some((f) => w.startsWith(`${f}:`))), ...merged.warnings],
         imports: [...(library?.imports ?? []).filter((r) => !named.includes(r.file)), ...(merged.imports ?? [])] };
       setLibrary(next);
-      update({
-        parts: [
-          ...request.parts.filter((p) => retainedIds.has(p.id)),
-          // The same drawing again keeps what was typed for its parts; engraving cannot be mirrored.
-          ...merged.parts.map((p) => {
-            const typed = asked.find((q) => q.id === was.get(p.id));
-            return typed ? { ...typed, id: p.id, allow_mirror: typed.allow_mirror && !p.artwork?.elements?.length }
-              : { id: p.id, quantity: 1, rotations: ROTATIONS[0].value, allow_mirror: false, priority: 1 };
-          }),
-        ],
-      });
+      update({ parts: [...request.parts.filter((p) => retainedIds.has(p.id)), ...typed(merged.parts, was)] });
       follow(held, now);
       setFailed({ parts: waiting, asked: asked.filter((q) => waiting.some((p) => p.id === q.id)) });
     } catch (e) {

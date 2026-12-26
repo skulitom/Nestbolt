@@ -34,31 +34,41 @@ export function splitBoards(library: Library, request: NestRequest): Board[] {
 const isFrom = (part: LibraryPart, file: string) => part.source.startsWith(`${file}#`);
 const isMirrored = (id: string) => id.endsWith('-mirrored');
 
-/** A part's outline, wherever it is in the drawing. */
-const outline = (part: LibraryPart): string => {
-  const [x0, y0] = part.bounds_mm;
-  // Rounded off centre: a length in 1/32 in is just between two steps, where a moved part could round either way.
-  const step = (mm: number) => Math.round(mm * 1e4 + 0.2137);
-  const ring = (points: Point[]) => points.map(([x, y]) => [step(x - x0), step(y - y0)]);
-  return JSON.stringify(partGeometry(part).map((p) => [ring(p.outer), p.holes.map(ring)]));
-};
-/** A part's file, layer and outline. They tell the parts of two versions of a drawing apart, where ids cannot: those only
- * count the parts of one version. */
-const drawn = (part: LibraryPart): string => JSON.stringify([part.source.split('#')[0], layerOf(part), outline(part)]);
+/** Points this close, in mm, are one: a drawing holds few decimals, so moving a part rounds each of its points anew. */
+const near = ([ax, ay]: Point, [bx, by]: Point) => Math.abs(ax - bx) < 2e-4 && Math.abs(ay - by) < 2e-4;
+/** Whether two lists hold the same things, in any order. */
+function alike<T>(a: T[], b: T[], same: (a: T, b: T) => boolean): boolean {
+  const left = [...b];
+  return a.length === b.length && a.every((x) => { const at = left.findIndex((y) => same(x, y)); if (at >= 0) left.splice(at, 1); return at >= 0; });
+}
+/** One closed line, whichever of its points comes first. */
+const sameRing = (a: Point[], b: Point[]) => a.length === b.length && b.some((_, from) => a.every((p, i) => near(p, b[(from + i) % b.length])));
+/** Whether two parts have one outline, wherever they are in their drawings. */
+function sameOutline(a: LibraryPart, b: LibraryPart): boolean {
+  if (a === b) return true;
+  if (!near(partSize(a), partSize(b))) return false;
+  const ringOf = ({ bounds_mm: [x0, y0] }: LibraryPart) => (points: Point[]) => points.map(([x, y]): Point => [x - x0, y - y0])
+    // A circle can end on the point that it starts from.
+    .filter((p, i, all) => !near(p, all.at(i - 1)!));
+  const rings = (part: LibraryPart) => partGeometry(part).map((p) => ({ outer: ringOf(part)(p.outer), holes: p.holes.map(ringOf(part)) }));
+  return alike(rings(a), rings(b), (p, q) => sameRing(p.outer, q.outer) && alike(p.holes, q.holes, sameRing));
+}
+/** A part's file, layer and outline tell the parts of two versions of a drawing apart, where ids cannot: those only count
+ * the parts of one version. */
+const samePart = (a: LibraryPart, b: LibraryPart) => a.source.split('#')[0] === b.source.split('#')[0] && layerOf(a) === layerOf(b) && sameOutline(a, b);
 
 /** For the parts of a drawing imported again, the id each had before: that of the same outline. A part with a new
  * outline is taken for the one that had its id only while the others all keep their numbers. */
 export function earlierIds(parts: LibraryPart[], before: LibraryPart[]): Map<string, string> {
-  const left = new Map(before.map((p) => [p.id, drawn(p)]));
-  const now = parts.map((p) => [p.id, drawn(p)] as const);
+  const left = new Map(before.map((p) => [p.id, p]));
   const found = new Map<string, string>();
-  const take = (match: (id: string, outline: string) => string | undefined) => now.forEach(([id, outline]) => {
-    const was = found.has(id) ? undefined : match(id, outline);
-    if (was !== undefined) { found.set(id, was); left.delete(was); }
+  const take = (match: (part: LibraryPart) => LibraryPart | undefined) => parts.forEach((p) => {
+    const was = found.has(p.id) ? undefined : match(p);
+    if (was) { found.set(p.id, was.id); left.delete(was.id); }
   });
-  take((id, outline) => (left.get(id) === outline ? id : undefined));
-  take((_, outline) => [...left].find(([, o]) => o === outline)?.[0]);
-  if (parts.length === before.length && [...found].every(([id, was]) => id === was)) take((id) => (left.has(id) ? id : undefined));
+  take((p) => { const was = left.get(p.id); return was && samePart(was, p) ? was : undefined; });
+  take((p) => [...left.values()].find((was) => samePart(was, p)));
+  if (parts.length === before.length && [...found].every(([id, was]) => id === was)) take((p) => left.get(p.id));
   return found;
 }
 
@@ -68,7 +78,7 @@ export function stillDrawn(parts: LibraryPart[], before: LibraryPart[], was: Rea
   const old = new Map(before.map((p) => [p.id, p]));
   return new Map(parts.flatMap((p) => {
     const then = old.get(was.get(p.id) ?? '');
-    return then && (then === p || outline(then) === outline(p))
+    return then && sameOutline(then, p)
       ? [[then.id, { id: p.id, by: [p.bounds_mm[0] - then.bounds_mm[0], p.bounds_mm[1] - then.bounds_mm[1]] as Point }] as const] : [];
   }));
 }
@@ -149,8 +159,8 @@ export function withNewer<B extends Board>(board: B, imported: Library, rest: Li
   const { library } = board;
   if (!library) return board;
   const without = (parts: LibraryPart[], those: LibraryPart[]): NamedSize[] => {
-    const left = those.map(drawn);
-    return parts.filter((p) => { const at = left.indexOf(drawn(p)); if (at >= 0) left.splice(at, 1); return at < 0; })
+    const left = [...those];
+    return parts.filter((p) => { const at = left.findIndex((q) => samePart(p, q)); if (at >= 0) left.splice(at, 1); return at < 0; })
       .map((p) => ({ id: p.id, size_mm: partSize(p) }));
   };
   const note = ({ file, ...of }: Import, from: LibraryPart[]) => {
@@ -204,7 +214,7 @@ export function joinBoards(first: Board, others: Board[]): { library: Library; r
   const on = new Map<string, string>();
   const notes: string[] = [];
   // Kept pockets and engraving make another part of the same outline.
-  const isSame = (a: LibraryPart, b: LibraryPart) => drawn(a) === drawn(b) && JSON.stringify(a.artwork) === JSON.stringify(b.artwork);
+  const isSame = (a: LibraryPart, b: LibraryPart) => samePart(a, b) && JSON.stringify(a.artwork) === JSON.stringify(b.artwork);
   for (const { library, request, label } of all) {
     const ids = new Map<string, string>();
     for (const part of library?.parts ?? []) {
