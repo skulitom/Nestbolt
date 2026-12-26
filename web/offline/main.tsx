@@ -44,8 +44,8 @@ window.Worker = class extends NativeWorker {
 const created = options.vnode;
 options.vnode = (vnode) => {
   const props = vnode.props as { href?: string; target?: string; rel?: string; title?: string; children?: unknown; onClick?: (event: Event) => void };
-  // In the Windows program there is no browser to speak of.
-  if (inWindow) for (const text of ['title', 'children'] as const) {
+  // In the Windows program there is no browser to speak of. A list's entries are names that a person typed.
+  if (inWindow && vnode.type !== 'option') for (const text of ['title', 'children'] as const) {
     if (typeof props[text] === 'string') props[text] = props[text].replace(/\b(this|your) browser\b/gi, (_, which) => which === 'This' ? 'This program' : 'this program');
   }
   if (vnode.type === 'a' && props.href === './THIRD_PARTY_NOTICES.txt') {

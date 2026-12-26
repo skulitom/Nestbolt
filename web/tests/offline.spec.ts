@@ -130,7 +130,9 @@ test('in the Windows program it says where a download went, and speaks of a wind
   await start(page);
   await expect(page.locator('.offline')).toContainText('in a window that needs no network');
   await expect(page.locator('.privacy')).toContainText('Everything runs in this program');
-  await expect(page.locator('.app')).not.toContainText(/browser/i);
+  await page.getByLabel('Project name').fill('Try this browser');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByLabel('Open saved project').locator('option').last()).toHaveText('Try this browser');
   const note = page.locator('.offline .saved');
   await expect(note).toBeHidden();
   const tell = (path: string | null) => page.evaluate((detail) => dispatchEvent(new CustomEvent('nestbolt-saved', { detail })), path);

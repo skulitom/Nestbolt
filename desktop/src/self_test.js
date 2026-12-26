@@ -27,8 +27,8 @@ addEventListener('load', async () => {
     (await until('import', () => document.querySelectorAll('table.parts tbody tr').length === 2 && button('Nest', 'button.primary'))).click();
     (await until('first layout', () => button('Stop and use this layout') || document.querySelector('.summary'))).click();
     done.push(await layout('self-test.svg'));
-    // Two, almost at once. Real clicks as quick as these also need the permission app.rs gives; a script's do not, so
-    // this does not test it.
+    // Two, almost at once. Without the permission app.rs gives, WebView2 holds the second back with a question. That can
+    // end by itself within the time here, so a pass does not prove the permission.
     const saved = [];
     addEventListener('nestbolt-saved', (event) => saved.push(event.detail));
     (await until('SVG button', () => button('SVG', 'figcaption button'))).click();

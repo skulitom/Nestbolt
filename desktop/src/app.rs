@@ -362,11 +362,15 @@ fn self_test(data: &Path) -> Result<ExitCode, String> {
         }
     });
     let done = result?;
-    // The two that src/self_test.js clicks on: one after the other, and both cutting files.
-    let [svg, dxf] = &saved[..] else {
+    // The two that src/self_test.js clicks on, in the order in which they were done.
+    if saved.len() != 2 {
         return Err(format!("not two files were saved: {saved:?}"));
-    };
-    for (file, mark) in [(svg, "<g id=\"CUT\""), (dxf, "\nCUT\n")] {
+    }
+    for (extension, mark) in [("svg", "<g id=\"CUT\""), ("dxf", "\nCUT\n")] {
+        let file = saved
+            .iter()
+            .find(|file| file.extension().is_some_and(|found| found == extension));
+        let file = file.ok_or(format!("no {extension} file among {saved:?}"))?;
         let text =
             fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
         if !text.contains(mark) {
