@@ -2,7 +2,7 @@ import { partSize } from './fit';
 import { partGeometry } from './types';
 import { lengthText } from './units';
 import type { Unit } from './units';
-import type { Board, ImportSelection, Library, LibraryPart, NamedSize, NestRequest, NewerDrawing, Point, RequestPart } from './types';
+import type { Board, ImportSelection, Layout, Library, LibraryPart, NamedSize, NestRequest, NewerDrawing, Point, RequestPart } from './types';
 
 /** The layer that a part's outline is drawn on, from its source: `<file>#<layer>:<entity>`. */
 export const layerOf = (part: LibraryPart): string => part.source.split('#')[1]?.split(':')[0] ?? '';
@@ -34,15 +34,17 @@ export function splitBoards(library: Library, request: NestRequest): Board[] {
 const isFrom = (part: LibraryPart, file: string) => part.source.startsWith(`${file}#`);
 const isMirrored = (id: string) => id.endsWith('-mirrored');
 
-/** A part's file, layer and outline, wherever it is in the drawing. They tell the parts of two versions of a drawing apart,
- * where ids cannot: those only count the parts of one version. */
-const drawn = (part: LibraryPart): string => {
+/** A part's outline, wherever it is in the drawing. */
+const outline = (part: LibraryPart): string => {
   const [x0, y0] = part.bounds_mm;
   // Rounded off centre: a length in 1/32 in is just between two steps, where a moved part could round either way.
   const step = (mm: number) => Math.round(mm * 1e4 + 0.2137);
   const ring = (points: Point[]) => points.map(([x, y]) => [step(x - x0), step(y - y0)]);
-  return JSON.stringify([part.source.split('#')[0], layerOf(part), partGeometry(part).map((p) => [ring(p.outer), p.holes.map(ring)])]);
+  return JSON.stringify(partGeometry(part).map((p) => [ring(p.outer), p.holes.map(ring)]));
 };
+/** A part's file, layer and outline. They tell the parts of two versions of a drawing apart, where ids cannot: those only
+ * count the parts of one version. */
+const drawn = (part: LibraryPart): string => JSON.stringify([part.source.split('#')[0], layerOf(part), outline(part)]);
 
 /** For the parts of a drawing imported again, the id each had before: that of the same outline. A part with a new
  * outline is taken for the one that had its id only while the others all keep their numbers. */
@@ -60,6 +62,41 @@ export function earlierIds(parts: LibraryPart[], before: LibraryPart[]): Map<str
   return found;
 }
 
+/** Where the parts of `before` are among the parts now, by their old ids, for the placements that stay in place: a part goes
+ * on under its new id only with the outline it had. `was` has the earlier id of each part now. */
+export function stillDrawn(parts: LibraryPart[], before: LibraryPart[], was: ReadonlyMap<string, string>): Map<string, { id: string; by: Point }> {
+  const old = new Map(before.map((p) => [p.id, p]));
+  return new Map(parts.flatMap((p) => {
+    const then = old.get(was.get(p.id) ?? '');
+    return then && (then === p || outline(then) === outline(p))
+      ? [[then.id, { id: p.id, by: [p.bounds_mm[0] - then.bounds_mm[0], p.bounds_mm[1] - then.bounds_mm[1]] as Point }] as const] : [];
+  }));
+}
+
+/** Said when locked parts, or parts on sheets already cut, are not in the drawing any more as they were placed. */
+export function freedText(before: LibraryPart[], layout: Layout, now: ReadonlyMap<string, unknown>, cut: ReadonlySet<string>): string[] {
+  const texts = (done: boolean, what: string) => {
+    const freed = before.filter((p) => !now.has(p.id)).map((part) => ({ part,
+      quantity: layout.placements.filter((q) => q.part_id === part.id && cut.has(q.sheet_id) === done).length })).filter((p) => p.quantity);
+    return [...new Set(freed.map(({ part }) => part.source.split('#')[0]))]
+      .map((file) => `${file}: ${what}: ${copiesOf(freed.filter(({ part }) => isFrom(part, file)))}`);
+  };
+  return [...texts(true, 'these parts on sheets already cut are no longer drawn like that, so nothing on the list counts as cut for them'),
+    ...texts(false, 'these locked parts are no longer drawn like that, so their places are free')];
+}
+
+/** A drawing's parts under ids that no part of another drawing has. The engine numbers them `<file stem>-<n>`, the same for
+ * plate.svg and plate.dxf: the second one has its whole name in its ids. */
+export function ownIds(library: Library, others: LibraryPart[]): Library {
+  const stem = (id: string) => id.replace(/-\d+(-mirrored)?$/, '');
+  const taken = new Set(others.map((p) => stem(p.id)));
+  const [first] = library.parts;
+  if (!first || library.lightburn || !taken.has(stem(first.id))) return library;
+  let name = first.source.split('#')[0];
+  while (taken.has(name)) name += '+';
+  return { ...library, parts: library.parts.map((p) => ({ ...p, id: name + p.id.slice(stem(p.id).length) })) };
+}
+
 /** Tells one version of a drawing, in one unit, from another. Kept with a board's imports for the version its parts are from. */
 export function fingerprint(text: string, { dxfUnitMm = 0, svgUnitMm = 0 }: ImportSelection = {}): string {
   let [a, b] = [0x811c9dc5, 0x1b873593];
@@ -70,11 +107,14 @@ export function fingerprint(text: string, { dxfUnitMm = 0, svgUnitMm = 0 }: Impo
   return `${text.length}-${(a >>> 0).toString(16)}-${(b >>> 0).toString(16)}-${dxfUnitMm || svgUnitMm}`;
 }
 
+type Copies = { part: LibraryPart; quantity: number }[];
+const copiesOf = (parts: Copies): string => {
+  const names = parts.slice(0, 8).map(({ part, quantity }) => `${namedSizes([{ id: part.id, size_mm: partSize(part) }], 'mm')}${quantity > 1 ? `, ${quantity} copies` : ''}`);
+  return `${names.join('; ')}${parts.length > 8 ? `; and ${parts.length - 8} more` : ''}`;
+};
 /** Said when parts of the version before are in the list no more. */
-export function goneText(file: string, gone: { part: LibraryPart; quantity: number }[]): string {
-  const names = gone.slice(0, 8).map(({ part, quantity }) => `${namedSizes([{ id: part.id, size_mm: partSize(part) }], 'mm')}${quantity > 1 ? `, ${quantity} copies` : ''}`);
-  return `${file}: no part matches these of the earlier drawing any more, so they are off the list: ${names.join('; ')}${gone.length > 8 ? `; and ${gone.length - 8} more` : ''}`;
-}
+export const goneText = (file: string, gone: Copies): string =>
+  `${file}: no part matches these of the earlier drawing any more, so they are off the list: ${copiesOf(gone)}`;
 
 const onLayer = (board: Board, file: string, layer: string) =>
   !!board.library?.parts.some((p) => isFrom(p, file) && layerOf(p) === layer);
@@ -98,7 +138,7 @@ export const strayText = (file: string, stray: LibraryPart[], board: string): st
 export const alsoText = (file: string, parts: LibraryPart[], boards: string[]): string =>
   `${file}: ${parts.map((p) => p.id).join(', ')} also on board ${boards.join(', ')}; each board cuts its own copies`;
 /** What an import said about one board, which no longer holds once its parts are with the others. */
-const isOfBoard = (warning: string) => /: no board is for layer .*, so these parts are on board |: no part matches these of the earlier drawing any more, |; each board cuts its own copies$/.test(warning);
+const isOfBoard = (warning: string) => /: no board is for layer .*, so these parts are on board |: no part matches these of the earlier drawing any more, |: these (?:locked parts|parts on sheets already cut) are no longer drawn like that, |; each board cuts its own copies$/.test(warning);
 
 type Import = NonNullable<Library['imports']>[number];
 
