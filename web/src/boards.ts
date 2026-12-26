@@ -43,22 +43,33 @@ function alike<T>(a: T[], b: T[], same: (a: T, b: T) => boolean): boolean {
 }
 /** One closed line, whichever of its points comes first. */
 const sameRing = (a: Point[], b: Point[]) => a.length === b.length && b.some((_, from) => a.every((p, i) => near(p, b[(from + i) % b.length])));
-/** Whether two parts have one outline, wherever they are in their drawings. */
-function sameOutline(a: LibraryPart, b: LibraryPart): boolean {
-  if (a === b) return true;
-  if (!near(partSize(a), partSize(b))) return false;
-  const ringOf = ({ bounds_mm: [x0, y0] }: LibraryPart) => (points: Point[]) => points.map(([x, y]): Point => [x - x0, y - y0])
-    // A circle can end on the point that it starts from.
-    .filter((p, i, all) => !near(p, all.at(i - 1)!));
-  const rings = (part: LibraryPart) => partGeometry(part).map((p) => ({ outer: ringOf(part)(p.outer), holes: p.holes.map(ringOf(part)) }));
-  return alike(rings(a), rings(b), (p, q) => sameRing(p.outer, q.outer) && alike(p.holes, q.holes, sameRing));
+/** `of` a part, worked out once. */
+function once<T>(of: (part: LibraryPart) => T): (part: LibraryPart) => T {
+  const known = new WeakMap<LibraryPart, { value: T }>();
+  return (part) => { const { value } = known.get(part) ?? { value: of(part) }; known.set(part, { value }); return value; };
 }
+const place = ({ bounds_mm: [x0, y0] }: LibraryPart): Point => [x0, y0];
+/** A part's closed lines, from the corner of its box. */
+const rings = once((part) => {
+  const [x0, y0] = place(part);
+  // A circle can end on the point that it starts from.
+  const ring = (points: Point[]) => points.map(([x, y]): Point => [x - x0, y - y0]).filter((p, i, all) => !near(p, all.at(i - 1)!));
+  return partGeometry(part).map((p) => ({ outer: ring(p.outer), holes: p.holes.map(ring) }));
+});
+/** Whether two parts have one outline, wherever they are in their drawings. */
+const sameOutline = (a: LibraryPart, b: LibraryPart) => a === b || (near(partSize(a), partSize(b))
+  && alike(rings(a), rings(b), (p, q) => sameRing(p.outer, q.outer) && alike(p.holes, q.holes, sameRing)));
+/** The text and lines on a part, without the numbers that say where they are. */
+const marks = once((part) => (part.artwork?.elements ?? [])
+  .map(({ svg }) => svg.replace(/"[^"]*"/g, (value) => value.replace(/-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi, '#'))).sort().join());
+/** Name tags share an outline: with another name or engraving, a part is not the same one. */
+const sameMarks = (a: LibraryPart, b: LibraryPart) => (!a.label || !b.label || a.label === b.label) && (!marks(a) || !marks(b) || marks(a) === marks(b));
 /** A part's file, layer and outline tell the parts of two versions of a drawing apart, where ids cannot: those only count
  * the parts of one version. */
 const samePart = (a: LibraryPart, b: LibraryPart) => a.source.split('#')[0] === b.source.split('#')[0] && layerOf(a) === layerOf(b) && sameOutline(a, b);
 
-/** For the parts of a drawing imported again, the id each had before: that of the same outline. A part with a new
- * outline is taken for the one that had its id only while the others all keep their numbers. */
+/** For the parts of a drawing imported again, the id each had before: that of the same outline, name and engraving, and
+ * among several of those, of the one in its place in the drawing. A part with a new outline is taken for the one that had its id only while the others all keep their numbers. */
 export function earlierIds(parts: LibraryPart[], before: LibraryPart[]): Map<string, string> {
   const left = new Map(before.map((p) => [p.id, p]));
   const found = new Map<string, string>();
@@ -66,19 +77,21 @@ export function earlierIds(parts: LibraryPart[], before: LibraryPart[]): Map<str
     const was = found.has(p.id) ? undefined : match(p);
     if (was) { found.set(p.id, was.id); left.delete(was.id); }
   });
-  take((p) => { const was = left.get(p.id); return was && samePart(was, p) ? was : undefined; });
-  take((p) => [...left.values()].find((was) => samePart(was, p)));
+  const isIt = (was: LibraryPart, p: LibraryPart) => sameMarks(was, p) && samePart(was, p);
+  take((p) => [...left.values()].find((was) => near(place(was), place(p)) && isIt(was, p)));
+  take((p) => { const was = left.get(p.id); return was && isIt(was, p) ? was : undefined; });
+  take((p) => [...left.values()].find((was) => isIt(was, p)));
   if (parts.length === before.length && [...found].every(([id, was]) => id === was)) take((p) => left.get(p.id));
   return found;
 }
 
 /** Where the parts of `before` are among the parts now, by their old ids, for the placements that stay in place: a part goes
- * on under its new id only with the outline it had. `was` has the earlier id of each part now. */
+ * on under its new id only with the outline, name and engraving it had. `was` has the earlier id of each part now. */
 export function stillDrawn(parts: LibraryPart[], before: LibraryPart[], was: ReadonlyMap<string, string>): Map<string, { id: string; by: Point }> {
   const old = new Map(before.map((p) => [p.id, p]));
   return new Map(parts.flatMap((p) => {
     const then = old.get(was.get(p.id) ?? '');
-    return then && sameOutline(then, p)
+    return then && sameMarks(then, p) && sameOutline(then, p)
       ? [[then.id, { id: p.id, by: [p.bounds_mm[0] - then.bounds_mm[0], p.bounds_mm[1] - then.bounds_mm[1]] as Point }] as const] : [];
   }));
 }

@@ -5,10 +5,11 @@ import type { Page } from '@playwright/test';
 import { nest } from './nest.js';
 
 type Box = [x: number, y: number, w: number, h: number];
-const dxf = (...boxes: Box[]) => Buffer.from(['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC',
-  '0', 'SECTION', '2', 'ENTITIES', ...boxes.flatMap(([x, y, w, h]) => ['0', 'LWPOLYLINE', '8', 'CUT', '90', '4', '70', '1',
-    ...[[x, y], [x + w, y], [x + w, y + h], [x, y + h]].flatMap(([px, py]) => ['10', String(px), '20', String(py)])]),
-  '0', 'ENDSEC', '0', 'EOF', ''].join('\n'));
+const drawing = (...entities: string[][]) => Buffer.from(['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC',
+  '0', 'SECTION', '2', 'ENTITIES', ...entities.flat(), '0', 'ENDSEC', '0', 'EOF', ''].join('\n'));
+const plate = (...[x, y, w, h]: Box) => ['0', 'LWPOLYLINE', '8', 'CUT', '90', '4', '70', '1',
+  ...[[x, y], [x + w, y], [x + w, y + h], [x, y + h]].flatMap(([px, py]) => ['10', String(px), '20', String(py)])];
+const dxf = (...boxes: Box[]) => drawing(...boxes.map((box) => plate(...box)));
 const give = async (page: Page, name: string, buffer: Buffer) => {
   await page.locator('.drop input[type=file]').setInputFiles({ name, mimeType: 'image/vnd.dxf', buffer });
   await page.waitForTimeout(50);
@@ -82,8 +83,6 @@ test('round and finely drawn parts that only moved are known again', async ({ pa
     const [turn, r] = [i * Math.PI / 45, 15 + 3 * Math.sin(i * Math.PI / 15)];
     return ['10', (x + r * Math.cos(turn)).toFixed(4), '20', (y + r * Math.sin(turn)).toFixed(4)];
   }).flat()];
-  const drawing = (...entities: string[][]) => Buffer.from(['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC',
-    '0', 'SECTION', '2', 'ENTITIES', ...entities.flat(), '0', 'ENDSEC', '0', 'EOF', ''].join('\n'));
   await give(page, 'round.dxf', drawing(circle(9, 9), blob(60, 20)));
   await page.getByLabel('Quantity of round-1').fill('3');
   await nest(page);
@@ -93,6 +92,26 @@ test('round and finely drawn parts that only moved are known again', async ({ pa
   await expect(changes(page)).toHaveCount(0);
   await nest(page);
   await expect(page.locator('.summary')).toContainText('4/4');
+});
+
+test('name tags of one outline are not taken for each other', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Width').first().fill('75');
+  await page.getByLabel('Height').first().fill('38');
+  await page.getByLabel('Time').fill('1');
+  const tag = (name: string, x: number) => [...plate(x, 0, 60, 25), '0', 'TEXT', '8', 'NAMES', '10', String(x + 5), '20', '8', '40', '9', '1', name];
+  await give(page, 'tags.dxf', drawing(tag('ALICE', 0), tag('BOB', 100)));
+  await nest(page);
+  // ALICE is cut and taken out of the drawing, and BOB moves into her place.
+  const sheets = page.locator('figure.sheet, .sheet');
+  await expect(sheets).toHaveCount(2);
+  const cut = (await page.locator('title').allTextContents()).filter((t) => /#1/.test(t)).findIndex((t) => t.startsWith('tags-1'));
+  await page.getByLabel('Already cut').nth(cut).check();
+  await give(page, 'tags.dxf', drawing(tag('BOB', 0)));
+  await expect(changes(page)).toContainText(['these parts on sheets already cut are no longer drawn like that, so nothing on the list counts as cut for them: tags-1 (60 × 25 mm)']);
+  await nest(page);
+  await expect(page.locator('.summary')).toContainText('1/1');
+  await expect(page.locator('title').filter({ hasText: '(locked)' })).toHaveCount(0);
 });
 
 test('a corrected part does not take the place of the one that was cut, and the app says so', async ({ page }) => {
