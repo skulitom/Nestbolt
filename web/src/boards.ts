@@ -126,7 +126,8 @@ export function withNewer<B extends Board>(board: B, imported: Library, rest: Li
     const latest = imported.imports?.find(({ file }) => file === i.file);
     if (!latest) return i;
     // Its parts are from this very version: other import options are not a change in the drawing.
-    return i.drawing && i.drawing === latest.drawing ? { file: i.file, report: i.report, drawing: i.drawing } : note(i, imported.parts);
+    const { newer: _, ...same } = i;
+    return i.drawing && i.drawing === latest.drawing ? same : note(i, imported.parts);
   }), ...first] } };
 }
 

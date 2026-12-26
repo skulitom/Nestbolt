@@ -177,6 +177,8 @@ test('what a board lacks is still said after joining and splitting, and what was
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await page.locator('header select').first().selectOption('Kept');
   await show(page, 'PLY18');
+  // The same drawing first, which changes nothing for the other board.
+  await give(page, 'boards.dxf', drawing(90));
   await give(page, 'boards.dxf', drawing(95));
   await listed(page).toEqual(['95 × 40 mm: 1']);
   await expect(changes).toHaveCount(0);
