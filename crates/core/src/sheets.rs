@@ -957,8 +957,9 @@ fn optimize_job(
         Timing::Wall => budget - 0.25,
         Timing::Work => budget,
     };
-    // The first layout needs no model, and importing the shapes can take as long
-    // as building it: nothing asks for the model before that layout is reported.
+    // The first construction needs no model, and importing the shapes can take as
+    // long as that layout: the warm start asks for the model only after reporting
+    // it. Two routes still ask first: a job Sparrow takes over, and a quick start.
     let model = std::cell::OnceCell::new();
     let imported = || {
         model.get_or_init(|| {
@@ -1087,7 +1088,7 @@ fn optimize_job(
     // The full job's own warm start, when a single-size start replaced it.
     let mut fallback: Option<(Layout, Report)> = None;
     let restrictable = *restrictable;
-    let model = match model.into_inner().unwrap_or_else(|| Model::new(job)) {
+    let model = match model.into_inner().expect("`restrictable` asked for it") {
         Ok(model) => {
             restricted = None;
             model
@@ -1486,7 +1487,7 @@ fn warm_start(
 
 /// [`warm_start`], calling `first` once with its first complete valid layout. On
 /// the clock, the first construction may run until `first_by`, not only `finish`.
-/// `warm_until` is first asked for after that layout.
+/// `warm_until` is asked for only once the first construction is finished.
 #[allow(clippy::too_many_arguments)]
 fn warm_start_reporting(
     job: &Job,
