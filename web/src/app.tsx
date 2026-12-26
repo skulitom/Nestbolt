@@ -18,7 +18,7 @@ import { gapForAll, isLeftOut, leftOutPart, leftOutParts, leftOutText, plainReas
 import type { ImportFailure } from './import-failures';
 import { LengthInput } from './length-input';
 import { NumberInput } from './number-input';
-import { cutLayers, joinBoards, layerOf, splitBoards } from './boards';
+import { alsoText, changesText, cutLayers, earlierIds, fingerprint, goneText, joinBoards, namedSizes, outdated, partsFor, splitBoards, strayText, withNewer } from './boards';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
 import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
 import { workersFor } from './worker-policy';
@@ -424,19 +424,48 @@ export function App() {
       if (!imported.length) { discardFailedImport(named.map((name) => ({ name }))); return; }
       const merged: Library = { version: 1, tolerance: imported[0].tolerance,
         sheet_outlines: imported.flatMap((r) => r.sheet_outlines ?? []),
-        parts: imported.flatMap((r) => r.parts), warnings: imported.flatMap((r) => r.warnings), imports: imported.flatMap((r) => r.imports ?? []) };
+        parts: imported.flatMap((r) => r.parts), warnings: imported.flatMap((r) => r.warnings), imports: imported.flatMap((r) => r.imports ?? [])
+          .map((i) => ({ ...i, drawing: fingerprint(files.find((f) => f.name === i.file)!.text, choices[i.file]), options: choices[i.file] })) };
       // The layers of a file that failed stay listed, since leaving one out may be the repair.
       setImportInventory((current) => files.flatMap((f) => merged.imports!.find((r) => r.file === f.name) ?? current.find((r) => r.file === f.name) ?? []));
       const retained = (library?.parts ?? []).filter((p) => !named.some((f) => p.source.startsWith(`${f}#`)));
-      // The same drawing again brings back this board's parts only.
+      // The same drawing again brings back this board's parts only; the other boards say what it changes for them.
       if (board) {
-        const again = (p: LibraryPart) => !library?.imports?.some(({ file }) => p.source.startsWith(`${file}#`)) || layerOf(p) === board.label;
-        if (merged.parts.some(again)) merged.parts = merged.parts.filter(again);
+        const shares = merged.imports!.map(({ file }) => ({ file,
+          ...partsFor({ ...board, library, request, result }, boards, file, merged.parts.filter((p) => p.source.startsWith(`${file}#`))) }));
+        for (const { file, stray, also } of shares) {
+          if (stray.length) merged.warnings.unshift(strayText(file, stray, board.label));
+          if (also.parts.length) merged.warnings.unshift(alsoText(file, also.parts, also.boards));
+        }
+        const rest = shares.flatMap((s) => s.rest);
+        // What a drawing changes for another board is read with the import options chosen there, but for its unit.
+        const asThere = async (b: OtherBoard): Promise<Library> => ({ ...merged, parts: (await Promise.all(files.map(async (file) => {
+          const here = merged.parts.filter((p) => p.source.startsWith(`${file.name}#`));
+          const there = b.library?.imports?.find((i) => i.file === file.name);
+          if (!there || there.drawing === fingerprint(file.text, choices[file.name])) return here;
+          const chosen = choices[file.name] ?? {};
+          const options = { ...there.options, dxfUnitMm: chosen.dxfUnitMm ?? there.options?.dxfUnitMm, svgUnitMm: chosen.svgUnitMm ?? there.options?.svgUnitMm };
+          const closed = there.report.close_gaps_mm ?? gaps;
+          const key = (o: ImportSelection) => JSON.stringify([o.layers, o.colors, o.dxfUnitMm, o.svgUnitMm, o.sheetLayers, o.engraveLayers]);
+          return closed === gaps && key(options) === key(chosen) ? here : importFiles([file], 0, closed, options).then((l) => l.parts, () => here);
+        }))).flat() });
+        setBoards(await Promise.all(boards.map(async (b) => withNewer(b, await asThere(b), rest))));
+        merged.parts = shares.flatMap((s) => s.taken);
+      }
+      const earlier = (library?.parts ?? []).filter((p) => named.some((f) => p.source.startsWith(`${f}#`)));
+      const was = earlierIds(merged.parts, earlier.filter((p) => !p.id.endsWith('-mirrored')));
+      const found = new Set([...was.values()].flatMap((id) => [id, mirroredId(id)]));
+      for (const { file } of merged.imports!) {
+        const gone = earlier.filter((p) => p.source.startsWith(`${file}#`) && !found.has(p.id))
+          .flatMap((p) => request.parts.filter((q) => q.id === p.id).map(({ quantity }) => ({ part: p, quantity })));
+        if (gone.length) merged.warnings.unshift(goneText(file, gone));
       }
       // Mirror images were added in the app, so the drawing does not bring them back.
       for (const original of [...merged.parts]) {
         const copy = mirroredId(original.id);
-        if (!request.parts.some((p) => p.id === copy) || merged.parts.some((p) => p.id === copy)) continue;
+        const before = was.get(original.id);
+        if (!before || !request.parts.some((p) => p.id === mirroredId(before)) || merged.parts.some((p) => p.id === copy)) continue;
+        was.set(copy, mirroredId(before));
         try { merged.parts.splice(merged.parts.indexOf(original) + 1, 0, await mirrorPart(original)); }
         catch (e) { merged.warnings.unshift(`${original.source.split('#')[0]}: ${messageOf(e)}`); }
       }
@@ -452,8 +481,8 @@ export function App() {
           ...request.parts.filter((p) => retainedIds.has(p.id)),
           // The same drawing again keeps what was typed for its parts; engraving cannot be mirrored.
           ...merged.parts.map((p) => {
-            const known = request.parts.find((q) => q.id === p.id);
-            return known ? { ...known, allow_mirror: known.allow_mirror && !p.artwork?.elements?.length }
+            const known = request.parts.find((q) => q.id === was.get(p.id));
+            return known ? { ...known, id: p.id, allow_mirror: known.allow_mirror && !p.artwork?.elements?.length }
               : { id: p.id, quantity: 1, rotations: ROTATIONS[0].value, allow_mirror: false, priority: 1 };
           }),
         ],
@@ -849,8 +878,11 @@ export function App() {
   const isListed = (file: string) => [{ library, request }, ...boards].some((b) => b.request.parts.some(({ id }) =>
     b.library?.parts.find((p) => p.id === id)?.source.startsWith(`${file}#`)));
   const lostParts = (library?.imports ?? []).flatMap(({ file, report }) => leftOutParts(file, report) ?? [])
-    .map((lost) => ({ ...lost, parts: lost.parts.filter((p) => !boards.some((b) => b.label === p.layer)) }))
+    .map((lost) => ({ ...lost, parts: lost.parts.filter((p) => !boards.some((b) => b.label === p.layer)
+      // A part on no board's layer goes to the board that the corrected drawing is opened on.
+      && !(board && p.layer !== board.label && library!.imports!.some((i) => i.file === lost.file && i.newer))) }))
     .filter((lost) => lost.parts.length && isListed(lost.file));
+  const older = outdated([library, ...boards.map((b) => b.library)]);
   const importMessages = (library?.warnings ?? []).filter((w) => !isCovered(w, marks) && !isLeftOut(w, lostParts) && !isLeftLayer(w, leftOut) && !unitSettled.some((file) => isUnitMessage(w, file)));
   function settleUnit(files: string[], mm: number, apply: boolean) {
     const choices = { ...importChoices };
@@ -969,6 +1001,10 @@ export function App() {
               <ul>{lost.parts.slice(0, 8).map((p) => <li>{leftOutPart(lost.file, p, unit)}</li>)}</ul>
               {lost.parts.length > 8 ? <details><summary>And {lost.parts.length - 8} more</summary>
                 <ul>{lost.parts.slice(8).map((p) => <li>{leftOutPart(lost.file, p, unit)}</li>)}</ul></details> : null}
+            </div>)}
+            {older.map((n) => <div key={`${n.file} ${n.board}`} class="left-out" role="group" aria-label={`Changes in ${n.file}`}>
+              <p><strong>{!board ? `The parts of board ${n.board} do` : `${n.board === board.label ? 'This board' : `Board ${n.board}`} does`} not match {n.file} as imported last.</strong> In
+                that drawing, {changesText(n, unit)}. {!board ? 'Open it once more to bring them up to date.' : `Open it ${n.board === board.label ? 'here' : 'there'} too.`}</p>
             </div>)}
             {leftOut.map(({ file, layers }) => <div key={file} class="engrave" role="group" aria-label={`Other layers in ${file}`}>
               <p>{layers.length === 1 ? 'One layer' : `${layers.length} layers`} in {file} {layers.length === 1 ? 'is' : 'are'} not cut, and will be missing from {missingFrom(file)}. Keep pockets, drilling and engraving:</p>
@@ -1382,6 +1418,8 @@ export function App() {
               </dl>
               {fillLine ? <p class="fill-count-result" role="status">{fillLine}</p> : null}
               {lostParts.length ? <p class="left-out">Not in this layout: {lostParts.map(leftOutText).join(', ')}, left out at import because an outline crosses itself.</p> : null}
+              {older.map((n) => (n.added.length && (!board || n.board === board.label)
+                ? <p class="left-out">Not in this layout: {namedSizes(n.added, unit)}, new in {n.file} as imported last.</p> : null))}
               {result.unsupported ? <p class="hint search-note" role="note">{searchNote(result.unsupported, result.algorithm)}</p> : null}
               {result.common_line?.length ? <div class="common-line-report">
                 <h3>Common-line cuts</h3>

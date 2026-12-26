@@ -1,4 +1,8 @@
-import type { Board, Library, LibraryPart, NestRequest } from './types';
+import { partSize } from './fit';
+import { partGeometry } from './types';
+import { lengthText } from './units';
+import type { Unit } from './units';
+import type { Board, ImportSelection, Library, LibraryPart, NamedSize, NestRequest, NewerDrawing, Point, RequestPart } from './types';
 
 /** The layer that a part's outline is drawn on, from its source: `<file>#<layer>:<entity>`. */
 export const layerOf = (part: LibraryPart): string => part.source.split('#')[1]?.split(':')[0] ?? '';
@@ -27,17 +31,179 @@ export function splitBoards(library: Library, request: NestRequest): Board[] {
   });
 }
 
-/** All parts of all boards together again, with the sheets and settings of `first`. */
+const isFrom = (part: LibraryPart, file: string) => part.source.startsWith(`${file}#`);
+const isMirrored = (id: string) => id.endsWith('-mirrored');
+
+/** A part's file, layer and outline, wherever it is in the drawing. They tell the parts of two versions of a drawing apart,
+ * where ids cannot: those only count the parts of one version. */
+const drawn = (part: LibraryPart): string => {
+  const [x0, y0] = part.bounds_mm;
+  // Rounded off centre: a length in 1/32 in is just between two steps, where a moved part could round either way.
+  const step = (mm: number) => Math.round(mm * 1e4 + 0.2137);
+  const ring = (points: Point[]) => points.map(([x, y]) => [step(x - x0), step(y - y0)]);
+  return JSON.stringify([part.source.split('#')[0], layerOf(part), partGeometry(part).map((p) => [ring(p.outer), p.holes.map(ring)])]);
+};
+
+/** For the parts of a drawing imported again, the id each had before: that of the same outline. A part with a new
+ * outline is taken for the one that had its id only while the others all keep their numbers. */
+export function earlierIds(parts: LibraryPart[], before: LibraryPart[]): Map<string, string> {
+  const left = new Map(before.map((p) => [p.id, drawn(p)]));
+  const now = parts.map((p) => [p.id, drawn(p)] as const);
+  const found = new Map<string, string>();
+  const take = (match: (id: string, outline: string) => string | undefined) => now.forEach(([id, outline]) => {
+    const was = found.has(id) ? undefined : match(id, outline);
+    if (was !== undefined) { found.set(id, was); left.delete(was); }
+  });
+  take((id, outline) => (left.get(id) === outline ? id : undefined));
+  take((_, outline) => [...left].find(([, o]) => o === outline)?.[0]);
+  if (parts.length === before.length && [...found].every(([id, was]) => id === was)) take((id) => (left.has(id) ? id : undefined));
+  return found;
+}
+
+/** Tells one version of a drawing, in one unit, from another. Kept with a board's imports for the version its parts are from. */
+export function fingerprint(text: string, { dxfUnitMm = 0, svgUnitMm = 0 }: ImportSelection = {}): string {
+  let [a, b] = [0x811c9dc5, 0x1b873593];
+  for (let i = 0; i < text.length; i++) {
+    a = Math.imul(a ^ text.charCodeAt(i), 0x01000193);
+    b = Math.imul(b ^ text.charCodeAt(i), 0x5bd1e995) + i | 0;
+  }
+  return `${text.length}-${(a >>> 0).toString(16)}-${(b >>> 0).toString(16)}-${dxfUnitMm || svgUnitMm}`;
+}
+
+/** Said when parts of the version before are in the list no more. */
+export function goneText(file: string, gone: { part: LibraryPart; quantity: number }[]): string {
+  const names = gone.slice(0, 8).map(({ part, quantity }) => `${namedSizes([{ id: part.id, size_mm: partSize(part) }], 'mm')}${quantity > 1 ? `, ${quantity} copies` : ''}`);
+  return `${file}: no part matches these of the earlier drawing any more, so they are off the list: ${names.join('; ')}${gone.length > 8 ? `; and ${gone.length - 8} more` : ''}`;
+}
+
+const onLayer = (board: Board, file: string, layer: string) =>
+  !!board.library?.parts.some((p) => isFrom(p, file) && layerOf(p) === layer);
+const has = (board: Board, file: string) => !!board.library?.imports?.some((i) => i.file === file);
+
+/** The parts of `file` that the board it is imported on takes, and the `rest`, which are for other boards. A drawing with
+ * parts for this board, or that this board had before, is shared out by layer: a layer without a board goes to the first
+ * board that meets it (`stray`). Any other drawing comes whole, but for what a board already has from it by layer. */
+export function partsFor(here: Board, others: Board[], file: string, parts: LibraryPart[]) {
+  const own = (layer: string) => layer === here.label || onLayer(here, file, layer);
+  const shared = has(here, file) || parts.some((p) => layerOf(p) === here.label);
+  const isTheirs = (layer: string) => others.some((b) => (shared
+    ? b.label === layer || onLayer(b, file, layer) : b.label === layer && has(b, file)));
+  const taken = parts.filter((p) => own(layerOf(p)) || !isTheirs(layerOf(p)));
+  const also = others.filter((b) => taken.some((p) => onLayer(b, file, layerOf(p))));
+  return { taken, also: { boards: also.map((b) => b.label), parts: taken.filter((p) => also.some((b) => onLayer(b, file, layerOf(p)))) }, rest: parts.filter((p) => !taken.includes(p)), stray: shared ? taken.filter((p) => !own(layerOf(p))) : [] };
+}
+
+export const strayText = (file: string, stray: LibraryPart[], board: string): string =>
+  `${file}: no board is for layer ${[...new Set(stray.map(layerOf))].join(', ')}, so these parts are on board ${board}: ${stray.map((p) => p.id).join(', ')}`;
+export const alsoText = (file: string, parts: LibraryPart[], boards: string[]): string =>
+  `${file}: ${parts.map((p) => p.id).join(', ')} also on board ${boards.join(', ')}; each board cuts its own copies`;
+/** What an import said about one board, which no longer holds once its parts are with the others. */
+const isOfBoard = (warning: string) => /: no board is for layer .*, so these parts are on board |: no part matches these of the earlier drawing any more, |; each board cuts its own copies$/.test(warning);
+
+type Import = NonNullable<Library['imports']>[number];
+
+/** A board after drawings were imported on another one: it keeps its parts, and what differs for it in the drawings is
+ * noted with its imports. `imported` has its parts as this board's own import options give them, and `rest` are the
+ * parts that the other board did not take. */
+export function withNewer<B extends Board>(board: B, imported: Library, rest: LibraryPart[]): B {
+  const { library } = board;
+  if (!library) return board;
+  const without = (parts: LibraryPart[], those: LibraryPart[]): NamedSize[] => {
+    const left = those.map(drawn);
+    return parts.filter((p) => { const at = left.indexOf(drawn(p)); if (at >= 0) left.splice(at, 1); return at < 0; })
+      .map((p) => ({ id: p.id, size_mm: partSize(p) }));
+  };
+  const note = ({ file, ...of }: Import, from: LibraryPart[]) => {
+    const had = library.parts.filter((p) => isFrom(p, file) && !isMirrored(p.id));
+    const now = from.filter((p) => isFrom(p, file) && (layerOf(p) === board.label || onLayer(board, file, layerOf(p))));
+    return { file, ...of, newer: [{ board: board.label, added: without(now, had), gone: without(had, now) }] };
+  };
+  const known = library.imports ?? [];
+  // A drawing that is new to this board is noted only with parts for it.
+  const first = (imported.imports ?? []).filter(({ file }) => !has(board, file))
+    .map(({ file, report }) => note({ file, report }, rest)).filter(({ newer: [n] }) => n.added.length);
+  return { ...board, library: { ...library, imports: [...known.map((i) => {
+    const latest = imported.imports?.find(({ file }) => file === i.file);
+    if (!latest) return i;
+    // Its parts are from this very version: other import options are not a change in the drawing.
+    const { newer: _, ...same } = i;
+    return i.drawing && i.drawing === latest.drawing ? same : note(i, imported.parts);
+  }), ...first] } };
+}
+
+/** The boards that a newer version of a drawing changes, for each drawing. */
+export type Outdated = NewerDrawing & { file: string };
+export const outdated = (libraries: (Library | null)[]): Outdated[] =>
+  libraries.flatMap((l) => l?.imports ?? []).flatMap(({ file, newer }) => (newer ?? []).map((n) => ({ file, ...n })))
+    .filter((n, i, all) => (n.added.length || n.gone.length) && all.findIndex((m) => m.file === n.file && m.board === n.board) === i);
+
+/** "boards-2 (17 × 20 mm)", for up to eight parts. */
+export const namedSizes = (parts: NamedSize[], unit: Unit): string => {
+  const names = parts.slice(0, 8).map(({ id, size_mm: [w, h] }) => `${id} (${[w, h].map((mm) => Number(lengthText(mm, unit, 1))).join(' × ')} ${unit})`);
+  return parts.length > 8 ? `${names.join(', ')} and ${parts.length - 8} more` : names.join(', ').replace(/, ([^,]*)$/, ' and $1');
+};
+/** "boards-2 (17 × 20 mm) is new, and boards-3 (60 × 50 mm) is gone" */
+export const changesText = ({ added, gone }: Outdated, unit: Unit): string => [[added, 'new'] as const, [gone, 'gone'] as const]
+  .flatMap(([parts, what]) => (parts.length ? `${namedSizes(parts, unit)} ${parts.length === 1 ? 'is' : 'are'} ${what}` : [])).join(', and ');
+
+/** All parts of all boards together again, with the sheets and settings of `first`. Every part on a board's list stays:
+ * two boards can use one id for different parts, once a drawing was imported again on one of them. */
 export function joinBoards(first: Board, others: Board[]): { library: Library; request: NestRequest } {
   const all = [first, ...others].sort((a, b) => a.at - b.at);
-  const parts = new Map(all.flatMap((b) => (b.library?.parts ?? []).map((p) => [p.id, p] as const)));
-  const wanted = new Map(all.flatMap((b) => b.request.parts.map((p) => [p.id, p] as const)));
-  const by = <T>(key: (item: T) => string, items: T[]) => [...new Map(items.map((i) => [key(i), i] as const)).values()];
   const libraries = all.flatMap((b) => b.library ?? []);
+  const parts = new Map<string, LibraryPart>();
+  const wanted = new Map<string, RequestPart>();
+  const taken = new Set(libraries.flatMap((l) => l.parts.map((p) => p.id)));
+  const unused = (id: string): string => {
+    const [, stem, mirrored = ''] = /^(.*?)(?:-\d+)?(-mirrored)?$/.exec(id)!;
+    let n = 1;
+    while (taken.has(`${stem}-${n}`) || taken.has(`${stem}-${n}-mirrored`)) n++;
+    taken.add(`${stem}-${n}${mirrored}`);
+    return `${stem}-${n}${mirrored}`;
+  };
+  const on = new Map<string, string>();
+  const notes: string[] = [];
+  // Kept pockets and engraving make another part of the same outline.
+  const isSame = (a: LibraryPart, b: LibraryPart) => drawn(a) === drawn(b) && JSON.stringify(a.artwork) === JSON.stringify(b.artwork);
+  for (const { library, request, label } of all) {
+    const ids = new Map<string, string>();
+    for (const part of library?.parts ?? []) {
+      const there = parts.get(part.id);
+      const original = isMirrored(part.id) ? part.id.slice(0, -'-mirrored'.length) : part.id;
+      // A mirrored copy is named after its original.
+      const id = original !== part.id && (ids.get(original) ?? original) !== original
+        ? `${ids.get(original)}-mirrored`
+        : there && !isSame(there, part) ? unused(part.id) : part.id;
+      ids.set(part.id, id);
+      if (!parts.has(id)) parts.set(id, { ...part, id });
+    }
+    for (const asked of request.parts) {
+      const id = ids.get(asked.id) ?? asked.id;
+      const there = wanted.get(id);
+      if (!there) { wanted.set(id, { ...asked, id }); on.set(id, label); continue; }
+      // One part on two boards: as many as on both, with the settings of the first.
+      wanted.set(id, { ...there, quantity: there.quantity + asked.quantity, allow_mirror: there.allow_mirror && asked.allow_mirror });
+      const settings = ({ rotations, allow_mirror, priority }: RequestPart) => JSON.stringify([rotations, allow_mirror, priority]);
+      if (settings(there) !== settings(asked)) {
+        notes.push(`${parts.get(id)?.source.split('#')[0]}: ${id} had other settings on board ${label} than on board ${on.get(id)}. All its copies have those of board ${on.get(id)} now, and are mirrored only if both allowed it.`);
+      }
+    }
+  }
+  // What is said of a drawing comes from the board that has its newest version.
+  const newest = new Map<string, Library>();
+  for (const l of libraries) for (const { file, newer } of l.imports ?? []) if (!newer || !newest.has(file)) newest.set(file, l);
+  const files = [...newest];
+  const imports = files.map(([file, l]) => {
+    const newer = outdated(libraries).filter((n) => n.file === file).map(({ file: _, ...n }) => n);
+    const { newer: _, ...of } = l.imports!.find((i) => i.file === file)!;
+    // With parts of two versions, the drawing is neither.
+    return newer.length ? { file, report: of.report, newer } : of;
+  });
+  const isOf = (file: string, warning: string) => warning.startsWith(`${file}:`);
   return {
-    library: { ...libraries[0], parts: [...parts.values()], warnings: [...new Set(libraries.flatMap((l) => l.warnings))],
-      imports: by((i) => i.file, libraries.flatMap((l) => l.imports ?? [])),
-      sheet_outlines: by((s) => s.id, libraries.flatMap((l) => l.sheet_outlines ?? [])) },
+    library: { ...libraries[0], parts: [...parts.values()], imports,
+      warnings: [...notes, ...new Set(libraries.flatMap((l) => l.warnings.filter((w) => !isOfBoard(w) && files.every(([file, of]) => of === l || !isOf(file, w)))))],
+      sheet_outlines: files.flatMap(([file, l]) => (l.sheet_outlines ?? []).filter((s) => s.source.startsWith(`${file}#`))) },
     request: { ...first.request, parts: [...wanted.values()] },
   };
 }
