@@ -41,11 +41,11 @@ test('a board that a newer drawing changes says so and names the part, there and
   await page.getByLabel('Quantity of boards-2').fill('4');
   await give(page, 'boards.dxf', corrected);
   await listed(page).toEqual(['60 × 50 mm: 4']);
-  const older = page.getByRole('group', { name: 'Earlier parts of boards.dxf' });
-  await expect(older).toContainText('Board PLY18 still has its parts from before boards.dxf was imported again.');
+  const older = page.getByRole('group', { name: 'Changes in boards.dxf' });
+  await expect(older).toContainText('Board PLY18 does not match boards.dxf as imported last.');
   await expect(older).toContainText('boards-2 (17 × 20 mm) is new');
   await show(page, 'PLY18');
-  await expect(older).toContainText('This board still has its parts from before boards.dxf was imported again.');
+  await expect(older).toContainText('This board does not match boards.dxf as imported last.');
   await expect(older).toContainText('boards-2 (17 × 20 mm) is new');
   await together(page);
   await listed(page).toEqual(['60 × 50 mm: 4', '80 × 40 mm: 1']);
@@ -55,26 +55,64 @@ test('a board that a newer drawing changes says so and names the part, there and
   await expect(older).toHaveCount(0);
 });
 
-test('a drawing imported on one board brings no part of another board, and names a layer without a board', async ({ page }) => {
+test('a drawing opened on one board after another brings each part to one board only', async ({ page }) => {
   await page.goto('/');
   await give(page, 'boards.dxf', crossed);
   await page.getByRole('button', { name: 'Nest each layer on its own sheets' }).click();
-  // An open outline: this board loses the drawing until it is opened again.
+  // An open outline: this board loses the drawing until it is opened again. PLY3 has no board.
   await give(page, 'boards.dxf', dxf([...plate('PLY18', box(0, 80, 40)).slice(0, 6), '0', ...plate('PLY18', box(0, 80, 40)).slice(8)]));
   await expect(page.getByRole('alert')).toBeVisible();
   await listed(page).toEqual([]);
-  await give(page, 'boards.dxf', dxf(plate('PLY18', box(0, 80, 40)), plate('PLY18', box(100, 17, 20)), plate('PLY3', box(130, 25, 25)), plate('PLY6', box(200, 60, 50))));
+  const four = dxf(plate('PLY18', box(0, 80, 40)), plate('PLY18', box(100, 17, 20)), plate('PLY3', box(130, 25, 25)), plate('PLY6', box(200, 60, 50)));
+  await give(page, 'boards.dxf', four);
   await listed(page).toEqual(['17 × 20 mm: 1', '25 × 25 mm: 1', '80 × 40 mm: 1']);
   await expect(page.locator('.warnings')).toContainText('no board is for layer PLY3, so these parts are on board PLY18: boards-3');
-  // One small drawing for both boards: as many copies as on both of them.
+  await show(page, 'PLY6');
+  await give(page, 'boards.dxf', four);
+  await listed(page).toEqual(['60 × 50 mm: 1']);
+  // A second drawing with a part for each board: the other board is told of its own.
+  const more = dxf(plate('PLY6', box(0, 31, 30)), plate('PLY18', box(50, 41, 30)));
+  await give(page, 'more.dxf', more);
+  await listed(page).toEqual(['31 × 30 mm: 1', '60 × 50 mm: 1']);
+  const changes = page.getByRole('group', { name: 'Changes in more.dxf' });
+  await expect(changes).toContainText('Board PLY18 does not match more.dxf as imported last. In that drawing, more-2 (41 × 30 mm) is new. Open it there too.');
+  await show(page, 'PLY18');
+  await give(page, 'more.dxf', more);
+  await expect(changes).toHaveCount(0);
+  await together(page);
+  await listed(page).toEqual(['17 × 20 mm: 1', '25 × 25 mm: 1', '31 × 30 mm: 1', '41 × 30 mm: 1', '60 × 50 mm: 1', '80 × 40 mm: 1']);
+});
+
+test('one small drawing on two boards has as many copies as on both of them', async ({ page }) => {
+  await page.goto('/');
+  await give(page, 'boards.dxf', corrected);
+  await page.getByRole('button', { name: 'Nest each layer on its own sheets' }).click();
   const knob = dxf(plate('CUT', box(0, 12, 12)));
   await give(page, 'knob.dxf', knob);
   await page.getByLabel('Quantity of knob-1').fill('2');
   await show(page, 'PLY6');
   await give(page, 'knob.dxf', knob);
   await page.getByLabel('Quantity of knob-1').fill('3');
+  await page.getByLabel('Allow mirroring knob-1').check();
   await listed(page).toEqual(['12 × 12 mm: 3', '60 × 50 mm: 1']);
   await together(page);
-  await listed(page).toEqual(['12 × 12 mm: 5', '17 × 20 mm: 1', '25 × 25 mm: 1', '60 × 50 mm: 1', '80 × 40 mm: 1']);
+  await expect(page.locator('.warnings')).toContainText('knob-1 had other settings on board PLY6 than on board PLY18.');
+  await expect(page.getByLabel('Allow mirroring knob-1')).not.toBeChecked();
+  await listed(page).toEqual(['12 × 12 mm: 5', '17 × 20 mm: 1', '60 × 50 mm: 1', '80 × 40 mm: 1']);
   await expect(page.locator('.left-out')).toHaveCount(0);
+});
+
+test('quantities stay with their parts when a drawing is imported again', async ({ page }) => {
+  await page.goto('/');
+  // 129.38125 mm is 5 3/32 in: half a step of the comparison, so a moved part must not look like another one.
+  const inch = box(300, 129.38125, 50.8);
+  await give(page, 'job.dxf', dxf(plate('CUT', box(0, 100, 50)), plate('CUT', box(150, 80, 40)), plate('CUT', inch)));
+  for (const [id, copies] of [['job-1', '4'], ['job-2', '2'], ['job-3', '5']]) await page.getByLabel(`Quantity of ${id}`).fill(copies);
+  // Every part one size smaller: the parts keep their numbers.
+  await give(page, 'job.dxf', dxf(plate('CUT', box(0, 80, 40)), plate('CUT', box(150, 60, 30)), plate('CUT', inch)));
+  await listed(page).toEqual(['129.4 × 50.8 mm: 5', '60 × 30 mm: 2', '80 × 40 mm: 4']);
+  // One part more in front, one gone, and one moved.
+  await give(page, 'job.dxf', dxf(plate('CUT', box(500, 17, 20)), plate('CUT', box(0, 80, 40)), plate('CUT', box(333.3, 129.38125, 50.8)), plate('CUT', box(700, 25, 25))));
+  await listed(page).toEqual(['129.4 × 50.8 mm: 5', '17 × 20 mm: 1', '25 × 25 mm: 1', '80 × 40 mm: 4']);
+  await expect(page.locator('.warnings')).toContainText('job.dxf: no part matches the earlier job-2 (60 × 30 mm) any more; its 2 copies are off the list');
 });

@@ -428,11 +428,12 @@ browser app asks whether they are different boards. **Nest each layer on its own
 parts, sheets, settings and result; the next board starts with the sheet size, margin and spacing of the one before it.
 Downloads carry the board's name, and one saved project keeps all boards. Keep pockets and engraving before you split.
 
-Import a corrected drawing on each board that it changes. The board on screen takes its own layers from it, and the
-others keep the parts they have; when the outlines on one of them differ in the newer drawing, the app says so and
-names the parts. Engraving alone is not compared. **Put all parts together again** keeps every part on every list: a
-part whose id is taken by a different part gets the next free number, and the same part on two boards becomes one, with
-the copies of both.
+Import a corrected drawing on each board that it changes. The board on screen takes its own layer from it, and layers
+that no board is for; the others keep the parts they have. When the newer drawing has other outlines for one of them,
+the app says so and names the parts. Engraving alone is not compared. A drawing with nothing on the board's own layer
+comes whole the first time, such as a small part for whichever board is on screen. **Put all parts together again**
+keeps every part on every list: a part whose id is taken by a different part gets the next free number, and the same
+part on two boards becomes one, with the copies of both.
 
 With the command line or an agent, nest each board as a job of its own, with only its parts in the request.
 

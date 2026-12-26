@@ -18,7 +18,7 @@ import { gapForAll, isLeftOut, leftOutPart, leftOutParts, leftOutText, plainReas
 import type { ImportFailure } from './import-failures';
 import { LengthInput } from './length-input';
 import { NumberInput } from './number-input';
-import { changesText, cutLayers, earlierIds, joinBoards, layerOf, namedSizes, outdated, partsFor, splitBoards, withNewer } from './boards';
+import { changesText, cutLayers, earlierIds, joinBoards, namedSizes, outdated, partsFor, splitBoards, strayText, withNewer } from './boards';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
 import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
 import { workersFor } from './worker-policy';
@@ -430,14 +430,20 @@ export function App() {
       const retained = (library?.parts ?? []).filter((p) => !named.some((f) => p.source.startsWith(`${f}#`)));
       // The same drawing again brings back this board's parts only; the other boards say what it changes for them.
       if (board) {
-        setBoards(boards.map((b) => withNewer(b, merged)));
-        merged.parts = merged.imports!.flatMap(({ file }) => {
-          const { parts, stray } = partsFor({ ...board, library, request, result }, boards, file, merged.parts.filter((p) => p.source.startsWith(`${file}#`)));
-          if (stray.length) merged.warnings.unshift(`${file}: no board is for layer ${[...new Set(stray.map(layerOf))].join(', ')}, so these parts are on board ${board.label}: ${stray.map((p) => p.id).join(', ')}`);
-          return parts;
-        });
+        const shares = merged.imports!.map(({ file }) => ({ file,
+          ...partsFor({ ...board, library, request, result }, boards, file, merged.parts.filter((p) => p.source.startsWith(`${file}#`))) }));
+        for (const { file, stray } of shares) if (stray.length) merged.warnings.unshift(strayText(file, stray, board.label));
+        const rest = shares.flatMap((s) => s.rest);
+        setBoards(boards.map((b) => withNewer(b, merged, rest)));
+        merged.parts = shares.flatMap((s) => s.taken);
       }
-      const was = earlierIds(merged.parts, (library?.parts ?? []).filter((p) => named.some((f) => p.source.startsWith(`${f}#`)) && !p.id.endsWith('-mirrored')));
+      const earlier = (library?.parts ?? []).filter((p) => named.some((f) => p.source.startsWith(`${f}#`)) && !p.id.endsWith('-mirrored'));
+      const was = earlierIds(merged.parts, earlier);
+      const found = new Set(was.values());
+      for (const p of earlier) {
+        const asked = request.parts.find((q) => q.id === p.id);
+        if (asked && asked.quantity > 1 && !found.has(p.id)) merged.warnings.unshift(`${p.source.split('#')[0]}: no part matches the earlier ${namedSizes([{ id: p.id, size_mm: partSize(p) }], 'mm')} any more; its ${asked.quantity} copies are off the list`);
+      }
       // Mirror images were added in the app, so the drawing does not bring them back.
       for (const original of [...merged.parts]) {
         const copy = mirroredId(original.id);
@@ -980,9 +986,9 @@ export function App() {
               {lost.parts.length > 8 ? <details><summary>And {lost.parts.length - 8} more</summary>
                 <ul>{lost.parts.slice(8).map((p) => <li>{leftOutPart(lost.file, p, unit)}</li>)}</ul></details> : null}
             </div>)}
-            {older.map((n) => <div key={`${n.file} ${n.board}`} class="left-out" role="group" aria-label={`Earlier parts of ${n.file}`}>
-              <p><strong>{!board ? `The parts of board ${n.board} are` : `${n.board === board.label ? 'This board' : `Board ${n.board}`} still has its parts`} from before {n.file} was imported again.</strong> In
-                the newer drawing, {changesText(n, unit)}. {!board ? 'Open it once more to bring them up to date.' : `Open it ${n.board === board.label ? 'here' : 'there'} too.`}</p>
+            {older.map((n) => <div key={`${n.file} ${n.board}`} class="left-out" role="group" aria-label={`Changes in ${n.file}`}>
+              <p><strong>{!board ? `The parts of board ${n.board} do` : `${n.board === board.label ? 'This board' : `Board ${n.board}`} does`} not match {n.file} as imported last.</strong> In
+                that drawing, {changesText(n, unit)}. {!board ? 'Open it once more to bring them up to date.' : `Open it ${n.board === board.label ? 'here' : 'there'} too.`}</p>
             </div>)}
             {leftOut.map(({ file, layers }) => <div key={file} class="engrave" role="group" aria-label={`Other layers in ${file}`}>
               <p>{layers.length === 1 ? 'One layer' : `${layers.length} layers`} in {file} {layers.length === 1 ? 'is' : 'are'} not cut, and will be missing from {missingFrom(file)}. Keep pockets, drilling and engraving:</p>
@@ -1397,7 +1403,7 @@ export function App() {
               {fillLine ? <p class="fill-count-result" role="status">{fillLine}</p> : null}
               {lostParts.length ? <p class="left-out">Not in this layout: {lostParts.map(leftOutText).join(', ')}, left out at import because an outline crosses itself.</p> : null}
               {older.map((n) => (n.added.length && (!board || n.board === board.label)
-                ? <p class="left-out">Not in this layout: {namedSizes(n.added, unit)}, new in {n.file} since it was opened here.</p> : null))}
+                ? <p class="left-out">Not in this layout: {namedSizes(n.added, unit)}, new in {n.file} as imported last.</p> : null))}
               {result.unsupported ? <p class="hint search-note" role="note">{searchNote(result.unsupported, result.algorithm)}</p> : null}
               {result.common_line?.length ? <div class="common-line-report">
                 <h3>Common-line cuts</h3>
