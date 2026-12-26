@@ -1,9 +1,14 @@
 """Build the browser engine and JS bindings, fill npm/, then build the Vite bundle.
 
+--offline also folds the app into one HTML file that works from disk with no
+network, target/offline-app/nestbolt-app.html.
+
 Requires Rust with the wasm32-unknown-unknown target, `wasm-bindgen-cli` matching
 the locked wasm-bindgen version, Node.js and the npm packages in `web/`.
 """
 import argparse
+import base64
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -42,10 +47,22 @@ def notices():
     (web/'public/THIRD_PARTY_NOTICES.txt').write_text('\n'.join(parts), encoding='utf-8', newline='\n')
 
 
+def offline_app():
+    """The app as one HTML file, holding exactly the engine that was just built."""
+    run(['npm', 'run', 'build:offline'], cwd=ROOT/'web')
+    page = ROOT/'target/offline-app/nestbolt-app.html'
+    html = page.read_text(encoding='utf-8')
+    held = base64.b64decode(re.search(r'<script type="text/plain" id="engine">([^<]+)</script>', html).group(1), validate=True)
+    if held != (ROOT/'web/src/pkg/nestbolt_wasm_bg.wasm').read_bytes():
+        sys.exit(f'{page} does not hold the engine in web/src/pkg')
+    print(f'{page.relative_to(ROOT).as_posix()}: {page.stat().st_size:,} bytes, engine SHA-256 {hashlib.sha256(held).hexdigest()}', flush=True)
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--skip-bundle', action='store_true', help='only rebuild the WebAssembly package')
-    parser.add_argument('--test', action='store_true', help='test the npm package, then the app in Chromium and Firefox')
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--skip-bundle', action='store_true', help='leave out the bundle for the site (web/dist)')
+    parser.add_argument('--offline', action='store_true', help='also build the app as one HTML file')
+    parser.add_argument('--test', action='store_true', help='test the npm package, then both forms of the app in Chromium and Firefox')
     args = parser.parse_args()
     lock = (ROOT/'Cargo.lock').read_text(encoding='utf-8')
     version = re.search(r'name = "wasm-bindgen"\nversion = "([^"]+)"', lock).group(1)
@@ -59,9 +76,13 @@ def main():
     run(['wasm-bindgen', '--target', 'web', '--out-dir', str(out),
          str(ROOT/'target/wasm32-unknown-unknown/release/nestbolt_wasm.wasm')])
     npm_package.copy(out)
-    if not args.skip_bundle:
+    offline = args.offline or args.test
+    if offline or not args.skip_bundle:
         notices()
+    if not args.skip_bundle:
         run(['npm', 'run', 'build'], cwd=ROOT/'web')
+    if offline:
+        offline_app()
     if args.test:
         npm_package.test()
         run(['npx', 'tsc', '-p', 'tsconfig.tests.json'], cwd=ROOT/'web')

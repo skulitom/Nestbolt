@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- Nothing may load from or be sent to the network, whatever a drawing or a later change of the app asks for. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; connect-src data: blob:; base-uri 'none'; form-action 'none'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Nestbolt</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%234e79a7'/%3E%3Cpath d='M3 3h5v5H3zM9 9h4v4H9zM9 3h4v4H9z' fill='white'/%3E%3C/svg%3E" />
+    <style>
+      /* Before the app's own styles apply; colours match them. */
+      body { margin: 0; background: #f6f5f1; color: #1d2228; font: 15px/1.45 system-ui, sans-serif; }
+      .boot { padding: 24px 16px; }
+      @media (prefers-color-scheme: dark) { body { background: #15181c; color: #e6e8eb; } }
+    </style>
+  </head>
+  <body>
+    <div id="app"><p class="boot" role="status">Starting Nestbolt…</p></div>
+    <noscript><style>.boot { display: none; }</style>Nestbolt needs JavaScript and WebAssembly.</noscript>
+    <script type="module" src="./main.tsx"></script>
+    <script>
+      // For browsers that cannot run the app, so in words the oldest of them understand. The app's script runs before
+      // this event and replaces the line above; where that has not happened, the script did not parse, it stopped, or
+      // the end of the file is missing. The build puts the app and its data after this script for that last case, and
+      // so that the line above shows while they are read.
+      window.onload = function () {
+        var boot = document.querySelector('.boot');
+        if (boot) boot.textContent = 'Nestbolt cannot start: this browser is too old or has WebAssembly switched off, or this copy of the file is incomplete. ' +
+          'Copy the file again, or open it in Chrome or Edge 109 or later, or in Firefox 115 or later.';
+      };
+    </script>
+  </body>
+</html>

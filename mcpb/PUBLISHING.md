@@ -25,11 +25,13 @@ executables; native archives; the Windows MCPB build, a real import-nest-validat
 smoke test of the bundled server, the Node tests and MCPB 2.1.2 validation; the
 WebAssembly package in `npm/` packed with `npm pack` as it stands (its own name
 and version, `"private": true` kept, never `npm publish`ed), installed from the
-packed file in an empty folder on Node 24 to run its README's Node example; and
+packed file in an empty folder on Node 24 to run its README's Node example; the
+browser app as one HTML file, `nestbolt-app.html`, with that package's engine in
+it, opened from disk in Chromium and Firefox with no network; and
 `mcp-publisher validate` of the generated registry entry. After every check
-passes, it attests the archives, bundle and package and creates the GitHub
+passes, it attests the archives, bundle, package and app and creates the GitHub
 release with checksums: `SHA256SUMS`, and from the release after v0.5.0 a
-`<asset>.sha256` beside each archive, as the bundle already had. Reruns skip identical release assets and fail on different bytes; they
+`<asset>.sha256` beside each archive and the app, as the bundle already had. Reruns skip identical release assets and fail on different bytes; they
 never replace assets. Tags with a prerelease suffix produce a GitHub prerelease
 and never become Latest. Only the highest stable tag becomes Latest. A rerun
 refuses to change an existing release's preview status.
@@ -62,7 +64,8 @@ git push origin vX.Y.Z
 
 The tag must be `v` plus that version: `X.Y.Z` for a stable release, or a SemVer
 prerelease such as `0.2.0-alpha.1` for a preview. Build metadata (`+...`) is not
-accepted. A manual Release run also requires an existing tag. Never reuse a tag
+accepted. A manual Release run also requires an existing tag; dispatch it from that tag
+(`--ref vX.Y.Z`), since the workflow and the scripts it calls change together. Never reuse a tag
 for changed bytes. The manifest
 template has no version: the builder inserts Cargo's. `server.json` stays
 metadata-only; the entry writer stamps the release version, bundle URL and

@@ -231,9 +231,10 @@ jobs:
 
   # The WebAssembly package in npm/, packed as it stands (its own name and version,
   # "private": true kept) and attached to the release, so it installs by the
-  # release's address with no registry. Nothing is published to npm.
+  # release's address with no registry. Nothing is published to npm. From the same
+  # engine build, the browser app as one HTML file that works from disk.
   npm-package:
-    name: WebAssembly package
+    name: WebAssembly package and one-file app
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -276,17 +277,37 @@ jobs:
           version=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' Cargo.lock)
           test -n "$version"
           cargo install wasm-bindgen-cli --version "$version" --locked
+      - name: Install locked npm packages and test browsers
+        working-directory: web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium firefox
       - name: Build the engine into npm/, pack it and run the packed file's README example from an empty folder
         run: |
           set -euo pipefail
-          python scripts/build_web.py --skip-bundle
+          python scripts/build_web.py --offline
           python scripts/npm_package.py --pack target/dist/release --expect-version "${RELEASE_TAG#v}"
           ls -l target/dist/release
+      # build_web.py has compared the app's engine with web/src/pkg; the packed one must be that file too.
+      - name: Check that the package and the app hold the same engine
+        run: tar -xzOf target/dist/release/*.tgz package/engine/nestbolt_wasm_bg.wasm | cmp - web/src/pkg/nestbolt_wasm_bg.wasm
+      - name: Nest from the one-file app, opened from disk with no network
+        working-directory: web
+        env:
+          CI: 'true'
+        run: npx playwright test offline.spec.ts
       - name: Upload the packed package (including dry runs)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: nestbolt-build-npm
           path: target/dist/release/*.tgz
+          if-no-files-found: error
+          overwrite: true
+      - name: Upload the one-file app (including dry runs)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nestbolt-build-offline-app
+          path: target/offline-app/nestbolt-app.html
           if-no-files-found: error
           overwrite: true
 
@@ -338,17 +359,17 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      # Some download scripts check a file only when the release has `<file>.sha256`, so each archive gets one.
+      # Some download scripts check a file only when the release has `<file>.sha256`, so each archive and the app get one.
       # They are written after SHA256SUMS and are not in it: a search of it for an archive's name finds one line.
-      - name: Write SHA256SUMS and a .sha256 beside each archive
+      - name: Write SHA256SUMS and a .sha256 beside each archive and the app
         shell: bash
         run: |
           set -euo pipefail
           cd target/dist/release
-          sha256sum -- *.zip *.tar.gz *.tgz *.mcpb *.sha256 | LC_ALL=C sort -k2 > SHA256SUMS
-          for file in *.zip *.tar.gz *.tgz; do sha256sum -- "$file" > "$file.sha256"; done
-          for file in *.zip *.tar.gz *.tgz *.mcpb; do sha256sum --check --strict -- "$file.sha256"; done
-      - name: Attest archives, bundle and WebAssembly package
+          sha256sum -- *.zip *.tar.gz *.tgz *.mcpb *.html *.sha256 | LC_ALL=C sort -k2 > SHA256SUMS
+          for file in *.zip *.tar.gz *.tgz *.html; do sha256sum -- "$file" > "$file.sha256"; done
+          for file in *.zip *.tar.gz *.tgz *.mcpb *.html; do sha256sum --check --strict -- "$file.sha256"; done
+      - name: Attest archives, bundle, WebAssembly package and one-file app
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
@@ -356,6 +377,7 @@ jobs:
             target/dist/release/*.tar.gz
             target/dist/release/*.tgz
             target/dist/release/*.mcpb
+            target/dist/release/*.html
       - name: Upload MCPB and registry entry for review
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -375,7 +397,7 @@ jobs:
           policy=$(node mcpb/release.mjs "$RELEASE_TAG")
           prerelease=$(jq -r '.prerelease' <<< "$policy")
           latest=$(jq -r '.latest' <<< "$policy")
-          assets=(target/dist/release/*.zip target/dist/release/*.tar.gz target/dist/release/*.tgz target/dist/release/*.mcpb target/dist/release/*.sha256 target/dist/release/SHA256SUMS)
+          assets=(target/dist/release/*.zip target/dist/release/*.tar.gz target/dist/release/*.tgz target/dist/release/*.mcpb target/dist/release/*.html target/dist/release/*.sha256 target/dist/release/SHA256SUMS)
           if gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json assets,isPrerelease > target-release.json; then
             if ! jq -e --argjson expected "$prerelease" '.isPrerelease == $expected' target-release.json > /dev/null; then
               echo "::error::Existing release preview status differs from its tag; refusing to change it."
@@ -402,4 +424,4 @@ jobs:
             gh release create "$RELEASE_TAG" "${assets[@]}" -R "$GITHUB_REPOSITORY" \
               --verify-tag --title "Nestbolt $RELEASE_TAG" --notes-file mcpb/RELEASE_NOTES.md --generate-notes "--prerelease=$prerelease" "--latest=$latest"
           fi
-          printf 'Release %s: archives, WebAssembly package, checksums and Windows MCPB attached. Test the downloaded bundle before dispatching Publish to MCP Registry.\n' "$RELEASE_TAG" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Release %s: archives, WebAssembly package, one-file app, checksums and Windows MCPB attached. Test the downloaded bundle before dispatching Publish to MCP Registry.\n' "$RELEASE_TAG" >> "$GITHUB_STEP_SUMMARY"
