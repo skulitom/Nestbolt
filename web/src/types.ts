@@ -45,7 +45,7 @@ export type ImportEntry =
   | { kind: 'rational_spline_approximated'; source: ImportSource; within_mm: number }
   | { kind: 'polyline_width'; source: ImportSource }
   | { kind: 'outline_touches'; source: ImportSource; closed_under_mm: number }
-  | { kind: 'outline_crosses'; source: ImportSource }
+  | { kind: 'outline_crosses'; source: ImportSource; at_mm?: Point | null }
   | { kind: 'degenerate_contour'; source: ImportSource }
   | { kind: 'overlaps_kept'; sources: ImportSource[] }
   | { kind: 'cleanup' }
