@@ -1,0 +1,30 @@
+# Nestbolt in a window of its own, for Windows. It stands outside the engine's workspace, so that the engine's lock
+# file, notices, tests and source archive hold nothing of it.
+[package]
+name = "nestbolt-app"
+# Not the app's version: build.rs takes that from ../Cargo.toml.
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.98"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[target.'cfg(windows)'.dependencies]
+rfd = { version = "=0.18.0", default-features = false }
+tao = "=0.38.0"
+wry = "=0.58.2"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "=0.1.34"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

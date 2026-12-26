@@ -27,7 +27,9 @@ WebAssembly package in `npm/` packed with `npm pack` as it stands (its own name
 and version, `"private": true` kept, never `npm publish`ed), installed from the
 packed file in an empty folder on Node 24 to run its README's Node example; the
 browser app as one HTML file, `nestbolt-app.html`, with that package's engine in
-it, opened from disk in Chromium and Firefox with no network; and
+it, opened from disk in Chromium and Firefox with no network; that same file in a
+Windows program (`desktop/`), packed as `nestbolt-app-windows-x64.zip`, whose
+`--self-test` nests in a hidden window from the unpacked ZIP; and
 `mcp-publisher validate` of the generated registry entry. After every check
 passes, it attests the archives, bundle, package and app and creates the GitHub
 release with checksums: `SHA256SUMS`, and from the release after v0.5.0 a

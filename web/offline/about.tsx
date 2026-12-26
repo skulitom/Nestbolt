@@ -1,3 +1,5 @@
+import { inWindow, Saved } from './window';
+
 const DIALOG = 'about';
 
 export function openAbout(event?: Event) {
@@ -9,13 +11,21 @@ export function openAbout(event?: Event) {
 export function About({ version, files }: { version: string; files: Record<string, string> }) {
   return (
     <div class="offline">
-      Nestbolt {version}, in one file that needs no network. Nesting LightBurn projects is a preview feature.{' '}
-      <a href={`#${DIALOG}`} onClick={openAbout}>About this file</a>
+      Nestbolt {version}, in {inWindow ? 'a window' : 'one file'} that needs no network. Nesting LightBurn projects is a preview feature.{' '}
+      <a href={`#${DIALOG}`} onClick={openAbout}>About {inWindow ? 'Nestbolt' : 'this file'}</a>
+      {inWindow ? <Saved /> : null}
       <dialog id={DIALOG} aria-labelledby="about-title">
         <form method="dialog"><h2 id="about-title">Nestbolt {version}</h2><button>Close</button></form>
-        <p>Your drawings stay on this computer: this file sends nothing and loads nothing. The links in it open in a new tab and need a network.</p>
-        <p><strong>Save</strong> keeps a project in this browser. Firefox finds it again only while this file keeps its name and its folder, so
-          download a <strong>Project ZIP</strong> before you move, rename or replace the file. <strong>Open ZIP</strong> brings the project back in any browser.</p>
+        {inWindow ? <>
+          <p>Your drawings stay on this computer: Nestbolt sends nothing and loads nothing. Microsoft WebView2, which draws this window, sends Microsoft
+            diagnostic data of its own (<a href="https://github.com/skulitom/Nestbolt/blob/main/docs/PRIVACY.md">privacy</a>). Links open in your browser and need a network.</p>
+          <p><strong>Save</strong> keeps a project in this program, for you alone, in the folder <code>%LOCALAPPDATA%\Nestbolt</code>. Files you download go to your
+            Downloads folder. A <strong>Project ZIP</strong> takes a project to another computer; <strong>Open ZIP</strong> opens it there.</p>
+        </> : <>
+          <p>Your drawings stay on this computer: this file sends nothing and loads nothing. The links in it open in a new tab and need a network.</p>
+          <p><strong>Save</strong> keeps a project in this browser. Firefox finds it again only while this file keeps its name and its folder, so
+            download a <strong>Project ZIP</strong> before you move, rename or replace the file. <strong>Open ZIP</strong> brings the project back in any browser.</p>
+        </>}
         <p>Nesting LightBurn projects (.lbrn2 and .lbrn) is a preview feature: check the result in LightBurn before you cut.</p>
         <p>Newer versions are on the <a href="https://github.com/skulitom/Nestbolt/releases">releases page</a>. To report a problem, <a href="https://github.com/skulitom/Nestbolt/issues">open an issue</a> and
           name version {version}.</p>

@@ -16,6 +16,7 @@ on:
       - '.github/workflows/publish-registry.yml'
       - 'mcpb/**'
       - 'server.json'
+      - 'desktop/**'
 
 permissions:
   contents: read
@@ -311,6 +312,68 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # The one-file app of the job above in a Windows program with a window of its own (desktop/).
+  windows-app:
+    name: Windows app
+    needs: npm-package
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DRY_RUN: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.tag == '') }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.tag == '')) && github.sha || format('refs/tags/{0}', inputs.tag || github.ref_name) }}
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/benchmarks/results/**/*.zip
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: nestbolt-build-offline-app
+          path: target/offline-app
+      - name: Build the program and pack it with the page
+        env:
+          # Link the C runtime statically, so the program runs without the Visual C++ Redistributable.
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.98.1 --profile minimal
+          cargo +1.98.1 build --release --locked --manifest-path desktop/Cargo.toml
+          if grep -qai 'vcruntime140' desktop/target/release/nestbolt-app.exe; then
+            echo "::error::nestbolt-app.exe still imports the Visual C++ runtime"; exit 1
+          fi
+          node desktop/pack.mjs
+      - name: Nest in a hidden window, from the ZIP unpacked in an empty folder
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/unpacked"
+          7z x -bd "-o$RUNNER_TEMP/unpacked" target/dist/release/nestbolt-app-windows-x64.zip > /dev/null
+          cd "$RUNNER_TEMP/unpacked"
+          ls -l
+          code=0
+          ./nestbolt-app.exe --self-test | cat || code=$?
+          if [[ $code == 3 && "$DRY_RUN" == true ]]; then
+            echo "::warning::This machine has no WebView2, so the window was not tested. A release would stop here."
+          else
+            exit "$code"
+          fi
+      - name: Upload the Windows app (including dry runs)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nestbolt-build-windows-app
+          path: target/dist/release/nestbolt-app-windows-x64.zip
+          if-no-files-found: error
+          overwrite: true
+
   registry-entry:
     name: Validate registry entry
     needs: build
@@ -335,7 +398,7 @@ jobs:
 
   release:
     if: github.repository == 'skulitom/Nestbolt' && ((github.event_name == 'workflow_dispatch' && inputs.tag != '') || (github.event_name == 'push' && github.ref_type == 'tag'))
-    needs: [build, source, npm-package, registry-entry]
+    needs: [build, source, npm-package, windows-app, registry-entry]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -424,4 +487,4 @@ jobs:
             gh release create "$RELEASE_TAG" "${assets[@]}" -R "$GITHUB_REPOSITORY" \
               --verify-tag --title "Nestbolt $RELEASE_TAG" --notes-file mcpb/RELEASE_NOTES.md --generate-notes "--prerelease=$prerelease" "--latest=$latest"
           fi
-          printf 'Release %s: archives, WebAssembly package, one-file app, checksums and Windows MCPB attached. Test the downloaded bundle before dispatching Publish to MCP Registry.\n' "$RELEASE_TAG" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Release %s: archives, WebAssembly package, one-file app, Windows app, checksums and Windows MCPB attached. Test the downloaded bundle before dispatching Publish to MCP Registry.\n' "$RELEASE_TAG" >> "$GITHUB_STEP_SUMMARY"

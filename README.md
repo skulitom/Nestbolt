@@ -394,6 +394,13 @@ Edge 159 and Firefox 162, and in Playwright's builds of Chromium 109 and Firefox
 versions for Windows 7. Before you move or replace the file, download a **Project ZIP** of each saved
 project ([why](docs/PRIVACY.md#what-it-keeps-between-runs)).
 
+**In a window of its own, on Windows** (on `main`, after v0.5.0): `nestbolt-app.exe` shows that same
+file with no browser around it and saves to your Downloads folder. It needs 64-bit Windows 10 or 11
+and Microsoft WebView2, which Windows 11 has and most Windows 10 PCs too; without that part it opens
+the file in the browser.
+Releases after v0.5.0 attach both as `nestbolt-app-windows-x64.zip`. To build it on Windows, run the
+command above, then `cargo build --release --manifest-path desktop/Cargo.toml`.
+
 ## Use from agents
 
 Register the MCP server with an absolute path, for example in Claude Code:
@@ -514,6 +521,7 @@ jobs excluded) and writes an audited report under `benchmarks/results/`.
 | `crates/validator` | Independent Clipper2 checker and material scoring |
 | `crates/wasm` | WebAssembly boundary for the browser app |
 | `web` | Browser app (Preact, Vite) and its Playwright tests |
+| `desktop` | The browser app in a Windows program (WebView2), outside the workspace |
 | `benchmarks` | Frozen datasets, competitor runners and all results |
 | `docs/PLAN.md` | Original v1 plan and acceptance gates |
 | `docs/PLAN_V1_1.md` | Current shop-file and cutting-feature plan |

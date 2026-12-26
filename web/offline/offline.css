@@ -12,6 +12,8 @@
 .offline form h2 { margin: 0; }
 .offline h3 { margin: 16px 0 8px; font-size: 15px; }
 .offline pre { margin: 0; max-height: 40vh; overflow: auto; padding: 8px; border: 1px solid var(--line); border-radius: 4px; font-size: 12px; white-space: pre-wrap; }
+.offline .saved { position: fixed; right: 16px; bottom: 16px; max-width: min(70ch, 100% - 32px); padding: 8px 12px; border: 1px solid var(--accent); border-radius: 8px;
+  background: var(--panel); color: var(--text); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); overflow-wrap: anywhere; }
 @media (min-width: 861px) {
   /* The app fills the window here; it leaves the last line to this file's own. */
   #app { height: 100dvh; display: flex; flex-direction: column; }

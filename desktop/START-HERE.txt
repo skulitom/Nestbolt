@@ -1,0 +1,32 @@
+Nestbolt: start here
+====================
+
+Nestbolt arranges parts on sheets for laser, CNC and other cutting. It needs no
+network, and your drawings stay on this computer.
+
+    nestbolt-app.exe     Nestbolt in a window of its own, for 64-bit Windows 10
+                         and 11. Double-click it.
+    nestbolt-app.html    The same app for your browser: Chrome or Edge 109 or
+                         later, or Firefox 115 or later. Use it on an older
+                         Windows, a Mac or Linux.
+
+Windows may say that it protected your PC from an unrecognised app, because
+nestbolt-app.exe is not signed. Choose "More info", then "Run anyway", or open
+nestbolt-app.html instead, which Windows does not ask about.
+
+ 1. Drop your SVG or DXF drawings on the window. One file for each part is fine.
+ 2. Set how many you need of each part, and the size of your sheet.
+ 3. Press Nest. Stop when you like the layout.
+ 4. Download the sheets as SVG and DXF files.
+
+LightBurn projects (.lbrn2 and .lbrn) open too. Nesting them is a preview
+feature: check the result in LightBurn before you cut.
+
+The window is drawn by Microsoft WebView2, a part of Windows 11 that most
+Windows 10 PCs have too. It sends Microsoft diagnostic data of its own. Where
+it is missing, Nestbolt opens in your browser. Projects you save in the window
+are kept in %LOCALAPPDATA%\Nestbolt. More on both:
+
+    https://github.com/skulitom/Nestbolt/blob/main/docs/PRIVACY.md
+
+For help, open an issue: https://github.com/skulitom/Nestbolt/issues

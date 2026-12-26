@@ -5,6 +5,7 @@ import { options, render } from 'preact';
 import { App } from '../src/app';
 import '../src/styles.css';
 import { About, openAbout } from './about';
+import { inWindow } from './window';
 import './offline.css';
 
 export interface Bundled { version: string; files: Record<string, string>; workers: Record<string, string> }
@@ -42,7 +43,11 @@ window.Worker = class extends NativeWorker {
 // Links open beside the app, so a click never costs the work on screen, and lead to the site where they are relative.
 const created = options.vnode;
 options.vnode = (vnode) => {
-  const props = vnode.props as { href?: string; target?: string; rel?: string; onClick?: (event: Event) => void };
+  const props = vnode.props as { href?: string; target?: string; rel?: string; title?: string; children?: unknown; onClick?: (event: Event) => void };
+  // In the Windows program there is no browser to speak of. A list's entries are names that a person typed.
+  if (inWindow && vnode.type !== 'option') for (const text of ['title', 'children'] as const) {
+    if (typeof props[text] === 'string') props[text] = props[text].replace(/\b(this|your) browser\b/gi, (_, which) => which === 'This' ? 'This program' : 'this program');
+  }
   if (vnode.type === 'a' && props.href === './THIRD_PARTY_NOTICES.txt') {
     props.href = '#about';
     props.onClick = openAbout;
