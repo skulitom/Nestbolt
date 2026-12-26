@@ -34,6 +34,12 @@ def main():
         ["cargo", "build", "-p", "nestbolt-validator", "--target", "wasm32-unknown-unknown", "--locked"],
         ["cargo", "package", "-p", "nestbolt-validator", "--locked", "--allow-dirty"],
         [sys.executable, "scripts/notices.py", "--check"],
+        # The Windows program with the browser app in it; elsewhere it compiles to almost nothing. Its page is a
+        # placeholder unless build_web.py --offline has run.
+        ["cargo", "fmt", "--manifest-path", "desktop/Cargo.toml", "--check"],
+        ["cargo", "clippy", "--manifest-path", "desktop/Cargo.toml", "--all-targets", "--locked", "--", "-D", "warnings"],
+        ["cargo", "test", "--manifest-path", "desktop/Cargo.toml", "--locked"],
+        [sys.executable, "scripts/notices.py", "--desktop", "--check"],
         ["node", "--test", "mcpb/mcpb.test.mjs"],
         [sys.executable, "scripts/test_install.py"],
         [sys.executable, "scripts/smoke.py", "--verify-only"],

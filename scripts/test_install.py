@@ -60,7 +60,8 @@ class Install(unittest.TestCase):
     def release(self, archive, listed=None, target=TARGET):
         name = f'nestbolt-v9.8.7-{target}.{"zip" if WINDOWS else "tar.gz"}'
         # Beside other assets of a release, which the scripts must pass over.
-        others = ''.join(f'{"0" * 64}  {other}\n' for other in ('nestbolt-app.html', 'nestbolt-v9.8.7-source.tar.gz'))
+        others = ''.join(f'{"0" * 64}  {other}\n' for other in (
+            'nestbolt-app.html', 'nestbolt-app-windows-x64.zip', 'nestbolt-v9.8.7-source.tar.gz'))
         sums = f'{others}{hashlib.sha256(listed or archive).hexdigest()}  {name}\n'
         for folder in ('latest/download', 'download/v9.8.7'):
             path = self.tmp/'www'/folder

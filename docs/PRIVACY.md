@@ -14,6 +14,8 @@ Nestbolt is local software: a command-line tool (`nestbolt`), an MCP server for 
 
 **The browser app as one file**, `nestbolt-app.html` (on `main`, after v0.5.0), is the same app in an HTML file that you keep on your own disk and open in your browser. It works with no network, and reads and saves files in the same way.
 
+**`nestbolt-app.exe`, the Windows program** (on `main`, after v0.5.0), shows that same file, which it holds inside, in a window of its own. The files you download go to your Downloads folder under a name that is free there, and it opens no network port. Where Microsoft WebView2, which draws the window, is missing or does not start, the program writes the file to `%LOCALAPPDATA%\Nestbolt\nestbolt-app.html` and opens it in your default browser.
+
 ## What it keeps between runs
 
 `nestbolt` and `nestbolt-mcp` keep no settings, cache, log or temporary files. What they leave on your disk is the output files and folders described above, and they never delete or rename a file.
@@ -32,13 +34,15 @@ The one-file app keeps the same four things in the browser you open it with, but
 
 So download a **Project ZIP** of each project you want to keep before you move, rename or replace the file; **Open ZIP** brings it back in any browser.
 
+The Windows program keeps the same four things, and WebView2's own files, in `%LOCALAPPDATA%\Nestbolt\WebView2`, for your Windows account. They stay when you move or replace the program, and no browser sees them.
+
 ## Retention and deletion
 
 Nestbolt sets no expiry and never deletes anything by itself. What it stores stays until you delete it or, in the browser app, until your browser clears the site's storage, for example when a private window closes.
 
 Delete the command-line tool's output files and folders as you would any other file. For the MCP server, delete the `nestbolt` folder in its workspace and any other output file or folder you or your agent named there. To remove the programs, run `winget uninstall skulitom.Nestbolt` if you installed them with winget, delete `nestbolt` and `nestbolt-mcp` from `~/.local/bin` if you used the install script, or delete the folder you unzipped the release into; if you installed the Claude Desktop bundle, remove the Nestbolt extension in Claude Desktop.
 
-In the browser app, **Delete** removes the saved project whose name is in the project name box. The app has no control that removes a saved sheet preset, the pricing or the choice of units. To remove those and every saved project at once, clear the site data for `skulitom.github.io` in your browser's settings; that also clears what other pages on `skulitom.github.io` stored. In the one-file app **Delete** does the same; the rest goes when you clear the browser's stored site data as a whole. Deleting the file does not delete what the browser stored.
+In the browser app, **Delete** removes the saved project whose name is in the project name box. The app has no control that removes a saved sheet preset, the pricing or the choice of units. To remove those and every saved project at once, clear the site data for `skulitom.github.io` in your browser's settings; that also clears what other pages on `skulitom.github.io` stored. In the one-file app **Delete** does the same; the rest goes when you clear the browser's stored site data as a whole. Deleting the file does not delete what the browser stored. For the Windows program, delete it and the folder `%LOCALAPPDATA%\Nestbolt`.
 
 ## What is sent over the network or shared
 
@@ -55,6 +59,8 @@ Opening an SVG never fetches anything: links, scripts and external images in it 
 The browser app is a static site on GitHub Pages. It loads only its own files and bundled examples from that site: no third-party script, font, analytics or tracking. Its links to other sites, such as GitHub, are followed only if you click them. Like every GitHub Pages site, GitHub logs the IP address of each visit for security, under the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 
 The one-file app loads and sends nothing: everything it needs is in the file, and the file's own [content security policy](../web/offline/index.html) tells the browser to refuse every network request the page makes. Its links open in a new tab, only if you click them.
+
+In the Windows program the same policy holds, and links open in your default browser. WebView2, a part of Windows made by Microsoft, sends data to Microsoft on its own account, as [Microsoft describes](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy): required data on performance and reliability, crash reports, and optional data if **Diagnostic data** is on in Windows' settings. Nestbolt adds nothing to it and cannot see it. SmartScreen, which would send Microsoft more, is off in this window, because it shows only the page inside the program. If you want none of this, open `nestbolt-app.html` in a browser you trust.
 
 ## Contact
 

@@ -122,6 +122,26 @@ test('it names its version, carries the licences, and its links lead to full add
   await expect(page.getByRole('link', { name: 'Benchmark results' })).toHaveAttribute('href', 'https://skulitom.github.io/Nestbolt/results/');
 });
 
+test('in the Windows program it says where a download went, and speaks of a window', async ({ page }) => {
+  await page.addInitScript(() => {
+    const asked: string[] = [];
+    Object.assign(window, { asked, ipc: { postMessage: (text: string) => asked.push(text) } });
+  });
+  await start(page);
+  await expect(page.locator('.offline')).toContainText('in a window that needs no network');
+  const note = page.locator('.offline .saved');
+  await expect(note).toBeHidden();
+  const tell = (path: string | null) => page.evaluate((detail) => dispatchEvent(new CustomEvent('nestbolt-saved', { detail })), path);
+  await tell('C:\\Users\\Zoë\\Downloads\\sheets (1).zip');
+  await expect(note).toContainText('Saved as C:\\Users\\Zoë\\Downloads\\sheets (1).zip');
+  await note.getByRole('button', { name: 'Show in folder' }).click();
+  expect(await page.evaluate(() => (window as unknown as { asked: string[] }).asked)).toEqual(['show saved file']);
+  await tell(null);
+  await expect(note).toContainText('could not be saved');
+  await note.getByRole('button', { name: 'Close this note' }).click();
+  await expect(note).toBeHidden();
+});
+
 test('a renamed copy finds the saved projects in Chromium and starts empty in Firefox, as the privacy page says', async ({ page, browserName }, info) => {
   const copy = info.outputPath('Nestbolt, 100% #2.html');
   copyFileSync(file, copy);
