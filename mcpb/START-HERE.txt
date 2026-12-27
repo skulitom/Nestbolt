@@ -36,15 +36,17 @@ To try the command-line tool:
 The sheets, as SVG and DXF files, are then in a new folder named after your
 drawing, here drawing-nested. The search takes about a minute.
 
-For several drawings, name each file and say how many copies you need:
+For several drawings, name each file, or write *.dxf for all of them in this
+folder, and say how many copies you need:
 
-    .\nestbolt.exe nest plate.dxf bracket.dxf --sheet 1000x600 --quantity plate-1=4 --quantity bracket-1=8
+    .\nestbolt.exe nest *.dxf --sheet 1000x600 --quantity plate=4 --quantity bracket=8
 
-plate-1=4 means 4 copies of the first part in plate.dxf. A second part in that
-drawing is plate-2. Once you number one part, every part without a number is left
-out, and the result names it. With no numbers at all, you get one of each. If a
-name has spaces, put quotes around all of it: --quantity "cover plate-1=2". The new
-folder is named after the first drawing, here plate-nested.
+plate=4 means 4 copies of the part in plate.dxf. If that drawing has several
+parts, the first is plate-1 and the second plate-2: plate-1=4. Once you number one
+part, every part without a number is left out, and the result names it. With no
+numbers at all, you get one of each. If a name has spaces, put quotes around all of
+it: --quantity "cover plate=2". The new folder is named after the first drawing in
+the alphabet, here bracket-nested.
 
 This lists every command:
 
