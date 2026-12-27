@@ -77,7 +77,7 @@ const blankSheet = (w = 600, h = 400, m = 5): RequestSheet => ({
 const emptyRequest = (sheet = blankSheet()): NestRequest => ({ parts: [], sheets: [sheet], spacing_mm: 1, edge_spacing_mm: 1, mode: 'all' });
 
 /** A board that is not on screen, with what a saved project does not keep. */
-type OtherBoard = Board & { choices?: Record<string, ImportSelection>; inventory?: NonNullable<Library['imports']> };
+type OtherBoard = Board & { inventory?: NonNullable<Library['imports']> };
 const NONE: Failed = { parts: [], asked: [] };
 
 function download(name: string, data: string | Uint8Array | Blob, type: string) {
@@ -710,10 +710,10 @@ export function App() {
     }
   }
 
-  const project = (): Project => ({ lightburnOutline, version: 1, name, library, request, result, ...(!result && kept ? { kept } : {}), ...(failed.parts.length ? { failed } : {}),
+  const project = (): Project => ({ lightburnOutline, version: 1, name, library, request, result, ...(!result && kept ? { kept } : {}), ...(failed.parts.length ? { failed, choices: importChoices } : {}),
     ...((result || kept) && locked.size ? { locked: [...locked] } : {}),
     ...((result || kept) && cut.size ? { cutSheets: [...cut], ...(before ? { before } : {}) } : {}), savedAt: new Date().toISOString(), ...(sheetMarks ? { sheetMarks } : {}), ...(dxfArcs ? { dxfArcs } : {}), ...(dxfInches ? { dxfInches } : {}),
-    ...(board ? { board: board.label, boards: boards.map(({ choices: _, inventory: _i, ...b }) => b) } : {}) });
+    ...(board ? { board: board.label, boards: boards.map(({ choices, inventory: _, ...b }) => (b.failed?.parts.length ? { ...b, choices } : b)) } : {}) });
 
   /** The board on screen, to put it with the others. */
   const thisBoard = (): OtherBoard => ({ ...board!, library, request, result, locked: [...locked], cutSheets: [...cut], before,
@@ -766,7 +766,7 @@ export function App() {
     setOpened((n) => n + 1);
     setLightburnOutline(p.lightburnOutline ?? true); setSheetMarks(p.sheetMarks ?? false); setDxfArcs(p.dxfArcs ?? false); setDxfInches(p.dxfInches ?? false);
     setLastFiles([]); setFailures([]);
-    setImportChoices({}); setImportInventory([]);
+    setImportChoices(p.choices ?? {}); setImportInventory([]);
     setSheetMessages([]);
     setCloseGaps(false);
     setGapLimit(0.05);

@@ -5,15 +5,18 @@ import { nest } from './nest.js';
 import { zipNames } from './zip-entry.js';
 
 // Every test here ends in the same count: copies asked for = copies on sheets already cut + copies in the files to cut.
-const plate = (layer: string, x: number, w: number, h: number) => ['0', 'LWPOLYLINE', '8', layer, '90', '4', '70', '1',
-  ...[[x, 0], [x + w, 0], [x + w, h], [x, h]].flatMap(([px, py]) => ['10', String(px), '20', String(py)])];
+const plate = (layer: string, x: number, w: number, h: number, y = 0) => ['0', 'LWPOLYLINE', '8', layer, '90', '4', '70', '1',
+  ...[[x, y], [x + w, y], [x + w, y + h], [x, y + h]].flatMap(([px, py]) => ['10', String(px), '20', String(py)])];
 const dxf = (...entities: string[][]) => Buffer.from(['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC',
   '0', 'SECTION', '2', 'ENTITIES', ...entities.flat(), '0', 'ENDSEC', '0', 'EOF', ''].join('\n'));
+const imported = async (page: Page) => {
+  await page.waitForTimeout(50);
+  await page.waitForFunction(() => !/Importing…/.test(document.body.innerText));
+};
 const give = async (page: Page, files: Record<string, Buffer>) => {
   await page.locator('.drop input[type=file]').setInputFiles(Object.entries(files)
     .map(([name, buffer]) => ({ name, mimeType: 'application/octet-stream', buffer })));
-  await page.waitForTimeout(50);
-  await page.waitForFunction(() => !/Importing…/.test(document.body.innerText));
+  await imported(page);
 };
 const start = async (page: Page, width = 600, height = 400) => {
   await page.goto('/');
@@ -209,7 +212,13 @@ test('copies that are cut keep the rotation of their board beside those of anoth
 
 test('a sheet that is cut stays cut while its drawing cannot be read, saved or put together with other boards', async ({ page }) => {
   await start(page);
-  await give(page, { 'job.dxf': two, 'more.dxf': dxf(plate('PLY18', 0, 31, 30)) });
+  const job = dxf(plate('PLY18', 0, 80, 40), plate('POCKET', 10, 12, 12, 10), plate('PLY6', 200, 60, 50));
+  await give(page, { 'job.dxf': job, 'more.dxf': dxf(plate('PLY18', 0, 31, 30)) });
+  // The pocket is a hole until it is kept as a pocket.
+  await page.locator('.import-channels summary').filter({ hasText: 'job.dxf' }).click();
+  await page.getByLabel('Engraving layer POCKET in job.dxf', { exact: true }).check();
+  await page.getByRole('button', { name: 'Apply import options' }).click();
+  await imported(page);
   await quantity(page, 'job-1').fill('2');
   await split(page);
   await nest(page);
@@ -222,7 +231,7 @@ test('a sheet that is cut stays cut while its drawing cannot be read, saved or p
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await page.locator('header select').first().selectOption('Waiting');
   await expect(page.getByLabel('Project name')).toHaveValue('Waiting');
-  await give(page, { 'job.dxf': two });
+  await give(page, { 'job.dxf': job });
   await expect(quantity(page, 'job-1')).toHaveValue('2');
   await nest(page);
   await expect(placed(page)).toContainText('4/4');

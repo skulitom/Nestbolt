@@ -172,6 +172,8 @@ export interface Project { lightburnOutline?: boolean;
   /** Without a result: the locked placements that the next nest builds on. */
   kept?: Layout | null;
   failed?: Failed;
+  /** The import choices of the drawings that failed; those of the others are with their imports. */
+  choices?: Record<string, ImportSelection>;
   savedAt: string;
   /** Files show the sheet and its damaged areas, on layers SHEET and DEFECT. */
   sheetMarks?: boolean;
@@ -199,6 +201,7 @@ export interface Board {
   /** Without a result: the locked placements that the next nest builds on. */
   kept?: Layout | null;
   failed?: Failed;
+  choices?: Record<string, ImportSelection>;
   /** Not opened since the split: it takes over the sheet size and settings of the board before it. */
   fresh?: boolean;
 }
