@@ -248,7 +248,7 @@ test('a quote has a price per sheet size and design, and says what it leaves out
   await expect.poll(total).toBeCloseTo(3 * once, 1);
 });
 
-test('a price stays with its sheet size, whenever it is typed and whatever sizes come or go', async ({ page }) => {
+test('a price typed after a change is that of the order before it, and stays when the other size goes', async ({ page }) => {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="180mm" height="180mm" viewBox="0 0 180 180"><path d="M0 0H180V180H0Z"/></svg>`;
   const nested = async (placed: string) => { await nest(page); await expect(page.locator('.summary')).toContainText(placed); };
   await page.goto('/');
@@ -316,6 +316,15 @@ test('a price is of a sheet size, and a leftover\'s is not the price of the next
   expect(left(job([300, 200, true]))).toEqual([0]);
   expect(costs({ ...two, ...pricesWithout(two, job([600, 400], [300, 200, true]), full.sheets) }, job([600, 400], [300, 200, true]), full)).toEqual([60, 0]);
   expect(costs({ ...two, ...pricesWithout(two, job([600, 400], [300, 200, true]), job([300, 200, true]).sheets) }, job([500, 400]))).toEqual([45]);
+
+  // That price is of this size only: another board or job with one size has its own, or the sheet cost.
+  const other = onlyPrice({}, job([1000, 500]).sheets[0], 45);
+  const back = { ...other, sizes: { ...other.sizes, '600x400': 60, '300x200 first': 0 } };
+  const after = { ...back, ...pricesWithout(back, job([600, 400], [300, 200, true]), full.sheets) };
+  expect([job([1000, 500]), full, job([400, 600]), job([500, 400])].map((sheets) => costs(after, sheets)[0])).toEqual([45, 60, 60, 45]);
+  // A box emptied beside other sizes is no price to keep.
+  const emptied = { sheet_cost: 60, sizes: { '600x400': 0, '300x200 first': 0 } };
+  expect(pricesWithout(emptied, job([600, 400], [300, 200, true]), full.sheets)).toEqual({});
 
   // An emptied box is no price, not an earlier one.
   expect(costs({ ...shop, ...onlyPrice(shop, full.sheets[0], undefined) }, full)).toEqual([]);
