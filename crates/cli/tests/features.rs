@@ -2217,9 +2217,23 @@ fn drawings_nest_in_one_step_and_the_run_folder_is_enough() {
     assert_eq!(request["spacing_mm"], 1.0);
     assert_eq!(request["edge_spacing_mm"], 0.0);
 
-    // Naming parts leaves the others out, as in a request file.
-    let only = ["--quantity", "parts-2=3", "--out-dir", "washers"];
-    done(&[&nest[..], &brief, &only].concat());
+    assert!(!summary.contains("LEFT OUT") && report["left_out"].is_null());
+
+    // Naming parts leaves the others out, as in a request file, and says which.
+    let only = [
+        "--quantity",
+        "parts-2=3",
+        "--quantity",
+        "parts-4=0",
+        "--out-dir",
+        "washers",
+    ];
+    let (stdout, stderr) = done(&[&nest[..], &brief, &only].concat());
+    let report: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(report["left_out"], json!(["parts-1", "parts-3"]));
+    let left_out = "LEFT OUT, since no copies were asked for: parts-1 (parts.svg), parts-3 (parts.svg). \
+                    For one of each, add --quantity 1.";
+    assert!(stderr.contains(left_out), "{stderr}");
     let request = read("washers/request.json");
     assert_eq!(request["parts"].as_array().unwrap().len(), 1);
     assert_eq!(request["parts"][0]["quantity"], 3);

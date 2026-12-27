@@ -243,7 +243,8 @@ target/release/nestbolt quote parts-nested --cut-speed 1200 --format markdown
 `parts-nested/` holds one SVG and one DXF per sheet, and everything `quote`, `offcut`
 and `export` need. The defaults are a 5 mm margin and 1 mm between
 parts. Set them with `--margin` and `--spacing`; `--sheet 24x12in` takes inches,
-`--quantity frame=4 --quantity parts-2=12` nests just those parts, by id or by name in the drawing,
+`--quantity frame=4 --quantity parts-2=12` nests just those parts, by id or by name in the drawing
+(newer builds than v0.5.0 then name the parts they leave out),
 `--rotations 0,180` keeps a grain direction and `--fill` fits as many copies of one part as it can
 (`--fill=frame` when the drawing has several).
 `nestbolt nest --help` lists the rest.
