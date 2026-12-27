@@ -2,7 +2,7 @@ import { partSize } from './fit';
 import { partGeometry } from './types';
 import { lengthText } from './units';
 import type { Unit } from './units';
-import type { Board, ImportSelection, Library, LibraryPart, NamedSize, NestRequest, NewerDrawing, Point, RequestPart } from './types';
+import type { Board, ImportSelection, Layout, Library, LibraryPart, NamedSize, NestRequest, NewerDrawing, Point, RequestPart } from './types';
 
 /** The layer that a part's outline is drawn on, from its source: `<file>#<layer>:<entity>`. */
 export const layerOf = (part: LibraryPart): string => part.source.split('#')[1]?.split(':')[0] ?? '';
@@ -34,30 +34,115 @@ export function splitBoards(library: Library, request: NestRequest): Board[] {
 const isFrom = (part: LibraryPart, file: string) => part.source.startsWith(`${file}#`);
 const isMirrored = (id: string) => id.endsWith('-mirrored');
 
-/** A part's file, layer and outline, wherever it is in the drawing. They tell the parts of two versions of a drawing apart,
- * where ids cannot: those only count the parts of one version. */
-const drawn = (part: LibraryPart): string => {
-  const [x0, y0] = part.bounds_mm;
-  // Rounded off centre: a length in 1/32 in is just between two steps, where a moved part could round either way.
-  const step = (mm: number) => Math.round(mm * 1e4 + 0.2137);
-  const ring = (points: Point[]) => points.map(([x, y]) => [step(x - x0), step(y - y0)]);
-  return JSON.stringify([part.source.split('#')[0], layerOf(part), partGeometry(part).map((p) => [ring(p.outer), p.holes.map(ring)])]);
-};
+/** Points this close, in mm, are one: a drawing holds few decimals, so moving a part rounds each of its points anew. */
+const near = ([ax, ay]: Point, [bx, by]: Point) => Math.abs(ax - bx) < 2e-4 && Math.abs(ay - by) < 2e-4;
+/** Whether two lists hold the same things, in any order. */
+function alike<T>(a: T[], b: T[], same: (a: T, b: T) => boolean): boolean {
+  const left = [...b];
+  return a.length === b.length && a.every((x) => { const at = left.findIndex((y) => same(x, y)); if (at >= 0) left.splice(at, 1); return at >= 0; });
+}
+/** One closed line, whichever of its points comes first. */
+const sameRing = (a: Point[], b: Point[]) => a.length === b.length && b.some((_, from) => a.every((p, i) => near(p, b[(from + i) % b.length])));
+/** `of` a part, worked out once. */
+function once<T>(of: (part: LibraryPart) => T): (part: LibraryPart) => T {
+  const known = new WeakMap<LibraryPart, { value: T }>();
+  return (part) => { const { value } = known.get(part) ?? { value: of(part) }; known.set(part, { value }); return value; };
+}
+const place = ({ bounds_mm: [x0, y0] }: LibraryPart): Point => [x0, y0];
+/** A part's closed lines, from the corner of its box. */
+const rings = once((part) => {
+  const [x0, y0] = place(part);
+  // A circle can end on the point that it starts from.
+  const ring = (points: Point[]) => points.map(([x, y]): Point => [x - x0, y - y0]).filter((p, i, all) => !near(p, all.at(i - 1)!));
+  return partGeometry(part).map((p) => ({ outer: ring(p.outer), holes: p.holes.map(ring) }));
+});
+/** Whether two parts have one outline, wherever they are in their drawings. */
+const sameOutline = (a: LibraryPart, b: LibraryPart) => a === b || (near(partSize(a), partSize(b))
+  && alike(rings(a), rings(b), (p, q) => sameRing(p.outer, q.outer) && alike(p.holes, q.holes, sameRing)));
+/** The text on a part (under ''), and the marks of each engraving layer without the numbers that say where they are. */
+const marks = once((part) => {
+  const layers = new Map<string, string>();
+  for (const { svg, layer = '' } of part.artwork?.elements ?? []) {
+    const mark = layer ? svg.replace(/"[^"]*"/g, (value) => value.replace(/-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi, '#'))
+      : svg.startsWith('<text') ? svg.replace(/<[^>]*>/g, ' ').trim() : '';
+    if (mark) layers.set(layer, `${layers.get(layer) ?? ''}${mark}\n`);
+  }
+  return layers;
+});
+/** Name tags share an outline: with another name or engraving, a part is not the same one. Undefined when they cannot be
+ * compared: text becomes lines once it is engraved, and a drawing opened again starts without that choice. */
+function sameMarks(a: LibraryPart, b: LibraryPart): boolean | undefined {
+  if (a.label && b.label && a.label !== b.label) return false;
+  const [m, n] = [marks(a), marks(b)];
+  const isText = [m, n].every((of) => [...of.keys()].every((layer) => !layer));
+  if (isText && m.size && n.size) return m.get('') === n.get('');
+  // Lines without their numbers can be alike: they only tell that two parts differ.
+  if ([...m].some(([layer, mark]) => layer && n.has(layer) && n.get(layer) !== mark)) return false;
+  return (!!a.label && a.label === b.label) || (!m.size && !n.size) || undefined;
+}
+/** A part's file, layer and outline tell the parts of two versions of a drawing apart, where ids cannot: those only count
+ * the parts of one version. */
+const samePart = (a: LibraryPart, b: LibraryPart) => a.source.split('#')[0] === b.source.split('#')[0] && drawnOn(a) === drawnOn(b) && sameOutline(a, b);
+/** The layer, or the name of an SVG element; not the number that an element without a name got from its place in the file. */
+const drawnOn = (part: LibraryPart) => layerOf(part).replace(/^(path|rect|circle|ellipse|polygon|polyline|line|g|use)-\d+$/, '');
 
-/** For the parts of a drawing imported again, the id each had before: that of the same outline. A part with a new
- * outline is taken for the one that had its id only while the others all keep their numbers. */
+/** Whether a part is the only one of its outline, before and now; worked out once for each. */
+const aloneIn = (...lists: LibraryPart[][]) => once((part) => lists.every((all) => all.filter((p) => samePart(p, part)).length === 1));
+
+/** For the parts of a drawing imported again, the id each had before: that of the same outline, name and engraving, and
+ * among several of those, of the one in its place in the drawing. A part with a new outline is taken for the one that had
+ * its id only while the others all keep their numbers. */
 export function earlierIds(parts: LibraryPart[], before: LibraryPart[]): Map<string, string> {
-  const left = new Map(before.map((p) => [p.id, drawn(p)]));
-  const now = parts.map((p) => [p.id, drawn(p)] as const);
+  const left = new Map(before.map((p) => [p.id, p]));
   const found = new Map<string, string>();
-  const take = (match: (id: string, outline: string) => string | undefined) => now.forEach(([id, outline]) => {
-    const was = found.has(id) ? undefined : match(id, outline);
-    if (was !== undefined) { found.set(id, was); left.delete(was); }
+  const take = (match: (part: LibraryPart) => LibraryPart | undefined) => parts.forEach((p) => {
+    const was = found.has(p.id) ? undefined : match(p);
+    if (was) { found.set(p.id, was.id); left.delete(was.id); }
   });
-  take((id, outline) => (left.get(id) === outline ? id : undefined));
-  take((_, outline) => [...left].find(([, o]) => o === outline)?.[0]);
-  if (parts.length === before.length && [...found].every(([id, was]) => id === was)) take((id) => (left.has(id) ? id : undefined));
+  const alone = aloneIn(parts, before);
+  const isIt = (was: LibraryPart, p: LibraryPart, here = false) => samePart(was, p) && (sameMarks(was, p) ?? (here || alone(p)));
+  take((p) => [...left.values()].find((was) => near(place(was), place(p)) && isIt(was, p, true)));
+  take((p) => { const was = left.get(p.id); return was && isIt(was, p) ? was : undefined; });
+  take((p) => [...left.values()].find((was) => isIt(was, p)));
+  if (parts.length === before.length && [...found].every(([id, was]) => id === was)) take((p) => left.get(p.id));
   return found;
+}
+
+/** Where the parts of `before` are among the parts now, by their old ids, for the placements that stay in place: a part goes
+ * on under its new id only with the outline and name it had, and where its engraving cannot be compared, only in its place
+ * in the drawing or as the one part of its outline. `was` has the earlier id of each part now. */
+export function stillDrawn(parts: LibraryPart[], before: LibraryPart[], was: ReadonlyMap<string, string>): Map<string, { id: string; by: Point }> {
+  const old = new Map(before.map((p) => [p.id, p]));
+  const alone = aloneIn(parts, before);
+  return new Map(parts.flatMap((p) => {
+    const then = old.get(was.get(p.id) ?? '');
+    return then && sameOutline(then, p) && (then === p || (sameMarks(then, p) ?? (near(place(then), place(p)) || alone(p))))
+      ? [[then.id, { id: p.id, by: [p.bounds_mm[0] - then.bounds_mm[0], p.bounds_mm[1] - then.bounds_mm[1]] as Point }] as const] : [];
+  }));
+}
+
+/** Said when locked parts, or parts on sheets already cut, are not in the drawing any more as they were placed. */
+export function freedText(before: LibraryPart[], layout: Layout, now: ReadonlyMap<string, unknown>, cut: ReadonlySet<string>): string[] {
+  const texts = (done: boolean, what: string) => {
+    const freed = before.filter((p) => !now.has(p.id)).map((part) => ({ part,
+      quantity: layout.placements.filter((q) => q.part_id === part.id && cut.has(q.sheet_id) === done).length })).filter((p) => p.quantity);
+    return [...new Set(freed.map(({ part }) => part.source.split('#')[0]))]
+      .map((file) => `${file}: ${what}: ${copiesOf(freed.filter(({ part }) => isFrom(part, file)))}`);
+  };
+  return [...texts(true, 'these parts on sheets already cut are changed or gone in the drawing, so nothing on the list counts as cut for them'),
+    ...texts(false, 'these locked parts are changed or gone in the drawing, so their places are free')];
+}
+
+/** A drawing's parts under ids that no part of another drawing has. The engine numbers them `<file stem>-<n>`, the same for
+ * plate.svg and plate.dxf: the second one has its whole name in its ids. */
+export function ownIds(library: Library, others: LibraryPart[]): Library {
+  const stem = (id: string) => id.replace(/-\d+(-mirrored)?$/, '');
+  const taken = new Set(others.map((p) => stem(p.id)));
+  const [first] = library.parts;
+  if (!first || library.lightburn || !taken.has(stem(first.id))) return library;
+  let name = first.source.split('#')[0];
+  while (taken.has(name)) name += '+';
+  return { ...library, parts: library.parts.map((p) => ({ ...p, id: name + p.id.slice(stem(p.id).length) })) };
 }
 
 /** Tells one version of a drawing, in one unit, from another. Kept with a board's imports for the version its parts are from. */
@@ -70,11 +155,14 @@ export function fingerprint(text: string, { dxfUnitMm = 0, svgUnitMm = 0 }: Impo
   return `${text.length}-${(a >>> 0).toString(16)}-${(b >>> 0).toString(16)}-${dxfUnitMm || svgUnitMm}`;
 }
 
+type Copies = { part: LibraryPart; quantity: number }[];
+const copiesOf = (parts: Copies): string => {
+  const names = parts.slice(0, 8).map(({ part, quantity }) => `${namedSizes([{ id: part.id, size_mm: partSize(part) }], 'mm')}${quantity > 1 ? `, ${quantity} copies` : ''}`);
+  return `${names.join('; ')}${parts.length > 8 ? `; and ${parts.length - 8} more` : ''}`;
+};
 /** Said when parts of the version before are in the list no more. */
-export function goneText(file: string, gone: { part: LibraryPart; quantity: number }[]): string {
-  const names = gone.slice(0, 8).map(({ part, quantity }) => `${namedSizes([{ id: part.id, size_mm: partSize(part) }], 'mm')}${quantity > 1 ? `, ${quantity} copies` : ''}`);
-  return `${file}: no part matches these of the earlier drawing any more, so they are off the list: ${names.join('; ')}${gone.length > 8 ? `; and ${gone.length - 8} more` : ''}`;
-}
+export const goneText = (file: string, gone: Copies): string =>
+  `${file}: no part matches these of the earlier drawing any more, so they are off the list: ${copiesOf(gone)}`;
 
 const onLayer = (board: Board, file: string, layer: string) =>
   !!board.library?.parts.some((p) => isFrom(p, file) && layerOf(p) === layer);
@@ -98,7 +186,7 @@ export const strayText = (file: string, stray: LibraryPart[], board: string): st
 export const alsoText = (file: string, parts: LibraryPart[], boards: string[]): string =>
   `${file}: ${parts.map((p) => p.id).join(', ')} also on board ${boards.join(', ')}; each board cuts its own copies`;
 /** What an import said about one board, which no longer holds once its parts are with the others. */
-const isOfBoard = (warning: string) => /: no board is for layer .*, so these parts are on board |: no part matches these of the earlier drawing any more, |; each board cuts its own copies$/.test(warning);
+const isOfBoard = (warning: string) => /: no board is for layer .*, so these parts are on board |: no part matches these of the earlier drawing any more, |: these (?:locked parts|parts on sheets already cut) are changed or gone in the drawing, |; each board cuts its own copies$/.test(warning);
 
 type Import = NonNullable<Library['imports']>[number];
 
@@ -109,8 +197,8 @@ export function withNewer<B extends Board>(board: B, imported: Library, rest: Li
   const { library } = board;
   if (!library) return board;
   const without = (parts: LibraryPart[], those: LibraryPart[]): NamedSize[] => {
-    const left = those.map(drawn);
-    return parts.filter((p) => { const at = left.indexOf(drawn(p)); if (at >= 0) left.splice(at, 1); return at < 0; })
+    const left = [...those];
+    return parts.filter((p) => { const at = left.findIndex((q) => samePart(p, q)); if (at >= 0) left.splice(at, 1); return at < 0; })
       .map((p) => ({ id: p.id, size_mm: partSize(p) }));
   };
   const note = ({ file, ...of }: Import, from: LibraryPart[]) => {
@@ -164,7 +252,7 @@ export function joinBoards(first: Board, others: Board[]): { library: Library; r
   const on = new Map<string, string>();
   const notes: string[] = [];
   // Kept pockets and engraving make another part of the same outline.
-  const isSame = (a: LibraryPart, b: LibraryPart) => drawn(a) === drawn(b) && JSON.stringify(a.artwork) === JSON.stringify(b.artwork);
+  const isSame = (a: LibraryPart, b: LibraryPart) => samePart(a, b) && JSON.stringify(a.artwork) === JSON.stringify(b.artwork);
   for (const { library, request, label } of all) {
     const ids = new Map<string, string>();
     for (const part of library?.parts ?? []) {

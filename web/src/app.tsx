@@ -1,6 +1,6 @@
 import { partGeometry } from './types';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { fitting, keptLayout, keysOn, nextRotation, placementKey, problems, reoriented, usedSheets, violating, withTransform } from './edit';
+import { fitting, keptLayout, keysOn, nextRotation, placementKey, problems, renamed, reoriented, usedSheets, violating, withTransform } from './edit';
 import { forFiles, hasFreeCurves } from './curves';
 import { sameSheets } from './same-sheets';
 import { changeText, enginePricing, sheetSizes, sizeKey } from './pricing';
@@ -18,7 +18,7 @@ import { gapForAll, isLeftOut, leftOutPart, leftOutParts, leftOutText, plainReas
 import type { ImportFailure } from './import-failures';
 import { LengthInput } from './length-input';
 import { NumberInput } from './number-input';
-import { alsoText, changesText, cutLayers, earlierIds, fingerprint, goneText, joinBoards, namedSizes, outdated, partsFor, splitBoards, strayText, withNewer } from './boards';
+import { alsoText, changesText, cutLayers, earlierIds, fingerprint, freedText, goneText, joinBoards, namedSizes, outdated, ownIds, partsFor, splitBoards, stillDrawn, strayText, withNewer } from './boards';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
 import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
 import { workersFor } from './worker-policy';
@@ -76,7 +76,10 @@ const blankSheet = (w = 600, h = 400, m = 5): RequestSheet => ({
 const emptyRequest = (sheet = blankSheet()): NestRequest => ({ parts: [], sheets: [sheet], spacing_mm: 1, edge_spacing_mm: 1, mode: 'all' });
 
 /** A board that is not on screen, with what a saved project does not keep. */
-type OtherBoard = Board & { choices?: Record<string, ImportSelection>; inventory?: NonNullable<Library['imports']>; kept?: Layout | null };
+type OtherBoard = Board & { choices?: Record<string, ImportSelection>; inventory?: NonNullable<Library['imports']>; kept?: Layout | null; failed?: Failed };
+/** What failed imports took off the list, for when their drawings are opened again. */
+interface Failed { parts: LibraryPart[]; asked: RequestPart[] }
+const NONE: Failed = { parts: [], asked: [] };
 
 function download(name: string, data: string | Uint8Array | Blob, type: string) {
   const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data as BlobPart], { type }));
@@ -194,6 +197,7 @@ export function App() {
   // Nest; `kept` holds them while a changed request has no result yet.
   const [locked, setLocked] = useState<ReadonlySet<string>>(new Set());
   const [kept, setKept] = useState<Layout | null>(null);
+  const [failed, setFailed] = useState<Failed>(NONE);
   /** Sheets marked as already cut. Their parts are always locked, and Nest adds nothing to them. */
   const [cut, setCut] = useState<ReadonlySet<string>>(new Set());
   /** The order when its first sheet was marked as cut: the quote says what changed since. */
@@ -289,7 +293,7 @@ export function App() {
   };
   /** Drop the result and every lock: another project, or another drawing in place of this one. */
   const forget = () => {
-    setResult(null); setKept(null); setLocked(new Set()); setCut(new Set()); setBefore(undefined); setSelected(null); setUndo([]); setEditNote(null); setDraft(null);
+    setResult(null); setKept(null); setFailed(NONE); setLocked(new Set()); setCut(new Set()); setBefore(undefined); setSelected(null); setUndo([]); setEditNote(null); setDraft(null);
   };
   const update = (change: Partial<NestRequest>) => { setRequest((r) => ({ ...r, ...change })); setAside(); };
   /** "As many as fit" for the one design on the one sheet size: Fill the sheets, Count 1, and a quantity above what
@@ -309,6 +313,7 @@ export function App() {
   function discardFailedImport(files: { name: string }[]) {
     if (library?.lightburn) {
       if (files.some(f => f.name === library.lightburn!.file)) {
+        setFailed({ parts: library.parts, asked: request.parts });
         setLibrary(null); update({ parts: [] });
       }
       return;
@@ -316,6 +321,8 @@ export function App() {
     // Keep unrelated files, but never nest stale parts after a failed re-import.
     const retained = (library?.parts ?? []).filter((p) => !files.some((f) => p.source.startsWith(`${f.name}#`)));
     const ids = new Set(retained.map((p) => p.id));
+    const lost = (library?.parts ?? []).filter((p) => !ids.has(p.id));
+    if (lost.length) setFailed({ parts: [...failed.parts, ...lost], asked: [...failed.asked, ...request.parts.filter((p) => !ids.has(p.id))] });
     if (library) setLibrary({ ...library, parts: retained,
       sheet_outlines: (library.sheet_outlines ?? []).filter((s) => !files.some((f) => s.source.startsWith(`${f.name}#`))),
       warnings: library.warnings.filter((w) => !files.some((f) => w.startsWith(`${f.name}:`))),
@@ -402,25 +409,47 @@ export function App() {
     setAside();
     setBusy('Importing…');
     try {
+      const known = [...(library?.parts ?? []), ...failed.parts];
+      const asked = [...request.parts, ...failed.asked];
+      // The same drawing again keeps what was typed for its parts; engraving cannot be mirrored.
+      const typed = (parts: LibraryPart[], was: Map<string, string>): RequestPart[] => parts.map((p) => {
+        const before = asked.find((q) => q.id === was.get(p.id));
+        return before ? { ...before, id: p.id, allow_mirror: before.allow_mirror && !p.artwork?.elements?.length }
+          : { id: p.id, quantity: 1, rotations: ROTATIONS[0].value, allow_mirror: false, priority: 1 };
+      });
+      const held = result && locked.size ? keptLayout(result.layout, locked) : kept;
       const projectFiles = files.filter(f => /\.lbrn2?$/i.test(f.name));
       if (projectFiles.length) {
         if (files.length !== 1) throw new Error('Open one LightBurn project at a time.');
         const next = await importFiles(files);
+        const was = earlierIds(next.parts, known);
+        const now = stillDrawn(next.parts, known, was);
+        if (held) next.warnings.unshift(...freedText(known.filter((p) => p.source.startsWith(`${files[0].name}#`)), held, now, cut));
         setBoard(null); setBoards([]);
         setLibrary(next); setImportInventory([]); setCloseGaps(false); setLightburnOutline(true);
         setName(files[0].name.replace(/\.lbrn2?$/i, ''));
-        update({ parts: next.parts.map(p => ({ id: p.id, quantity: 1, rotations: ROTATIONS[0].value, allow_mirror: false, priority: 1 })) });
+        update({ parts: typed(next.parts, was) });
+        follow(held, now); setFailed(NONE);
         return;
       }
       if (library?.lightburn) throw new Error('Choose New before importing SVG/DXF parts into a separate project.');
       // Part ids are `<file stem>-<n>`: importing a file again replaces its parts.
       const imported: Library[] = [];
-      const failed = [...unread];
-      for (const file of files) {
-        try { imported.push(await importFiles([file], 0, gaps, choices[file.name])); } catch (e) { failed.push({ file: file.name, message: messageOf(e) }); }
-      }
-      setFailures(failed);
+      const refused = [...unread];
       const named = [...files.map((f) => f.name), ...unread.map((f) => f.file)];
+      const isOf = (names: string[]) => (p: LibraryPart) => names.some((f) => p.source.startsWith(`${f}#`));
+      const isNamed = isOf(named);
+      let present = known;
+      for (const file of files) {
+        const others = present.filter((p) => !isOf([file.name])(p));
+        try {
+          const next = ownIds(await importFiles([file], 0, gaps, choices[file.name]), others);
+          imported.push(next); present = [...others, ...next.parts];
+        } catch (e) { refused.push({ file: file.name, message: messageOf(e) }); }
+      }
+      setFailures(refused);
+      // The parts of a drawing that failed wait, off the list, until it is opened again.
+      const waiting = [...known.filter(isOf(refused.map((f) => f.file))), ...failed.parts.filter((p) => !isNamed(p))];
       if (!imported.length) { discardFailedImport(named.map((name) => ({ name }))); return; }
       const merged: Library = { version: 1, tolerance: imported[0].tolerance,
         sheet_outlines: imported.flatMap((r) => r.sheet_outlines ?? []),
@@ -428,7 +457,7 @@ export function App() {
           .map((i) => ({ ...i, drawing: fingerprint(files.find((f) => f.name === i.file)!.text, choices[i.file]), options: choices[i.file] })) };
       // The layers of a file that failed stay listed, since leaving one out may be the repair.
       setImportInventory((current) => files.flatMap((f) => merged.imports!.find((r) => r.file === f.name) ?? current.find((r) => r.file === f.name) ?? []));
-      const retained = (library?.parts ?? []).filter((p) => !named.some((f) => p.source.startsWith(`${f}#`)));
+      const retained = (library?.parts ?? []).filter((p) => !isNamed(p));
       // The same drawing again brings back this board's parts only; the other boards say what it changes for them.
       if (board) {
         const shares = merged.imports!.map(({ file }) => ({ file,
@@ -447,52 +476,61 @@ export function App() {
           const options = { ...there.options, dxfUnitMm: chosen.dxfUnitMm ?? there.options?.dxfUnitMm, svgUnitMm: chosen.svgUnitMm ?? there.options?.svgUnitMm };
           const closed = there.report.close_gaps_mm ?? gaps;
           const key = (o: ImportSelection) => JSON.stringify([o.layers, o.colors, o.dxfUnitMm, o.svgUnitMm, o.sheetLayers, o.engraveLayers]);
-          return closed === gaps && key(options) === key(chosen) ? here : importFiles([file], 0, closed, options).then((l) => l.parts, () => here);
+          return closed === gaps && key(options) === key(chosen) ? here : importFiles([file], 0, closed, options).then((l) => ownIds(l, present.filter((p) => !isOf([file.name])(p))).parts, () => here);
         }))).flat() });
         setBoards(await Promise.all(boards.map(async (b) => withNewer(b, await asThere(b), rest))));
         merged.parts = shares.flatMap((s) => s.taken);
       }
-      const earlier = (library?.parts ?? []).filter((p) => named.some((f) => p.source.startsWith(`${f}#`)));
+      const earlier = known.filter((p) => isNamed(p) && !waiting.includes(p));
       const was = earlierIds(merged.parts, earlier.filter((p) => !p.id.endsWith('-mirrored')));
       const found = new Set([...was.values()].flatMap((id) => [id, mirroredId(id)]));
       for (const { file } of merged.imports!) {
         const gone = earlier.filter((p) => p.source.startsWith(`${file}#`) && !found.has(p.id))
-          .flatMap((p) => request.parts.filter((q) => q.id === p.id).map(({ quantity }) => ({ part: p, quantity })));
+          .flatMap((p) => asked.filter((q) => q.id === p.id).map(({ quantity }) => ({ part: p, quantity })));
         if (gone.length) merged.warnings.unshift(goneText(file, gone));
       }
       // Mirror images were added in the app, so the drawing does not bring them back.
       for (const original of [...merged.parts]) {
         const copy = mirroredId(original.id);
         const before = was.get(original.id);
-        if (!before || !request.parts.some((p) => p.id === mirroredId(before)) || merged.parts.some((p) => p.id === copy)) continue;
+        if (!before || !asked.some((p) => p.id === mirroredId(before)) || merged.parts.some((p) => p.id === copy)) continue;
         was.set(copy, mirroredId(before));
         try { merged.parts.splice(merged.parts.indexOf(original) + 1, 0, await mirrorPart(original)); }
         catch (e) { merged.warnings.unshift(`${original.source.split('#')[0]}: ${messageOf(e)}`); }
       }
       const parts = [...retained, ...merged.parts];
+      // Locks, cut sheets and the order they were cut for name parts by their ids too.
+      const others = [...retained, ...waiting];
+      const now = stillDrawn([...others, ...merged.parts], known, new Map([...others.map((p) => [p.id, p.id] as const), ...was]));
+      if (held) merged.warnings.unshift(...freedText(known, held, now, cut));
       const retainedIds = new Set(retained.map((p) => p.id));
       const next: Library = { version: 1, tolerance: merged.tolerance, parts,
         sheet_outlines: [...(library?.sheet_outlines ?? []).filter((s) => !named.some((f) => s.source.startsWith(`${f}#`))), ...(merged.sheet_outlines ?? [])],
         warnings: [...(library?.warnings ?? []).filter((w) => !named.some((f) => w.startsWith(`${f}:`))), ...merged.warnings],
         imports: [...(library?.imports ?? []).filter((r) => !named.includes(r.file)), ...(merged.imports ?? [])] };
       setLibrary(next);
-      update({
-        parts: [
-          ...request.parts.filter((p) => retainedIds.has(p.id)),
-          // The same drawing again keeps what was typed for its parts; engraving cannot be mirrored.
-          ...merged.parts.map((p) => {
-            const known = request.parts.find((q) => q.id === was.get(p.id));
-            return known ? { ...known, id: p.id, allow_mirror: known.allow_mirror && !p.artwork?.elements?.length }
-              : { id: p.id, quantity: 1, rotations: ROTATIONS[0].value, allow_mirror: false, priority: 1 };
-          }),
-        ],
-      });
+      update({ parts: [...request.parts.filter((p) => retainedIds.has(p.id)), ...typed(merged.parts, was)] });
+      follow(held, now);
+      setFailed({ parts: waiting, asked: asked.filter((q) => waiting.some((p) => p.id === q.id)) });
     } catch (e) {
       discardFailedImport(files);
       setError(`${messageOf(e)}. No parts from this import were kept. Correct the drawing or options and apply again.`);
     } finally {
       setBusy(null);
     }
+  }
+
+  /** Locks and cut sheets of parts that were imported again go with the parts. */
+  function follow(held: Layout | null, now: ReturnType<typeof stillDrawn>) {
+    if (held) {
+      const next = renamed(held, now);
+      setKept(next.placements.length ? next : null);
+      setLocked(new Set(next.placements.map(placementKey)));
+      setCut(new Set([...cut].filter((id) => next.sheets.some((s) => s.id === id))));
+    }
+    // The order can only be priced again while every part it had is drawn as it was.
+    if (before) setBefore(before.layout.placements.every((p) => now.has(p.part_id)) ? { layout: renamed(before.layout, now),
+      request: { ...before.request, parts: before.request.parts.flatMap((p) => { const to = now.get(p.id); return to ? [{ ...p, id: to.id }] : []; }) } } : undefined);
   }
 
   /** Add the right side to a left one, as many as there are of it. */
@@ -646,11 +684,11 @@ export function App() {
   const project = (): Project => ({ lightburnOutline, version: 1, name, library, request, result,
     ...(result && locked.size ? { locked: [...locked] } : {}),
     ...(result && cut.size ? { cutSheets: [...cut], ...(before ? { before } : {}) } : {}), savedAt: new Date().toISOString(), ...(sheetMarks ? { sheetMarks } : {}), ...(dxfArcs ? { dxfArcs } : {}), ...(dxfInches ? { dxfInches } : {}),
-    ...(board ? { board: board.label, boards: boards.map(({ choices: _, inventory: _i, kept: _k, ...b }) => b) } : {}) });
+    ...(board ? { board: board.label, boards: boards.map(({ choices: _, inventory: _i, kept: _k, failed: _f, ...b }) => b) } : {}) });
 
   /** The board on screen, to put it with the others. */
   const thisBoard = (): OtherBoard => ({ ...board!, library, request, result, locked: [...locked], cutSheets: [...cut], before,
-    choices: importChoices, inventory: importInventory, kept });
+    choices: importChoices, inventory: importInventory, kept, failed });
   function showBoard(b: OtherBoard, others: OtherBoard[]) {
     setOpened((n) => n + 1);
     setBoard({ label: b.label, at: b.at }); setBoards(others);
@@ -658,7 +696,7 @@ export function App() {
     setSheetMessages([]); setFailures([]); setError(null);
     setLibrary(b.library); setRequest(b.request);
     forget();
-    setResult(b.result); setKept(b.kept ?? null);
+    setResult(b.result); setKept(b.kept ?? null); setFailed(b.failed ?? NONE);
     setCut(new Set(b.cutSheets ?? [])); setBefore(b.before); setLocked(new Set(b.locked ?? []));
   }
   function switchBoard(to: OtherBoard) {

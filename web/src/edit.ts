@@ -72,6 +72,22 @@ export function keptLayout(layout: Layout, keys: ReadonlySet<string>): Layout {
   return { ...layout, sheets: layout.sheets.filter((s) => used.has(s.id)), placements };
 }
 
+/** The layout with each part under its new id, for parts imported again. `by` is how far a part is from its place in the
+ * drawing before: the engine turns and moves it from there, so its placement makes up for it and the copy stays where it is.
+ * Placements of parts that `now` lacks are left out. */
+export function renamed(layout: Layout, now: ReadonlyMap<string, { id: string; by: Point }>): Layout {
+  const placements = layout.placements.flatMap((p) => {
+    const part = now.get(p.part_id);
+    if (!part) return [];
+    const [dx, dy] = part.by;
+    if (!dx && !dy) return [{ ...p, part_id: part.id }];
+    const [x, y] = apply({ ...p.transform, translation: [0, 0] }, [dx, dy]);
+    const [tx, ty] = p.transform.translation;
+    return [{ ...p, part_id: part.id, transform: { ...p.transform, translation: [tx - x, ty - y] as Point } }];
+  });
+  return usedSheets({ ...layout, placements });
+}
+
 /** Keys of the placements on the given sheets. */
 export const keysOn = (layout: Layout, sheets: ReadonlySet<string>): string[] =>
   layout.placements.filter((p) => sheets.has(p.sheet_id)).map(placementKey);

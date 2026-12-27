@@ -1,0 +1,262 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { nest } from './nest.js';
+
+type Box = [x: number, y: number, w: number, h: number];
+const drawing = (...entities: string[][]) => Buffer.from(['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC',
+  '0', 'SECTION', '2', 'ENTITIES', ...entities.flat(), '0', 'ENDSEC', '0', 'EOF', ''].join('\n'));
+const plate = (...[x, y, w, h]: Box) => ['0', 'LWPOLYLINE', '8', 'CUT', '90', '4', '70', '1',
+  ...[[x, y], [x + w, y], [x + w, y + h], [x, y + h]].flatMap(([px, py]) => ['10', String(px), '20', String(py)])];
+const dxf = (...boxes: Box[]) => drawing(...boxes.map((box) => plate(...box)));
+const give = async (page: Page, name: string, buffer: Buffer) => {
+  await page.locator('.drop input[type=file]').setInputFiles({ name, mimeType: 'image/vnd.dxf', buffer });
+  await page.waitForTimeout(50);
+  await page.waitForFunction(() => !/Importing…/.test(document.body.innerText));
+};
+/** Every part on the list with its quantity, such as "60 × 50 mm: 4", in the order of their sizes. */
+const listed = (page: Page) => expect.poll(async () => (await page.locator('table.parts tbody tr').evaluateAll((rows) => rows.map((r) =>
+  `${/[\d.]+ × [\d.]+ mm/.exec(r.textContent!)![0]}: ${r.querySelector<HTMLInputElement>('input[aria-label^="Quantity"]')!.value}`))).sort());
+/** The first sheet's outlines as its DXF file has them: "80 × 40 at 5, 5". */
+async function cutOut(page: Page): Promise<string[]> {
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'DXF', exact: true }).first().click();
+  const lines = readFileSync(await (await download).path(), 'utf8').split(/\r?\n/);
+  const found: { x: number[]; y: number[] }[] = [];
+  for (let i = 0; i + 1 < lines.length; i += 2) {
+    const [code, value] = [lines[i].trim(), lines[i + 1].trim()];
+    if (code === '0' && value === 'LWPOLYLINE') found.push({ x: [], y: [] });
+    else if (code === '0') found.push({ x: [], y: [] });
+    else if (code === '10') found.at(-1)?.x.push(Number(value));
+    else if (code === '20') found.at(-1)?.y.push(Number(value));
+  }
+  return found.filter(({ x }) => x.length === 4).map(({ x, y }) => {
+    const [x0, y0] = [Math.min(...x), Math.min(...y)];
+    return [Math.max(...x) - x0, Math.max(...y) - y0, x0, y0].map((v) => v.toFixed(3)).join(' ');
+  }).sort();
+}
+/** What an import says about parts that are no longer in the drawing. */
+const changes = (page: Page) => page.locator('.warnings li').filter({ hasText: /any more|changed or gone/ });
+const start = async (page: Page) => {
+  await page.goto('/');
+  // Too narrow for the long plate, which has to be turned.
+  await page.getByLabel('Width').first().fill('72');
+  await page.getByLabel('Height').first().fill('160');
+  await page.getByLabel('Time').fill('1');
+};
+
+const first = dxf([100, 0, 60, 50], [0, 0, 80, 40]);
+// The same two plates, moved, behind a new part.
+const moved = dxf([200, 0, 17, 20], [131.5, 40.25, 60, 50], [300, -90, 80, 40]);
+
+for (const how of ['locked', 'already cut'] as const) {
+  test(`parts that are ${how} stay in place when their drawing is opened again with a part more`, async ({ page }) => {
+    await start(page);
+    await give(page, 'job.dxf', first);
+    await nest(page);
+    const before = await cutOut(page);
+    expect(before.map((p) => p.split(' ').slice(0, 2).join(' '))).toEqual(['40.000 80.000', '50.000 60.000']);
+    if (how === 'locked') await page.getByRole('button', { name: 'Lock all', exact: true }).click();
+    else await page.getByLabel('Already cut').first().check();
+    await give(page, 'job.dxf', moved);
+    await expect(page.locator('.kept')).toContainText('2 locked parts are kept in place');
+    await nest(page);
+    await expect(page.locator('.summary')).toContainText('3/3');
+    await expect(page.locator('title').filter({ hasText: /^job-1 #1$/ })).toHaveCount(1);
+    expect((await page.locator('title').filter({ hasText: '(locked)' }).allTextContents()).sort()).toEqual(['job-2 #1 (locked)', 'job-3 #1 (locked)']);
+    if (how === 'already cut') {
+      // Only the new part is still to be cut. A sheet that is cut has no files until its mark is taken back.
+      expect((await cutOut(page)).map((p) => p.split(' ').slice(0, 2).sort().join(' '))).toEqual(['17.000 20.000']);
+      await page.getByLabel('Already cut').first().uncheck();
+      expect(await cutOut(page)).toEqual(before);
+    } else for (const part of before) expect(await cutOut(page)).toContain(part);
+    await expect(changes(page)).toHaveCount(0);
+  });
+}
+
+test('round and finely drawn parts that only moved are known again', async ({ page }) => {
+  await start(page);
+  const circle = (x: number, y: number) => ['0', 'CIRCLE', '8', 'CUT', '10', String(x), '20', String(y), '40', '9'];
+  // 90 points with four decimals, so each of them is rounded anew after a move.
+  const blob = (x: number, y: number) => ['0', 'LWPOLYLINE', '8', 'CUT', '90', '90', '70', '1', ...Array.from({ length: 90 }, (_, i) => {
+    const [turn, r] = [i * Math.PI / 45, 15 + 3 * Math.sin(i * Math.PI / 15)];
+    return ['10', (x + r * Math.cos(turn)).toFixed(4), '20', (y + r * Math.sin(turn)).toFixed(4)];
+  }).flat()];
+  await give(page, 'round.dxf', drawing(circle(9, 9), blob(60, 20)));
+  await page.getByLabel('Quantity of round-1').fill('3');
+  await nest(page);
+  await page.getByRole('button', { name: 'Lock all', exact: true }).click();
+  await give(page, 'round.dxf', drawing(blob(131.23456, 77.65432), circle(1000.123, 40.7)));
+  await expect(page.locator('.kept')).toContainText('4 locked parts are kept in place');
+  await expect(changes(page)).toHaveCount(0);
+  await nest(page);
+  await expect(page.locator('.summary')).toContainText('4/4');
+});
+
+test('name tags of one outline are not taken for each other', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Width').first().fill('75');
+  await page.getByLabel('Height').first().fill('38');
+  await page.getByLabel('Time').fill('1');
+  const tag = (name: string, x: number) => [...plate(x, 0, 60, 25), '0', 'TEXT', '8', 'NAMES', '10', String(x + 5), '20', '8', '40', '9', '1', name];
+  await give(page, 'tags.dxf', drawing(tag('ALICE', 0), tag('BOB', 100)));
+  await nest(page);
+  // ALICE is cut and taken out of the drawing, and BOB moves into her place.
+  const sheets = page.locator('figure.sheet, .sheet');
+  await expect(sheets).toHaveCount(2);
+  const cut = (await page.locator('title').allTextContents()).filter((t) => /#1/.test(t)).findIndex((t) => t.startsWith('tags-1'));
+  await page.getByLabel('Already cut').nth(cut).check();
+  await give(page, 'tags.dxf', drawing(tag('BOB', 0)));
+  await expect(changes(page)).toContainText(['these parts on sheets already cut are changed or gone in the drawing, so nothing on the list counts as cut for them: tags-1 (60 × 25 mm)']);
+  await nest(page);
+  await expect(page.locator('.summary')).toContainText('1/1');
+  await expect(page.locator('title').filter({ hasText: '(locked)' })).toHaveCount(0);
+});
+
+test('a cut sheet stays cut when its text is engraved, and when the drawing is opened again without that choice', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Time').fill('1');
+  const tag = (x: number) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="300mm" height="100mm" viewBox="0 0 300 100"><rect x="${x}" width="60" height="25" fill="none" stroke="red"/><text x="${x + 5}" y="16" font-size="9" fill="blue">ALICE</text></svg>`);
+  await give(page, 'tag.svg', tag(0));
+  await nest(page);
+  await page.getByLabel('Already cut').first().check();
+  await page.getByRole('button', { name: /^Engrave/ }).first().click();
+  await page.waitForFunction(() => !/Importing…/.test(document.body.innerText));
+  await expect(page.locator('.kept figcaption')).toContainText('already cut');
+  await give(page, 'tag.svg', tag(100));
+  await expect(page.locator('.kept figcaption')).toContainText('already cut');
+  await expect(changes(page)).toHaveCount(0);
+});
+
+test('SVG name tags without ids are told apart by their place, engraved or not', async ({ page }) => {
+  for (const engraved of [false, true]) {
+    await page.goto('/');
+    await page.getByLabel('Width').first().fill('75');
+    await page.getByLabel('Height').first().fill('38');
+    await page.getByLabel('Time').fill('1');
+    const tags = (...names: [string, number][]) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="300mm" height="100mm" viewBox="0 0 300 100">${names.map(([name, x]) =>
+      `<rect x="${x}" width="60" height="25" fill="none" stroke="red"/><text x="${x + 5}" y="16" font-size="9" fill="blue">${name}</text>`).join('')}</svg>`);
+    await give(page, 'tags.svg', tags(['ALICE', 0], ['BOB', 100]));
+    if (engraved) {
+      await page.getByRole('button', { name: /^Engrave/ }).first().click();
+      await page.waitForFunction(() => !/Importing…/.test(document.body.innerText));
+    }
+    await nest(page);
+    const first = (await page.locator('title').allTextContents()).filter((t) => /#1/.test(t)).findIndex((t) => t.startsWith('tags-1'));
+    await page.getByLabel('Already cut').nth(first).check();
+    // CAROL is drawn in front, so ALICE is the second part now.
+    await give(page, 'tags.svg', tags(['CAROL', 200], ['ALICE', 0], ['BOB', 100]));
+    await nest(page);
+    await expect(page.locator('.summary')).toContainText('3/3');
+    await expect(page.locator('title').filter({ hasText: '(locked)' })).toHaveText(['tags-2 #1 (locked)']);
+    // Without ALICE, nothing left is cut.
+    await give(page, 'tags.svg', tags(['BOB', 100]));
+    await expect(changes(page).filter({ hasText: 'sheets already cut' })).toHaveCount(1);
+    await nest(page);
+    await expect(page.locator('title').filter({ hasText: '(locked)' })).toHaveCount(0);
+  }
+});
+
+test('an engraved tag that moved is known by its id in the drawing, or gives its place back', async ({ page }) => {
+  const tags = (...names: [string, string, number][]) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="300mm" height="100mm" viewBox="0 0 300 100">${names.map(([name, id, x]) =>
+    `<rect ${id && `id="${id}"`} x="${x}" width="60" height="25" fill="none" stroke="red"/><text x="${x + 5}" y="16" font-size="9" fill="blue">${name}</text>`).join('')}</svg>`);
+  for (const ids of [['rect10', 'rect20', 'rect30'], ['', '', '']]) {
+    await page.goto('/');
+    await page.getByLabel('Width').first().fill('75');
+    await page.getByLabel('Height').first().fill('38');
+    await page.getByLabel('Time').fill('1');
+    const engrave = async () => {
+      await page.getByRole('button', { name: /^Engrave/ }).first().click();
+      await page.waitForFunction(() => !/Importing…/.test(document.body.innerText));
+    };
+    await give(page, 'tags.svg', tags(['ALICE', ids[0], 0], ['BOB', ids[1], 100]));
+    await engrave();
+    await nest(page);
+    const first = (await page.locator('title').allTextContents()).filter((t) => /#1/.test(t)).findIndex((t) => t.startsWith('tags-1'));
+    await page.getByLabel('Already cut').nth(first).check();
+    // ALICE is cut and gone, BOB has moved up, and CAROL is new: neither of them is cut.
+    await give(page, 'tags.svg', tags(['BOB', ids[1], 10], ['CAROL', ids[2], 100]));
+    await expect(changes(page).filter({ hasText: 'sheets already cut' })).toHaveCount(1);
+    await engrave();
+    await nest(page);
+    await expect(page.locator('.summary')).toContainText('2/2');
+    await expect(page.locator('title').filter({ hasText: '(locked)' })).toHaveCount(0);
+  }
+});
+
+test('a corrected part does not take the place of the one that was cut, and the app says so', async ({ page }) => {
+  await start(page);
+  await give(page, 'job.dxf', first);
+  await page.getByLabel('Quantity of job-2').fill('2');
+  await nest(page);
+  await page.getByLabel('Already cut').first().check();
+  await give(page, 'job.dxf', dxf([100, 0, 60, 50], [0, 0, 80, 41]));
+  await expect(page.locator('.warnings')).toContainText('job.dxf: these parts on sheets already cut are changed or gone in the drawing, so nothing on the list counts as cut for them: job-2 (80 × 40 mm)');
+  await nest(page);
+  await expect(page.locator('.summary')).toContainText('3/3');
+  await expect(page.locator('title').filter({ hasText: '(locked)' })).toHaveText(['job-1 #1 (locked)']);
+});
+
+test('a drawing that cannot be read in between loses neither locks nor quantities', async ({ page }) => {
+  await start(page);
+  await give(page, 'job.dxf', first);
+  await page.getByLabel('Quantity of job-1').fill('2');
+  await nest(page);
+  const before = await cutOut(page);
+  await page.getByRole('button', { name: 'Lock all', exact: true }).click();
+  await give(page, 'job.dxf', Buffer.from('not a drawing'));
+  await expect(page.getByRole('alert')).toBeVisible();
+  await listed(page).toEqual([]);
+  // Another drawing in between, too.
+  await give(page, 'other.dxf', dxf([0, 0, 12, 12]));
+  await give(page, 'job.dxf', moved);
+  await listed(page).toEqual(['12 × 12 mm: 1', '17 × 20 mm: 1', '60 × 50 mm: 2', '80 × 40 mm: 1']);
+  await nest(page);
+  const after = await cutOut(page);
+  for (const part of before) expect(after).toContain(part);
+  await expect(page.locator('.summary')).toContainText('5/5');
+});
+
+test('a LightBurn project opened again keeps its locks and quantities, after a version that failed too', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Time').fill('1');
+  const project = readFileSync(fileURLToPath(new URL('../../crates/core/tests/fixtures/roundtrip.lbrn2', import.meta.url)));
+  await give(page, 'r.lbrn2', project);
+  await page.getByLabel('Quantity of r-unit-1').fill('2');
+  await nest(page);
+  await page.getByRole('button', { name: 'Lock all', exact: true }).click();
+  for (const failing of [false, true]) {
+    if (failing) {
+      await give(page, 'r.lbrn2', Buffer.from('<LightBurnProject'));
+      await expect(page.getByRole('alert')).toBeVisible();
+    }
+    await give(page, 'r.lbrn2', project);
+    await expect(page.locator('.kept')).toContainText('4 locked parts are kept in place');
+    await expect(page.getByLabel('Quantity of r-unit-1')).toHaveValue('2');
+  }
+  await nest(page);
+  await expect(page.locator('.summary')).toContainText('4/4');
+  await expect(page.locator('title').filter({ hasText: '(locked)' })).toHaveCount(4);
+});
+
+test('two drawings that differ only in their ending are both listed and nested', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Time').fill('1');
+  const svg = (w: number) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100"><rect id="front" width="${w}" height="30" fill="none" stroke="red"/></svg>`);
+  const plate = { name: 'plate.svg', mimeType: 'image/svg+xml', buffer: svg(40) };
+  const other = { name: 'plate.dxf', mimeType: 'image/vnd.dxf', buffer: dxf([0, 0, 90, 20], [0, 50, 25, 25]) };
+  await page.locator('.drop input[type=file]').setInputFiles([plate, other]);
+  await listed(page).toEqual(['25 × 25 mm: 1', '40 × 30 mm: 1', '90 × 20 mm: 1']);
+  await page.getByLabel('Quantity of plate-1').fill('2');
+  await page.getByLabel('Quantity of plate.dxf-1').fill('3');
+  await nest(page);
+  await expect(page.locator('.summary')).toContainText('6/6');
+  // Opened again, together in another order or alone, each keeps its ids and what was typed.
+  await page.locator('.drop input[type=file]').setInputFiles([other, plate]);
+  await listed(page).toEqual(['25 × 25 mm: 1', '40 × 30 mm: 2', '90 × 20 mm: 3']);
+  await give(page, 'plate.svg', svg(41));
+  await listed(page).toEqual(['25 × 25 mm: 1', '41 × 30 mm: 2', '90 × 20 mm: 3']);
+  await expect(page.getByLabel('Quantity of plate-1')).toHaveValue('2');
+  await expect(changes(page)).toHaveCount(0);
+});

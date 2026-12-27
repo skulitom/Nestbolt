@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { fitting, keptLayout, nextRotation, placementKey, problems, reoriented, usedSheets, violating, withTransform } from '../src/edit.js';
+import { fitting, keptLayout, nextRotation, placementKey, problems, renamed, reoriented, usedSheets, violating, withTransform } from '../src/edit.js';
 import type { Layout, Library, Placement, Project } from '../src/types.js';
 import { zipEntry } from './zip-entry.js';
 
@@ -42,6 +42,24 @@ test('a part turns and mirrors about the middle of its box', () => {
   expect(turned.translation[1]).toBeCloseTo(45);
   const mirrored = reoriented(library, p, 0, true);
   expect(mirrored.translation).toEqual([120, 50]);
+});
+
+test('a part with another id and place in its drawing stays where it is on the sheet', () => {
+  const at = (p: Placement, [x, y]: [number, number]) => {
+    const { mirrored, rotation_radians: turn, translation: [tx, ty] } = p.transform;
+    const px = mirrored ? -x : x;
+    return [Math.cos(turn) * px - Math.sin(turn) * y + tx, Math.sin(turn) * px + Math.cos(turn) * y + ty];
+  };
+  for (const mirrored of [false, true]) for (const degrees of [0, 90, 33]) {
+    const before = placement('a', 2, 100, 50);
+    before.transform = { ...before.transform, rotation_radians: degrees * Math.PI / 180, mirrored };
+    const after = renamed(layout(before, placement('gone', 0, 0, 0, 'sheet-1')), new Map([['a', { id: 'b', by: [31.5, -7.25] }]]));
+    expect(after.sheets).toHaveLength(1);
+    expect(after.placements.map(placementKey)).toEqual(['b#2']);
+    const [x, y] = at(after.placements[0], [3 + 31.5, 4 - 7.25]);
+    expect(x).toBeCloseTo(at(before, [3, 4])[0], 9);
+    expect(y).toBeCloseTo(at(before, [3, 4])[1], 9);
+  }
 });
 
 test('kept layouts hold the chosen placements, their sheets and only what a request still asks for', () => {
