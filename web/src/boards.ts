@@ -1,8 +1,9 @@
+import { fitting, keptLayout, placementKey, renamed, usedSheets } from './edit';
 import { partSize } from './fit';
 import { partGeometry } from './types';
 import { lengthText } from './units';
 import type { Unit } from './units';
-import type { Board, ImportSelection, Layout, Library, LibraryPart, NamedSize, NestRequest, NewerDrawing, Point, RequestPart } from './types';
+import type { Board, ImportSelection, Layout, Library, LibraryPart, NamedSize, NewerDrawing, Point, RequestPart, RequestSheet } from './types';
 
 /** The layer that a part's outline is drawn on, from its source: `<file>#<layer>:<entity>`. */
 export const layerOf = (part: LibraryPart): string => part.source.split('#')[1]?.split(':')[0] ?? '';
@@ -21,13 +22,37 @@ export function cutLayers(library: Library | null): { layer: string; parts: numb
   return counts.size > 1 ? [...counts].map(([layer, parts]) => ({ layer, parts })) : [];
 }
 
-/** One board per cut layer: its parts, and the sheets and settings as they are now. */
-export function splitBoards(library: Library, request: NestRequest): Board[] {
-  return cutLayers(library).map(({ layer }, at) => {
-    const parts = library.parts.filter((p) => layerOf(p) === layer);
-    const ids = new Set(parts.map((p) => p.id));
-    return { label: layer, at, fresh: true, library: { ...library, parts },
-      request: { ...request, parts: request.parts.filter((p) => ids.has(p.id)) }, result: null };
+/** What failed imports took off the list, for when their drawings are opened again. */
+export interface Failed { parts: LibraryPart[]; asked: RequestPart[] }
+type Waiting = Board & { failed?: Failed };
+
+/** The placements that stay where they are on a board: locked, or on a sheet that is already cut. */
+export function heldOn({ result, locked, kept }: Pick<Board, 'result' | 'locked' | 'kept'>): Layout | null {
+  const held = result ? keptLayout(result.layout, new Set(locked)) : kept;
+  return held?.placements.length ? held : null;
+}
+/** `held` as a board without a result has it. */
+const holding = (held: Layout, cut: Iterable<string>) => ({ kept: held, locked: held.placements.map(placementKey),
+  cutSheets: [...cut].filter((id) => held.sheets.some((s) => s.id === id)) });
+
+/** One board per cut layer: its parts, the sheets and settings as they are now, and its share of what stays in place. */
+export function splitBoards(all: Waiting): Waiting[] {
+  const { request, failed, cutSheets = [] } = all;
+  const library = all.library!;
+  const held = heldOn(all);
+  const layers = cutLayers(library).map(({ layer }) => layer);
+  return layers.map((layer, at) => {
+    // The parts of a drawing that failed wait on their own board, or on the first.
+    const isHere = (p: LibraryPart) => (layers.includes(layerOf(p)) ? layerOf(p) === layer : !at);
+    const parts = library.parts.filter(isHere);
+    const waiting = (failed?.parts ?? []).filter(isHere);
+    const ids = new Set([...parts, ...waiting].map((p) => p.id));
+    const placements = held?.placements.filter((p) => ids.has(p.part_id)) ?? [];
+    return { label: layer, at, library: { ...library, parts }, result: null,
+      request: { ...request, parts: request.parts.filter((p) => ids.has(p.id)) },
+      failed: { parts: waiting, asked: (failed?.asked ?? []).filter((p) => ids.has(p.id)) },
+      // What stays in place is on the sheets as they are now, so only a board without any takes over another's.
+      ...(placements.length ? holding(usedSheets({ ...held!, placements }), cutSheets) : { fresh: true }) };
   });
 }
 
@@ -235,13 +260,14 @@ export const changesText = ({ added, gone }: Outdated, unit: Unit): string => [[
   .flatMap(([parts, what]) => (parts.length ? `${namedSizes(parts, unit)} ${parts.length === 1 ? 'is' : 'are'} ${what}` : [])).join(', and ');
 
 /** All parts of all boards together again, with the sheets and settings of `first`. Every part on a board's list stays:
- * two boards can use one id for different parts, once a drawing was imported again on one of them. */
-export function joinBoards(first: Board, others: Board[]): { library: Library; request: NestRequest } {
+ * two boards can use one id for different parts, once a drawing was imported again on one of them. What is locked or cut
+ * on a board stays in place too, on sheets that the job has more of for it where they are not those of `first`. */
+export function joinBoards(first: Waiting, others: Waiting[]) {
   const all = [first, ...others].sort((a, b) => a.at - b.at);
   const libraries = all.flatMap((b) => b.library ?? []);
   const parts = new Map<string, LibraryPart>();
   const wanted = new Map<string, RequestPart>();
-  const taken = new Set(libraries.flatMap((l) => l.parts.map((p) => p.id)));
+  const taken = new Set(all.flatMap((b) => [...b.library?.parts ?? [], ...b.failed?.parts ?? []].map((p) => p.id)));
   const unused = (id: string): string => {
     const [, stem, mirrored = ''] = /^(.*?)(?:-\d+)?(-mirrored)?$/.exec(id)!;
     let n = 1;
@@ -253,9 +279,19 @@ export function joinBoards(first: Board, others: Board[]): { library: Library; r
   const notes: string[] = [];
   // Kept pockets and engraving make another part of the same outline.
   const isSame = (a: LibraryPart, b: LibraryPart) => samePart(a, b) && JSON.stringify(a.artwork) === JSON.stringify(b.artwork);
-  for (const { library, request, label } of all) {
+  const sheets = [...first.request.sheets];
+  const stays: Layout = { version: 1, units: 'mm', sheets: [], placements: [] };
+  const cut: string[] = [];
+  const listed = new Set<string>();
+  const waits: Failed = { parts: [], asked: [] };
+  /** How many copies of each part the boards so far ask for. */
+  const copies = new Map<string, number>();
+  for (const board of all) {
+    const { library, request, label } = board;
+    const failed = board.failed ?? { parts: [], asked: [] };
+    const drawn = [...library?.parts ?? [], ...failed.parts];
     const ids = new Map<string, string>();
-    for (const part of library?.parts ?? []) {
+    for (const part of drawn) {
       const there = parts.get(part.id);
       const original = isMirrored(part.id) ? part.id.slice(0, -'-mirrored'.length) : part.id;
       // A mirrored copy is named after its original.
@@ -264,7 +300,11 @@ export function joinBoards(first: Board, others: Board[]): { library: Library; r
         : there && !isSame(there, part) ? unused(part.id) : part.id;
       ids.set(part.id, id);
       if (!parts.has(id)) parts.set(id, { ...part, id });
+      if (failed.parts.includes(part)) waits.parts.push(parts.get(id)!);
+      else listed.add(id);
     }
+    const asks = [...request.parts, ...failed.asked];
+    waits.asked.push(...failed.asked.map((p) => ({ ...p, id: ids.get(p.id) ?? p.id })));
     for (const asked of request.parts) {
       const id = ids.get(asked.id) ?? asked.id;
       const there = wanted.get(id);
@@ -276,6 +316,21 @@ export function joinBoards(first: Board, others: Board[]): { library: Library; r
         notes.push(`${parts.get(id)?.source.split('#')[0]}: ${id} had other settings on board ${label} than on board ${on.get(id)}. All its copies have those of board ${on.get(id)} now, and are mirrored only if both allowed it.`);
       }
     }
+    const held = heldOn(board);
+    if (held) {
+      const own = renamed(fitting(held, { parts: asks }), new Map(drawn.map((p) => {
+        const to = parts.get(ids.get(p.id)!)!;
+        return [p.id, { id: to.id, by: [to.bounds_mm[0] - p.bounds_mm[0], to.bounds_mm[1] - p.bounds_mm[1]] as Point }];
+      })));
+      // Every board has a sheet-0, and its own copy #1 of a part that others have too.
+      const name = new Map(own.sheets.map((s, i) => [s.id, `sheet-${stays.sheets.length + i}`]));
+      const stock = board === first ? (id: string) => id : stockIn(sheets, request.sheets, own);
+      stays.sheets.push(...own.sheets.map((s) => ({ id: name.get(s.id)!, stock_id: stock(s.stock_id) })));
+      stays.placements.push(...own.placements.map((p) => ({ ...p, sheet_id: name.get(p.sheet_id)!,
+        copy_index: p.copy_index + (copies.get(p.part_id) ?? 0) })));
+      cut.push(...(board.cutSheets ?? []).flatMap((id) => name.get(id) ?? []));
+    }
+    for (const p of asks) { const id = ids.get(p.id) ?? p.id; copies.set(id, (copies.get(id) ?? 0) + p.quantity); }
   }
   // What is said of a drawing comes from the board that has its newest version.
   const newest = new Map<string, Library>();
@@ -289,9 +344,27 @@ export function joinBoards(first: Board, others: Board[]): { library: Library; r
   });
   const isOf = (file: string, warning: string) => warning.startsWith(`${file}:`);
   return {
-    library: { ...libraries[0], parts: [...parts.values()], imports,
+    result: null, failed: waits, ...(stays.placements.length ? holding(stays, cut) : {}),
+    library: { ...libraries[0], parts: [...parts.values()].filter((p) => listed.has(p.id)), imports,
       warnings: [...notes, ...new Set(libraries.flatMap((l) => l.warnings.filter((w) => !isOfBoard(w) && files.every(([file, of]) => of === l || !isOf(file, w)))))],
       sheet_outlines: files.flatMap(([file, l]) => (l.sheet_outlines ?? []).filter((s) => s.source.startsWith(`${file}#`))) },
-    request: { ...first.request, parts: [...wanted.values()] },
+    request: { ...first.request, sheets, parts: [...wanted.values()] },
   };
+}
+
+const stockId = (sheets: RequestSheet[], at: number) => sheets[at].id ?? `sheet-type-${at + 1}`;
+/** For the sheets that `held` uses, sizes of another board's request `from`: their ids among `sheets`, which get as many
+ * more of each as are used up. */
+function stockIn(sheets: RequestSheet[], from: RequestSheet[], held: Layout): (id: string) => string {
+  const ids = new Map(from.flatMap(({ id: _, ...stock }, i) => {
+    const id = stockId(from, i);
+    const used = held.sheets.filter((s) => s.stock_id === id).length;
+    if (!used) return [];
+    const isIt = (s: RequestSheet) => JSON.stringify({ ...s, id: undefined, count: 0 }) === JSON.stringify({ ...stock, count: 0 });
+    const at = sheets.findIndex(isIt);
+    if (at < 0) sheets.push({ ...stock, count: used });
+    else if (sheets[at].count) sheets[at] = { ...sheets[at], count: sheets[at].count + used };
+    return [[id, stockId(sheets, at < 0 ? sheets.length - 1 : at)] as const];
+  }));
+  return (id) => ids.get(id) ?? id;
 }

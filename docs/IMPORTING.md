@@ -43,8 +43,8 @@ you nest in between: that forgets its locks. Parts with one outline, such as nam
 the drawing, by their ids in an SVG and by text that is not engraved. When that is not enough, a part that moved loses its
 place, and is named. A new engraving on a part in the same place is not noticed: take its **Already cut** mark back.
 
-Two drawings that differ only in their ending, such as `plate.svg` and `plate.dxf`, can be open together there: the parts
-of the second are called `plate.dxf-1` and so on. The command line and MCP refuse such a pair; rename one file.
+*Newer than v0.5.0.* Two drawings that differ only in their ending, such as `plate.svg` and `plate.dxf`, can be open
+together in the browser: the parts of the second are called `plate.dxf-1` and so on. The command line and MCP refuse such a pair; rename one file.
 
 Libraries and CLI/MCP responses include an `imports` entry per file (newer MCP responses
 than v0.5.0 leave out empty fields):
@@ -446,6 +446,11 @@ comes whole, such as a small part for whichever board is on screen, except for a
 from it; imported on two boards, it is cut for each. **Put all parts together again** keeps every part on every list: a
 part whose id is taken by a different part gets the next free number, and the same part on two boards becomes one, with
 the copies of both.
+
+Locked parts and sheets marked **Already cut** stay as they are when you split the parts or put them together, and so they
+do in a project saved before the next nest. A sheet that holds parts of two layers counts as cut on both boards, each with
+its own parts. The parts together have the sheet sizes of the board on screen; a sheet cut from another size is added to
+the sizes, with a count that leaves none of it to nest on. The rest of the result has to be nested again.
 
 With the command line or an agent, nest each board as a job of its own, with only its parts in the request.
 

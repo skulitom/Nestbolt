@@ -166,6 +166,8 @@ export interface Project { lightburnOutline?: boolean;
   cutSheets?: string[];
   /** The order when its first sheet was marked as cut, to price what changed since. */
   before?: { request: NestRequest; layout: Layout };
+  /** Without a result: the locked placements that the next nest builds on. */
+  kept?: Layout | null;
   savedAt: string;
   /** Files show the sheet and its damaged areas, on layers SHEET and DEFECT. */
   sheetMarks?: boolean;
@@ -190,6 +192,8 @@ export interface Board {
   cutSheets?: string[];
   /** The order when its first sheet was marked as cut, to price what changed since. */
   before?: { request: NestRequest; layout: Layout };
+  /** Without a result: the locked placements that the next nest builds on. */
+  kept?: Layout | null;
   /** Not opened since the split: it takes over the sheet size and settings of the board before it. */
   fresh?: boolean;
 }

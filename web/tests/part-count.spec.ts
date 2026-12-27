@@ -1,0 +1,145 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expectCounted } from './count.js';
+import { nest } from './nest.js';
+
+// Every test here ends in the same count: copies asked for = copies on sheets already cut + copies in the files to cut.
+const plate = (layer: string, x: number, w: number, h: number) => ['0', 'LWPOLYLINE', '8', layer, '90', '4', '70', '1',
+  ...[[x, 0], [x + w, 0], [x + w, h], [x, h]].flatMap(([px, py]) => ['10', String(px), '20', String(py)])];
+const dxf = (...entities: string[][]) => Buffer.from(['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC',
+  '0', 'SECTION', '2', 'ENTITIES', ...entities.flat(), '0', 'ENDSEC', '0', 'EOF', ''].join('\n'));
+const give = async (page: Page, files: Record<string, Buffer>) => {
+  await page.locator('.drop input[type=file]').setInputFiles(Object.entries(files)
+    .map(([name, buffer]) => ({ name, mimeType: 'application/octet-stream', buffer })));
+  await page.waitForTimeout(50);
+  await page.waitForFunction(() => !/Importing…/.test(document.body.innerText));
+};
+const start = async (page: Page, width = 600, height = 400) => {
+  await page.goto('/');
+  await page.getByLabel('Width').first().fill(String(width));
+  await page.getByLabel('Height').first().fill(String(height));
+  await page.getByLabel('Time').fill('1');
+};
+const split = (page: Page) => page.getByRole('button', { name: 'Nest each layer on its own sheets' }).click();
+const show = (page: Page, label: string) => page.getByRole('group', { name: 'Boards', exact: true }).getByRole('button', { name: new RegExp(`^${label}`) }).click();
+const together = (page: Page) => page.getByRole('button', { name: 'Put all parts together again' }).click();
+const cut = (page: Page, nth = 0) => page.getByLabel('Already cut').nth(nth).check();
+const quantity = (page: Page, id: string) => page.getByLabel(`Quantity of ${id}`, { exact: true });
+const placed = (page: Page) => page.locator('.summary');
+/** The copies that stay in place, such as "job-1 #1 (locked)". */
+const locked = (page: Page) => expect.poll(async () => (await page.locator('title').filter({ hasText: '(locked)' }).allTextContents()).sort());
+const two = dxf(plate('PLY18', 0, 80, 40), plate('PLY6', 200, 60, 50));
+
+test('a job of several sheets has every copy in its files, mirrored ones too', async ({ page }) => {
+  await start(page, 200, 150);
+  await give(page, { 'job.dxf': two });
+  await page.getByRole('button', { name: 'Add the mirror image of job-1' }).click();
+  for (const [id, copies] of [['job-1', '7'], ['job-1-mirrored', '4'], ['job-2', '9']]) await quantity(page, id).fill(copies);
+  await nest(page);
+  expect(await page.getByLabel('Already cut').count()).toBeGreaterThan(1);
+  await expectCounted(page);
+  await cut(page);
+  await expectCounted(page);
+});
+
+test('two drawings that differ only in their ending, and one of them opened again', async ({ page }) => {
+  await start(page);
+  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100"><path id="front" d="M0 0H40V30H0Z" fill="none" stroke="red"/></svg>');
+  await give(page, { 'plate.svg': svg, 'plate.dxf': dxf(plate('CUT', 0, 90, 20)) });
+  await nest(page);
+  await expectCounted(page);
+  await give(page, { 'plate.dxf': dxf(plate('CUT', 0, 25, 25), plate('CUT', 100, 90, 20)) });
+  await nest(page);
+  await expect(placed(page)).toContainText('3/3');
+  await expectCounted(page);
+});
+
+test('a corrected drawing on one of two boards that are put together again', async ({ page }) => {
+  await start(page);
+  await give(page, { 'job.dxf': two });
+  await split(page);
+  await give(page, { 'job.dxf': dxf(plate('PLY18', 0, 80, 40), plate('PLY18', 100, 17, 20), plate('PLY6', 200, 60, 50)) });
+  await together(page);
+  await nest(page);
+  await expect(placed(page)).toContainText('3/3');
+  await expectCounted(page);
+});
+
+test('a sheet that is cut stays cut when its parts are split into boards', async ({ page }) => {
+  await start(page, 100, 120);
+  await give(page, { 'job.dxf': two });
+  await quantity(page, 'job-1').fill('2');
+  await nest(page);
+  // Two sheets: the first has parts of both layers or of one, and is cut.
+  await cut(page);
+  const before = await page.locator('title').filter({ hasText: '(locked)' }).allTextContents();
+  await split(page);
+  const [here, there] = ['job-1', 'job-2'].map((id) => before.filter((t) => t.startsWith(id)).sort());
+  await locked(page).toEqual(here);
+  await nest(page);
+  await expect(placed(page)).toContainText('2/2');
+  await locked(page).toEqual(here);
+  await expectCounted(page);
+  await show(page, 'PLY6');
+  await locked(page).toEqual(there);
+  await nest(page);
+  await expect(placed(page)).toContainText('1/1');
+  await locked(page).toEqual(there);
+  await expectCounted(page);
+});
+
+test('sheets that are cut stay cut when boards are put together again, each on its own size', async ({ page }) => {
+  await start(page, 100, 65);
+  await give(page, { 'job.dxf': two });
+  await quantity(page, 'job-1').fill('3');
+  await split(page);
+  await nest(page);
+  await cut(page, 1);
+  await show(page, 'PLY6');
+  await page.getByLabel('Width').first().fill('75');
+  await page.getByLabel('Height').first().fill('65');
+  await quantity(page, 'job-2').fill('2');
+  // The same small part on both boards.
+  const knob = { 'knob.dxf': dxf(plate('CUT', 0, 12, 12)) };
+  await give(page, knob);
+  await nest(page);
+  await cut(page);
+  const onSix = (await page.locator('title').filter({ hasText: '(locked)' }).allTextContents()).length;
+  await show(page, 'PLY18');
+  await give(page, knob);
+  await quantity(page, 'knob-1').fill('2');
+  await together(page);
+  await expect(page.locator('.kept figcaption')).toHaveText(['sheet-0 · already cut', 'sheet-1 · already cut']);
+  // The sheet of the other board that is used up, and none of its size to nest on.
+  await expect(page.getByLabel('Width')).toHaveCount(2);
+  await expect(page.getByLabel('Width').nth(1)).toHaveValue('75');
+  // Saved before the next nest, and opened again.
+  await page.getByLabel('Project name').fill('Joined');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.locator('header select').first().selectOption('Joined');
+  await expect(page.locator('.kept figcaption')).toHaveText(['sheet-0 · already cut', 'sheet-1 · already cut']);
+  await nest(page);
+  await expect(placed(page)).toContainText('8/8');
+  await expect(page.locator('title').filter({ hasText: '(locked)' })).toHaveCount(1 + onSix);
+  await expect(page.getByLabel('Already cut').and(page.locator(':checked'))).toHaveCount(2);
+  await expectCounted(page);
+});
+
+test('a sheet that is cut stays cut when boards are joined while its drawing cannot be read', async ({ page }) => {
+  await start(page);
+  await give(page, { 'job.dxf': two, 'more.dxf': dxf(plate('PLY18', 0, 31, 30)) });
+  await quantity(page, 'job-1').fill('2');
+  await split(page);
+  await nest(page);
+  await cut(page);
+  await give(page, { 'job.dxf': Buffer.from('not a drawing') });
+  await expect(page.getByRole('alert')).toBeVisible();
+  await together(page);
+  await give(page, { 'job.dxf': two });
+  await expect(quantity(page, 'job-1')).toHaveValue('2');
+  await nest(page);
+  await expect(placed(page)).toContainText('4/4');
+  await locked(page).toEqual(['job-1 #1 (locked)', 'job-1 #2 (locked)', 'more-1 #1 (locked)']);
+  await expectCounted(page);
+});

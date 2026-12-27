@@ -18,6 +18,7 @@ import { gapForAll, isLeftOut, leftOutPart, leftOutParts, leftOutText, plainReas
 import type { ImportFailure } from './import-failures';
 import { LengthInput } from './length-input';
 import { NumberInput } from './number-input';
+import type { Failed } from './boards';
 import { alsoText, changesText, cutLayers, earlierIds, fingerprint, freedText, goneText, joinBoards, namedSizes, outdated, ownIds, partsFor, splitBoards, stillDrawn, strayText, withNewer } from './boards';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
 import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
@@ -76,9 +77,7 @@ const blankSheet = (w = 600, h = 400, m = 5): RequestSheet => ({
 const emptyRequest = (sheet = blankSheet()): NestRequest => ({ parts: [], sheets: [sheet], spacing_mm: 1, edge_spacing_mm: 1, mode: 'all' });
 
 /** A board that is not on screen, with what a saved project does not keep. */
-type OtherBoard = Board & { choices?: Record<string, ImportSelection>; inventory?: NonNullable<Library['imports']>; kept?: Layout | null; failed?: Failed };
-/** What failed imports took off the list, for when their drawings are opened again. */
-interface Failed { parts: LibraryPart[]; asked: RequestPart[] }
+type OtherBoard = Board & { choices?: Record<string, ImportSelection>; inventory?: NonNullable<Library['imports']>; failed?: Failed };
 const NONE: Failed = { parts: [], asked: [] };
 
 function download(name: string, data: string | Uint8Array | Blob, type: string) {
@@ -681,10 +680,10 @@ export function App() {
     }
   }
 
-  const project = (): Project => ({ lightburnOutline, version: 1, name, library, request, result,
-    ...(result && locked.size ? { locked: [...locked] } : {}),
-    ...(result && cut.size ? { cutSheets: [...cut], ...(before ? { before } : {}) } : {}), savedAt: new Date().toISOString(), ...(sheetMarks ? { sheetMarks } : {}), ...(dxfArcs ? { dxfArcs } : {}), ...(dxfInches ? { dxfInches } : {}),
-    ...(board ? { board: board.label, boards: boards.map(({ choices: _, inventory: _i, kept: _k, failed: _f, ...b }) => b) } : {}) });
+  const project = (): Project => ({ lightburnOutline, version: 1, name, library, request, result, ...(!result && kept ? { kept } : {}),
+    ...((result || kept) && locked.size ? { locked: [...locked] } : {}),
+    ...((result || kept) && cut.size ? { cutSheets: [...cut], ...(before ? { before } : {}) } : {}), savedAt: new Date().toISOString(), ...(sheetMarks ? { sheetMarks } : {}), ...(dxfArcs ? { dxfArcs } : {}), ...(dxfInches ? { dxfInches } : {}),
+    ...(board ? { board: board.label, boards: boards.map(({ choices: _, inventory: _i, failed: _f, ...b }) => b) } : {}) });
 
   /** The board on screen, to put it with the others. */
   const thisBoard = (): OtherBoard => ({ ...board!, library, request, result, locked: [...locked], cutSheets: [...cut], before,
@@ -695,9 +694,19 @@ export function App() {
     setImportChoices(b.choices ?? {}); setImportInventory(b.inventory ?? []);
     setSheetMessages([]); setFailures([]); setError(null);
     setLibrary(b.library); setRequest(b.request);
+    restore(b); setFailed(b.failed ?? NONE);
+  }
+  /** A job's result, or without one what stays in place, with its locks and cut sheets. */
+  function restore(b: Pick<Board, 'result' | 'kept' | 'locked' | 'cutSheets' | 'before'>) {
     forget();
-    setResult(b.result); setKept(b.kept ?? null); setFailed(b.failed ?? NONE);
-    setCut(new Set(b.cutSheets ?? [])); setBefore(b.before); setLocked(new Set(b.locked ?? []));
+    setResult(b.result);
+    const layout = b.result?.layout ?? b.kept;
+    if (!layout) return;
+    if (!b.result) setKept(layout);
+    const done = new Set(b.cutSheets);
+    setCut(done);
+    setBefore(done.size ? b.before : undefined);
+    setLocked(new Set([...b.locked ?? [], ...keysOn(layout, done)]));
   }
   function switchBoard(to: OtherBoard) {
     const first = request.sheets[0];
@@ -707,13 +716,13 @@ export function App() {
     showBoard(next, [...boards.filter((o) => o !== to), thisBoard()]);
   }
   function split() {
-    const [first, ...others] = splitBoards(library!, request)
+    const [first, ...others] = splitBoards(thisBoard())
       .map((b) => ({ ...b, choices: importChoices, inventory: importInventory }));
     showBoard(first, others);
   }
   function join() {
     const all = joinBoards(thisBoard(), boards);
-    setBoard(null); setBoards([]); setLibrary(all.library); setRequest(all.request); forget();
+    setBoard(null); setBoards([]); setLibrary(all.library); setRequest(all.request); restore(all); setFailed(all.failed);
   }
 
   function open(p: Project) {
@@ -732,12 +741,7 @@ export function App() {
     setName(p.name);
     setLibrary(p.library);
     setRequest(p.request);
-    forget();
-    setResult(p.result);
-    const done = new Set(p.result ? p.cutSheets ?? [] : []);
-    setCut(done);
-    setBefore(done.size ? p.before : undefined);
-    setLocked(new Set(p.result ? [...p.locked ?? [], ...keysOn(p.result.layout, done)] : []));
+    restore(p);
     setError(null);
   }
 
