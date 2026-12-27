@@ -740,8 +740,12 @@ pub fn for_earlier(
         });
     let mut stock_costs = earlier_costs.clone();
     for (i, &(stock, was)) in rows.iter().enumerate() {
-        let used = layout.sheets.iter().any(|s| s.stock_id == stock.id);
-        if !used || pricing.stock_costs.is_empty() || earlier_costs.contains_key(&stock.id) {
+        if pricing.stock_costs.is_empty() || earlier_costs.contains_key(&stock.id) {
+            continue;
+        }
+        if !layout.sheets.iter().any(|s| s.stock_id == stock.id) {
+            // Counts for nothing, but a layout without a sheet then costs 0 and not an unknown price.
+            stock_costs.insert(stock.id.clone(), 0.0);
             continue;
         }
         let named = |is: &RequestSheet| is.id.is_some() && is.id == was.id;

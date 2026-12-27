@@ -159,7 +159,9 @@ fn an_earlier_sheet_costs_what_the_same_sheet_costs_now() {
             None => format!("sheet-type-{}", i + 1),
         };
         let request = nestbolt_core::project::read_request(json!({
-            "parts": [{"id": "plate-1", "quantity": on.len()}], "sheets": sheets}))
+            "parts": [{"id": "plate-1", "quantity": on.len().max(1)}], "sheets": sheets,
+            // Only a fill may leave every sheet empty.
+            "mode": if on.is_empty() { "fill_area" } else { "all" }}))
         .unwrap();
         let [left, bottom, ..] = library.parts[0].bounds_mm;
         let used: Vec<_> = (on.iter().enumerate())
@@ -236,6 +238,7 @@ fn an_earlier_sheet_costs_what_the_same_sheet_costs_now() {
         ("another leftover, and not free", vec![first(300, 200), full()], vec![0, 1], vec![first(500, 300), full()], vec![0, 1, 1], by_id(ids(&[20.0, 60.0])), gone),
         ("the same at the price of all", vec![first(300, 200), full()], vec![0, 1], vec![first(500, 300), full()], vec![0, 1, 1], and_sheet(60.0, ids(&[20.0])), gone),
         ("a named size that changed, at the price of all", vec![full(), named("ply", 500, 400)], vec![1], vec![full(), named("ply", 700, 400)], vec![1], and_sheet(60.0, json!({"ply": 70})), gone),
+        ("nothing on a sheet then", vec![full()], vec![], vec![first(300, 200), full()], vec![0, 1], by_id(ids(&[0.0, 60.0])), Ok(60.0)),
         ("a leftover used up", vec![full(), first(300, 200)], vec![0, 1], vec![full()], vec![0, 0], and_sheet(60.0, ids(&[60.0])), gone),
     ];
     let change =
