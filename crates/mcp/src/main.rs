@@ -805,10 +805,11 @@ impl Nestbolt {
                 nestbolt_core::quote::for_request(&request, &library, &layout, &p.pricing)?;
             if let Some(path) = &p.since_layout_path {
                 let old = self.finished(path, None, None)?;
-                let before = nestbolt_core::quote::for_request(
+                let before = nestbolt_core::quote::for_earlier(
                     &old.request,
                     &old.library,
                     &old.layout,
+                    (&request, &library),
                     &p.pricing,
                 )
                 .context("cannot quote the earlier layout")?;

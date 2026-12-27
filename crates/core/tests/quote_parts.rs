@@ -142,3 +142,155 @@ fn each_design_and_each_sheet_size_has_its_own_price() {
     let costs = setup.costs.unwrap();
     assert!(costs.parts.iter().all(|p| (p.cost_each - 3.0).abs() < 1e-9));
 }
+
+/// Prices by stock id are for the sheets of the new order. Its list can hold them in another order.
+#[test]
+fn a_change_is_priced_by_the_size_of_the_sheets() {
+    use nestbolt_core::quote::for_earlier;
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><path d="M0 0H100V100H0Z"/></svg>"##;
+    let library =
+        Library::import(&[("plate.svg".into(), svg.into())], &Options::default()).unwrap();
+    // One plate on a sheet of each of these stocks.
+    let order = |sheets: &serde_json::Value, on: &[&str]| {
+        let request = nestbolt_core::project::read_request(serde_json::json!({
+            "parts": [{"id": "plate-1", "quantity": on.len()}], "sheets": sheets}))
+        .unwrap();
+        let [left, bottom, ..] = library.parts[0].bounds_mm;
+        let layout: nestbolt_validator::job::Layout = serde_json::from_value(serde_json::json!({
+            "version": 1, "units": "mm",
+            "sheets": on.iter().enumerate().map(|(i, stock)| serde_json::json!({"id": format!("sheet-{i}"), "stock_id": stock})).collect::<Vec<_>>(),
+            "placements": (0..on.len()).map(|i| serde_json::json!({"part_id": "plate-1", "copy_index": i, "sheet_id": format!("sheet-{i}"),
+                "transform": {"translation": [5.0 - left, 5.0 - bottom], "rotation_radians": 0.0, "mirrored": false}})).collect::<Vec<_>>()}))
+        .unwrap();
+        (request, layout)
+    };
+    let pricing = |sheet_cost: Option<f64>, costs: &[(&str, f64)]| Pricing {
+        sheet_cost,
+        stock_costs: costs.iter().map(|(id, c)| (id.to_string(), *c)).collect(),
+        ..Default::default()
+    };
+    let change = |before: (serde_json::Value, &str),
+                  now: (serde_json::Value, &[&str]),
+                  pricing: &Pricing| {
+        let (old, old_layout) = order(&before.0, &[before.1]);
+        let (request, layout) = order(&now.0, now.1);
+        let earlier = for_earlier(&old, &library, &old_layout, (&request, &library), pricing)?;
+        let quote = for_request(&request, &library, &layout, pricing)?.since(&earlier);
+        anyhow::Ok(quote.change.unwrap().material_cost.unwrap())
+    };
+
+    let full = serde_json::json!({"width_mm": 600, "height_mm": 400});
+    let upright = serde_json::json!({"width_mm": 400, "height_mm": 600});
+    let left =
+        serde_json::json!({"width_mm": 300, "height_mm": 200, "count": 1, "use_first": true});
+    let both: &[&str] = &["sheet-type-1", "sheet-type-2"];
+    let before = || (serde_json::json!([full]), "sheet-type-1");
+    let now = |sheets: serde_json::Value| (sheets, both);
+    let near = |found: anyhow::Result<f64>, expected: f64| {
+        let found = found.unwrap();
+        assert!((found - expected).abs() < 1e-9, "{found}, not {expected}");
+    };
+    // The only new sheet is a free leftover, wherever it is in the list.
+    let (first, second) = (
+        pricing(None, &[(both[0], 0.0), (both[1], 60.0)]),
+        pricing(None, &[(both[0], 60.0), (both[1], 0.0)]),
+    );
+    near(
+        change(before(), now(serde_json::json!([left, full])), &first),
+        0.0,
+    );
+    near(
+        change(before(), now(serde_json::json!([full, left])), &second),
+        0.0,
+    );
+    near(
+        change(before(), now(serde_json::json!([left, upright])), &first),
+        0.0,
+    );
+    // The other way round: a full sheet more than the leftover alone.
+    let leftover_only = || (serde_json::json!([left]), "sheet-type-1");
+    near(
+        change(
+            leftover_only(),
+            now(serde_json::json!([full, left])),
+            &second,
+        ),
+        60.0,
+    );
+    // One price for every size, and one stock's own.
+    near(
+        change(
+            before(),
+            now(serde_json::json!([left, full])),
+            &pricing(Some(60.0), &[(both[0], 0.0)]),
+        ),
+        0.0,
+    );
+    near(
+        change(
+            before(),
+            now(serde_json::json!([left, full])),
+            &pricing(Some(60.0), &[]),
+        ),
+        60.0,
+    );
+    // A price by area is for the sheets without one of their own.
+    let by_area = Pricing {
+        material_cost_per_m2: Some(100.0),
+        ..pricing(None, &[(both[0], 0.0)])
+    };
+    near(
+        change(before(), now(serde_json::json!([left, full])), &by_area),
+        0.0,
+    );
+
+    // A leftover of the full size is told apart by its count, and sheets with names by those.
+    let scrap = serde_json::json!({"width_mm": 600, "height_mm": 400, "count": 1});
+    near(
+        change(before(), now(serde_json::json!([scrap, full])), &first),
+        0.0,
+    );
+    let named =
+        |id: &str, width: u32| serde_json::json!({"id": id, "width_mm": width, "height_mm": 400});
+    let names: &[&str] = &["birch", "oak"];
+    let woods = pricing(None, &[("birch", 40.0), ("oak", 90.0)]);
+    let sheets = serde_json::json!([named("birch", 600), named("oak", 600)]);
+    near(
+        change(
+            (serde_json::json!([named("oak", 600)]), "oak"),
+            (sheets.clone(), names),
+            &woods,
+        ),
+        40.0,
+    );
+    // Without a name nobody can tell which of the two it was.
+    let error = change(before(), (sheets, names), &woods)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("600 × 400 mm, which has more than one price now"),
+        "{error}"
+    );
+
+    // A size that is gone has the price for sizes without their own, or none that is known.
+    let gone = || (serde_json::json!([named("oak", 500)]), "oak");
+    let sheets = || serde_json::json!([named("birch", 300), named("oak", 600)]);
+    let error = change(gone(), (sheets(), names), &woods)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("500 × 400 mm, which this request has no more"),
+        "{error}"
+    );
+    let woods = pricing(Some(75.0), &[("birch", 40.0), ("oak", 90.0)]);
+    near(change(gone(), (sheets(), names), &woods), 55.0);
+    // What is free by its name was free at its earlier size.
+    near(
+        change(
+            gone(),
+            (sheets(), names),
+            &pricing(Some(38.0), &[("oak", 0.0)]),
+        ),
+        38.0,
+    );
+}

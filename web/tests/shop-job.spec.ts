@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { quarterTurn } from '../src/fit.js';
+import { nest } from './nest.js';
 import { zipEntry } from './zip-entry.js';
 
 const entity = (kind: string, layer: string, pairs: [number, string | number][]) =>
@@ -243,6 +244,46 @@ test('a quote has a price per sheet size and design, and says what it leaves out
   const once = await total();
   await page.getByLabel('Cutting passes').fill('3');
   await expect.poll(total).toBeCloseTo(3 * once, 1);
+});
+
+test('a price stays with its sheet size, whenever it is typed and whatever sizes come or go', async ({ page }) => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="180mm" height="180mm" viewBox="0 0 180 180"><path d="M0 0H180V180H0Z"/></svg>`;
+  const nested = async (placed: string) => { await nest(page); await expect(page.locator('.summary')).toContainText(placed); };
+  await page.goto('/');
+  await page.locator('.drop input[type=file]').setInputFiles({ name: 'plate.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg) });
+  await page.getByLabel('Quantity of plate-1').fill('6');
+  await page.getByLabel('Time').fill('1');
+  await nested('6/6');
+  await page.getByLabel('sheet-0 is already cut').check();
+
+  // One plate more, on a free leftover. The prices are typed only now.
+  await page.getByLabel('Add a sheet size').selectOption({ label: 'Same size again: 600 × 400 mm' });
+  const leftover = page.getByRole('group', { name: 'Sheet size 2' });
+  await leftover.getByLabel('Width').fill('300');
+  await leftover.getByLabel('Height').fill('200');
+  await leftover.getByLabel('Use sheet size 2 first').check();
+  await page.getByLabel('Quantity of plate-1').fill('7');
+  await nested('7/7');
+  await page.locator('.quote-report summary').click();
+  await page.getByLabel('Cost of a 600 × 400 sheet', { exact: true }).fill('60');
+  await page.getByLabel('Cost of a 300 × 200 sheet to use first').fill('0');
+  const totals = page.locator('.quote-totals');
+  await expect(totals).toContainText('Material USD 60.00');
+  await expect(page.locator('.quote-change')).toContainText('+1 sheet · +1 part · USD +0.00');
+
+  // Without the leftover, both sheets are full ones at the price typed for that size.
+  await page.getByLabel('sheet-0 is already cut').uncheck();
+  await page.getByRole('button', { name: 'Remove sheet size 2' }).click();
+  await nested('7/7');
+  if (!(await page.locator('.quote-report[open]').count())) await page.locator('.quote-report summary').click();
+  const only = page.getByLabel('Sheet cost', { exact: true });
+  await expect(only).toHaveValue('60');
+  await expect(totals).toContainText('Material USD 120.00');
+  await only.fill('45.5');
+  await expect(totals).toContainText('Material USD 91.00');
+  await only.fill('');
+  await expect(only).toHaveValue('');
+  await expect(totals).toHaveCount(0);
 });
 
 test('sheets that are the same are named, and rows of sheets have no empty space', async ({ page }) => {

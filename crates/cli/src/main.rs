@@ -832,10 +832,15 @@ fn run() -> Result<()> {
             let mut quote =
                 nestbolt_core::quote::for_request(&request, &library, &layout, &pricing)?;
             if let Some(folder) = since {
-                let (library, request, layout) = Run::from(folder).open()?;
-                let before =
-                    nestbolt_core::quote::for_request(&request, &library, &layout, &pricing)
-                        .context("cannot quote the earlier layout")?;
+                let (old_library, old_request, old_layout) = Run::from(folder).open()?;
+                let before = nestbolt_core::quote::for_earlier(
+                    &old_request,
+                    &old_library,
+                    &old_layout,
+                    (&request, &library),
+                    &pricing,
+                )
+                .context("cannot quote the earlier layout")?;
                 quote = quote.since(&before);
             }
             match format.as_str() {

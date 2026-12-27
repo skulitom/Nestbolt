@@ -690,9 +690,92 @@ pub fn for_request(
     Ok(quote)
 }
 
+/// Quote an earlier layout of an order at the prices of the order `now`, for
+/// `JobQuote::since`. A price by stock id counts for the sheet of that size: an
+/// id can be a place in the list, which another sheet takes after a change.
+#[cfg(feature = "search")]
+pub fn for_earlier(
+    request: &crate::project::Request,
+    library: &crate::project::Library,
+    layout: &Layout,
+    now: (&crate::project::Request, &crate::project::Library),
+    pricing: &Pricing,
+) -> Result<JobQuote> {
+    use crate::project::RequestSheet;
+    use nestbolt_validator::job::Stock;
+    if pricing.stock_costs.is_empty() {
+        return for_request(request, library, layout, pricing);
+    }
+    let stocks = request.job(library)?.0.stocks;
+    let stocks_now = now.0.job(now.1)?.0.stocks;
+    let same_size = |a: &Stock, b: &Stock| {
+        let size = |s: &Stock| {
+            let outline = s.outline.iter().map(crate::curves::polygon_area).sum();
+            let whole = s.width * s.height;
+            let area = if s.outline.is_empty() { whole } else { outline };
+            [s.width.min(s.height), s.width.max(s.height), area.sqrt()]
+        };
+        size(a)
+            .iter()
+            .zip(size(b))
+            .all(|(a, b)| (a - b).abs() < 0.01)
+    };
+    // What a sheet counts for in the new quote; None when that goes by its area.
+    let cost = |s: &Stock| {
+        let own = pricing.stock_costs.get(&s.id).copied();
+        let none = pricing.material_cost_per_m2.is_none().then_some(0.0);
+        own.or(pricing.sheet_cost).or(none)
+    };
+    let mut stock_costs = BTreeMap::new();
+    for (stock, was) in stocks.iter().zip(&request.sheets) {
+        if !layout.sheets.iter().any(|s| s.stock_id == stock.id) {
+            continue;
+        }
+        let size = format!("{} × {} mm", stock.width, stock.height);
+        let named = |is: &RequestSheet| is.id.is_some() && is.id == was.id;
+        let same: Vec<_> = (stocks_now.iter().zip(&now.0.sheets))
+            // A leftover that is free by its name was free at another size too.
+            .filter(|(s, is)| same_size(s, stock) || (named(is) && cost(s) == Some(0.0)))
+            .collect();
+        // Of several, the one with its name, else the one that is a leftover, or not, as it was.
+        let leftover = |is: &RequestSheet| (is.use_first, is.count.is_some());
+        let like: [&dyn Fn(&RequestSheet) -> bool; 4] = [
+            &named,
+            &|is| (is.use_first, is.count) == (was.use_first, was.count),
+            &|is| leftover(is) == leftover(was),
+            &|_| true,
+        ];
+        let costs = (like.iter())
+            .map(|like| (same.iter().filter(|(_, is)| like(is))).map(|(s, _)| cost(s)))
+            .map(Vec::from_iter)
+            .find(|costs| !costs.is_empty());
+        let cost = if let Some(costs) = costs {
+            ensure!(
+                costs.iter().all(|c| *c == costs[0]),
+                "the earlier layout is on a sheet of {size}, which has more than one price now; \
+                 give that sheet the same id in both requests"
+            );
+            costs[0]
+        } else {
+            ensure!(
+                pricing.sheet_cost.is_some() || pricing.material_cost_per_m2.is_some(),
+                "the earlier layout is on a sheet of {size}, which this request has no more, so its price \
+                 is not known: give it as the sheet cost, the price of every size without its own"
+            );
+            pricing.sheet_cost
+        };
+        stock_costs.extend(cost.map(|cost| (stock.id.clone(), cost)));
+    }
+    let pricing = Pricing {
+        stock_costs,
+        ..pricing.clone()
+    };
+    for_request(request, library, layout, &pricing)
+}
+
 impl JobQuote {
-    /// Add what changed since `earlier`, a quote of the order as it was, with
-    /// the same `Pricing`.
+    /// Add what changed since `earlier`, a quote of the order as it was at the
+    /// same prices: `for_earlier`.
     pub fn since(mut self, earlier: &Self) -> Self {
         let more = |a: usize, b: usize| a as i64 - b as i64;
         let seconds = |q: &Self| {
