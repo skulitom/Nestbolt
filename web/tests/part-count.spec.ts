@@ -172,6 +172,31 @@ test('sheets that are cut stay cut when boards are put together again, each on i
   await expectCounted(page);
 });
 
+test('copies that are cut keep the rotation of their board beside those of another one', async ({ page }) => {
+  await start(page);
+  await give(page, { 'job.dxf': two });
+  await split(page);
+  const bar = { 'bar.dxf': dxf(plate('CUT', 0, 150, 20)) };
+  const rotation = page.getByLabel('Rotations of bar-1', { exact: true });
+  await give(page, bar);
+  await rotation.selectOption('Fixed 0°');
+  await quantity(page, 'bar-1').fill('2');
+  await show(page, 'PLY6');
+  await give(page, bar);
+  await rotation.selectOption('90/270° (grain)');
+  await nest(page);
+  await cut(page);
+  await show(page, 'PLY18');
+  await together(page);
+  await expect(quantity(page, 'bar-1')).toHaveValue('2');
+  await expect(quantity(page, 'bar-2')).toHaveValue('1');
+  await expect(page.getByLabel('Rotations of bar-2')).toHaveValue('90/270° (grain)');
+  await nest(page);
+  await expect(placed(page)).toContainText('5/5');
+  await locked(page).toEqual(['bar-2 #1 (locked)', 'job-2 #1 (locked)']);
+  await expectCounted(page);
+});
+
 test('a sheet that is cut stays cut while its drawing cannot be read, saved or put together with other boards', async ({ page }) => {
   await start(page);
   await give(page, { 'job.dxf': two, 'more.dxf': dxf(plate('PLY18', 0, 31, 30)) });

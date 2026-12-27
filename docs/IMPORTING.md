@@ -450,7 +450,8 @@ the copies of both.
 Locked parts and sheets marked **Already cut** stay as they are when you split the parts or put them together, and so they
 do in a project saved before the next nest. A sheet that is cut with parts of several layers shows that they are one
 board, so the app does not split them. The parts together have the sheet sizes of the board on screen; a sheet cut from
-another size is added to the sizes, with a count that leaves none of it to nest on. The rest has to be nested again.
+another size is added to the sizes, with a count that leaves none of it to nest on. Where the two boards turn or mirror
+a part by different rules, its copies stay two parts. The rest has to be nested again.
 
 With the command line or an agent, nest each board as a job of its own, with only its parts in the request.
 

@@ -298,6 +298,7 @@ export function joinBoards(first: Board, others: Board[]) {
   const notes: string[] = [];
   // Kept pockets and engraving make another part of the same outline.
   const isSame = (a: LibraryPart, b: LibraryPart) => samePart(a, b) && JSON.stringify(a.artwork) === JSON.stringify(b.artwork);
+  const settings = ({ rotations, allow_mirror, priority }: RequestPart) => JSON.stringify([rotations, allow_mirror, priority]);
   const sheets = [...first.request.sheets];
   const stays: Layout = { version: 1, units: 'mm', sheets: [], placements: [] };
   const cut: string[] = [];
@@ -308,6 +309,13 @@ export function joinBoards(first: Board, others: Board[]) {
     const { library, request, label } = board;
     const failed = board.failed ?? { parts: [], asked: [] };
     const drawn = [...library?.parts ?? [], ...failed.parts];
+    const asks = [...request.parts, ...failed.asked];
+    const held = heldOn(board);
+    // Copies that stay in place were placed by their own board's rotations and mirroring, so they keep those.
+    const isHeldOtherwise = (id: string) => {
+      const [there, here] = [wanted.get(id), asks.find((p) => p.id === id)];
+      return !!there && !!here && settings(there) !== settings(here) && [held, stays].some((l) => l?.placements.some((p) => p.part_id === id));
+    };
     const ids = new Map<string, string>();
     for (const part of drawn) {
       const there = parts.get(part.id);
@@ -315,24 +323,21 @@ export function joinBoards(first: Board, others: Board[]) {
       // A mirrored copy is named after its original.
       const id = original !== part.id && (ids.get(original) ?? original) !== original
         ? `${ids.get(original)}-mirrored`
-        : there && !isSame(there, part) ? unused(part.id) : part.id;
+        : there && (!isSame(there, part) || isHeldOtherwise(part.id)) ? unused(part.id) : part.id;
       ids.set(part.id, id);
       if (!parts.has(id)) parts.set(id, { ...part, id });
       if (!failed.parts.includes(part)) listed.add(id);
     }
-    const asks = [...request.parts, ...failed.asked];
     for (const asked of asks) {
       const id = ids.get(asked.id) ?? asked.id;
       const there = wanted.get(id);
       if (!there) { wanted.set(id, { ...asked, id }); on.set(id, label); continue; }
       // One part on two boards: as many as on both, with the settings of the first.
       wanted.set(id, { ...there, quantity: there.quantity + asked.quantity, allow_mirror: there.allow_mirror && asked.allow_mirror });
-      const settings = ({ rotations, allow_mirror, priority }: RequestPart) => JSON.stringify([rotations, allow_mirror, priority]);
       if (settings(there) !== settings(asked)) {
         notes.push(`${parts.get(id)?.source.split('#')[0]}: ${id} had other settings on board ${label} than on board ${on.get(id)}. All its copies have those of board ${on.get(id)} now, and are mirrored only if both allowed it.`);
       }
     }
-    const held = heldOn(board);
     if (held) {
       const own = renamed(fitting(held, { parts: asks }), new Map(drawn.map((p) => {
         const to = parts.get(ids.get(p.id)!)!;
