@@ -207,9 +207,16 @@ test('a drawing without a real size asks for it, and one click sets it', async (
   await expect(page.locator('table.parts')).toContainText('101.6 × 50.8 mm');
   await expect(page.locator('table.parts')).toContainText('30 × 20 mm');
   await expect(page.getByLabel('Quantity of plate-1')).toHaveValue('3');
+  // The answer holds for the next version of the drawing.
+  const px = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="300px" viewBox="0 0 300 200"><rect width="288" height="144"/></svg>');
+  await page.locator('.drop input[type=file]').setInputFiles({ name: 'plate.svg', mimeType: 'image/svg+xml', buffer: px });
+  await expect(page.locator('.import-channels summary')).toHaveCount(1);
+  await expect(page.locator('table.parts')).toContainText('101.6 × 50.8 mm');
+  await expect(size).toHaveCount(0);
+  await expect(page.locator('.warnings')).toHaveCount(0);
   // Keeping the size as read only settles the question.
-  await page.locator('.drop input[type=file]').setInputFiles({ name: 'plate.svg', mimeType: 'image/svg+xml',
-    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="300px" viewBox="0 0 300 200"><rect width="288" height="144"/></svg>') });
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.locator('.drop input[type=file]').setInputFiles({ name: 'plate.svg', mimeType: 'image/svg+xml', buffer: px });
   await size.getByRole('button', { name: '76.2 mm' }).click();
   await expect(size).toHaveCount(0);
   await expect(page.locator('table.parts')).toContainText('76.2 × 38.1 mm');

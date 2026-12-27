@@ -79,7 +79,7 @@ const isFrom = (part: LibraryPart, file: string) => part.source.startsWith(`${fi
 const isMirrored = (id: string) => id.endsWith('-mirrored');
 
 /** Points this close, in mm, are one: a drawing holds few decimals, so moving a part rounds each of its points anew. */
-const near = ([ax, ay]: Point, [bx, by]: Point) => Math.abs(ax - bx) < 2e-4 && Math.abs(ay - by) < 2e-4;
+const near = ([ax, ay]: Point, [bx, by]: Point, within = 2e-4) => Math.abs(ax - bx) < within && Math.abs(ay - by) < within;
 /** Whether two lists hold the same things, in any order. */
 function alike<T>(a: T[], b: T[], same: (a: T, b: T) => boolean): boolean {
   const left = [...b];
@@ -103,23 +103,55 @@ const rings = once((part) => {
 /** Whether two parts have one outline, wherever they are in their drawings. */
 const sameOutline = (a: LibraryPart, b: LibraryPart) => a === b || (near(partSize(a), partSize(b))
   && alike(rings(a), rings(b), (p, q) => sameRing(p.outer, q.outer) && alike(p.holes, q.holes, sameRing)));
+const NUMBER = /-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi;
+const withoutNumbers = (svg: string) => svg.replace(/"[^"]*"/g, (value) => value.replace(NUMBER, '#'));
 /** The text on a part (under ''), and the marks of each engraving layer without the numbers that say where they are. */
 const marks = once((part) => {
   const layers = new Map<string, string>();
   for (const { svg, layer = '' } of part.artwork?.elements ?? []) {
-    const mark = layer ? svg.replace(/"[^"]*"/g, (value) => value.replace(/-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi, '#'))
+    const mark = layer ? withoutNumbers(svg)
       : svg.startsWith('<text') ? svg.replace(/<[^>]*>/g, ' ').trim() : '';
     if (mark) layers.set(layer, `${layers.get(layer) ?? ''}${mark}\n`);
   }
   return layers;
 });
+interface Mark { shape: string; points: Point[] }
+/** What each engraving layer has on a part: lines with their points from the corner of its box, in mm, and by its letters
+ * alone what the engine left as text. */
+const engraved = once((part) => {
+  const [x0, y0] = place(part);
+  const layers = new Map<string, Mark[]>();
+  for (const { svg, layer, transform: [a, b, c, d, e, f] } of part.artwork?.elements ?? []) {
+    if (!layer) continue;
+    const path = /^<path d="([^"]*)"/.exec(svg)?.[1];
+    const points: Point[] = [];
+    const shape = path?.replace(/([A-Z])([^A-Z]*)/g, (_, command: string, rest: string) => {
+      const n = (rest.match(NUMBER) ?? []).map(Number);
+      if (command === 'A') {
+        const [rx, ry, , large, sweep] = n.splice(0, 5);
+        points.push([rx * Math.hypot(a, b), ry * Math.hypot(a, b)]);
+        command += `${large}${sweep}`;
+      }
+      for (let i = 0; i + 1 < n.length; i += 2) points.push([a * n[i] + c * n[i + 1] + e - x0, b * n[i] + d * n[i + 1] + f - y0]);
+      return command;
+    });
+    if (!layers.has(layer)) layers.set(layer, []);
+    layers.get(layer)!.push({ shape: shape ?? withoutNumbers(svg), points });
+  }
+  return layers;
+});
+const sameMark = (a: Mark, b: Mark) => a.shape === b.shape && a.points.length === b.points.length && a.points.every((p, i) => near(p, b.points[i], 0.01));
 /** Name tags share an outline: with another name or engraving, a part is not the same one. Undefined when they cannot be
- * compared: text becomes lines once it is engraved, and a drawing opened again starts without that choice. */
-function sameMarks(a: LibraryPart, b: LibraryPart): boolean | undefined {
+ * compared: text becomes lines once it is engraved. `alikeIn` tells for a file that its version before had the same
+ * engraving choices, so that no mark differs because of those. */
+type EngravedAlike = (file: string) => boolean;
+function sameMarks(a: LibraryPart, b: LibraryPart, alikeIn: EngravedAlike): boolean | undefined {
   if (a.label && b.label && a.label !== b.label) return false;
   const [m, n] = [marks(a), marks(b)];
-  const isText = [m, n].every((of) => [...of.keys()].every((layer) => !layer));
-  if (isText && m.size && n.size) return m.get('') === n.get('');
+  if (m.size && m.size === n.size && [...m.keys()].every((layer) => n.has(layer))) {
+    return m.get('') === n.get('') && [...engraved(a)].every(([layer, lines]) => alike(lines, engraved(b).get(layer) ?? [], sameMark));
+  }
+  if ((m.size || n.size) && alikeIn(b.source.split('#')[0])) return false;
   // Lines without their numbers can be alike: they only tell that two parts differ.
   if ([...m].some(([layer, mark]) => layer && n.has(layer) && n.get(layer) !== mark)) return false;
   return (!!a.label && a.label === b.label) || (!m.size && !n.size) || undefined;
@@ -136,7 +168,7 @@ const aloneIn = (...lists: LibraryPart[][]) => once((part) => lists.every((all) 
 /** For the parts of a drawing imported again, the id each had before: that of the same outline, name and engraving, and
  * among several of those, of the one in its place in the drawing. A part with a new outline is taken for the one that had
  * its id only while the others all keep their numbers. */
-export function earlierIds(parts: LibraryPart[], before: LibraryPart[]): Map<string, string> {
+export function earlierIds(parts: LibraryPart[], before: LibraryPart[], engravedAlike: EngravedAlike = () => false): Map<string, string> {
   const left = new Map(before.map((p) => [p.id, p]));
   const found = new Map<string, string>();
   const take = (match: (part: LibraryPart) => LibraryPart | undefined) => parts.forEach((p) => {
@@ -144,7 +176,7 @@ export function earlierIds(parts: LibraryPart[], before: LibraryPart[]): Map<str
     if (was) { found.set(p.id, was.id); left.delete(was.id); }
   });
   const alone = aloneIn(parts, before);
-  const isIt = (was: LibraryPart, p: LibraryPart, here = false) => samePart(was, p) && (sameMarks(was, p) ?? (here || alone(p)));
+  const isIt = (was: LibraryPart, p: LibraryPart, here = false) => samePart(was, p) && (sameMarks(was, p, engravedAlike) ?? (here || alone(p)));
   take((p) => [...left.values()].find((was) => near(place(was), place(p)) && isIt(was, p, true)));
   take((p) => { const was = left.get(p.id); return was && isIt(was, p) ? was : undefined; });
   take((p) => [...left.values()].find((was) => isIt(was, p)));
@@ -187,12 +219,12 @@ export function withSecondRows(parts: LibraryPart[], rows: ReadonlyMap<string, s
 /** Where the parts of `before` are among the parts now, by their old ids, for the placements that stay in place: a part goes
  * on under its new id only with the outline and name it had, and where its engraving cannot be compared, only in its place
  * in the drawing or as the one part of its outline. `was` has the earlier id of each part now. */
-export function stillDrawn(parts: LibraryPart[], before: LibraryPart[], was: ReadonlyMap<string, string>): Map<string, { id: string; by: Point }> {
+export function stillDrawn(parts: LibraryPart[], before: LibraryPart[], was: ReadonlyMap<string, string>, engravedAlike: EngravedAlike = () => false): Map<string, { id: string; by: Point }> {
   const old = new Map(before.map((p) => [p.id, p]));
   const alone = aloneIn(parts, before);
   return new Map(parts.flatMap((p) => {
     const then = old.get(was.get(p.id) ?? '');
-    return then && sameOutline(then, p) && (then === p || (sameMarks(then, p) ?? (near(place(then), place(p)) || alone(p))))
+    return then && sameOutline(then, p) && (then === p || (sameMarks(then, p, engravedAlike) ?? (near(place(then), place(p)) || alone(p))))
       ? [[then.id, { id: p.id, by: [p.bounds_mm[0] - then.bounds_mm[0], p.bounds_mm[1] - then.bounds_mm[1]] as Point }] as const] : [];
   }));
 }
