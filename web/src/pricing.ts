@@ -27,17 +27,18 @@ export function sheetPrice(shop: ShopPricing, request: NestRequest, sheet: Reque
   return inBox ? sizes[alone(sheet)] ?? sizes[alone(turned(sheet))] ?? sheet_cost ?? typed(shop, sheet) : typed(shop, sheet) ?? sheet_cost;
 }
 
-/** The price typed into the one box: of that size, and of sizes without their own. */
+/** The price typed into the one box: of that size, and of sizes without their own. A free sheet is a piece at hand:
+ * the next one of its size is not free. */
 export function onlyPrice({ sizes = {} }: ShopPricing, sheet: RequestSheet, cost: number | undefined): Partial<ShopPricing> {
   const keys = [sheet, turned(sheet)].flatMap((s) => [sizeKey(s), alone(s)]);
   const others = Object.fromEntries(Object.entries(sizes).filter(([key]) => !keys.includes(key)));
-  return { sheet_cost: cost, sizes: cost === undefined ? others : { ...others, [sizeKey(sheet)]: cost, [alone(sheet)]: cost } };
+  return { sheet_cost: cost, sizes: !cost ? others : { ...others, [sizeKey(sheet)]: cost, [alone(sheet)]: cost } };
 }
 
 /** What changes when sizes go: a whole sheet that is left alone keeps its price, which its one box then shows. */
 export function pricesWithout(shop: ShopPricing, before: NestRequest, sheets: RequestSheet[]): Partial<ShopPricing> {
   const [left] = sheets;
-  const cost = left && oneBox({ ...before, sheets }) && !left.count && sheetPrice(shop, before, left);
+  const cost = left && oneBox({ ...before, sheets }) && !left.count && typed(shop, left);
   if (!cost) return {};
   const { [alone(turned(left))]: _, ...sizes } = shop.sizes ?? {};
   return { sizes: { ...sizes, [alone(left)]: cost } };

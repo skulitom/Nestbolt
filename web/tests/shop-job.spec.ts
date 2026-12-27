@@ -326,6 +326,13 @@ test('a price is of a sheet size, and a leftover\'s is not the price of the next
   const emptied = { sheet_cost: 60, sizes: { '600x400': 0, '300x200 first': 0 } };
   expect(pricesWithout(emptied, job([600, 400], [300, 200, true]), full.sheets)).toEqual({});
 
+  // Nor is the sheet cost, when nobody typed a price for the size that is left.
+  expect(pricesWithout({ sheet_cost: 45, sizes: { '300x200 first': 0 } }, job([600, 400], [300, 200, true]), full.sheets)).toEqual({});
+  // A free piece on its own does not make the next sheets of its size free.
+  const free = onlyPrice({}, full.sheets[0], 0);
+  expect(costs(free, full)).toEqual([0]);
+  expect(costs(onlyPrice(free, job([500, 400]).sheets[0], 60), full)).toEqual([60]);
+
   // An emptied box is no price, not an earlier one.
   expect(costs({ ...shop, ...onlyPrice(shop, full.sheets[0], undefined) }, full)).toEqual([]);
   expect(costs(onlyPrice(two, job([400, 600]).sheets[0], 0), full)).toEqual([0]);
