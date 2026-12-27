@@ -2282,6 +2282,19 @@ fn drawings_nest_in_one_step_and_the_run_folder_is_enough() {
     let (saved, _) = done(&[&["quote", "leftover", "--since", "washers"], &prices[..]].concat());
     let saved: Value = serde_json::from_str(&saved).unwrap();
     assert_eq!(saved["change"]["material_cost"], -60.0);
+    // The other way round, nobody can say what the leftover cost then. The refusal names the option.
+    let back = [
+        "quote",
+        "washers",
+        "--since",
+        "leftover",
+        "--stock-cost",
+        "sheet-type-1=60",
+    ];
+    refused(&back, "--since-stock-cost sheet-type-1=COST");
+    let (saved, _) = done(&[&back[..], &["--since-stock-cost", "sheet-type-1=5"]].concat());
+    let saved: Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(saved["change"]["material_cost"], 55.0);
     done(&["offcut", "parts-nested"]);
     assert!(
         dir.join("parts-nested/offcuts/offcut-report.json")

@@ -1483,10 +1483,10 @@ export function App() {
                   </summary>
                   <div class="grid quote-inputs">
                     {sheetSizes(request).length < 2 ? <label>Sheet cost <NumberInput min={0} step={0.5} placeholder="0" aria-label="Sheet cost"
-                      value={sheetPrice(pricing, request.sheets[0])} toValue={optNum} onValue={(v) => updatePricing(onlyPrice(pricing, request.sheets[0], v))} /></label>
+                      value={sheetPrice(pricing, request, request.sheets[0])} toValue={optNum} onValue={(v) => updatePricing(onlyPrice(pricing, request.sheets[0], v))} /></label>
                       : sheetSizes(request).map((s) => { const size = `${lengthText(s.width_mm, unit)} × ${lengthText(s.height_mm, unit)}`; const key = sizeKey(s);
                         return <label key={key}>{s.use_first ? 'Use-first sheet' : 'Sheet'} {size} <NumberInput min={0} step={0.5} placeholder="0" aria-label={`Cost of a ${size} sheet${s.use_first ? ' to use first' : ''}`}
-                          value={sheetPrice(pricing, s)} toValue={optNum} onValue={(v) => updatePricing({ sizes: { ...pricing.sizes, [key]: v ?? 0 } })} /></label>; })}
+                          value={sheetPrice(pricing, request, s)} toValue={optNum} onValue={(v) => updatePricing({ sizes: { ...pricing.sizes, [key]: v ?? 0 } })} /></label>; })}
                     <label>Cut speed ({unit}/min) <LengthInput limits={LIMITS.speed} unit={unit} placeholder={unit === 'mm' ? '1200' : '47'} aria-label={`Cut speed ${unit} per min`}
                       mm={pricing.cut_speed_mm_per_min} onMm={(v, text) => updatePricing({ cut_speed_mm_per_min: text.trim() && Number.isFinite(v) && v > 0 ? v : undefined })} /></label>
                     <label>Passes <NumberInput min={1} step={1} placeholder="1" aria-label="Cutting passes"

@@ -143,154 +143,143 @@ fn each_design_and_each_sheet_size_has_its_own_price() {
     assert!(costs.parts.iter().all(|p| (p.cost_each - 3.0).abs() < 1e-9));
 }
 
-/// Prices by stock id are for the sheets of the new order. Its list can hold them in another order.
+/// Prices by stock id are for the sheets of the new order. An earlier sheet takes one only from the
+/// sheet that it surely is; otherwise the quote asks, since a wrong amount goes to a customer.
 #[test]
-fn a_change_is_priced_by_the_size_of_the_sheets() {
+fn an_earlier_sheet_costs_what_the_same_sheet_costs_now() {
     use nestbolt_core::quote::for_earlier;
+    use serde_json::{Value, json};
     let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><path d="M0 0H100V100H0Z"/></svg>"##;
     let library =
         Library::import(&[("plate.svg".into(), svg.into())], &Options::default()).unwrap();
-    // One plate on a sheet of each of these stocks.
-    let order = |sheets: &serde_json::Value, on: &[&str]| {
-        let request = nestbolt_core::project::read_request(serde_json::json!({
+    // One plate on each of the named rows of the sheet list.
+    let order = |sheets: &Value, on: &[usize]| {
+        let id = |i: usize| match sheets[i]["id"].as_str() {
+            Some(id) => id.to_owned(),
+            None => format!("sheet-type-{}", i + 1),
+        };
+        let request = nestbolt_core::project::read_request(json!({
             "parts": [{"id": "plate-1", "quantity": on.len()}], "sheets": sheets}))
         .unwrap();
         let [left, bottom, ..] = library.parts[0].bounds_mm;
-        let layout: nestbolt_validator::job::Layout = serde_json::from_value(serde_json::json!({
-            "version": 1, "units": "mm",
-            "sheets": on.iter().enumerate().map(|(i, stock)| serde_json::json!({"id": format!("sheet-{i}"), "stock_id": stock})).collect::<Vec<_>>(),
-            "placements": (0..on.len()).map(|i| serde_json::json!({"part_id": "plate-1", "copy_index": i, "sheet_id": format!("sheet-{i}"),
-                "transform": {"translation": [5.0 - left, 5.0 - bottom], "rotation_radians": 0.0, "mirrored": false}})).collect::<Vec<_>>()}))
+        let used: Vec<_> = (on.iter().enumerate())
+            .map(|(n, &i)| json!({"id": format!("sheet-{n}"), "stock_id": id(i)}))
+            .collect();
+        let placed: Vec<_> = (0..on.len())
+            .map(|n| json!({"part_id": "plate-1", "copy_index": n, "sheet_id": format!("sheet-{n}"),
+                "transform": {"translation": [5.0 - left, 5.0 - bottom], "rotation_radians": 0.0, "mirrored": false}}))
+            .collect();
+        let layout: nestbolt_validator::job::Layout = serde_json::from_value(
+            json!({"version": 1, "units": "mm", "sheets": used, "placements": placed}),
+        )
         .unwrap();
         (request, layout)
     };
-    let pricing = |sheet_cost: Option<f64>, costs: &[(&str, f64)]| Pricing {
-        sheet_cost,
-        stock_costs: costs.iter().map(|(id, c)| (id.to_string(), *c)).collect(),
-        ..Default::default()
+    let sheet = |w: u32, h: u32, more: Value| {
+        let mut sheet = json!({"width_mm": w, "height_mm": h});
+        (sheet.as_object_mut().unwrap()).extend(more.as_object().unwrap().clone());
+        sheet
     };
-    let change = |before: (serde_json::Value, &str),
-                  now: (serde_json::Value, &[&str]),
-                  pricing: &Pricing| {
-        let (old, old_layout) = order(&before.0, &[before.1]);
-        let (request, layout) = order(&now.0, now.1);
-        let earlier = for_earlier(&old, &library, &old_layout, (&request, &library), pricing)?;
-        let quote = for_request(&request, &library, &layout, pricing)?.since(&earlier);
-        anyhow::Ok(quote.change.unwrap().material_cost.unwrap())
+    let plain = |w, h| sheet(w, h, json!({}));
+    let named = |id: &str, w, h| sheet(w, h, json!({"id": id}));
+    let first = |w, h| sheet(w, h, json!({"count": 1, "use_first": true}));
+    let scrap = |w, h| sheet(w, h, json!({"id": "scrap", "count": 1, "use_first": true}));
+    let few = |n: u32| sheet(600, 400, json!({"count": n}));
+    let corner = |more: Value| {
+        let mut sheet = sheet(600, 400, more);
+        sheet["outline_mm"] = json!([{"outer": [[0, 0], [600, 0], [600, 200], [200, 200], [200, 400], [0, 400]], "holes": []}]);
+        sheet
     };
-
-    let full = serde_json::json!({"width_mm": 600, "height_mm": 400});
-    let upright = serde_json::json!({"width_mm": 400, "height_mm": 600});
-    let left =
-        serde_json::json!({"width_mm": 300, "height_mm": 200, "count": 1, "use_first": true});
-    let both: &[&str] = &["sheet-type-1", "sheet-type-2"];
-    let before = || (serde_json::json!([full]), "sheet-type-1");
-    let now = |sheets: serde_json::Value| (sheets, both);
-    let near = |found: anyhow::Result<f64>, expected: f64| {
-        let found = found.unwrap();
-        assert!((found - expected).abs() < 1e-9, "{found}, not {expected}");
+    let full = || plain(600, 400);
+    // The prices: of a sheet without its own, by area, and by stock id.
+    let ids = |costs: &[f64]| -> Value {
+        let id = |(i, c): (usize, &f64)| (format!("sheet-type-{}", i + 1), json!(c));
+        Value::Object(costs.iter().enumerate().map(id).collect())
     };
-    // The only new sheet is a free leftover, wherever it is in the list.
-    let (first, second) = (
-        pricing(None, &[(both[0], 0.0), (both[1], 60.0)]),
-        pricing(None, &[(both[0], 60.0), (both[1], 0.0)]),
-    );
-    near(
-        change(before(), now(serde_json::json!([left, full])), &first),
-        0.0,
-    );
-    near(
-        change(before(), now(serde_json::json!([full, left])), &second),
-        0.0,
-    );
-    near(
-        change(before(), now(serde_json::json!([left, upright])), &first),
-        0.0,
-    );
-    // The other way round: a full sheet more than the leftover alone.
-    let leftover_only = || (serde_json::json!([left]), "sheet-type-1");
-    near(
-        change(
-            leftover_only(),
-            now(serde_json::json!([full, left])),
-            &second,
-        ),
-        60.0,
-    );
-    // One price for every size, and one stock's own.
-    near(
-        change(
-            before(),
-            now(serde_json::json!([left, full])),
-            &pricing(Some(60.0), &[(both[0], 0.0)]),
-        ),
-        0.0,
-    );
-    near(
-        change(
-            before(),
-            now(serde_json::json!([left, full])),
-            &pricing(Some(60.0), &[]),
-        ),
-        60.0,
-    );
-    // A price by area is for the sheets without one of their own.
-    let by_area = Pricing {
-        material_cost_per_m2: Some(100.0),
-        ..pricing(None, &[(both[0], 0.0)])
-    };
-    near(
-        change(before(), now(serde_json::json!([left, full])), &by_area),
-        0.0,
+    let by_id = |costs: Value| json!({"stock_costs": costs});
+    let and_sheet = |cost: f64, costs: Value| json!({"sheet_cost": cost, "stock_costs": costs});
+    let (gone, several) = (
+        Err("no sheet that is surely the same"),
+        Err("more than one like it, at different prices"),
     );
 
-    // A leftover of the full size is told apart by its count, and sheets with names by those.
-    let scrap = serde_json::json!({"width_mm": 600, "height_mm": 400, "count": 1});
-    near(
-        change(before(), now(serde_json::json!([scrap, full])), &first),
-        0.0,
+    #[rustfmt::skip]
+    let cases = [
+        // (what, sheets then, used, sheets now, used, prices, what the material costs more)
+        ("a free leftover listed first", vec![full()], vec![0], vec![first(300, 200), full()], vec![0, 1], by_id(ids(&[0.0, 60.0])), Ok(0.0)),
+        ("a free leftover listed second", vec![full()], vec![0], vec![full(), first(300, 200)], vec![0, 1], by_id(ids(&[60.0, 0.0])), Ok(0.0)),
+        ("the full sheet at the price of all", vec![full()], vec![0], vec![first(300, 200), full()], vec![0, 1], and_sheet(60.0, ids(&[0.0])), Ok(0.0)),
+        ("no price by id at all", vec![full()], vec![0], vec![first(300, 200), full()], vec![0, 1], json!({"sheet_cost": 60}), Ok(60.0)),
+        ("a price by area beside the leftover's", vec![full()], vec![0], vec![first(300, 200), full()], vec![0, 1], json!({"material_cost_per_m2": 250, "stock_costs": {"sheet-type-1": 0}}), Ok(0.0)),
+        ("the sheet turned", vec![full()], vec![0], vec![first(300, 200), plain(400, 600)], vec![0, 1], by_id(ids(&[0.0, 60.0])), Ok(0.0)),
+        ("a leftover of the full size", vec![full()], vec![0], vec![first(600, 400), full()], vec![0, 1], by_id(ids(&[0.0, 60.0])), Ok(0.0)),
+        ("the same, the full sheets counted now", vec![full()], vec![0], vec![few(5), first(600, 400)], vec![0, 1], by_id(ids(&[60.0, 0.0])), Ok(0.0)),
+        ("only a leftover of the full size now", vec![full()], vec![0], vec![first(600, 400), plain(1000, 500)], vec![0, 1], and_sheet(60.0, ids(&[0.0, 110.0])), Ok(50.0)),
+        ("told apart by a count alone", vec![full()], vec![0], vec![few(1), full()], vec![0, 1], by_id(ids(&[0.0, 60.0])), Ok(0.0)),
+        ("the same two, the other way round now", vec![full(), few(1)], vec![0], vec![few(1), full()], vec![0, 1], by_id(ids(&[0.0, 60.0])), Ok(0.0)),
+        ("both counted now, at two prices", vec![full()], vec![0], vec![few(5), few(1)], vec![0, 1], and_sheet(38.0, ids(&[60.0, 0.0])), several),
+        ("a remnant with the size of the sheet around it", vec![full()], vec![0], vec![corner(json!({})), full()], vec![0, 1], by_id(ids(&[20.0, 60.0])), Ok(20.0)),
+        ("the same list with other counts", vec![few(2), few(1)], vec![0], vec![few(1), few(2)], vec![0, 1], by_id(ids(&[60.0, 0.0])), Ok(0.0)),
+        ("two of one size without names", vec![full()], vec![0], vec![full(), full()], vec![0, 1], by_id(ids(&[60.0, 40.0])), several),
+        ("the same at one price", vec![full()], vec![0], vec![full(), full()], vec![0, 1], by_id(ids(&[60.0, 60.0])), Ok(60.0)),
+        ("two of one size by name", vec![named("oak", 600, 400)], vec![0], vec![named("birch", 600, 400), named("oak", 600, 400)], vec![0, 1], by_id(json!({"birch": 40, "oak": 90})), Ok(40.0)),
+        ("by name, beside one without", vec![named("oak", 600, 400)], vec![0], vec![full(), named("oak", 600, 400)], vec![0, 1], by_id(json!({"sheet-type-1": 40, "oak": 90})), Ok(40.0)),
+        ("another name is another sheet", vec![named("ply3", 600, 400)], vec![0], vec![named("ply6", 600, 400)], vec![0], and_sheet(38.0, json!({"ply6": 60})), Ok(22.0)),
+        ("another name, no price for the first", vec![named("ply3", 600, 400)], vec![0], vec![named("ply6", 600, 400)], vec![0], by_id(json!({"ply6": 60})), gone),
+        ("one name for another size", vec![named("ply", 600, 400)], vec![0], vec![named("ply", 1200, 600)], vec![0], and_sheet(38.0, json!({"ply": 110})), gone),
+        ("a size that is gone, at the price of all", vec![plain(500, 400)], vec![0], vec![first(300, 200), full()], vec![1], and_sheet(45.0, ids(&[0.0, 60.0])), Ok(15.0)),
+        ("a size that is gone, by area", vec![plain(500, 400)], vec![0], vec![full()], vec![0], json!({"material_cost_per_m2": 250, "stock_costs": {"sheet-type-1": 60}}), Ok(10.0)),
+        ("a size that is gone", vec![plain(500, 400)], vec![0], vec![first(300, 200), full()], vec![1], by_id(ids(&[0.0, 60.0])), gone),
+        ("the same, on no sheet then", vec![plain(500, 400), full()], vec![1], vec![first(300, 200), full()], vec![1], by_id(ids(&[0.0, 60.0])), Ok(0.0)),
+        ("a free leftover measured again", vec![first(300, 200), full()], vec![0, 1], vec![first(290, 200), full()], vec![0, 1, 1], and_sheet(60.0, ids(&[0.0])), Ok(60.0)),
+        ("a leftover with a name and a price, measured again", vec![scrap(300, 200), full()], vec![0, 1], vec![scrap(290, 200), full()], vec![0, 1, 1], and_sheet(60.0, json!({"scrap": 5})), Ok(60.0)),
+        ("another leftover, and not free", vec![first(300, 200), full()], vec![0, 1], vec![first(500, 300), full()], vec![0, 1, 1], by_id(ids(&[20.0, 60.0])), gone),
+        ("the same at the price of all", vec![first(300, 200), full()], vec![0, 1], vec![first(500, 300), full()], vec![0, 1, 1], and_sheet(60.0, ids(&[20.0])), gone),
+        ("a named size that changed, at the price of all", vec![full(), named("ply", 500, 400)], vec![1], vec![full(), named("ply", 700, 400)], vec![1], and_sheet(60.0, json!({"ply": 70})), gone),
+        ("a leftover used up", vec![full(), first(300, 200)], vec![0, 1], vec![full()], vec![0, 0], and_sheet(60.0, ids(&[60.0])), gone),
+    ];
+    let change =
+        |then: &(Value, Vec<usize>), now: &(Value, Vec<usize>), pricing: &Pricing, costs: Value| {
+            let ((old, old_layout), (request, layout)) =
+                (order(&then.0, &then.1), order(&now.0, &now.1));
+            let costs = serde_json::from_value(costs).unwrap();
+            let now = (&request, &library);
+            let earlier = for_earlier(&old, &library, &old_layout, now, pricing, &costs)?;
+            let quote = for_request(&request, &library, &layout, pricing)?.since(&earlier);
+            anyhow::Ok(quote.change.unwrap().material_cost.unwrap())
+        };
+    for (what, then, used, sheets, used_now, prices, expected) in cases {
+        let (then, now) = ((json!(then), used), (json!(sheets), used_now));
+        let pricing: Pricing = serde_json::from_value(prices).unwrap();
+        match (change(&then, &now, &pricing, json!({})), expected) {
+            (Ok(found), Ok(expected)) => {
+                assert!(
+                    (found - expected).abs() < 1e-9,
+                    "{what}: {found}, not {expected}"
+                )
+            }
+            (Err(error), Err(expected)) => {
+                assert!(error.to_string().contains(expected), "{what}: {error}");
+                // The answer it asks for settles it: by the id that it names, at 7 a sheet.
+                let id = error.to_string();
+                let id = id.split("--since-stock-cost ").nth(1).unwrap();
+                let id = id.split('=').next().unwrap();
+                change(&then, &now, &pricing, json!({id: 7})).unwrap();
+            }
+            (found, expected) => panic!("{what}: {found:?}, not {expected:?}"),
+        }
+    }
+    // That answer is a price of the earlier sheet, whatever this order would say.
+    let (then, now) = (
+        (json!([full()]), vec![0]),
+        (json!([first(300, 200), full()]), vec![0, 1]),
     );
-    let named =
-        |id: &str, width: u32| serde_json::json!({"id": id, "width_mm": width, "height_mm": 400});
-    let names: &[&str] = &["birch", "oak"];
-    let woods = pricing(None, &[("birch", 40.0), ("oak", 90.0)]);
-    let sheets = serde_json::json!([named("birch", 600), named("oak", 600)]);
-    near(
-        change(
-            (serde_json::json!([named("oak", 600)]), "oak"),
-            (sheets.clone(), names),
-            &woods,
-        ),
-        40.0,
-    );
-    // Without a name nobody can tell which of the two it was.
-    let error = change(before(), (sheets, names), &woods)
-        .unwrap_err()
-        .to_string();
-    assert!(
-        error.contains("600 × 400 mm, which has more than one price now"),
-        "{error}"
-    );
-
-    // A size that is gone has the price for sizes without their own, or none that is known.
-    let gone = || (serde_json::json!([named("oak", 500)]), "oak");
-    let sheets = || serde_json::json!([named("birch", 300), named("oak", 600)]);
-    let error = change(gone(), (sheets(), names), &woods)
-        .unwrap_err()
-        .to_string();
-    assert!(
-        error.contains("500 × 400 mm, which this request has no more"),
-        "{error}"
-    );
-    let woods = pricing(Some(75.0), &[("birch", 40.0), ("oak", 90.0)]);
-    near(change(gone(), (sheets(), names), &woods), 55.0);
-    // What is free by its name was free at its earlier size.
-    near(
-        change(
-            gone(),
-            (sheets(), names),
-            &pricing(Some(38.0), &[("oak", 0.0)]),
-        ),
-        38.0,
+    let pricing: Pricing = serde_json::from_value(by_id(ids(&[0.0, 60.0]))).unwrap();
+    let more = change(&then, &now, &pricing, json!({"sheet-type-1": 45})).unwrap();
+    assert!((more - 15.0).abs() < 1e-9, "{more}");
+    let error = change(&then, &now, &pricing, json!({"oak": 45})).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "the earlier layout has no stock \"oak\"; it has sheet-type-1"
     );
 }

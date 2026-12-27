@@ -368,7 +368,7 @@ pub fn export_offcut(remnant_json: &str, format: &str) -> Result<String, JsValue
 }
 
 /// An order as it was, for what changed since. Its `pricing` goes by its own
-/// stock ids; without it, the prices of the new layout count, by sheet size.
+/// stock ids; without it, its sheets cost what the same sheets of the new layout do.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Earlier {
@@ -409,6 +409,7 @@ pub fn quote_layout(
                 &old.layout,
                 (&request, &library),
                 &pricing,
+                &Default::default(),
             ),
         }
         .map_err(|e| fail(format!("cannot quote the earlier layout: {e:#}")))?;

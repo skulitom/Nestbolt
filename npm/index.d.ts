@@ -443,7 +443,7 @@ export interface QuoteChange {
   machine_cost?: number;
   total_cost?: number;
 }
-/** An order as it was. Its own `pricing` goes by its own stock ids; without it, the prices of the new layout count, by sheet size. */
+/** An order as it was. Its own `pricing` goes by its own stock ids; without it, its sheets cost what the same sheets of the new layout do. */
 export interface EarlierLayout { request: NestRequest; layout: Layout; pricing?: Pricing }
 export interface QuoteResult { quote: JobQuote; csv: string; markdown: string }
 /** Measure cut lengths and pierces. Named pricing fields enable optional costs. `since` adds what changed since an earlier layout. */

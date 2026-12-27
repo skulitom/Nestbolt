@@ -756,6 +756,10 @@ async fn export_offcut_and_quote_layout_work_end_to_end_over_stdio() {
         let saved = call("quote_layout", json!({"layout_path": "leftover", "since_layout_path": "nested",
             "pricing": {"stock_costs": {"sheet-type-1": 0, "sheet-type-2": 60}}})).await.unwrap().structured_content.unwrap();
         assert_eq!(saved["quote"]["change"]["material_cost"], -60.0);
+        let back = json!({"layout_path": "nested", "since_layout_path": "leftover", "pricing": {"stock_costs": {"sheet-type-1": 60}},
+            "since_stock_costs": {"sheet-type-1": 5}});
+        let saved = call("quote_layout", back).await.unwrap().structured_content.unwrap();
+        assert_eq!(saved["quote"]["change"]["material_cost"], 55.0);
 
         let offcut = call(
             "export_offcut",
