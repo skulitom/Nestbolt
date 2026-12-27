@@ -222,6 +222,7 @@ fn an_earlier_sheet_costs_what_the_same_sheet_costs_now() {
         ("the other way round", vec![few(1)], vec![0], vec![full()], vec![0], by_id(ids(&[60.0])), gone),
         ("a counted leftover, and as many full ones", vec![few(1)], vec![0], vec![few(1), full()], vec![0, 1], by_id(ids(&[0.0, 60.0])), several),
         ("fewer of a counted sheet", vec![few(5)], vec![0], vec![few(4), first(300, 200)], vec![0, 1], by_id(ids(&[60.0, 0.0])), gone),
+        ("a counted sheet, and a leftover to use first of its size", vec![few(1)], vec![0], vec![first(600, 400), few(1)], vec![0, 1], by_id(ids(&[0.0, 60.0])), Ok(0.0)),
         ("a counted sheet that stays", vec![few(5)], vec![0], vec![first(300, 200), few(5)], vec![0, 1], by_id(ids(&[0.0, 60.0])), Ok(0.0)),
         ("a counted leftover used up", vec![few(1), full()], vec![0], vec![full(), first(300, 200)], vec![0], by_id(ids(&[45.0, 0.0])), gone),
         ("only a leftover of the full size now", vec![full()], vec![0], vec![first(600, 400), plain(1000, 500)], vec![0, 1], and_sheet(60.0, ids(&[0.0, 110.0])), Ok(50.0)),
