@@ -971,6 +971,8 @@ impl Nestbolt {
         report.engraving = library.engraving(&request, &layout);
         let engraving = report.engraving.as_ref().map(|e| e.note());
         report.guessed_sizes = library.guessed_sizes(&request);
+        report.left_out = library.left_out(&request);
+        let left_out = library.left_out_note(&report.left_out);
         Self::write_new(
             &dir.join("report.json"),
             serde_json::to_string_pretty(&report)?.as_bytes(),
@@ -1007,6 +1009,7 @@ impl Nestbolt {
         let mut reply = serde_json::to_value(&report)?;
         reply["summary"] = json!(
             outcome(&job, &layout, &report.validation)
+                + &left_out
                 + &nestbolt_core::project::guessed_sizes_note(&report.guessed_sizes)
                 + &cut_note
                 + &engraving.unwrap_or_default()

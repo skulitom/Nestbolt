@@ -987,6 +987,13 @@
         }
       ]
     },
+    "left_out": {
+      "description": "Parts of the library that the request does not name: no copy is nested.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "parts_in_holes": {
       "description": "Copies placed inside the holes of other parts.",
       "format": "uint32",
@@ -1053,8 +1060,7 @@
     "work_version",
     "parts_in_holes",
     "files",
-    "validation",
-    "guessed_sizes"
+    "validation"
   ],
   "title": "NestReport",
   "type": "object"

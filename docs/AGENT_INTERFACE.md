@@ -234,6 +234,7 @@ An SVG without a real page size is read at 96 units to the inch, while Adobe Ill
 warning then gives the largest part at both scales; if nothing in the job settles it, ask. `"svg_user_unit_mm": 0.352778`
 sets 72. It applies to every file of the call, but never to a file with a real size. `hole_sizes_mm` of each part helps to
 tell: a bolt hole or a cutout has a known size. `nest` says again, in `summary` and `guessed_sizes`, when a size is a guess.
+In newer builds than v0.5.0, `summary` and `left_out` also name the parts of the library that the request does not: no copy of them is nested.
 
 `import_parts` discovers the `SHEET` layer independently of cut selection.
 `sheet_layers` chooses other stock layers. Its reply includes `sheet_outlines`

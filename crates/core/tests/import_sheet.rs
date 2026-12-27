@@ -234,6 +234,26 @@ fn a_drawing_without_a_sheet_layer_can_be_the_sheet() {
     // The sheet is not cut out of itself.
     assert_eq!(job.parts.len(), 1);
     assert_eq!(job.parts[0].id, "tag-1");
+    // Nor does a request that names the other part leave it out.
+    let left_out = |library: &Library, sheet, part| {
+        let mut naming: Request = request(sheet);
+        naming.parts = serde_json::from_value(json!([{"id": part}])).unwrap();
+        library.left_out(&naming)
+    };
+    let scrap = json!({"from_import": "leftover-1", "count": 1});
+    assert!(left_out(&library, scrap, "tag-1").is_empty());
+    let plain = json!({"width_mm": 300, "height_mm": 200});
+    assert_eq!(left_out(&library, plain.clone(), "tag-1"), ["leftover-1"]);
+    assert_eq!(left_out(&library, plain, "leftover-1"), ["tag-1"]);
+    // A leftover on a SHEET layer has an id of its own as a sheet.
+    let on_sheet = leftover
+        .replace("<path", r#"<g id="SHEET"><path"#)
+        .replace("</svg>", "</g></svg>");
+    let files = [("scrap.svg".into(), on_sheet), files[1].clone()];
+    let library = Library::import(&files, &Options::default()).unwrap();
+    assert_eq!((library.parts.len(), library.sheet_outlines.len()), (2, 1));
+    let scrap = json!({"from_import": "scrap-sheet-1", "count": 1});
+    assert!(left_out(&library, scrap, "tag-1").is_empty());
     let stock = &job.stocks[0];
     assert!((stock.width - 200.0).abs() < 1e-9 && (stock.height - 150.0).abs() < 1e-9);
     assert_eq!(stock.outline[0].holes.len(), 1);

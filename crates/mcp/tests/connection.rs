@@ -1007,6 +1007,9 @@ async fn an_agent_needs_few_words_for_an_ordinary_job() {
         let summary = nested["summary"].as_str().unwrap();
         assert!(summary.starts_with("All 10 parts are on 1 sheet of 600 × 400 mm. The parts cover 4.9% of the whole sheet area"), "{summary}");
         assert_eq!(nested["sheets"][0]["parts"], json!({"parts-1": 4, "parts-2": 6}));
+        // The two parts of the drawing that the request does not name are not lost without a word.
+        assert_eq!(nested["left_out"], json!(["parts-3", "parts-4"]));
+        assert!(summary.contains("LEFT OUT, since no copies were asked for: parts-3 (parts.svg), parts-4 (parts.svg)."), "{summary}");
         let png = std::fs::read(workspace.join(nested["preview_path"].as_str().unwrap())).unwrap();
         assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
 
