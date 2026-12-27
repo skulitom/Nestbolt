@@ -244,7 +244,8 @@ target/release/nestbolt quote parts-nested --cut-speed 1200 --format markdown
 and `export` need. The defaults are a 5 mm margin and 1 mm between
 parts. Set them with `--margin` and `--spacing`; `--sheet 24x12in` takes inches,
 `--quantity frame=4 --quantity parts-2=12` nests just those parts, by id or by name in the drawing
-(newer builds than v0.5.0 then name the parts they leave out),
+(newer builds than v0.5.0 then name the parts they leave out, and take `plate=4` for the only part of
+`plate.dxf` and `*.dxf` for every drawing in a folder, in PowerShell and cmd too),
 `--rotations 0,180` keeps a grain direction and `--fill` fits as many copies of one part as it can
 (`--fill=frame` when the drawing has several).
 `nestbolt nest --help` lists the rest.

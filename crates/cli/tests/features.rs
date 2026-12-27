@@ -2339,6 +2339,106 @@ fn drawings_nest_in_one_step_and_the_run_folder_is_enough() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+/// PowerShell and cmd pass `*.svg` on as it is, and a shop with one part in each file knows it by
+/// the file's name.
+#[test]
+fn drawings_are_named_by_a_pattern_and_their_only_part_by_the_file() {
+    let dir = temp("pattern");
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_nestbolt"))
+            .args(args)
+            .args(["--sheet", "400x300", "--seconds", "1"])
+            .current_dir(&dir)
+            .env("RAYON_NUM_THREADS", "1")
+            .output()
+            .unwrap();
+        (out.status.success(), String::from_utf8(out.stderr).unwrap())
+    };
+    let drawing = |name: &str, shapes: &str| {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="90mm" height="40mm" viewBox="0 0 90 40">{shapes}</svg>"#
+        );
+        fs::write(dir.join(name), svg).unwrap();
+    };
+    let square = r#"<rect width="30" height="30"/>"#;
+    drawing("plate.svg", square);
+    drawing("Cover #2.SVG", square);
+    drawing(
+        "kit.svg",
+        r#"<rect id="lid" width="30" height="30"/><rect id="plate" x="40" width="20" height="10"/>"#,
+    );
+    drawing("notes.txt", square);
+    // The sheets of an earlier run are no drawings, though its folder ends in .svg.
+    fs::create_dir(dir.join("old.svg")).unwrap();
+    let every = if cfg!(windows) {
+        vec!["*.svg"]
+    } else {
+        vec!["Cover #2.SVG", "kit.svg", "plate.svg"]
+    };
+    let nest = |drawings: &[&str], more: &[&str]| run(&[&["nest"], drawings, more].concat());
+
+    let (ok, errors) = nest(
+        &every,
+        &[
+            "--quantity",
+            "Cover #2=2",
+            "--quantity",
+            "plate.svg=3",
+            "--quantity",
+            "lid=1",
+            "--out-dir",
+            "run",
+        ],
+    );
+    assert!(ok, "{errors}");
+    let request: Value =
+        serde_json::from_slice(&fs::read(dir.join("run/request.json")).unwrap()).unwrap();
+    let asked = request["parts"].as_array().unwrap().iter();
+    let asked: Vec<_> = asked
+        .map(|p| (p["id"].as_str().unwrap(), p["quantity"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(asked, [("Cover #2-1", 2), ("kit-1", 1), ("plate-1", 3)]);
+    assert!(
+        errors.contains("LEFT OUT, since no copies were asked for: kit-2 (kit.svg)."),
+        "{errors}"
+    );
+
+    // A name in the drawing comes before a file's, as it always did.
+    let (ok, errors) = nest(&every, &["--fill=plate", "--out-dir", "fill"]);
+    assert!(ok, "{errors}");
+    let request: Value =
+        serde_json::from_slice(&fs::read(dir.join("fill/request.json")).unwrap()).unwrap();
+    assert_eq!(request["parts"][0]["id"], "kit-2");
+
+    // A LightBurn project by its name too, and a `#` in a name does not end it.
+    let project =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/lead-group.lbrn2");
+    fs::copy(project, dir.join("group.lbrn2")).unwrap();
+    let (ok, errors) = nest(
+        &["group.lbrn2"],
+        &["--quantity", "group=2", "--out-dir", "group"],
+    );
+    assert!(ok, "{errors}");
+    let (ok, errors) = nest(&["Cover #2.SVG"], &["--quantity", "Cover =2"]);
+    assert!(
+        !ok && errors.contains("no part is called \"Cover \""),
+        "{errors}"
+    );
+
+    let (ok, errors) = nest(&["kit.svg"], &["--quantity", "kit=2"]);
+    let several = r#""kit" holds 2 parts, so name one of them: kit-1 (lid), kit-2 (plate)"#;
+    assert!(!ok && errors.contains(several), "{errors}");
+    #[cfg(windows)]
+    for (pattern, reason) in [
+        ("*.dxf", "no file matches *.dxf"),
+        ("gone\\*.svg", "cannot look for *.svg in gone"),
+    ] {
+        let (ok, errors) = nest(&[pattern], &[]);
+        assert!(!ok && errors.contains(reason), "{errors}");
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn fill_places_as_many_copies_as_fit() {
     let dir = temp("fill");

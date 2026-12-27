@@ -461,7 +461,7 @@ fn run() -> Result<()> {
             output,
             options,
         } => {
-            let library = options.import(&inputs)?;
+            let library = options.import(&quick::named_files(inputs)?)?;
             write_new(&output, serde_json::to_string_pretty(&library)?.as_bytes())?;
             let summary: Vec<_> = library
                 .parts

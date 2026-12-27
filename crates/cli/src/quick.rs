@@ -118,10 +118,69 @@ impl ImportArgs {
     }
 }
 
+/// The drawings that were named. PowerShell and cmd leave `*` and `?` to the
+/// program, where other shells fill in the names, so on Windows they are filled
+/// in here: in a file's name, which cannot hold them, and in order of name.
+pub fn named_files(given: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
+    let mut files = Vec::with_capacity(given.len());
+    for path in given {
+        let pattern = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if !cfg!(windows) || !pattern.contains(['*', '?']) {
+            files.push(path);
+            continue;
+        }
+        let folder = path.parent().filter(|p| !p.as_os_str().is_empty());
+        let listed = folder.unwrap_or(Path::new("."));
+        let mut found = Vec::new();
+        for entry in fs::read_dir(listed)
+            .with_context(|| format!("cannot look for {pattern} in {}", listed.display()))?
+        {
+            let name = entry?.file_name();
+            let wanted = (name.to_str()).is_some_and(|n| fits(pattern, n));
+            // Not a folder, whatever it is called.
+            if wanted && listed.join(&name).is_file() {
+                found.push(folder.map_or_else(|| PathBuf::from(&name), |f| f.join(&name)));
+            }
+        }
+        ensure!(!found.is_empty(), "no file matches {}", path.display());
+        found.sort_by_key(|p: &PathBuf| p.to_string_lossy().to_lowercase());
+        files.append(&mut found);
+    }
+    Ok(files)
+}
+
+/// Whether a file's name fits a pattern: `*` is any text and `?` one character.
+/// Capitals and small letters are the same, as in Windows.
+fn fits(pattern: &str, name: &str) -> bool {
+    let (pattern, name): (Vec<_>, Vec<_>) = (pattern.chars().collect(), name.chars().collect());
+    let (mut p, mut n, mut star) = (0, 0, None);
+    while n < name.len() {
+        match pattern.get(p) {
+            Some('*') => {
+                star = Some((p + 1, n));
+                p += 1;
+            }
+            Some(c) if *c == '?' || c.to_lowercase().eq(name[n].to_lowercase()) => {
+                p += 1;
+                n += 1;
+            }
+            // Only the last star needs to take in more: any longer text of an earlier one leaves less to fit.
+            _ => {
+                let Some((after, taken)) = star else {
+                    return false;
+                };
+                star = Some((after, taken + 1));
+                (p, n) = (after, taken + 1);
+            }
+        }
+    }
+    pattern[p..].iter().all(|c| *c == '*')
+}
+
 /// What to nest: drawings or a library, with flags or a request.
 #[derive(Args)]
 pub struct Source {
-    /// SVG, DXF or LightBurn drawings to nest.
+    /// SVG, DXF or LightBurn drawings to nest, such as parts.svg or *.dxf.
     #[arg(required_unless_present = "library", conflicts_with = "library")]
     drawings: Vec<PathBuf>,
     /// A library from `import`, or a LightBurn project, in place of drawings.
@@ -143,9 +202,10 @@ pub struct Source {
     /// Smallest gap between parts; include the kerf [default: 1].
     #[arg(long, value_parser = length, conflicts_with = "request")]
     spacing: Option<f64>,
-    /// Copies of every part, or of one as parts-1=4 or by its name in the
-    /// drawing as frame=4 (repeatable). Naming parts nests only those, unless a
-    /// number for every part is given too [default: 1].
+    /// Copies of every part, or of one as parts-1=4, by its name in the drawing
+    /// as frame=4 or, for the only part of plate.dxf, as plate=4 (repeatable).
+    /// Naming parts nests only those, unless a number for every part is given
+    /// too [default: 1].
     #[arg(long, value_name = "N|ID=N", conflicts_with = "request")]
     quantity: Vec<String>,
     /// Allowed turns: free, none, or degrees such as 0,180 [default: 0,90,180,270].
@@ -237,7 +297,8 @@ impl Source {
 
     /// The library, its JSON for the run folder, the request, the folder's name, and
     /// the parts that nobody said a number for, which are not nested.
-    pub fn open(self) -> Result<(Library, String, Request, String, Vec<String>)> {
+    pub fn open(mut self) -> Result<(Library, String, Request, String, Vec<String>)> {
+        self.drawings = named_files(self.drawings)?;
         let first = self
             .library
             .as_deref()
@@ -319,18 +380,46 @@ fn drawn_name(part: &LibraryPart) -> Option<&str> {
 
 /// The parts a message can list, with their names in the drawing.
 fn names(library: &Library) -> String {
-    let shown = library.parts.iter().take(20).map(|p| match drawn_name(p) {
+    format!("the parts are {}", listed(library.parts.iter()))
+}
+
+fn listed<'a>(parts: impl ExactSizeIterator<Item = &'a LibraryPart>) -> String {
+    let more = parts.len().saturating_sub(20);
+    let shown = parts.take(20).map(|p| match drawn_name(p) {
         Some(name) => format!("{} ({name})", p.id),
         None => p.id.clone(),
     });
-    let mut text = format!("the parts are {}", shown.collect::<Vec<_>>().join(", "));
-    if library.parts.len() > 20 {
-        text += &format!(" and {} more", library.parts.len() - 20);
+    let mut text = shown.collect::<Vec<_>>().join(", ");
+    if more > 0 {
+        text += &format!(" and {more} more");
     }
     text
 }
 
-/// A part by its id, or by a name that only one part has in the drawings.
+/// The parts drawn in the files with this name, given with or without its ending.
+fn in_file(library: &Library, name: &str) -> Vec<usize> {
+    let project = library.lightburn.iter().map(|project| &project.file);
+    let files: Vec<_> = (library.imports.iter().map(|f| &f.file))
+        .chain(project)
+        .collect();
+    let named =
+        |file: &str| file == name || file.rsplit_once('.').is_some_and(|(stem, _)| stem == name);
+    // A source is `<file>#<element>`, and a file's name can hold a `#` too: the longest that fits is the file.
+    let drawn_in = |part: &LibraryPart| {
+        let fits = |file: &&&String| {
+            part.source
+                .strip_prefix(file.as_str())
+                .is_some_and(|rest| rest.starts_with('#'))
+        };
+        files.iter().filter(fits).max_by_key(|file| file.len())
+    };
+    (0..library.parts.len())
+        .filter(|&i| drawn_in(&library.parts[i]).is_some_and(|file| named(file)))
+        .collect()
+}
+
+/// A part by its id, by a name that only one part has in the drawings, or by the
+/// name of its file when that holds no other part.
 fn find(library: &Library, id: &str) -> Result<usize> {
     if let Some(index) = library.parts.iter().position(|p| p.id == id) {
         return Ok(index);
@@ -340,7 +429,15 @@ fn find(library: &Library, id: &str) -> Result<usize> {
         .collect();
     match named[..] {
         [index] => Ok(index),
-        [] => bail!("no part is called {id:?}; {}", names(library)),
+        [] => match in_file(library, id)[..] {
+            [index] => Ok(index),
+            [] => bail!("no part is called {id:?}; {}", names(library)),
+            ref all => bail!(
+                "{id:?} holds {} parts, so name one of them: {}",
+                all.len(),
+                listed(all.iter().map(|&i| &library.parts[i]))
+            ),
+        },
         _ => bail!(
             "several parts are called {id:?}, so use an id; {}",
             names(library)
@@ -626,5 +723,37 @@ mod tests {
         }
         assert_eq!(length("0.25in"), Ok(6.35));
         assert!(length("5cm").is_err() && length("").is_err() && length("NaN").is_err());
+    }
+
+    #[test]
+    fn a_pattern_fits_whole_names_in_any_case() {
+        for (pattern, name) in [
+            ("*.dxf", "plate.dxf"),
+            ("*.dxf", "Side Left.DXF"),
+            ("*.dxf", ".dxf"),
+            ("p*e.*f", "plate.v2.dxf"),
+            ("part-?.svg", "part-é.svg"),
+            ("part-?.svg", "part-İ.svg"),
+            ("ΟΣ*.svg", "ΟΣΑ.svg"),
+            ("*", "plate"),
+            ("**a*", "aa"),
+            ("*ab*c", "aab-abc"),
+        ] {
+            assert!(fits(pattern, name), "{pattern} {name}");
+        }
+        for (pattern, name) in [
+            ("*.dxf", "plate.dxf.bak"),
+            ("*.dxf", "plate.svg"),
+            ("part-?.svg", "part-.svg"),
+            ("part-?.svg", "part-10.svg"),
+            ("a*b*c", "acb"),
+            // Tried every way, this would take years.
+            (
+                "*?*?*?*?*?*?*?*?*?*?*?*.dxf",
+                "a drawing with a rather long name, as they are.svg",
+            ),
+        ] {
+            assert!(!fits(pattern, name), "{pattern} {name}");
+        }
     }
 }
