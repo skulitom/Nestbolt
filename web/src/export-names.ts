@@ -1,4 +1,4 @@
-import type { Layout, Library } from './types.js';
+import type { Board, Layout, Library } from './types.js';
 
 /** What a new project is called until someone names it. */
 export const UNTITLED = 'Untitled project';
@@ -10,9 +10,23 @@ export function fileStem(project: string, fallback: string): string {
   return safe && project.trim() !== UNTITLED ? safe : fallback;
 }
 
-/** The same for a job with several boards: every board has a sheet-0 of its own. */
-export const boardStem = (project: string, board: string | undefined, fallback = ''): string =>
-  [fileStem(project, ''), board ? fileStem(board, '') : ''].filter(Boolean).join('-') || fallback;
+/** The same for each board of a job, by its label: every board has a sheet-0 of its own. Layers such as "6 mm" and "6_MM"
+ * are one file name to Windows, so the later one has a number in it, whichever board is on screen. */
+export function boardStems(project: string, labels: string[]): Map<string, string> {
+  const stems = new Map<string, string>();
+  const taken = new Set<string>();
+  for (const label of [...labels].sort()) {
+    const name = [fileStem(project, ''), fileStem(label, 'board')].filter(Boolean).join('-');
+    let stem = name;
+    for (let n = 2; taken.has(stem.toLowerCase()); n++) stem = `${name}-${n}`;
+    taken.add(stem.toLowerCase());
+    stems.set(label, stem);
+  }
+  return stems;
+}
+
+/** Whether a board has a layout that can be cut, so that its sheets are in the ZIP of the job. */
+export const isNested = ({ result }: Pick<Board, 'result'>): boolean => !!result?.validation.valid;
 
 /** Same source-stem and sheet-order naming as the native preserving exporter. */
 export function exportFilename(library: Library, layout: Layout, sheet: string, format: 'svg' | 'dxf' | 'lbrn2'): string {

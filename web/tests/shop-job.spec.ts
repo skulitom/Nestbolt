@@ -154,8 +154,8 @@ test('one drawing for two boards is nested on sheets of their own', async ({ pag
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: /^Download .*ZIP/ }).click();
   const zip = await download;
-  expect(zip.suggestedFilename()).toBe('Lund-6MM_CUT-sheets.zip');
-  expect(zipEntry(await zip.path(), 'sheets/Lund-6MM_CUT-sheet-0.dxf')).toContain('LWPOLYLINE');
+  expect(zip.suggestedFilename()).toBe('Lund-sheets.zip');
+  for (const board of ['6MM_CUT', '18MM_CUT']) expect(zipEntry(await zip.path(), `sheets/Lund-${board}-sheet-0.dxf`)).toContain('LWPOLYLINE');
 
   // The same drawing again brings back this board's parts only.
   await open();

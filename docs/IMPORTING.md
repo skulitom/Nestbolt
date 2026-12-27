@@ -437,7 +437,8 @@ about as close to two parts. It is a guess for people to go by: parts keep their
 *Newer than v0.5.0.* When a drawing has its outlines on two to six cut layers, such as `18MM_CUT` and `6MM_CUT`, the
 browser app asks whether they are different boards. **Nest each layer on its own sheets** gives each a tab with its own
 parts, sheets, settings and result; the next board starts with the sheet size, margin and spacing of the one before it.
-Downloads carry the board's name, and one saved project keeps all boards. Keep pockets and engraving before you split.
+Downloads carry the board's name. **Download all sheets (ZIP)** has the sheets of every board that is nested, and the app
+names the boards that are not; one saved project keeps them all. Keep pockets and engraving before you split.
 
 Import a corrected drawing on each board that it changes. The board on screen takes its own layer from it, and layers
 that no board is for; the others keep the parts they have. When the newer drawing has other outlines for one of them,
