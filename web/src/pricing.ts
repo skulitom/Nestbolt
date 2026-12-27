@@ -15,24 +15,32 @@ const typed = ({ sizes = {} }: ShopPricing, s: RequestSheet): number | undefined
 /** A job with one size has one box, for what a sheet costs. A leftover to use first is not such a sheet. */
 export const oneBox = (request: NestRequest) => sheetSizes(request).length < 2 && !request.sheets[0]?.use_first;
 
-/** What a sheet costs in this job. `sizes` can hold what a leftover of the same size cost in an earlier one, so the
- * size with the one box goes by that box. */
+/** The price a size had as the only one of a job. In `sizes` it is apart from the price beside other sizes, which can be
+ * that of a leftover. */
+const alone = (s: RequestSheet) => `${sizeKey(s)} alone`;
+
+/** What a sheet costs in the job `request`. */
 export function sheetPrice(shop: ShopPricing, request: NestRequest, sheet: RequestSheet): number | undefined {
   const [only] = request.sheets;
   const inBox = oneBox(request) && only && [only, turned(only)].some((s) => sizeKey(s) === sizeKey(sheet));
-  return inBox ? shop.sheet_cost ?? typed(shop, sheet) : typed(shop, sheet) ?? shop.sheet_cost;
+  const { sizes = {}, sheet_cost } = shop;
+  return inBox ? sizes[alone(sheet)] ?? sizes[alone(turned(sheet))] ?? sheet_cost ?? typed(shop, sheet) : typed(shop, sheet) ?? sheet_cost;
 }
 
 /** The price typed into the one box: of that size, and of sizes without their own. */
 export function onlyPrice({ sizes = {} }: ShopPricing, sheet: RequestSheet, cost: number | undefined): Partial<ShopPricing> {
-  const { [sizeKey(sheet)]: _, [sizeKey(turned(sheet))]: __, ...others } = sizes;
-  return { sheet_cost: cost, sizes: cost === undefined ? others : { ...others, [sizeKey(sheet)]: cost } };
+  const keys = [sheet, turned(sheet)].flatMap((s) => [sizeKey(s), alone(s)]);
+  const others = Object.fromEntries(Object.entries(sizes).filter(([key]) => !keys.includes(key)));
+  return { sheet_cost: cost, sizes: cost === undefined ? others : { ...others, [sizeKey(sheet)]: cost, [alone(sheet)]: cost } };
 }
 
-/** What is left of the prices when a size goes: a whole sheet left alone keeps its price, which its one box then shows. */
+/** What changes when sizes go: a whole sheet that is left alone keeps its price, which its one box then shows. */
 export function pricesWithout(shop: ShopPricing, before: NestRequest, sheets: RequestSheet[]): Partial<ShopPricing> {
   const [left] = sheets;
-  return left && oneBox({ ...before, sheets }) && !left.count ? onlyPrice(shop, left, sheetPrice(shop, before, left)) : {};
+  const cost = left && oneBox({ ...before, sheets }) && !left.count && sheetPrice(shop, before, left);
+  if (!cost) return {};
+  const { [alone(turned(left))]: _, ...sizes } = shop.sizes ?? {};
+  return { sizes: { ...sizes, [alone(left)]: cost } };
 }
 
 /** What the engine takes: prices by stock id. `now` is the job on screen, whose boxes the prices are from. */
