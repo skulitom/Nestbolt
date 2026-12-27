@@ -448,9 +448,9 @@ part whose id is taken by a different part gets the next free number, and the sa
 the copies of both.
 
 Locked parts and sheets marked **Already cut** stay as they are when you split the parts or put them together, and so they
-do in a project saved before the next nest. A sheet that holds parts of two layers counts as cut on both boards, each with
-its own parts. The parts together have the sheet sizes of the board on screen; a sheet cut from another size is added to
-the sizes, with a count that leaves none of it to nest on. The rest of the result has to be nested again.
+do in a project saved before the next nest. A sheet that is cut with parts of several layers shows that they are one
+board, so the app does not split them. The parts together have the sheet sizes of the board on screen; a sheet cut from
+another size is added to the sizes, with a count that leaves none of it to nest on. The rest has to be nested again.
 
 With the command line or an agent, nest each board as a job of its own, with only its parts in the request.
 

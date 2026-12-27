@@ -154,6 +154,9 @@ export interface NestResult { layout: Layout; validation: Report; seed: number; 
 /** The count search for "as many as fit": one design, fill_area, one rectangular sheet with Count 1. */
 export const FILL_COUNT = 'nestbolt-fill-count-v1';
 
+/** What failed imports took off the list, for when their drawings are opened again. */
+export interface Failed { parts: LibraryPart[]; asked: RequestPart[] }
+
 export interface Project { lightburnOutline?: boolean;
   version: 1;
   name: string;
@@ -168,6 +171,7 @@ export interface Project { lightburnOutline?: boolean;
   before?: { request: NestRequest; layout: Layout };
   /** Without a result: the locked placements that the next nest builds on. */
   kept?: Layout | null;
+  failed?: Failed;
   savedAt: string;
   /** Files show the sheet and its damaged areas, on layers SHEET and DEFECT. */
   sheetMarks?: boolean;
@@ -194,6 +198,7 @@ export interface Board {
   before?: { request: NestRequest; layout: Layout };
   /** Without a result: the locked placements that the next nest builds on. */
   kept?: Layout | null;
+  failed?: Failed;
   /** Not opened since the split: it takes over the sheet size and settings of the board before it. */
   fresh?: boolean;
 }

@@ -65,26 +65,68 @@ test('a corrected drawing on one of two boards that are put together again', asy
   await expectCounted(page);
 });
 
-test('a sheet that is cut stays cut when its parts are split into boards', async ({ page }) => {
-  await start(page, 100, 120);
+/** Which of the sheets on screen has a copy, such as "job-1 #1", where each sheet holds one. */
+const sheetOf = async (page: Page, copy: string) => (await page.locator('title').allTextContents()).filter((t) => / #\d/.test(t)).findIndex((t) => t.startsWith(copy));
+
+test('sheets that are cut stay cut when their parts are split into boards', async ({ page }) => {
+  // One part a sheet, of three sheets in stock.
+  await start(page, 100, 65);
   await give(page, { 'job.dxf': two });
   await quantity(page, 'job-1').fill('2');
+  await page.getByLabel('Count').first().fill('3');
   await nest(page);
-  // Two sheets: the first has parts of both layers or of one, and is cut.
-  await cut(page);
-  const before = await page.locator('title').filter({ hasText: '(locked)' }).allTextContents();
+  await cut(page, await sheetOf(page, 'job-1 #1'));
+  await cut(page, await sheetOf(page, 'job-2'));
   await split(page);
-  const [here, there] = ['job-1', 'job-2'].map((id) => before.filter((t) => t.startsWith(id)).sort());
-  await locked(page).toEqual(here);
+  await locked(page).toEqual(['job-1 #1 (locked)']);
+  // The other board has used one of the three.
+  await expect(page.getByLabel('Count').first()).toHaveValue('2');
   await nest(page);
   await expect(placed(page)).toContainText('2/2');
-  await locked(page).toEqual(here);
+  await locked(page).toEqual(['job-1 #1 (locked)']);
   await expectCounted(page);
   await show(page, 'PLY6');
-  await locked(page).toEqual(there);
+  await expect(page.getByLabel('Count').first()).toHaveValue('2');
   await nest(page);
   await expect(placed(page)).toContainText('1/1');
-  await locked(page).toEqual(there);
+  await locked(page).toEqual(['job-2 #1 (locked)']);
+  await expectCounted(page);
+});
+
+test('parts of several layers on one sheet that is cut stay one job', async ({ page }) => {
+  await start(page);
+  await give(page, { 'job.dxf': two });
+  await nest(page);
+  await cut(page);
+  const button = page.getByRole('button', { name: 'Nest each layer on its own sheets' });
+  await expect(button).toBeDisabled();
+  await expect(page.locator('.split')).toContainText('sheet-0 is already cut with parts of several layers, so they stay one job.');
+  await page.getByLabel('Already cut').first().uncheck();
+  await expect(button).toBeEnabled();
+});
+
+test('settings that do not suit a sheet already cut are named, and its mark can be taken back', async ({ page }) => {
+  await start(page, 100, 65);
+  await give(page, { 'job.dxf': two });
+  await split(page);
+  await show(page, 'PLY6');
+  await nest(page);
+  await cut(page);
+  await show(page, 'PLY18');
+  await page.getByLabel('Width').first().fill('120');
+  await page.getByLabel('Height').first().fill('90');
+  await page.getByLabel('Edge spacing').fill('8');
+  await together(page);
+  // Its size is on the list for the cut sheet only, so it cannot be taken off; the other one can.
+  await expect(page.getByRole('button', { name: 'Remove sheet size 2' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Remove sheet size 1' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Nest', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('What is locked or already cut does not fit the settings any more');
+  await page.getByRole('button', { name: 'Take the Already cut mark of sheet-0 back' }).click();
+  await page.getByRole('button', { name: 'Unlock all' }).click();
+  await page.getByRole('button', { name: 'Remove sheet size 2' }).click();
+  await nest(page);
+  await expect(placed(page)).toContainText('2/2');
   await expectCounted(page);
 });
 
@@ -126,7 +168,7 @@ test('sheets that are cut stay cut when boards are put together again, each on i
   await expectCounted(page);
 });
 
-test('a sheet that is cut stays cut when boards are joined while its drawing cannot be read', async ({ page }) => {
+test('a sheet that is cut stays cut while its drawing cannot be read, saved or put together with other boards', async ({ page }) => {
   await start(page);
   await give(page, { 'job.dxf': two, 'more.dxf': dxf(plate('PLY18', 0, 31, 30)) });
   await quantity(page, 'job-1').fill('2');
@@ -136,10 +178,38 @@ test('a sheet that is cut stays cut when boards are joined while its drawing can
   await give(page, { 'job.dxf': Buffer.from('not a drawing') });
   await expect(page.getByRole('alert')).toBeVisible();
   await together(page);
+  await page.getByLabel('Project name').fill('Waiting');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.locator('header select').first().selectOption('Waiting');
+  await expect(page.getByLabel('Project name')).toHaveValue('Waiting');
   await give(page, { 'job.dxf': two });
   await expect(quantity(page, 'job-1')).toHaveValue('2');
   await nest(page);
   await expect(placed(page)).toContainText('4/4');
   await locked(page).toEqual(['job-1 #1 (locked)', 'job-1 #2 (locked)', 'more-1 #1 (locked)']);
+  await expectCounted(page);
+});
+
+test('a small part on two boards keeps the copies of both when its drawing cannot be read on one of them', async ({ page }) => {
+  await start(page);
+  await give(page, { 'job.dxf': two });
+  await split(page);
+  const knob = dxf(plate('CUT', 0, 12, 12));
+  await give(page, { 'knob.dxf': knob });
+  await quantity(page, 'knob-1').fill('3');
+  await show(page, 'PLY6');
+  await give(page, { 'knob.dxf': knob });
+  await nest(page);
+  await cut(page);
+  await show(page, 'PLY18');
+  await give(page, { 'knob.dxf': Buffer.from('not a drawing') });
+  await expect(page.getByRole('alert')).toBeVisible();
+  await together(page);
+  await expect(quantity(page, 'knob-1')).toHaveValue('4');
+  // The message about the drawing stays in sight beside the result.
+  await page.getByRole('button', { name: 'Nest', exact: true }).click();
+  await expect(placed(page)).toContainText('6/6');
+  await locked(page).toEqual(['job-2 #1 (locked)', 'knob-1 #4 (locked)']);
   await expectCounted(page);
 });
