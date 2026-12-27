@@ -2372,6 +2372,21 @@ fn drawings_are_named_by_a_pattern_and_their_only_part_by_the_file() {
         serde_json::from_slice(&fs::read(dir.join("fill/request.json")).unwrap()).unwrap();
     assert_eq!(request["parts"][0]["id"], "kit-2");
 
+    // A LightBurn project by its name too, and a `#` in a name does not end it.
+    let project =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/lead-group.lbrn2");
+    fs::copy(project, dir.join("group.lbrn2")).unwrap();
+    let (ok, errors) = nest(
+        &["group.lbrn2"],
+        &["--quantity", "group=2", "--out-dir", "group"],
+    );
+    assert!(ok, "{errors}");
+    let (ok, errors) = nest(&["Cover #2.SVG"], &["--quantity", "Cover =2"]);
+    assert!(
+        !ok && errors.contains("no part is called \"Cover \""),
+        "{errors}"
+    );
+
     let (ok, errors) = nest(&["kit.svg"], &["--quantity", "kit=2"]);
     let several = r#""kit" holds 2 parts, so name one of them: kit-1 (lid), kit-2 (plate)"#;
     assert!(!ok && errors.contains(several), "{errors}");

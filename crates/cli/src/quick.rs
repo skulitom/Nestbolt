@@ -151,12 +151,28 @@ pub fn named_files(given: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
 
 /// Whether a file's name fits a pattern: `*` is any text and `?` one character.
 fn fits(pattern: &[char], name: &[char]) -> bool {
-    match (pattern, name) {
-        ([], []) => true,
-        (['*', rest @ ..], _) => (0..=name.len()).any(|n| fits(rest, &name[n..])),
-        ([p, pattern @ ..], [n, name @ ..]) => (*p == '?' || p == n) && fits(pattern, name),
-        _ => false,
+    let (mut p, mut n, mut star) = (0, 0, None);
+    while n < name.len() {
+        match pattern.get(p) {
+            Some('*') => {
+                star = Some((p + 1, n));
+                p += 1;
+            }
+            Some(c) if *c == '?' || *c == name[n] => {
+                p += 1;
+                n += 1;
+            }
+            // Only the last star needs to take in more: any longer text of an earlier one leaves less to fit.
+            _ => {
+                let Some((after, taken)) = star else {
+                    return false;
+                };
+                star = Some((after, taken + 1));
+                (p, n) = (after, taken + 1);
+            }
+        }
     }
+    pattern[p..].iter().all(|c| *c == '*')
 }
 
 /// Capitals and small letters are the same in a Windows file name.
@@ -383,20 +399,26 @@ fn listed<'a>(parts: impl ExactSizeIterator<Item = &'a LibraryPart>) -> String {
     text
 }
 
-/// The parts of the drawings with this file name, given with or without its ending.
-fn in_file(library: &Library, name: &str) -> Vec<usize> {
-    let named = |file: &str| {
-        file == name || Path::new(file).file_stem().and_then(|s| s.to_str()) == Some(name)
+/// The name of the file a part was drawn in, which its source has before a `#`.
+/// A file's name can hold a `#` too, so it is the first one after a drawing's ending.
+fn drawn_in(part: &LibraryPart) -> Option<&str> {
+    let drawing = |file: &str| {
+        let file = file.to_ascii_lowercase();
+        [".svg", ".dxf", ".lbrn2", ".lbrn"]
+            .iter()
+            .any(|e| file.ends_with(e))
     };
-    let files: Vec<_> = (library.imports.iter())
-        .filter(|f| named(&f.file))
-        .map(|f| format!("{}#", f.file))
-        .collect();
+    (part.source.match_indices('#'))
+        .map(|(at, _)| &part.source[..at])
+        .find(|file| drawing(file))
+}
+
+/// The parts drawn in the files with this name, given with or without its ending.
+fn in_file(library: &Library, name: &str) -> Vec<usize> {
+    let named =
+        |file: &str| file == name || file.rsplit_once('.').is_some_and(|(stem, _)| stem == name);
     (0..library.parts.len())
-        .filter(|&i| {
-            let source = &library.parts[i].source;
-            files.iter().any(|file| source.starts_with(file))
-        })
+        .filter(|&i| drawn_in(&library.parts[i]).is_some_and(named))
         .collect()
 }
 
@@ -717,6 +739,7 @@ mod tests {
             ("part-?.svg", "part-é.svg"),
             ("*", "plate"),
             ("**a*", "aa"),
+            ("*ab*c", "aab-abc"),
         ] {
             assert!(fits(&letters(pattern), &letters(name)), "{pattern} {name}");
         }
@@ -726,6 +749,11 @@ mod tests {
             ("part-?.svg", "part-.svg"),
             ("part-?.svg", "part-10.svg"),
             ("a*b*c", "acb"),
+            // Tried every way, this would take years.
+            (
+                "*?*?*?*?*?*?*?*?*?*?*?*.dxf",
+                "a drawing with a rather long name, as they are.svg",
+            ),
         ] {
             assert!(!fits(&letters(pattern), &letters(name)), "{pattern} {name}");
         }
