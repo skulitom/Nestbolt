@@ -806,6 +806,10 @@ impl Nestbolt {
             } = self.finished(&p.layout_path, p.library_path.as_deref(), p.request)?;
             let mut quote =
                 nestbolt_core::quote::for_request(&request, &library, &layout, &p.pricing)?;
+            ensure!(
+                p.since_layout_path.is_some() || p.since_stock_costs.is_empty(),
+                "since_stock_costs are for the layout in since_layout_path"
+            );
             if let Some(path) = &p.since_layout_path {
                 let old = self.finished(path, None, None)?;
                 let before = nestbolt_core::quote::for_earlier(

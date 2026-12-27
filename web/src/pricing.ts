@@ -1,32 +1,45 @@
 import type { JobQuote, NestRequest, Pricing, RequestSheet, ShopPricing } from './types.js';
 
-const either = (s: RequestSheet) => `${Math.max(s.width_mm, s.height_mm)}x${Math.min(s.width_mm, s.height_mm)}`;
-/** A sheet size, either way round, as the browser remembers its price. A leftover to use up has a price of its own. */
-export const sizeKey = (s: RequestSheet) => `${either(s)}${s.use_first ? ' first' : ''}`;
+/** A sheet size as the browser remembers its price. A leftover to use up has a price of its own. */
+export const sizeKey = (s: RequestSheet) => `${s.width_mm}x${s.height_mm}${s.use_first ? ' first' : ''}`;
+const turned = (s: RequestSheet): RequestSheet => ({ ...s, width_mm: s.height_mm, height_mm: s.width_mm });
 
 /** The sizes of a job, each once. */
 export const sheetSizes = (request: NestRequest) =>
   request.sheets.filter((s, i) => request.sheets.findIndex((o) => sizeKey(o) === sizeKey(s)) === i);
 
-/** What a sheet of a job costs: the price typed for its size, or without one what a sheet costs. */
-export function sheetPrice({ sizes = {}, sheet_cost }: ShopPricing, request: NestRequest, sheet: RequestSheet): number | undefined {
-  // A size that becomes one to use first keeps its price until it gets another.
-  const own = sizes[sizeKey(sheet)] ?? sizes[either(sheet)];
-  // A leftover was free in a job with other sheets. The next job's only sheet is not one because it has that size.
-  return own === undefined || (own === 0 && sheetSizes(request).length < 2) ? sheet_cost ?? own : own;
+/** The price typed for a size, either way round. One to use first has the price of its size until it gets its own. */
+const typed = ({ sizes = {} }: ShopPricing, s: RequestSheet): number | undefined =>
+  sizes[sizeKey(s)] ?? sizes[sizeKey(turned(s))] ?? (s.use_first ? typed({ sizes }, { ...s, use_first: undefined }) : undefined);
+
+/** A job with one size has one box, for what a sheet costs. A leftover to use first is not such a sheet. */
+export const oneBox = (request: NestRequest) => sheetSizes(request).length < 2 && !request.sheets[0]?.use_first;
+
+/** What a sheet costs in this job. `sizes` can hold what a leftover of the same size cost in an earlier one, so the
+ * size with the one box goes by that box. */
+export function sheetPrice(shop: ShopPricing, request: NestRequest, sheet: RequestSheet): number | undefined {
+  const [only] = request.sheets;
+  const inBox = oneBox(request) && only && [only, turned(only)].some((s) => sizeKey(s) === sizeKey(sheet));
+  return inBox ? shop.sheet_cost ?? typed(shop, sheet) : typed(shop, sheet) ?? shop.sheet_cost;
 }
 
-/** The price typed for a job's only size: of that size, and of every size without its own. */
-export function onlyPrice({ sizes }: ShopPricing, sheet: RequestSheet, cost: number | undefined): Partial<ShopPricing> {
-  const others = Object.entries(sizes ?? {}).filter(([key]) => key !== sizeKey(sheet) && key !== either(sheet));
-  return { sheet_cost: cost, sizes: Object.fromEntries(cost === undefined ? others : [...others, [sizeKey(sheet), cost]]) };
+/** The price typed into the one box: of that size, and of sizes without their own. */
+export function onlyPrice({ sizes = {} }: ShopPricing, sheet: RequestSheet, cost: number | undefined): Partial<ShopPricing> {
+  const { [sizeKey(sheet)]: _, [sizeKey(turned(sheet))]: __, ...others } = sizes;
+  return { sheet_cost: cost, sizes: cost === undefined ? others : { ...others, [sizeKey(sheet)]: cost } };
 }
 
-/** What the engine takes: prices by stock id. */
-export function enginePricing(shop: ShopPricing, request: NestRequest): Pricing {
+/** What is left of the prices when a size goes: a whole sheet left alone keeps its price, which its one box then shows. */
+export function pricesWithout(shop: ShopPricing, before: NestRequest, sheets: RequestSheet[]): Partial<ShopPricing> {
+  const [left] = sheets;
+  return left && oneBox({ ...before, sheets }) && !left.count ? onlyPrice(shop, left, sheetPrice(shop, before, left)) : {};
+}
+
+/** What the engine takes: prices by stock id. `now` is the job on screen, whose boxes the prices are from. */
+export function enginePricing(shop: ShopPricing, request: NestRequest, now = request): Pricing {
   const { sizes: _, ...pricing } = shop;
   const own = request.sheets.flatMap((s, i): [string, number][] => {
-    const cost = sheetPrice(shop, request, s);
+    const cost = sheetPrice(shop, now, s);
     return cost === undefined ? [] : [[s.id ?? `sheet-type-${i + 1}`, cost]];
   });
   return { ...pricing, stock_costs: Object.fromEntries(own) };

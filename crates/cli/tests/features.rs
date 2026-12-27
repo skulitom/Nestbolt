@@ -2291,7 +2291,7 @@ fn drawings_nest_in_one_step_and_the_run_folder_is_enough() {
         "--stock-cost",
         "sheet-type-1=60",
     ];
-    refused(&back, "--since-stock-cost sheet-type-1=COST");
+    refused(&back, "--since-stock-cost \"sheet-type-1=COST\"");
     let (saved, _) = done(&[&back[..], &["--since-stock-cost", "sheet-type-1=5"]].concat());
     let saved: Value = serde_json::from_str(&saved).unwrap();
     assert_eq!(saved["change"]["material_cost"], 55.0);

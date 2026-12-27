@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { quarterTurn } from '../src/fit.js';
-import { enginePricing, onlyPrice } from '../src/pricing.js';
+import { enginePricing, onlyPrice, pricesWithout } from '../src/pricing.js';
 import type { NestRequest, ShopPricing } from '../src/types.js';
 import { nest } from './nest.js';
 import { zipEntry } from './zip-entry.js';
@@ -288,27 +288,37 @@ test('a price stays with its sheet size, whenever it is typed and whatever sizes
   await expect(totals).toHaveCount(0);
 });
 
-test('a price is of a sheet size, either way round, and a free leftover is not the price of the next job', () => {
+test('a price is of a sheet size, and a leftover\'s is not the price of the next job', () => {
   const job = (...sizes: [number, number, boolean?][]) => ({ sheets: sizes.map(([width_mm, height_mm, use_first]) =>
     ({ width_mm, height_mm, use_first })) }) as unknown as NestRequest;
-  const costs = (shop: ShopPricing, request: NestRequest) => Object.values(enginePricing(shop, request).stock_costs!);
+  const costs = (shop: ShopPricing, request: NestRequest, now = request) => Object.values(enginePricing(shop, request, now).stock_costs!);
   const full = job([600, 400]);
   const shop: ShopPricing = onlyPrice({}, full.sheets[0], 60);
   expect(costs(shop, full)).toEqual([60]);
   expect(costs(shop, job([1000, 500], [400, 600]))).toEqual([60, 60]);
 
-  // A leftover of the full size, not marked as one to use first, was free beside other sheets.
+  // A leftover of the full size, not marked as one to use first, is free beside other sheets: also in the
+  // order before the change. The next job with that size alone has the sheet cost again.
+  const beside = job([1000, 500], [600, 400]);
   const later = { ...shop, sizes: { ...shop.sizes, '1000x500': 110, '600x400': 0 } };
-  expect(costs(later, job([1000, 500], [600, 400]))).toEqual([110, 0]);
+  expect(costs(later, beside)).toEqual([110, 0]);
+  expect(costs(later, full, beside)).toEqual([0]);
   expect(costs(later, full)).toEqual([60]);
 
   // Turned, or marked to be used first, a size keeps the price typed for it.
-  const two = { sizes: { '600x400': 60, '300x200': 0 } };
+  const two = { sheet_cost: 45, sizes: { '600x400': 60, '300x200': 0 } };
   expect(costs(two, job([400, 600], [300, 200, true]))).toEqual([60, 0]);
-  expect(costs({ sizes: { ...two.sizes, '300x200 first': 5 } }, job([600, 400], [200, 300, true]))).toEqual([60, 5]);
+  expect(costs({ sizes: { '400x600': 60, '200x300 first': 5, '300x200': 0 } }, job([600, 400], [300, 200, true]))).toEqual([60, 5]);
+
+  // When a size goes, a whole sheet that is left alone keeps its price, and a leftover has only its own.
+  const left = (sheets: NestRequest) => costs({ ...two, ...pricesWithout(two, job([600, 400], [300, 200, true]), sheets.sheets) }, sheets);
+  expect(left(full)).toEqual([60]);
+  expect(left(job([300, 200, true]))).toEqual([0]);
+  expect(costs({ ...two, ...pricesWithout(two, job([600, 400], [300, 200, true]), full.sheets) }, job([600, 400], [300, 200, true]), full)).toEqual([60, 0]);
+  expect(costs({ ...two, ...pricesWithout(two, job([600, 400], [300, 200, true]), job([300, 200, true]).sheets) }, job([500, 400]))).toEqual([45]);
 
   // An emptied box is no price, not an earlier one.
-  expect(costs(onlyPrice(shop, full.sheets[0], undefined), full)).toEqual([]);
+  expect(costs({ ...shop, ...onlyPrice(shop, full.sheets[0], undefined) }, full)).toEqual([]);
   expect(costs(onlyPrice(two, job([400, 600]).sheets[0], 0), full)).toEqual([0]);
 });
 
