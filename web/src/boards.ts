@@ -59,14 +59,32 @@ const rings = once((part) => {
 /** Whether two parts have one outline, wherever they are in their drawings. */
 const sameOutline = (a: LibraryPart, b: LibraryPart) => a === b || (near(partSize(a), partSize(b))
   && alike(rings(a), rings(b), (p, q) => sameRing(p.outer, q.outer) && alike(p.holes, q.holes, sameRing)));
-/** The text and lines on a part, without the numbers that say where they are. */
-const marks = once((part) => (part.artwork?.elements ?? [])
-  .map(({ svg }) => svg.replace(/"[^"]*"/g, (value) => value.replace(/-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi, '#'))).sort().join());
-/** Name tags share an outline: with another name or engraving, a part is not the same one. */
-const sameMarks = (a: LibraryPart, b: LibraryPart) => (!a.label || !b.label || a.label === b.label) && (!marks(a) || !marks(b) || marks(a) === marks(b));
+/** The text on a part (under ''), and the marks of each engraving layer without the numbers that say where they are. */
+const marks = once((part) => {
+  const layers = new Map<string, string>();
+  for (const { svg, layer = '' } of part.artwork?.elements ?? []) {
+    const mark = layer ? svg.replace(/"[^"]*"/g, (value) => value.replace(/-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi, '#'))
+      : svg.startsWith('<text') ? svg.replace(/<[^>]*>/g, ' ').trim() : '';
+    if (mark) layers.set(layer, `${layers.get(layer) ?? ''}${mark}\n`);
+  }
+  return layers;
+});
+/** Name tags share an outline: with another name or engraving, a part is not the same one. Undefined when they cannot be
+ * compared: text becomes lines once it is engraved, and a drawing opened again starts without that choice. */
+function sameMarks(a: LibraryPart, b: LibraryPart): boolean | undefined {
+  if (a.label && b.label && a.label !== b.label) return false;
+  const [m, n] = [marks(a), marks(b)];
+  const isText = [m, n].every((of) => [...of.keys()].every((layer) => !layer));
+  if (isText && m.size && n.size) return m.get('') === n.get('');
+  // Lines without their numbers can be alike: they only tell that two parts differ.
+  if ([...m].some(([layer, mark]) => layer && n.has(layer) && n.get(layer) !== mark)) return false;
+  return (!!a.label && a.label === b.label) || (!m.size && !n.size) || undefined;
+}
 /** A part's file, layer and outline tell the parts of two versions of a drawing apart, where ids cannot: those only count
  * the parts of one version. */
-const samePart = (a: LibraryPart, b: LibraryPart) => a.source.split('#')[0] === b.source.split('#')[0] && layerOf(a) === layerOf(b) && sameOutline(a, b);
+const samePart = (a: LibraryPart, b: LibraryPart) => a.source.split('#')[0] === b.source.split('#')[0] && drawnOn(a) === drawnOn(b) && sameOutline(a, b);
+/** The layer, or the name of an SVG element; not the number that an element without a name got from its place in the file. */
+const drawnOn = (part: LibraryPart) => layerOf(part).replace(/^(path|rect|circle|ellipse|polygon|polyline|line|g|use)-?\d*$/, '');
 
 /** For the parts of a drawing imported again, the id each had before: that of the same outline, name and engraving, and
  * among several of those, of the one in its place in the drawing. A part with a new outline is taken for the one that had its id only while the others all keep their numbers. */
@@ -77,8 +95,9 @@ export function earlierIds(parts: LibraryPart[], before: LibraryPart[]): Map<str
     const was = found.has(p.id) ? undefined : match(p);
     if (was) { found.set(p.id, was.id); left.delete(was.id); }
   });
-  const isIt = (was: LibraryPart, p: LibraryPart) => sameMarks(was, p) && samePart(was, p);
-  take((p) => [...left.values()].find((was) => near(place(was), place(p)) && isIt(was, p)));
+  const alone = (part: LibraryPart) => [parts, before].every((all) => all.filter((p) => samePart(p, part)).length === 1);
+  const isIt = (was: LibraryPart, p: LibraryPart, here = false) => samePart(was, p) && (sameMarks(was, p) ?? (here || alone(p)));
+  take((p) => [...left.values()].find((was) => near(place(was), place(p)) && isIt(was, p, true)));
   take((p) => { const was = left.get(p.id); return was && isIt(was, p) ? was : undefined; });
   take((p) => [...left.values()].find((was) => isIt(was, p)));
   if (parts.length === before.length && [...found].every(([id, was]) => id === was)) take((p) => left.get(p.id));
@@ -91,7 +110,7 @@ export function stillDrawn(parts: LibraryPart[], before: LibraryPart[], was: Rea
   const old = new Map(before.map((p) => [p.id, p]));
   return new Map(parts.flatMap((p) => {
     const then = old.get(was.get(p.id) ?? '');
-    return then && sameMarks(then, p) && sameOutline(then, p)
+    return then && sameMarks(then, p) !== false && sameOutline(then, p)
       ? [[then.id, { id: p.id, by: [p.bounds_mm[0] - then.bounds_mm[0], p.bounds_mm[1] - then.bounds_mm[1]] as Point }] as const] : [];
   }));
 }

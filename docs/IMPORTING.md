@@ -39,7 +39,8 @@ out, and why, until you repair it or choose **Leave it out**.
 its quantity and settings, its locked places and its place on sheets already cut, wherever it is drawn now and whatever
 its number. A part with another outline, name or engraved text is not the one that was cut or locked: the import messages
 name it, and its copies are nested as new ones. The same holds after a version that could not be imported, unless you nest in between: that forgets its locks. Parts with one
-outline are told apart by their place in the drawing, by their name in a DXF and by their engraving. Two drawings that differ only in their ending, such as `plate.svg` and `plate.dxf`, can be open together:
+outline are told apart by their place in the drawing, and by the text on them where it can be compared: a DXF part's name,
+or an SVG's text that is not engraved. Two drawings that differ only in their ending, such as `plate.svg` and `plate.dxf`, can be open together:
 the parts of the second are called `plate.dxf-1` and so on. The command line and MCP refuse such a pair; rename one file.
 
 Libraries and CLI/MCP responses include an `imports` entry per file (newer MCP responses
