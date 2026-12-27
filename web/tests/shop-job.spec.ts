@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { quarterTurn } from '../src/fit.js';
+import { enginePricing, onlyPrice } from '../src/pricing.js';
+import type { NestRequest, ShopPricing } from '../src/types.js';
+import { nest } from './nest.js';
 import { zipEntry } from './zip-entry.js';
 
 const entity = (kind: string, layer: string, pairs: [number, string | number][]) =>
@@ -243,6 +246,70 @@ test('a quote has a price per sheet size and design, and says what it leaves out
   const once = await total();
   await page.getByLabel('Cutting passes').fill('3');
   await expect.poll(total).toBeCloseTo(3 * once, 1);
+});
+
+test('a price stays with its sheet size, whenever it is typed and whatever sizes come or go', async ({ page }) => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="180mm" height="180mm" viewBox="0 0 180 180"><path d="M0 0H180V180H0Z"/></svg>`;
+  const nested = async (placed: string) => { await nest(page); await expect(page.locator('.summary')).toContainText(placed); };
+  await page.goto('/');
+  await page.locator('.drop input[type=file]').setInputFiles({ name: 'plate.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg) });
+  await page.getByLabel('Quantity of plate-1').fill('6');
+  await page.getByLabel('Time').fill('1');
+  await nested('6/6');
+  await page.getByLabel('sheet-0 is already cut').check();
+
+  // One plate more, on a free leftover. The prices are typed only now.
+  await page.getByLabel('Add a sheet size').selectOption({ label: 'Same size again: 600 × 400 mm' });
+  const leftover = page.getByRole('group', { name: 'Sheet size 2' });
+  await leftover.getByLabel('Width').fill('300');
+  await leftover.getByLabel('Height').fill('200');
+  await leftover.getByLabel('Use sheet size 2 first').check();
+  await page.getByLabel('Quantity of plate-1').fill('7');
+  await nested('7/7');
+  await page.locator('.quote-report summary').click();
+  await page.getByLabel('Cost of a 600 × 400 sheet', { exact: true }).fill('60');
+  await page.getByLabel('Cost of a 300 × 200 sheet to use first').fill('0');
+  const totals = page.locator('.quote-totals');
+  await expect(totals).toContainText('Material USD 60.00');
+  await expect(page.locator('.quote-change')).toContainText('+1 sheet · +1 part · USD +0.00');
+
+  // Without the leftover, both sheets are full ones at the price typed for that size.
+  await page.getByLabel('sheet-0 is already cut').uncheck();
+  await page.getByRole('button', { name: 'Remove sheet size 2' }).click();
+  await nested('7/7');
+  if (!(await page.locator('.quote-report[open]').count())) await page.locator('.quote-report summary').click();
+  const only = page.getByLabel('Sheet cost', { exact: true });
+  await expect(only).toHaveValue('60');
+  await expect(totals).toContainText('Material USD 120.00');
+  await only.fill('45.5');
+  await expect(totals).toContainText('Material USD 91.00');
+  await only.fill('');
+  await expect(only).toHaveValue('');
+  await expect(totals).toHaveCount(0);
+});
+
+test('a price is of a sheet size, either way round, and a free leftover is not the price of the next job', () => {
+  const job = (...sizes: [number, number, boolean?][]) => ({ sheets: sizes.map(([width_mm, height_mm, use_first]) =>
+    ({ width_mm, height_mm, use_first })) }) as unknown as NestRequest;
+  const costs = (shop: ShopPricing, request: NestRequest) => Object.values(enginePricing(shop, request).stock_costs!);
+  const full = job([600, 400]);
+  const shop: ShopPricing = onlyPrice({}, full.sheets[0], 60);
+  expect(costs(shop, full)).toEqual([60]);
+  expect(costs(shop, job([1000, 500], [400, 600]))).toEqual([60, 60]);
+
+  // A leftover of the full size, not marked as one to use first, was free beside other sheets.
+  const later = { ...shop, sizes: { ...shop.sizes, '1000x500': 110, '600x400': 0 } };
+  expect(costs(later, job([1000, 500], [600, 400]))).toEqual([110, 0]);
+  expect(costs(later, full)).toEqual([60]);
+
+  // Turned, or marked to be used first, a size keeps the price typed for it.
+  const two = { sizes: { '600x400': 60, '300x200': 0 } };
+  expect(costs(two, job([400, 600], [300, 200, true]))).toEqual([60, 0]);
+  expect(costs({ sizes: { ...two.sizes, '300x200 first': 5 } }, job([600, 400], [200, 300, true]))).toEqual([60, 5]);
+
+  // An emptied box is no price, not an earlier one.
+  expect(costs(onlyPrice(shop, full.sheets[0], undefined), full)).toEqual([]);
+  expect(costs(onlyPrice(two, job([400, 600]).sheets[0], 0), full)).toEqual([0]);
 });
 
 test('sheets that are the same are named, and rows of sheets have no empty space', async ({ page }) => {

@@ -195,6 +195,13 @@ test('quoteLayout measures both contours and applies only the supplied prices', 
   assert.equal(changed.quote.change.total_cost, 5);
   assert.equal(changed.quote.change.placed_parts, 0);
   assert.match(changed.markdown, /Change since the earlier layout/);
+  // Without prices of its own, the earlier sheet costs what its size costs now, wherever that is in the list.
+  const [{ id, ...full }] = request.sheets;
+  const sheets = [{ width_mm: 100, height_mm: 90, count: 1 }, full];
+  const moved = { ...layout, sheets: layout.sheets.map(sheet => ({ ...sheet, stock_id: 'sheet-type-2' })) };
+  const costs = { stock_costs: { 'sheet-type-1': 0, 'sheet-type-2': 25 } };
+  const same = { request: { ...request, sheets: [full] }, layout: { ...layout, sheets: layout.sheets.map(sheet => ({ ...sheet, stock_id: 'sheet-type-1' })) } };
+  assert.equal(quoteLayout(library, { ...request, sheets }, moved, costs, same).quote.change.total_cost, 0);
 });
 
 async function findCli() {
