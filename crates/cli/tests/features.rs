@@ -2257,6 +2257,44 @@ fn drawings_nest_in_one_step_and_the_run_folder_is_enough() {
     let more = since["change"]["total_cost"].as_f64().unwrap();
     assert!((more - (cost(&since) - cost(&was))).abs() < 1e-6 && more > 0.0);
     assert!(now.get("change").is_none());
+    // A free leftover before the full sheet in the list does not make the earlier full sheet free.
+    let mut leftover = read("washers/request.json");
+    let full = leftover["sheets"][0].clone();
+    leftover["sheets"] =
+        json!([{"width_mm": 300, "height_mm": 200, "count": 1, "use_first": true}, full]);
+    fs::write(dir.join("leftover.json"), leftover.to_string()).unwrap();
+    let again = [
+        "nest",
+        "--library",
+        "washers/library.json",
+        "--request",
+        "leftover.json",
+        "--out-dir",
+        "leftover",
+    ];
+    done(&[&again[..], &brief].concat());
+    let prices = [
+        "--stock-cost",
+        "sheet-type-1=0",
+        "--stock-cost",
+        "sheet-type-2=60",
+    ];
+    let (saved, _) = done(&[&["quote", "leftover", "--since", "washers"], &prices[..]].concat());
+    let saved: Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(saved["change"]["material_cost"], -60.0);
+    // The other way round, nobody can say what the leftover cost then. The refusal names the option.
+    let back = [
+        "quote",
+        "washers",
+        "--since",
+        "leftover",
+        "--stock-cost",
+        "sheet-type-1=60",
+    ];
+    refused(&back, "--since-stock-cost \"sheet-type-1=COST\"");
+    let (saved, _) = done(&[&back[..], &["--since-stock-cost", "sheet-type-1=5"]].concat());
+    let saved: Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(saved["change"]["material_cost"], 55.0);
     done(&["offcut", "parts-nested"]);
     assert!(
         dir.join("parts-nested/offcuts/offcut-report.json")

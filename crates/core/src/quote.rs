@@ -35,11 +35,11 @@ pub struct Pricing {
     /// Passes along every cut, each with its own pierce (default 1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub passes: Option<u32>,
-    /// Pierce time per cutting contour in seconds (default 0).
+    /// Pierce time per cutting contour in seconds.
     pub pierce_seconds: f64,
     /// Hourly machine and operator rate; needs a speed or `pierce_seconds`.
     pub machine_rate_per_hour: Option<f64>,
-    /// Fixed setup fee per job (default 0).
+    /// Fixed setup fee per job.
     pub setup_cost: f64,
     /// Code or symbol to show (default USD).
     pub currency: Option<String>,
@@ -690,9 +690,129 @@ pub fn for_request(
     Ok(quote)
 }
 
+/// Quote an earlier layout of an order at the prices of the order `now`, for
+/// `JobQuote::since`. Those by stock id are for the ids of `now`, and an id can
+/// be a place in the list that another sheet had before. So an earlier sheet
+/// takes a price only from the sheet that it certainly is, by size, name and use.
+/// For any other, `earlier_costs` has to say it, by the earlier order's own ids.
+#[cfg(feature = "search")]
+pub fn for_earlier(
+    request: &crate::project::Request,
+    library: &crate::project::Library,
+    layout: &Layout,
+    now: (&crate::project::Request, &crate::project::Library),
+    pricing: &Pricing,
+    earlier_costs: &BTreeMap<String, f64>,
+) -> Result<JobQuote> {
+    use crate::project::RequestSheet;
+    use nestbolt_validator::job::Stock;
+    let stocks = request.job(library)?.0.stocks;
+    for id in earlier_costs.keys() {
+        ensure!(
+            stocks.iter().any(|s| s.id == *id),
+            "the earlier layout has no stock {id:?}; it has {}",
+            Vec::from_iter(stocks.iter().map(|s| s.id.as_str())).join(", ")
+        );
+    }
+    let stocks_now = now.0.job(now.1)?.0.stocks;
+    let rows = Vec::from_iter(stocks.iter().zip(&request.sheets));
+    let rows_now = Vec::from_iter(stocks_now.iter().zip(&now.0.sheets));
+    // Either way round; a remnant has its outline's area.
+    let size = |s: &Stock| {
+        let outline = s.outline.iter().map(crate::curves::polygon_area).sum();
+        let whole = s.width * s.height;
+        let area = if s.outline.is_empty() { whole } else { outline };
+        [s.width.min(s.height), s.width.max(s.height), area.sqrt()]
+    };
+    let same_size = |a: &Stock, b: &Stock| (0..3).all(|i| (size(a)[i] - size(b)[i]).abs() < 0.01);
+    // What a sheet counts for in the new quote; None when that goes by its area.
+    let cost = |s: &Stock| {
+        let own = pricing.stock_costs.get(&s.id).copied();
+        let none = pricing.material_cost_per_m2.is_none().then_some(0.0);
+        own.or(pricing.sheet_cost).or(none)
+    };
+    // In the same list, the ids mean what they did.
+    let same_list = rows.len() == rows_now.len()
+        && (rows.iter().zip(&rows_now)).all(|((a, was), (b, is))| {
+            let same = was.id == is.id && was.use_first == is.use_first && was.count == is.count;
+            same && same_size(a, b)
+        });
+    let mut stock_costs = earlier_costs.clone();
+    for (i, &(stock, was)) in rows.iter().enumerate() {
+        if pricing.stock_costs.is_empty() || earlier_costs.contains_key(&stock.id) {
+            continue;
+        }
+        if !layout.sheets.iter().any(|s| s.stock_id == stock.id) {
+            // Counts for nothing, but a layout without a sheet then costs 0 and not an unknown price.
+            stock_costs.insert(stock.id.clone(), 0.0);
+            continue;
+        }
+        let named = |is: &RequestSheet| is.id.is_some() && is.id == was.id;
+        let renamed = |is: &RequestSheet| is.id.is_some() && was.id.is_some() && is.id != was.id;
+        let has_name = rows_now.iter().any(|(_, is)| named(is));
+        let mut like = rows_now.clone();
+        if same_list {
+            like = vec![rows_now[i]];
+        } else if has_name {
+            // A leftover can have been measured again. Another sheet of a new size has a new price.
+            like.retain(|(s, is)| {
+                named(is) && (same_size(s, stock) || (was.use_first && is.use_first))
+            });
+        } else {
+            like.retain(|(s, is)| {
+                let same_use = is.use_first == was.use_first;
+                same_size(s, stock) && !renamed(is) && same_use
+            });
+            if !was.use_first && was.count.is_none() {
+                // As many as needed: no leftover, then or now.
+                like.retain(|(_, is)| is.count.is_none());
+            } else if !was.use_first && !like.iter().any(|(_, is)| is.count == was.count) {
+                // Some sheets, or a leftover: only the count tells.
+                like.clear();
+            }
+            if like.is_empty() && was.use_first {
+                // The next leftover: what is free now was free then.
+                like = rows_now.clone();
+                like.retain(|(s, is)| is.use_first && !renamed(is) && cost(s) == Some(0.0));
+            }
+        }
+        // The price of every sheet without its own is for a whole one, not for what may be a leftover,
+        // and not when that sheet may be one that has a count and another price now.
+        let whole = !was.use_first && was.count.is_none() && stock.outline.is_empty();
+        let default = pricing.sheet_cost.is_some() || pricing.material_cost_per_m2.is_some();
+        let counted = rows_now.iter().any(|(s, is)| {
+            let same = same_size(s, stock) && !renamed(is) && !is.use_first;
+            same && cost(s) != pricing.sheet_cost && cost(s) != Some(0.0)
+        });
+        let price = match like.first().map(|(s, _)| cost(s)) {
+            Some(price) if like.iter().all(|(s, _)| cost(s) == price) => price,
+            None if whole && default && !has_name && !counted => pricing.sheet_cost,
+            first => anyhow::bail!(
+                "these prices do not say what the {} × {} mm sheet of the earlier layout cost, as this order has {}: \
+                 give it by its id there, as --since-stock-cost \"{id}=COST\", since_stock_costs {{{id:?}: COST}} \
+                 or, in the npm package, the pricing of since",
+                stock.width,
+                stock.height,
+                if first.is_none() {
+                    "no sheet that is surely the same"
+                } else {
+                    "more than one like it, at different prices"
+                },
+                id = stock.id
+            ),
+        };
+        stock_costs.extend(price.map(|price| (stock.id.clone(), price)));
+    }
+    let pricing = Pricing {
+        stock_costs,
+        ..pricing.clone()
+    };
+    for_request(request, library, layout, &pricing)
+}
+
 impl JobQuote {
-    /// Add what changed since `earlier`, a quote of the order as it was, with
-    /// the same `Pricing`.
+    /// Add what changed since `earlier`, a quote of the order as it was at the
+    /// same prices: `for_earlier`.
     pub fn since(mut self, earlier: &Self) -> Self {
         let more = |a: usize, b: usize| a as i64 - b as i64;
         let seconds = |q: &Self| {

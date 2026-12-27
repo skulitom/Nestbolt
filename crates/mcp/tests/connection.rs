@@ -748,6 +748,18 @@ async fn export_offcut_and_quote_layout_work_end_to_end_over_stdio() {
             "pricing": {"sheet_cost": 20, "passes": 2}})).await.unwrap().structured_content.unwrap();
         assert_eq!(same["quote"]["change"]["sheets"], 0);
         assert_eq!(same["quote"]["change"]["total_cost"], 0.0);
+        // A free leftover, listed first, does not make the earlier full sheet free.
+        let mut leftover = request.clone();
+        leftover["sheets"] = json!([{"width_mm": 390, "height_mm": 300, "count": 1, "use_first": true}, request["sheets"][0]]);
+        call("nest", json!({"library_path": library, "request": leftover, "out_dir": "leftover", "time_budget_s": 1, "time_limit_s": 30}))
+            .await.unwrap();
+        let saved = call("quote_layout", json!({"layout_path": "leftover", "since_layout_path": "nested",
+            "pricing": {"stock_costs": {"sheet-type-1": 0, "sheet-type-2": 60}}})).await.unwrap().structured_content.unwrap();
+        assert_eq!(saved["quote"]["change"]["material_cost"], -60.0);
+        let back = json!({"layout_path": "nested", "since_layout_path": "leftover", "pricing": {"stock_costs": {"sheet-type-1": 60}},
+            "since_stock_costs": {"sheet-type-1": 5}});
+        let saved = call("quote_layout", back).await.unwrap().structured_content.unwrap();
+        assert_eq!(saved["quote"]["change"]["material_cost"], 55.0);
 
         let offcut = call(
             "export_offcut",

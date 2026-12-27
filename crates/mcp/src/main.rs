@@ -113,7 +113,7 @@ struct OffcutParams {
     layout_path: String,
     /// Only for a layout that `nest` did not write: the library it was made from.
     library_path: Option<String>,
-    /// Only with library_path. Leave both out to use the run's own.
+    /// Only with library_path.
     request: Option<SameAsk>,
     /// New output directory.
     out_dir: String,
@@ -133,12 +133,15 @@ struct QuoteParams {
     layout_path: String,
     /// Only for a layout that `nest` did not write: the library it was made from.
     library_path: Option<String>,
-    /// Only with library_path. Leave both out to use the run's own.
+    /// Only with library_path.
     request: Option<SameAsk>,
     #[serde(default)]
     pricing: nestbolt_core::quote::Pricing,
     /// An earlier layout of this order, to also price the change since.
     since_layout_path: Option<String>,
+    /// What its sheets cost, by its own stock ids.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    since_stock_costs: std::collections::BTreeMap<String, f64>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -147,7 +150,7 @@ struct LayoutParams {
     layout_path: String,
     /// Only for a layout that `nest` did not write: the library it was made from.
     library_path: Option<String>,
-    /// Only with library_path. Leave both out to use the run's own.
+    /// Only with library_path.
     request: Option<SameAsk>,
 }
 
@@ -157,7 +160,7 @@ struct ExportParams {
     layout_path: String,
     /// Only for a layout that `nest` did not write: the library it was made from.
     library_path: Option<String>,
-    /// Only with library_path. Leave both out to use the run's own.
+    /// Only with library_path.
     request: Option<SameAsk>,
     /// New output directory.
     out_dir: String,
@@ -803,13 +806,19 @@ impl Nestbolt {
             } = self.finished(&p.layout_path, p.library_path.as_deref(), p.request)?;
             let mut quote =
                 nestbolt_core::quote::for_request(&request, &library, &layout, &p.pricing)?;
+            ensure!(
+                p.since_layout_path.is_some() || p.since_stock_costs.is_empty(),
+                "since_stock_costs are for the layout in since_layout_path"
+            );
             if let Some(path) = &p.since_layout_path {
                 let old = self.finished(path, None, None)?;
-                let before = nestbolt_core::quote::for_request(
+                let before = nestbolt_core::quote::for_earlier(
                     &old.request,
                     &old.library,
                     &old.layout,
+                    (&request, &library),
                     &p.pricing,
+                    &p.since_stock_costs,
                 )
                 .context("cannot quote the earlier layout")?;
                 quote = quote.since(&before);

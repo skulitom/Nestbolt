@@ -367,8 +367,8 @@ pub fn export_offcut(remnant_json: &str, format: &str) -> Result<String, JsValue
     }
 }
 
-/// An order as it was, for what changed since. Its `pricing` is for stock ids
-/// that have changed too; without it, the prices of the new layout count.
+/// An order as it was, for what changed since. Its `pricing` goes by its own
+/// stock ids; without it, its sheets cost what the same sheets of the new layout do.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Earlier {
@@ -399,10 +399,20 @@ pub fn quote_layout(
         .map_err(|e| fail(format!("{e:#}")))?;
     if let Some(json) = since_json {
         let old: Earlier = parse(&json, "since")?;
-        let pricing = old.pricing.as_ref().unwrap_or(&pricing);
-        let before =
-            nestbolt_core::quote::for_request(&old.request, &library, &old.layout, pricing)
-                .map_err(|e| fail(format!("cannot quote the earlier layout: {e:#}")))?;
+        let before = match &old.pricing {
+            Some(own) => {
+                nestbolt_core::quote::for_request(&old.request, &library, &old.layout, own)
+            }
+            None => nestbolt_core::quote::for_earlier(
+                &old.request,
+                &library,
+                &old.layout,
+                (&request, &library),
+                &pricing,
+                &Default::default(),
+            ),
+        }
+        .map_err(|e| fail(format!("cannot quote the earlier layout: {e:#}")))?;
         quote = quote.since(&before);
     }
     let csv = quote.to_csv();

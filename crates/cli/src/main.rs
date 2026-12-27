@@ -206,6 +206,10 @@ enum Command {
         /// same prices.
         #[arg(long, value_name = "RUN", value_hint = ValueHint::DirPath)]
         since: Option<PathBuf>,
+        /// What one sheet of that earlier layout cost, by its id there (repeatable), when the
+        /// prices of this one do not say.
+        #[arg(long = "since-stock-cost", value_name = "ID=COST", value_parser = stock_cost, requires = "since")]
+        since_stock_costs: Vec<(String, f64)>,
         /// Output format: json, csv or markdown.
         #[arg(long, default_value = "json", value_parser = ["json", "csv", "markdown"])]
         format: String,
@@ -774,6 +778,7 @@ fn run() -> Result<()> {
             setup_cost,
             currency,
             since,
+            since_stock_costs,
             format,
         } => {
             let (library, request, layout) = run.open()?;
@@ -832,10 +837,16 @@ fn run() -> Result<()> {
             let mut quote =
                 nestbolt_core::quote::for_request(&request, &library, &layout, &pricing)?;
             if let Some(folder) = since {
-                let (library, request, layout) = Run::from(folder).open()?;
-                let before =
-                    nestbolt_core::quote::for_request(&request, &library, &layout, &pricing)
-                        .context("cannot quote the earlier layout")?;
+                let (old_library, old_request, old_layout) = Run::from(folder).open()?;
+                let before = nestbolt_core::quote::for_earlier(
+                    &old_request,
+                    &old_library,
+                    &old_layout,
+                    (&request, &library),
+                    &pricing,
+                    &since_stock_costs.into_iter().collect(),
+                )
+                .context("cannot quote the earlier layout")?;
                 quote = quote.since(&before);
             }
             match format.as_str() {
