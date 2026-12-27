@@ -136,7 +136,7 @@ pub fn named_files(given: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
             .with_context(|| format!("cannot look for {pattern} in {}", listed.display()))?
         {
             let name = entry?.file_name();
-            let wanted = (name.to_str()).is_some_and(|n| fits(&letters(pattern), &letters(n)));
+            let wanted = (name.to_str()).is_some_and(|n| fits(pattern, n));
             // Not a folder, whatever it is called.
             if wanted && listed.join(&name).is_file() {
                 found.push(folder.map_or_else(|| PathBuf::from(&name), |f| f.join(&name)));
@@ -150,7 +150,9 @@ pub fn named_files(given: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
 }
 
 /// Whether a file's name fits a pattern: `*` is any text and `?` one character.
-fn fits(pattern: &[char], name: &[char]) -> bool {
+/// Capitals and small letters are the same, as in Windows.
+fn fits(pattern: &str, name: &str) -> bool {
+    let (pattern, name): (Vec<_>, Vec<_>) = (pattern.chars().collect(), name.chars().collect());
     let (mut p, mut n, mut star) = (0, 0, None);
     while n < name.len() {
         match pattern.get(p) {
@@ -158,7 +160,7 @@ fn fits(pattern: &[char], name: &[char]) -> bool {
                 star = Some((p + 1, n));
                 p += 1;
             }
-            Some(c) if *c == '?' || *c == name[n] => {
+            Some(c) if *c == '?' || c.to_lowercase().eq(name[n].to_lowercase()) => {
                 p += 1;
                 n += 1;
             }
@@ -173,11 +175,6 @@ fn fits(pattern: &[char], name: &[char]) -> bool {
         }
     }
     pattern[p..].iter().all(|c| *c == '*')
-}
-
-/// Capitals and small letters are the same in a Windows file name.
-fn letters(name: &str) -> Vec<char> {
-    name.to_lowercase().chars().collect()
 }
 
 /// What to nest: drawings or a library, with flags or a request.
@@ -399,26 +396,25 @@ fn listed<'a>(parts: impl ExactSizeIterator<Item = &'a LibraryPart>) -> String {
     text
 }
 
-/// The name of the file a part was drawn in, which its source has before a `#`.
-/// A file's name can hold a `#` too, so it is the first one after a drawing's ending.
-fn drawn_in(part: &LibraryPart) -> Option<&str> {
-    let drawing = |file: &str| {
-        let file = file.to_ascii_lowercase();
-        [".svg", ".dxf", ".lbrn2", ".lbrn"]
-            .iter()
-            .any(|e| file.ends_with(e))
-    };
-    (part.source.match_indices('#'))
-        .map(|(at, _)| &part.source[..at])
-        .find(|file| drawing(file))
-}
-
 /// The parts drawn in the files with this name, given with or without its ending.
 fn in_file(library: &Library, name: &str) -> Vec<usize> {
+    let project = library.lightburn.iter().map(|project| &project.file);
+    let files: Vec<_> = (library.imports.iter().map(|f| &f.file))
+        .chain(project)
+        .collect();
     let named =
         |file: &str| file == name || file.rsplit_once('.').is_some_and(|(stem, _)| stem == name);
+    // A source is `<file>#<element>`, and a file's name can hold a `#` too: the longest that fits is the file.
+    let drawn_in = |part: &LibraryPart| {
+        let fits = |file: &&&String| {
+            part.source
+                .strip_prefix(file.as_str())
+                .is_some_and(|rest| rest.starts_with('#'))
+        };
+        files.iter().filter(fits).max_by_key(|file| file.len())
+    };
     (0..library.parts.len())
-        .filter(|&i| drawn_in(&library.parts[i]).is_some_and(named))
+        .filter(|&i| drawn_in(&library.parts[i]).is_some_and(|file| named(file)))
         .collect()
 }
 
@@ -737,11 +733,13 @@ mod tests {
             ("*.dxf", ".dxf"),
             ("p*e.*f", "plate.v2.dxf"),
             ("part-?.svg", "part-é.svg"),
+            ("part-?.svg", "part-İ.svg"),
+            ("ΟΣ*.svg", "ΟΣΑ.svg"),
             ("*", "plate"),
             ("**a*", "aa"),
             ("*ab*c", "aab-abc"),
         ] {
-            assert!(fits(&letters(pattern), &letters(name)), "{pattern} {name}");
+            assert!(fits(pattern, name), "{pattern} {name}");
         }
         for (pattern, name) in [
             ("*.dxf", "plate.dxf.bak"),
@@ -755,7 +753,7 @@ mod tests {
                 "a drawing with a rather long name, as they are.svg",
             ),
         ] {
-            assert!(!fits(&letters(pattern), &letters(name)), "{pattern} {name}");
+            assert!(!fits(pattern, name), "{pattern} {name}");
         }
     }
 }
