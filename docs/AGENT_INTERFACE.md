@@ -87,8 +87,10 @@ A part that a new revision replaces stays in the request with the quantity alrea
 new one beside it. `quote_layout` then also gives what is still to cut, under `to_cut`, and with
 `since_layout_path`, the layout before the change, what the change costs, under `change`. The prices in
 `stock_costs` are for the stock ids of the new layout. A sheet of the earlier one takes the price of the same sheet
-now, by its size, `id` and `use_first`, wherever it is in the list. When none is surely the same, the reply asks for
-`since_stock_costs`: the price by the stock id of the earlier layout.
+now, by its `id` and size, or without an `id` by its size, `use_first` and `count`, wherever it is in the list. A
+leftover to use first that is gone was free if such a leftover is free now. When no sheet is surely the same, the
+reply asks for `since_stock_costs`: the price by the stock id of the earlier layout. Without `stock_costs`, every
+sheet of both layouts costs the `sheet_cost`, a leftover too.
 
 To keep only some placements, put a layout
 with just those placements and their sheets in the request's `"keep"` field

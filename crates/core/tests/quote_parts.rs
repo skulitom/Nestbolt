@@ -215,13 +215,22 @@ fn an_earlier_sheet_costs_what_the_same_sheet_costs_now() {
         ("a price by area beside the leftover's", vec![full()], vec![0], vec![first(300, 200), full()], vec![0, 1], json!({"material_cost_per_m2": 250, "stock_costs": {"sheet-type-1": 0}}), Ok(0.0)),
         ("the sheet turned", vec![full()], vec![0], vec![first(300, 200), plain(400, 600)], vec![0, 1], by_id(ids(&[0.0, 60.0])), Ok(0.0)),
         ("a leftover of the full size", vec![full()], vec![0], vec![first(600, 400), full()], vec![0, 1], by_id(ids(&[0.0, 60.0])), Ok(0.0)),
-        ("the same, the full sheets counted now", vec![full()], vec![0], vec![few(5), first(600, 400)], vec![0, 1], by_id(ids(&[60.0, 0.0])), Ok(0.0)),
+        ("the full sheets counted now", vec![full()], vec![0], vec![few(5), first(600, 400)], vec![0, 1], by_id(ids(&[60.0, 0.0])), gone),
+        ("the same at the price of all", vec![full()], vec![0], vec![few(5), first(600, 400)], vec![0, 1], and_sheet(60.0, ids(&[60.0, 0.0])), Ok(0.0)),
+        ("the same at another price", vec![full()], vec![0], vec![few(5), first(600, 400)], vec![0, 1], and_sheet(50.0, ids(&[60.0, 0.0])), gone),
+        ("a leftover of the full size with a count only", vec![full()], vec![0], vec![few(1), plain(1000, 500)], vec![0, 1], and_sheet(60.0, ids(&[0.0, 110.0])), Ok(50.0)),
+        ("the other way round", vec![few(1)], vec![0], vec![full()], vec![0], by_id(ids(&[60.0])), gone),
+        ("a counted leftover, and as many full ones", vec![few(1)], vec![0], vec![few(1), full()], vec![0, 1], by_id(ids(&[0.0, 60.0])), several),
+        ("fewer of a counted sheet", vec![few(5)], vec![0], vec![few(4), first(300, 200)], vec![0, 1], by_id(ids(&[60.0, 0.0])), gone),
+        ("a counted sheet that stays", vec![few(5)], vec![0], vec![first(300, 200), few(5)], vec![0, 1], by_id(ids(&[0.0, 60.0])), Ok(0.0)),
+        ("a counted leftover used up", vec![few(1), full()], vec![0], vec![full(), first(300, 200)], vec![0], by_id(ids(&[45.0, 0.0])), gone),
         ("only a leftover of the full size now", vec![full()], vec![0], vec![first(600, 400), plain(1000, 500)], vec![0, 1], and_sheet(60.0, ids(&[0.0, 110.0])), Ok(50.0)),
         ("told apart by a count alone", vec![full()], vec![0], vec![few(1), full()], vec![0, 1], by_id(ids(&[0.0, 60.0])), Ok(0.0)),
         ("the same two, the other way round now", vec![full(), few(1)], vec![0], vec![few(1), full()], vec![0, 1], by_id(ids(&[0.0, 60.0])), Ok(0.0)),
-        ("both counted now, at two prices", vec![full()], vec![0], vec![few(5), few(1)], vec![0, 1], and_sheet(38.0, ids(&[60.0, 0.0])), several),
+        ("both counted now, at two prices", vec![full()], vec![0], vec![few(5), few(1)], vec![0, 1], and_sheet(38.0, ids(&[60.0, 0.0])), gone),
         ("a remnant with the size of the sheet around it", vec![full()], vec![0], vec![corner(json!({})), full()], vec![0, 1], by_id(ids(&[20.0, 60.0])), Ok(20.0)),
-        ("the same list with other counts", vec![few(2), few(1)], vec![0], vec![few(1), few(2)], vec![0, 1], by_id(ids(&[60.0, 0.0])), Ok(0.0)),
+        ("the same list, two alike but for the count", vec![few(2), few(1)], vec![0], vec![few(2), few(1)], vec![0, 1], by_id(ids(&[60.0, 0.0])), Ok(0.0)),
+        ("the same with other counts, or swapped", vec![few(2), few(1)], vec![0], vec![few(1), few(2)], vec![0, 1], by_id(ids(&[60.0, 0.0])), several),
         ("two of one size without names", vec![full()], vec![0], vec![full(), full()], vec![0, 1], by_id(ids(&[60.0, 40.0])), several),
         ("the same at one price", vec![full()], vec![0], vec![full(), full()], vec![0, 1], by_id(ids(&[60.0, 60.0])), Ok(60.0)),
         ("two of one size by name", vec![named("oak", 600, 400)], vec![0], vec![named("birch", 600, 400), named("oak", 600, 400)], vec![0, 1], by_id(json!({"birch": 40, "oak": 90})), Ok(40.0)),
@@ -235,6 +244,10 @@ fn an_earlier_sheet_costs_what_the_same_sheet_costs_now() {
         ("the same, on no sheet then", vec![plain(500, 400), full()], vec![1], vec![first(300, 200), full()], vec![1], by_id(ids(&[0.0, 60.0])), Ok(0.0)),
         ("a free leftover measured again", vec![first(300, 200), full()], vec![0, 1], vec![first(290, 200), full()], vec![0, 1, 1], and_sheet(60.0, ids(&[0.0])), Ok(60.0)),
         ("a leftover with a name and a price, measured again", vec![scrap(300, 200), full()], vec![0, 1], vec![scrap(290, 200), full()], vec![0, 1, 1], and_sheet(60.0, json!({"scrap": 5})), Ok(60.0)),
+        ("a name marked to be used first now", vec![named("oak", 600, 400)], vec![0], vec![sheet(600, 400, json!({"id": "oak", "count": 1, "use_first": true})), full()], vec![0, 1], by_id(json!({"oak": 20, "sheet-type-2": 60})), Ok(60.0)),
+        ("a leftover that stays, and another that is free", vec![first(300, 200), full()], vec![0, 1], vec![first(300, 200), first(500, 300), full()], vec![0, 1, 2], by_id(ids(&[20.0, 0.0, 60.0])), Ok(0.0)),
+        ("a counted sheet that is gone", vec![few(5)], vec![0], vec![plain(1000, 500)], vec![0], and_sheet(60.0, ids(&[110.0])), gone),
+        ("a remnant that is gone", vec![corner(json!({}))], vec![0], vec![plain(1000, 500)], vec![0], and_sheet(60.0, ids(&[110.0])), gone),
         ("another leftover, and not free", vec![first(300, 200), full()], vec![0, 1], vec![first(500, 300), full()], vec![0, 1, 1], by_id(ids(&[20.0, 60.0])), gone),
         ("the same at the price of all", vec![first(300, 200), full()], vec![0, 1], vec![first(500, 300), full()], vec![0, 1, 1], and_sheet(60.0, ids(&[20.0])), gone),
         ("a named size that changed, at the price of all", vec![full(), named("ply", 500, 400)], vec![1], vec![full(), named("ply", 700, 400)], vec![1], and_sheet(60.0, json!({"ply": 70})), gone),
@@ -265,7 +278,7 @@ fn an_earlier_sheet_costs_what_the_same_sheet_costs_now() {
                 assert!(error.to_string().contains(expected), "{what}: {error}");
                 // The answer it asks for settles it: by the id that it names, at 7 a sheet.
                 let id = error.to_string();
-                let id = id.split("--since-stock-cost ").nth(1).unwrap();
+                let id = id.split("--since-stock-cost \"").nth(1).unwrap();
                 let id = id.split('=').next().unwrap();
                 change(&then, &now, &pricing, json!({id: 7})).unwrap();
             }

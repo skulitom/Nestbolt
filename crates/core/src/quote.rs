@@ -725,18 +725,17 @@ pub fn for_earlier(
         [s.width.min(s.height), s.width.max(s.height), area.sqrt()]
     };
     let same_size = |a: &Stock, b: &Stock| (0..3).all(|i| (size(a)[i] - size(b)[i]).abs() < 0.01);
-    let same_use = |a: &RequestSheet, b: &RequestSheet| a.use_first == b.use_first;
-    let both_limited = |a: &RequestSheet, b: &RequestSheet| a.count.is_some() == b.count.is_some();
     // What a sheet counts for in the new quote; None when that goes by its area.
     let cost = |s: &Stock| {
         let own = pricing.stock_costs.get(&s.id).copied();
         let none = pricing.material_cost_per_m2.is_none().then_some(0.0);
         own.or(pricing.sheet_cost).or(none)
     };
-    // The same list of sheets, with other counts at most: the ids mean what they did.
+    // In the same list, the ids mean what they did.
     let same_list = rows.len() == rows_now.len()
         && (rows.iter().zip(&rows_now)).all(|((a, was), (b, is))| {
-            was.id == is.id && same_size(a, b) && same_use(was, is) && both_limited(was, is)
+            let same = was.id == is.id && was.use_first == is.use_first && was.count == is.count;
+            same && same_size(a, b)
         });
     let mut stock_costs = earlier_costs.clone();
     for (i, &(stock, was)) in rows.iter().enumerate() {
@@ -750,41 +749,51 @@ pub fn for_earlier(
         }
         let named = |is: &RequestSheet| is.id.is_some() && is.id == was.id;
         let renamed = |is: &RequestSheet| is.id.is_some() && was.id.is_some() && is.id != was.id;
-        let mut like = rows_now.clone();
-        like.retain(|(s, is)| {
-            // A leftover can have been measured again, or be the next one: free stays free.
-            let leftover = was.use_first && (named(is) || cost(s) == Some(0.0));
-            same_use(was, is) && !renamed(is) && (same_size(s, stock) || leftover)
-        });
         let has_name = rows_now.iter().any(|(_, is)| named(is));
+        let mut like = rows_now.clone();
         if same_list {
             like = vec![rows_now[i]];
         } else if has_name {
-            // None is left when the sheet with its name has another size now.
-            like.retain(|(_, is)| named(is));
+            // A leftover can have been measured again. Another sheet of a new size has a new price.
+            like.retain(|(s, is)| {
+                named(is) && (same_size(s, stock) || (was.use_first && is.use_first))
+            });
+        } else {
+            like.retain(|(s, is)| {
+                let same_use = is.use_first == was.use_first;
+                same_size(s, stock) && !renamed(is) && same_use
+            });
+            if !was.use_first && was.count.is_none() {
+                // As many as needed: no leftover, then or now.
+                like.retain(|(_, is)| is.count.is_none());
+            } else if !was.use_first && !like.iter().any(|(_, is)| is.count == was.count) {
+                // Some sheets, or a leftover: only the count tells.
+                like.clear();
+            }
+            if like.is_empty() && was.use_first {
+                // The next leftover: what is free now was free then.
+                like = rows_now.clone();
+                like.retain(|(s, is)| is.use_first && !renamed(is) && cost(s) == Some(0.0));
+            }
         }
-        let none = like.is_empty();
-        let one_price = |like: &[(&Stock, &RequestSheet)]| {
-            let first = cost(like.first()?.0);
-            (like.iter().all(|(s, _)| cost(s) == first)).then_some(first)
-        };
-        let known = one_price(&like).or_else(|| {
-            like.retain(|(_, is)| both_limited(was, is));
-            one_price(&like)
-        });
-        // The price for every sheet without its own is for a whole one, not for what may be a leftover.
+        // The price of every sheet without its own is for a whole one, not for what may be a leftover,
+        // and not when that sheet may be one that has a count and another price now.
         let whole = !was.use_first && was.count.is_none() && stock.outline.is_empty();
         let default = pricing.sheet_cost.is_some() || pricing.material_cost_per_m2.is_some();
-        let price = match known {
-            Some(price) => price,
-            None if none && !has_name && whole && default => pricing.sheet_cost,
-            None => anyhow::bail!(
+        let counted = rows_now.iter().any(|(s, is)| {
+            let same = same_size(s, stock) && !renamed(is) && !is.use_first;
+            same && cost(s) != pricing.sheet_cost && cost(s) != Some(0.0)
+        });
+        let price = match like.first().map(|(s, _)| cost(s)) {
+            Some(price) if like.iter().all(|(s, _)| cost(s) == price) => price,
+            None if whole && default && !has_name && !counted => pricing.sheet_cost,
+            first => anyhow::bail!(
                 "these prices do not say what the {} × {} mm sheet of the earlier layout cost, as this order has {}: \
-                 give it by its id there, as --since-stock-cost {id}=COST, since_stock_costs {{{id:?}: COST}} \
+                 give it by its id there, as --since-stock-cost \"{id}=COST\", since_stock_costs {{{id:?}: COST}} \
                  or, in the npm package, the pricing of since",
                 stock.width,
                 stock.height,
-                if none {
+                if first.is_none() {
                     "no sheet that is surely the same"
                 } else {
                     "more than one like it, at different prices"

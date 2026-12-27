@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fitting, keptLayout, keysOn, nextRotation, placementKey, problems, renamed, reoriented, usedSheets, violating, withTransform } from './edit';
 import { forFiles, hasFreeCurves } from './curves';
 import { sameSheets } from './same-sheets';
-import { changeText, enginePricing, onlyPrice, sheetPrice, sheetSizes, sizeKey } from './pricing';
+import { changeText, enginePricing, oneBox, onlyPrice, pricesWithout, sheetPrice, sheetSizes, sizeKey } from './pricing';
 import { exportArchive, exportFilename, exportOffcut, exportSheet, extractOffcuts, importFiles, importSheet, inspectFiles, mirroredId, mirrorPart, quoteLayout, readDrawingFile, validate, Portfolio } from './engine';
 import { SheetCanvas } from './canvas';
 import { ILLUSTRATOR_MM, PIXEL_MM, guessedSize, isUnitMessage, sizeQuestions, unitChosen, withSvgOrDxfUnit } from './drawing-size';
@@ -227,7 +227,7 @@ export function App() {
     const alone = () => quoteLayout(library, request, result.layout, prices);
     // A design deleted since the first sheet was cut can't be priced any more: then without the comparison.
     (before && before.layout !== result.layout
-      ? quoteLayout(library, request, result.layout, prices, { ...before, pricing: enginePricing(pricing, before.request) }).catch(alone)
+      ? quoteLayout(library, request, result.layout, prices, { ...before, pricing: enginePricing(pricing, before.request, request) }).catch(alone)
       : alone())
       .then((q) => { if (!cancelled) { setQuote(q); setQuoting(false); } })
       .catch(() => { if (!cancelled) { setQuote(null); setQuoting(false); } });
@@ -1242,7 +1242,7 @@ export function App() {
                   </form>
                 </details>
                 <button type="button" disabled={!!busy} onClick={() => saveSheetAsPreset(s)} title="Save this sheet size in your browser">Save preset</button>
-                {request.sheets.length > 1 ? <button class="icon" aria-label={`Remove sheet size ${i + 1}`} onClick={() => update({ sheets: request.sheets.filter((_, j) => j !== i) })}>×</button> : null}
+                {request.sheets.length > 1 ? <button class="icon" aria-label={`Remove sheet size ${i + 1}`} onClick={() => { const sheets = request.sheets.filter((_, j) => j !== i); updatePricing(pricesWithout(pricing, request, sheets)); update({ sheets }); }}>×</button> : null}
               </fieldset>
             ))}
             <select aria-label="Add a sheet size" value="" onChange={(e) => {
@@ -1482,7 +1482,7 @@ export function App() {
                     {quote.quote.costs ? ` · ${quote.quote.costs.currency} ${quote.quote.costs.total_cost.toFixed(2)}` : ''}
                   </summary>
                   <div class="grid quote-inputs">
-                    {sheetSizes(request).length < 2 ? <label>Sheet cost <NumberInput min={0} step={0.5} placeholder="0" aria-label="Sheet cost"
+                    {oneBox(request) ? <label>Sheet cost <NumberInput min={0} step={0.5} placeholder="0" aria-label="Sheet cost"
                       value={sheetPrice(pricing, request, request.sheets[0])} toValue={optNum} onValue={(v) => updatePricing(onlyPrice(pricing, request.sheets[0], v))} /></label>
                       : sheetSizes(request).map((s) => { const size = `${lengthText(s.width_mm, unit)} × ${lengthText(s.height_mm, unit)}`; const key = sizeKey(s);
                         return <label key={key}>{s.use_first ? 'Use-first sheet' : 'Sheet'} {size} <NumberInput min={0} step={0.5} placeholder="0" aria-label={`Cost of a ${size} sheet${s.use_first ? ' to use first' : ''}`}
