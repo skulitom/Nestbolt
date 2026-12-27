@@ -37,11 +37,14 @@ out, and why, until you repair it or choose **Leave it out**.
 
 *Newer than v0.5.0.* Open a drawing again in the browser after a change, and each part whose outline is still in it keeps
 its quantity and settings, its locked places and its place on sheets already cut, wherever it is drawn now and whatever
-its number. A part with another outline, name or engraved text is not the one that was cut or locked: the import messages
-name it, and its copies are nested as new ones. The same holds after a version that could not be imported, unless you nest in between: that forgets its locks. Parts with one
-outline are told apart by their place in the drawing, and by the text on them where it can be compared: a DXF part's name,
-or an SVG's text that is not engraved. Two drawings that differ only in their ending, such as `plate.svg` and `plate.dxf`, can be open together:
-the parts of the second are called `plate.dxf-1` and so on. The command line and MCP refuse such a pair; rename one file.
+its number. A part with another outline, or another name in a DXF, is not the one that was cut or locked: the import
+messages name it, and its copies are nested as new ones. The same holds after a version that could not be imported, unless
+you nest in between: that forgets its locks. Parts with one outline, such as name tags, are told apart by their place in
+the drawing, by their ids in an SVG and by text that is not engraved. When that is not enough, a part that moved loses its
+place, and is named. A new engraving on a part in the same place is not noticed: take its **Already cut** mark back.
+
+Two drawings that differ only in their ending, such as `plate.svg` and `plate.dxf`, can be open together there: the parts
+of the second are called `plate.dxf-1` and so on. The command line and MCP refuse such a pair; rename one file.
 
 Libraries and CLI/MCP responses include an `imports` entry per file (newer MCP responses
 than v0.5.0 leave out empty fields):

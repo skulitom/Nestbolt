@@ -84,10 +84,14 @@ function sameMarks(a: LibraryPart, b: LibraryPart): boolean | undefined {
  * the parts of one version. */
 const samePart = (a: LibraryPart, b: LibraryPart) => a.source.split('#')[0] === b.source.split('#')[0] && drawnOn(a) === drawnOn(b) && sameOutline(a, b);
 /** The layer, or the name of an SVG element; not the number that an element without a name got from its place in the file. */
-const drawnOn = (part: LibraryPart) => layerOf(part).replace(/^(path|rect|circle|ellipse|polygon|polyline|line|g|use)-?\d*$/, '');
+const drawnOn = (part: LibraryPart) => layerOf(part).replace(/^(path|rect|circle|ellipse|polygon|polyline|line|g|use)-\d+$/, '');
+
+/** Whether a part is the only one of its outline, before and now; worked out once for each. */
+const aloneIn = (...lists: LibraryPart[][]) => once((part) => lists.every((all) => all.filter((p) => samePart(p, part)).length === 1));
 
 /** For the parts of a drawing imported again, the id each had before: that of the same outline, name and engraving, and
- * among several of those, of the one in its place in the drawing. A part with a new outline is taken for the one that had its id only while the others all keep their numbers. */
+ * among several of those, of the one in its place in the drawing. A part with a new outline is taken for the one that had
+ * its id only while the others all keep their numbers. */
 export function earlierIds(parts: LibraryPart[], before: LibraryPart[]): Map<string, string> {
   const left = new Map(before.map((p) => [p.id, p]));
   const found = new Map<string, string>();
@@ -95,7 +99,7 @@ export function earlierIds(parts: LibraryPart[], before: LibraryPart[]): Map<str
     const was = found.has(p.id) ? undefined : match(p);
     if (was) { found.set(p.id, was.id); left.delete(was.id); }
   });
-  const alone = (part: LibraryPart) => [parts, before].every((all) => all.filter((p) => samePart(p, part)).length === 1);
+  const alone = aloneIn(parts, before);
   const isIt = (was: LibraryPart, p: LibraryPart, here = false) => samePart(was, p) && (sameMarks(was, p) ?? (here || alone(p)));
   take((p) => [...left.values()].find((was) => near(place(was), place(p)) && isIt(was, p, true)));
   take((p) => { const was = left.get(p.id); return was && isIt(was, p) ? was : undefined; });
@@ -105,12 +109,14 @@ export function earlierIds(parts: LibraryPart[], before: LibraryPart[]): Map<str
 }
 
 /** Where the parts of `before` are among the parts now, by their old ids, for the placements that stay in place: a part goes
- * on under its new id only with the outline, name and engraving it had. `was` has the earlier id of each part now. */
+ * on under its new id only with the outline and name it had, and where its engraving cannot be compared, only in its place
+ * in the drawing or as the one part of its outline. `was` has the earlier id of each part now. */
 export function stillDrawn(parts: LibraryPart[], before: LibraryPart[], was: ReadonlyMap<string, string>): Map<string, { id: string; by: Point }> {
   const old = new Map(before.map((p) => [p.id, p]));
+  const alone = aloneIn(parts, before);
   return new Map(parts.flatMap((p) => {
     const then = old.get(was.get(p.id) ?? '');
-    return then && sameMarks(then, p) !== false && sameOutline(then, p)
+    return then && sameOutline(then, p) && (then === p || (sameMarks(then, p) ?? (near(place(then), place(p)) || alone(p))))
       ? [[then.id, { id: p.id, by: [p.bounds_mm[0] - then.bounds_mm[0], p.bounds_mm[1] - then.bounds_mm[1]] as Point }] as const] : [];
   }));
 }

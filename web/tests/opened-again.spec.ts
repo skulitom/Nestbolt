@@ -158,6 +158,33 @@ test('SVG name tags without ids are told apart by their place, engraved or not',
   }
 });
 
+test('an engraved tag that moved is known by its id in the drawing, or gives its place back', async ({ page }) => {
+  const tags = (...names: [string, string, number][]) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="300mm" height="100mm" viewBox="0 0 300 100">${names.map(([name, id, x]) =>
+    `<rect ${id && `id="${id}"`} x="${x}" width="60" height="25" fill="none" stroke="red"/><text x="${x + 5}" y="16" font-size="9" fill="blue">${name}</text>`).join('')}</svg>`);
+  for (const ids of [['rect10', 'rect20', 'rect30'], ['', '', '']]) {
+    await page.goto('/');
+    await page.getByLabel('Width').first().fill('75');
+    await page.getByLabel('Height').first().fill('38');
+    await page.getByLabel('Time').fill('1');
+    const engrave = async () => {
+      await page.getByRole('button', { name: /^Engrave/ }).first().click();
+      await page.waitForFunction(() => !/Importing…/.test(document.body.innerText));
+    };
+    await give(page, 'tags.svg', tags(['ALICE', ids[0], 0], ['BOB', ids[1], 100]));
+    await engrave();
+    await nest(page);
+    const first = (await page.locator('title').allTextContents()).filter((t) => /#1/.test(t)).findIndex((t) => t.startsWith('tags-1'));
+    await page.getByLabel('Already cut').nth(first).check();
+    // ALICE is cut and gone, BOB has moved up, and CAROL is new: neither of them is cut.
+    await give(page, 'tags.svg', tags(['BOB', ids[1], 10], ['CAROL', ids[2], 100]));
+    await expect(changes(page).filter({ hasText: 'sheets already cut' })).toHaveCount(1);
+    await engrave();
+    await nest(page);
+    await expect(page.locator('.summary')).toContainText('2/2');
+    await expect(page.locator('title').filter({ hasText: '(locked)' })).toHaveCount(0);
+  }
+});
+
 test('a corrected part does not take the place of the one that was cut, and the app says so', async ({ page }) => {
   await start(page);
   await give(page, 'job.dxf', first);
