@@ -821,7 +821,8 @@ export function App() {
     if (!next.delete(sheet)) next.add(sheet);
     setCut(next);
     if (!next.size) setBefore(undefined);
-    else if (!cut.size) setBefore({ request, layout });
+    // Without a result, the order is not all placed and has no price.
+    else if (!cut.size) setBefore(result ? { request, layout } : undefined);
     setLocked(new Set([...locked, ...keysOn(layout, next)]));
     // Undo could move a part that is cut by now.
     setUndo([]);
@@ -917,6 +918,7 @@ export function App() {
   // More layers than this are hardly boards.
   const layers = board || cutLayers(library).length > 6 ? [] : cutLayers(library);
   const mixed = layers.length ? cutAcrossLayers(thisBoard()) : [];
+  const oneWay = !!board && [thisBoard(), ...boards].some((b) => cutAcrossLayers(b).length);
   const leftOut = library?.lightburn ? [] : (library?.imports ?? []).filter(({ file }) => lastFiles.some((f) => f.name === file))
     .flatMap(({ file, report }) => leftLayers(file, report, importChoices[file]) ?? []);
   // Asked only where the answer can be applied: the drawing itself is at hand.
@@ -1025,7 +1027,7 @@ export function App() {
                   onClick={() => { const next = boards.find((o) => o.label === b.label); if (next) switchBoard(next); }}>
                   {b.label}<small>{n ? `${n} ${n === 1 ? 'sheet' : 'sheets'}` : 'not nested yet'}</small></button>;
               })}
-              <p class="hint">Each board has its own parts, sheets, settings and result. <button type="button" class="link" disabled={!!busy || checking} onClick={join}>Put all parts together again</button></p>
+              <p class="hint">Each board has its own parts, sheets, settings and result. <button type="button" class="link" disabled={!!busy || checking} onClick={join}>Put all parts together again</button>{oneWay ? ' Then they stay one job: a sheet is already cut with parts of several layers.' : ''}</p>
             </div> : null}
             {library?.lightburn ? <details open class="import-channels">
               <summary>LightBurn layers — preserved</summary>
@@ -1458,7 +1460,7 @@ export function App() {
                   <figure key={s.id}>
                     <SheetPreview library={library} request={request} layout={kept} sheet={s.id} unit={unit} edit={{ selected: null, locked, bad: new Set() }} />
                     <figcaption>{s.id}{cut.has(s.id) ? ' · already cut' : ''}</figcaption>
-                    {cut.has(s.id) ? <button type="button" class="link" aria-label={`Take the Already cut mark of ${s.id} back`} onClick={() => toggleCut(s.id)}>Take the mark back</button> : null}
+                    <label class="check"><input type="checkbox" aria-label={`${s.id} is already cut`} checked={cut.has(s.id)} onChange={() => toggleCut(s.id)} /> Already cut</label>
                   </figure>
                 ))}
               </div>

@@ -122,7 +122,11 @@ test('settings that do not suit a sheet already cut are named, and its mark can 
   await expect(page.getByRole('button', { name: 'Remove sheet size 1' })).toBeEnabled();
   await page.getByRole('button', { name: 'Nest', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('What is locked or already cut does not fit the settings any more');
-  await page.getByRole('button', { name: 'Take the Already cut mark of sheet-0 back' }).click();
+  await expect(page.locator('.kept')).toBeVisible();
+  await page.getByLabel('Already cut').uncheck();
+  await page.getByLabel('Already cut').check();
+  await expect(page.getByRole('button', { name: 'Unlock all' })).toHaveCount(0);
+  await page.getByLabel('Already cut').uncheck();
   await page.getByRole('button', { name: 'Unlock all' }).click();
   await page.getByRole('button', { name: 'Remove sheet size 2' }).click();
   await nest(page);
@@ -201,7 +205,10 @@ test('a small part on two boards keeps the copies of both when its drawing canno
   await show(page, 'PLY6');
   await give(page, { 'knob.dxf': knob });
   await nest(page);
+  const boards = page.getByRole('group', { name: 'Boards', exact: true });
+  await expect(boards).not.toContainText('Then they stay one job');
   await cut(page);
+  await expect(boards).toContainText('Then they stay one job: a sheet is already cut with parts of several layers.');
   await show(page, 'PLY18');
   await give(page, { 'knob.dxf': Buffer.from('not a drawing') });
   await expect(page.getByRole('alert')).toBeVisible();
