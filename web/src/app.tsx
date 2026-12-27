@@ -18,7 +18,7 @@ import { gapForAll, isLeftOut, leftOutPart, leftOutParts, leftOutText, plainReas
 import type { ImportFailure } from './import-failures';
 import { LengthInput } from './length-input';
 import { NumberInput } from './number-input';
-import { alsoText, changesText, cutAcrossLayers, cutLayers, earlierIds, fingerprint, freedText, goneText, heldOn, joinBoards, namedSizes, outdated, ownIds, partsFor, restocked, splitBoards, stillDrawn, stockId, strayText, withNewer } from './boards';
+import { alsoText, changesText, cutAcrossLayers, cutLayers, earlierIds, fingerprint, freedText, goneText, heldOn, joinBoards, namedSizes, outdated, ownIds, partsFor, restocked, secondRows, splitBoards, stillDrawn, stockId, strayText, withNewer, withSecondRows } from './boards';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
 import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
 import { workersFor } from './worker-policy';
@@ -480,7 +480,10 @@ export function App() {
         merged.parts = shares.flatMap((s) => s.taken);
       }
       const earlier = known.filter((p) => isNamed(p) && !waiting.includes(p));
-      const was = earlierIds(merged.parts, earlier.filter((p) => !p.id.endsWith('-mirrored')));
+      const drawn = earlier.filter((p) => !p.id.endsWith('-mirrored'));
+      const rows = secondRows(drawn);
+      const was = earlierIds(merged.parts, drawn.filter((p) => !rows.has(p.id)));
+      merged.parts = withSecondRows(merged.parts, rows, was, retained);
       const found = new Set([...was.values()].flatMap((id) => [id, mirroredId(id)]));
       for (const { file } of merged.imports!) {
         const gone = earlier.filter((p) => p.source.startsWith(`${file}#`) && !found.has(p.id))

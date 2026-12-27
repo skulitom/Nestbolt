@@ -195,6 +195,16 @@ test('copies that are cut keep the rotation of their board beside those of anoth
   await expect(placed(page)).toContainText('5/5');
   await locked(page).toEqual(['bar-2 #1 (locked)', 'job-2 #1 (locked)']);
   await expectCounted(page);
+  // The drawing has one bar, and it has two rows again, also behind a new part.
+  await quantity(page, 'bar-2').fill('3');
+  await give(page, { 'bar.dxf': dxf(plate('CUT', 0, 17, 20), plate('CUT', 30, 150, 20)) });
+  await expect(page.locator('.warnings li').filter({ hasText: /any more|changed or gone/ })).toHaveCount(0);
+  await expect(quantity(page, 'bar-2')).toHaveValue('2');
+  await expect(quantity(page, 'bar-3')).toHaveValue('3');
+  await nest(page);
+  await expect(placed(page)).toContainText('8/8');
+  await locked(page).toEqual(['bar-3 #1 (locked)', 'job-2 #1 (locked)']);
+  await expectCounted(page);
 });
 
 test('a sheet that is cut stays cut while its drawing cannot be read, saved or put together with other boards', async ({ page }) => {

@@ -152,6 +152,38 @@ export function earlierIds(parts: LibraryPart[], before: LibraryPart[]): Map<str
   return found;
 }
 
+/** A part's id with the first free number. */
+function unusedId(id: string, taken: Set<string>): string {
+  const [, stem, mirrored = ''] = /^(.*?)(?:-\d+)?(-mirrored)?$/.exec(id)!;
+  let n = 1;
+  while (taken.has(`${stem}-${n}`) || taken.has(`${stem}-${n}-mirrored`)) n++;
+  taken.add(`${stem}-${n}${mirrored}`);
+  return `${stem}-${n}${mirrored}`;
+}
+
+/** The second row of a drawn part, by the id of the first: `joinBoards` keeps one for each board's rules. Two parts of one
+ * drawing never lie in one place. */
+export function secondRows(parts: LibraryPart[]): Map<string, string> {
+  const rows = new Map<string, string>();
+  parts.forEach((p, i) => {
+    const first = parts.slice(0, i).find((q) => near(place(q), place(p)) && !rows.has(q.id) && samePart(q, p));
+    if (first) rows.set(p.id, first.id);
+  });
+  return rows;
+}
+/** The parts of a drawing opened again, which brings each back once, with their second rows. `was` learns the new ids. */
+export function withSecondRows(parts: LibraryPart[], rows: ReadonlyMap<string, string>, was: Map<string, string>, others: LibraryPart[]): LibraryPart[] {
+  const taken = new Set([...parts, ...others].map((p) => p.id));
+  const added = [...rows].flatMap(([row, first]) => {
+    const part = parts.find((p) => was.get(p.id) === first);
+    if (!part) return [];
+    const id = unusedId(part.id, taken);
+    was.set(id, row);
+    return [{ after: part, row: { ...part, id } }];
+  });
+  return parts.flatMap((p) => [p, ...added.filter(({ after }) => after === p).map(({ row }) => row)]);
+}
+
 /** Where the parts of `before` are among the parts now, by their old ids, for the placements that stay in place: a part goes
  * on under its new id only with the outline and name it had, and where its engraving cannot be compared, only in its place
  * in the drawing or as the one part of its outline. `was` has the earlier id of each part now. */
@@ -287,13 +319,6 @@ export function joinBoards(first: Board, others: Board[]) {
   const parts = new Map<string, LibraryPart>();
   const wanted = new Map<string, RequestPart>();
   const taken = new Set(all.flatMap((b) => [...b.library?.parts ?? [], ...b.failed?.parts ?? []].map((p) => p.id)));
-  const unused = (id: string): string => {
-    const [, stem, mirrored = ''] = /^(.*?)(?:-\d+)?(-mirrored)?$/.exec(id)!;
-    let n = 1;
-    while (taken.has(`${stem}-${n}`) || taken.has(`${stem}-${n}-mirrored`)) n++;
-    taken.add(`${stem}-${n}${mirrored}`);
-    return `${stem}-${n}${mirrored}`;
-  };
   const on = new Map<string, string>();
   const notes: string[] = [];
   // Kept pockets and engraving make another part of the same outline.
@@ -323,7 +348,7 @@ export function joinBoards(first: Board, others: Board[]) {
       // A mirrored copy is named after its original.
       const id = original !== part.id && (ids.get(original) ?? original) !== original
         ? `${ids.get(original)}-mirrored`
-        : there && (!isSame(there, part) || isHeldOtherwise(part.id)) ? unused(part.id) : part.id;
+        : there && (!isSame(there, part) || isHeldOtherwise(part.id)) ? unusedId(part.id, taken) : part.id;
       ids.set(part.id, id);
       if (!parts.has(id)) parts.set(id, { ...part, id });
       if (!failed.parts.includes(part)) listed.add(id);
