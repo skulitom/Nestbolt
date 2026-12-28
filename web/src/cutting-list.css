@@ -1,0 +1,58 @@
+.cut-job { font-size: 14px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.cut-job h3 { font-size: 18px; margin: 0; }
+.cut-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 8px; }
+.cut-heading > span { color: var(--muted); font-size: 13px; }
+.cut-heading p { grid-column: 1 / -1; margin: 0; }
+.cut-alert { font-weight: 600; color: var(--danger); }
+.cut-sheet { width: 100%; border-spacing: 0; margin-top: 18px; }
+.cut-sheet td, .cut-sheet th { padding: 6px 10px; text-align: left; border-bottom: 1px solid var(--line); }
+.cut-sheet th { background: var(--bg); }
+.cut-sheet thead tr:first-child th { border-top: 1px solid var(--line); }
+.cut-label, .cut-design { display: flex; gap: 6px 12px; align-items: center; }
+.cut-label { flex-wrap: wrap; justify-content: space-between; font-size: 15px; }
+.cut-label div { min-width: 0; }
+.cut-design > div { min-width: 0; }
+.cut-job small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+.cut-sheet .thumb { width: 38px; height: 32px; flex: none; color: var(--muted); }
+.cut-sheet tr > :nth-child(2) { white-space: nowrap; }
+.cut-sheet tr > :nth-child(n+3) { width: 4rem; text-align: center; }
+.cut-sheet tr > th:nth-child(4) { width: 1%; white-space: nowrap; }
+.cut-progress { font-size: 13px; margin-top: 6px; }
+.cut-sheet .cut-box { margin: 0; width: 17px; height: 17px; vertical-align: middle; accent-color: var(--accent); }
+.cut-sheet tr:has(.cut-box:checked) { background: var(--bg); }
+.cut-short { margin-top: 18px; border: 1px solid var(--ask-line); background: var(--ask); padding: 12px; }
+.cut-short ul { padding-left: 20px; margin: 4px 0 0; }
+.cut-paper, .paper-job { display: none; }
+
+@media screen and (max-width: 600px) {
+  .cut-heading { display: block; }
+  .cut-sheet { font-size: 13px; }
+  .cut-sheet td, .cut-sheet th { padding: 5px 4px; }
+  .cut-sheet tr > :nth-child(2) { white-space: normal; width: 26%; }
+  .cut-sheet tr > :nth-child(n+3) { width: 2.2rem; }
+  .cut-design { flex-direction: column; align-items: flex-start; }
+  .cut-job small { font-size: 12px; }
+}
+
+@media print {
+  @page { margin: 12mm; }
+  html.printing-cuts, .printing-cuts body { height: auto; overflow: visible; margin: 0; background: white; }
+  .printing-cuts body > :not(.cut-paper), .printing-cuts dialog, .printing-cuts dialog::backdrop { display: none; }
+  .cut-paper {
+    --bg: white; --muted: #333; --line: #aaa; --ask: white; --ask-line: #333; --danger: black;
+    display: block; color: black; font-size: 10pt; line-height: 1.24;
+  }
+  .cut-paper .paper-job { display: inline; }
+  .cut-paper .cut-progress { display: none; }
+  .cut-paper .cut-box { color-scheme: light; width: 10pt; height: 10pt; accent-color: black; }
+  .cut-paper .cut-heading { break-after: avoid; }
+  .cut-paper .cut-sheet { margin-top: 10pt; }
+  .cut-paper .cut-sheet + .cut-sheet { break-before: page; }
+  .cut-paper thead { display: table-header-group; break-inside: avoid; }
+  .cut-paper tr, .cut-paper .cut-short { break-inside: avoid; }
+  .cut-paper th, .cut-paper td { padding: 3pt 5pt; }
+  .cut-paper .cut-sheet .thumb { width: 26pt; height: 21pt; }
+  .cut-paper small { font-size: 8pt; }
+  .cut-paper .cut-label { font-size: 11pt; }
+  .cut-paper h3 { font-size: 13pt; }
+}

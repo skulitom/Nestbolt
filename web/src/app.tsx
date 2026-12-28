@@ -23,6 +23,9 @@ import { copiesByPart, MAX_COPIES, quantityIssue, quantityProblem } from './quan
 import { designsFor, onBoards, projectBoards, quantitiesFor, reviewOrder, validOrder, withOrder } from './order';
 import type { OrderReview } from './order';
 import { ImportOrder, OrderCheck, OrderDifferences } from './order-dialog';
+import { countsCsv, cuttingCsv, cuttingFiles, cuttingList } from './cutting-list';
+import { CuttingDialog } from './cutting-dialog';
+import type { ListView } from './cutting-dialog';
 import type { OrderLine } from './types';
 import { alsoText, changesText, cutAcrossLayers, cutLayers, earlierIds, fingerprint, freedText, goneText, heldOn, joinBoards, namedSizes, outdated, ownIds, partsFor, restocked, secondRows, splitBoards, stillDrawn, stockId, strayText, withNewer, withSecondRows } from './boards';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
@@ -178,6 +181,7 @@ export function App() {
   const [order, setOrder] = useState<OrderLine[]>();
   const [orderView, setOrderView] = useState<'import' | 'check' | File | null>(null);
   const [partialFor, setPartialFor] = useState<OrderReview | null>(null);
+  const [listView, setListView] = useState<ListView | null>(null);
   // The ZIP has the sheets of the other boards too.
   const curved = useMemo(() => [{ library, request }, ...boards.filter(isNested)]
     .some((b) => !!b.library && !b.library.lightburn && hasFreeCurves(b.library, b.request)), [library, request, boards]);
@@ -1007,6 +1011,14 @@ export function App() {
   const partial = review && !differences && review.unplaced > 0;
   /** A valid layout can still leave part of an order unplaced, for example when filling limited stock. */
   const blocked = checking || !result?.validation.valid || !!quantityError || !!differences || (!!partial && partialFor !== review);
+  const saveCsv = (suffix: string, csv: string) => download(`${fileStem(name, 'nestbolt')}-${suffix}.csv`, csv, 'text/csv;charset=utf-8');
+  const saveCounts = (r: OrderReview) => saveCsv('order-check', countsCsv(name, r));
+  function showList() {
+    const job = project();
+    const counts = review ?? reviewOrder(designsFor(projectBoards(job)));
+    try { setListView({ list: cuttingList(cuttingFiles(job), counts), review: counts }); }
+    catch (e) { setError(messageOf(e)); }
+  }
   /** The sheet sizes of what stays in place. */
   const inUse = useMemo(() => new Set(held?.sheets.map((s) => s.stock_id)), [held]);
   const keeping = result ? locked.size : kept?.placements.length ?? 0;
@@ -1653,6 +1665,7 @@ export function App() {
               <div class="result-bar">
                 <button disabled={blocked} onClick={guarded(async () => download(boards.some(isNested) ? `${fileStem(name, 'boards')}-sheets.zip` : named('sheets.zip'),
                   await exportArchive(project(), false, !!partial && partialFor === review), 'application/zip'))}>{cut.size || boards.some((b) => isNested(b) && b.cutSheets?.length) ? 'Download sheets not cut yet (ZIP)' : 'Download all sheets (ZIP)'}</button>
+                <button disabled={blocked} onClick={showList}>Cutting list</button>
                 {zipNotes.map((note) => <p key={note} class="left-out">{note}</p>)}
                 {quote ? <details class="quote-report">
                   <summary>
@@ -1755,12 +1768,15 @@ export function App() {
           ) : null}
         </section>
       </main>
-      {orderView === 'check' && review && order ? <OrderCheck review={review} onClose={() => setOrderView(null)}
+      {listView ? <CuttingDialog {...listView} name={name} linked={!!order} unit={unit} onClose={() => setListView(null)}
+        onCounts={() => saveCounts(listView.review)}
+        onCsv={() => saveCsv('cutting-list', cuttingCsv(name, listView.list, listView.review.unplaced > 0))} /> : null}
+      {orderView === 'check' && review && order ? <OrderCheck review={review} onClose={() => setOrderView(null)} onCounts={() => saveCounts(review)}
         onRestore={() => applyOrder(order)} onRevise={() => setOrderView('import')}
         onUnlink={() => { setOrder(undefined); setOrderView(null); }} /> : null}
       {orderView && orderView !== 'check' ? <ImportOrder file={orderView === 'import' ? undefined : orderView} revision={!!order}
         designs={designs} onClose={() => setOrderView(null)} onApply={applyOrder}
-        template={(text) => download(`${fileStem(name, 'nestbolt')}-order.csv`, text, 'text/csv;charset=utf-8')} /> : null}
+        template={(text) => saveCsv('order', text)} /> : null}
       <footer>
         Built on <a href="https://github.com/JeroenGar/jagua-rs">jagua-rs</a> and <a href="https://github.com/JeroenGar/sparrow">sparrow</a> by Jeroen Gardeyn et al. MIT licensed;{' '}
         <a href="./THIRD_PARTY_NOTICES.txt">third-party notices</a>. <a href="./results/">Benchmark results</a> against Deepnest, SVGnest and Sparrow.

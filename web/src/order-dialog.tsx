@@ -156,8 +156,8 @@ export function OrderDifferences({ review, onRestore, onReview }: {
   </section>;
 }
 
-export function OrderCheck({ review, onClose, onRestore, onRevise, onUnlink }: {
-  review: OrderReview; onClose: () => void; onRestore: () => void; onRevise: () => void; onUnlink: () => void;
+export function OrderCheck({ review, onClose, onRestore, onRevise, onUnlink, onCounts }: {
+  review: OrderReview; onClose: () => void; onRestore: () => void; onRevise: () => void; onUnlink: () => void; onCounts: () => void;
 }) {
   const [confirm, setConfirm] = useState(false);
   return <ShopDialog title="Order check" onClose={onClose}>
@@ -176,6 +176,7 @@ export function OrderCheck({ review, onClose, onRestore, onRevise, onUnlink }: {
     </> : <>
       <button type="button" class="link" onClick={() => setConfirm(true)}>Unlink order</button>
       <div class="spacer" />
+      <button onClick={onCounts}>Counts CSV</button>
       <button onClick={onRevise}>Revise order</button>
       {review.canRestore ? <button class="primary" onClick={onRestore}>Restore order quantities</button> : null}
     </>}</div>

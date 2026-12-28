@@ -1,0 +1,117 @@
+# From an order to a cutting list
+
+**Available in browser and offline builds from `main` after v0.6.0.** The
+[v0.6.0 downloads](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.0)
+use manual quantities. Look for **Import order** under Parts after opening your
+drawings. The hosted app is updated separately. To build the latest one-file
+app, follow the [browser build instructions](../README.md#browser-app).
+
+## A first job
+
+1. Drop your drawings and one CSV onto the page together. Or import the drawings
+   first, choose **Import order** and paste two columns from Excel or another
+   spreadsheet. Select the cells before copying. To use an Excel file directly,
+   save it as **CSV UTF-8** first.
+2. Check every name and total in the preview. **Current** is what you have
+   entered so far. **Order** is the new total. If you have already cut any
+   sheets, **To cut** shows how many you still need. **Show only rows to check**
+   helps find problems. **Apply order** updates the whole job at once.
+3. Give the project a name so its files are easy to identify. Confirm the
+   imported sizes, units, layers, stock, margin and spacing. Press **Nest**.
+   If you have [separate boards](IMPORTING.md#several-boards-in-one-drawing),
+   nest each board.
+4. Open **Counts by design** and check the order against the original customer
+   request. A valid layout checks the geometry. An order check compares counts
+   with the spreadsheet you supplied. Neither can tell whether that spreadsheet
+   reflects what the customer meant.
+5. Use **Cutting list** to print a sorting sheet or download a CSV. Use **Download
+   all sheets (ZIP)** for the files and **Project ZIP** to keep the editable job.
+   Check the cutting files in your machine software before starting.
+
+For example, this order is for 15 pieces. The comma in the last filename is
+part of its name, so the name is quoted.
+
+```csv
+filename,quantity
+Plate.dxf,4
+Bracket.dxf,8
+"Rail, short.dxf",3
+```
+
+## What matches
+
+- Supply each design on the Parts list exactly once across the whole project.
+  File order does not matter. A filename such as `Plate.dxf` also matches
+  `plate` when there is only one possibility. The importer accepts either
+  slash in a path and uses its final filename.
+- **Download CSV template** uses the current quantities. For a file with
+  several designs, mirrored copies or conflicting names, it gives each part's
+  ID instead. A `part_id` column identifies a design by its ID. Preserve its
+  spelling and case. If two boards use the same ID, keep the `board` column too.
+- CSV files can use commas or semicolons. Pasted cells and TSV files use tabs.
+  You can omit the header for two columns in drawing, quantity order. With a
+  header, use `filename` or `part_id` and `quantity` or `qty`. Other columns
+  such as notes are ignored. Use at most 2 MB and 20,000 order rows.
+- Quantities must be positive whole numbers. Each board can have up to 10,000
+  copies in total. To leave a part out, remove it from Parts and update the
+  order. A part on a locked or already-cut sheet must stay in the order.
+  Resolve duplicate, missing and ambiguous rows before applying. The importer
+  never adds duplicate rows together.
+
+## Revisions and partial jobs
+
+Keep the Project ZIP after each batch. In **Result**, mark a sheet **Already
+cut** only after it has been cut. Every copy on that sheet stays in place.
+If all 15 pieces above are cut and the customer needs two more brackets, use
+**Revise order** and change the bracket row from 8 to **10**. Leave the other
+rows at 4 and 3. Check for **17 ordered · 15 cut · 2 to cut**, nest again, then
+choose **Download sheets not cut yet (ZIP)**. Only the two additions belong
+in the new cutting files.
+
+| In the count report | What it means |
+| --- | --- |
+| Order | Total requested for this design, including earlier batches |
+| Entered | Current quantity in Parts |
+| Cut | Copies on sheets marked **Already cut** |
+| To cut | Order minus Cut |
+| On new sheets | Copies on validated sheets still to cut |
+| Unplaced | Copies still waiting for a validated sheet |
+
+**Locked** means a copy stays in position. It still needs cutting until you
+mark its sheet cut. If the new total is below the number held, check the
+locked copies and cut history. Never unmark a sheet that has really been cut
+just to make the order fit.
+
+Changing a quantity can leave the overall total the same. Nestbolt checks each
+design separately and stops nesting and cutting downloads when the order
+differs. **Restore order quantities** corrects a quantity-only mismatch. If a
+drawing changed or a part was removed, check the drawing, then restore it or
+revise the order. **Order check → Unlink order** asks for confirmation and
+returns to manual quantities.
+
+**Fill the sheets** or a board that has not yet been nested can leave some
+copies unplaced. For a linked order, review the outstanding counts before
+choosing **Allow partial cutting files**. The choice clears when the layout or
+counts change and when the project is reopened. **Project ZIP** can still save
+an unfinished or mismatched job. It omits cutting files for incomplete orders
+even when you have authorised a separate partial cutting download.
+
+## What goes to the workshop
+
+- **Cutting list** has one group per physical sheet with filenames, dimensions,
+  outlines and quantities. Use one cutting format per sheet. With LightBurn
+  lead-ins, use the cutting SVG or DXF for the new starts. Keep the editable
+  LightBurn file for its original settings and artwork.
+- Tick rows to count pieces as you sort them. Ticks are temporary and clear
+  when you close the list. Mark **Already cut** separately to record the sheet
+  in the job, then save the project again.
+- For an imported order, the sheets ZIP includes `cutting-list.csv` for the
+  new sheets and `order-check.csv` for every design. Each row in
+  `cutting-list.csv` counts a design on one sheet. The mirrored count is
+  included in `on_sheet`. Both CSVs use UTF-8. Dimensions in CSV are in mm.
+- For a manual job, **Cutting list** still works. Its counts use the quantities
+  you entered and the sheets ZIP keeps its usual files.
+
+Saved projects include the matched design references and quantities. Open a
+linked project in a build with **Order check**. Older versions do not enforce
+the link. See [privacy and storage](PRIVACY.md) before sharing any ZIP.

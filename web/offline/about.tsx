@@ -26,6 +26,14 @@ export function About({ version, files }: { version: string; files: Record<strin
           <p><strong>Save</strong> keeps a project in this browser. Firefox finds it again only while this file keeps its name and its folder, so
             download a <strong>Project ZIP</strong> before you move, rename or replace the file. <strong>Open ZIP</strong> brings the project back in any browser.</p>
         </>}
+        <h3>Orders and cutting lists</h3>
+        <p>Drop one CSV with your drawings or choose <strong>Import order</strong> in Parts.
+          Paste two columns, filename and total quantity, or download the template for the exact part IDs.
+          Review each match before pressing <strong>Apply order</strong>.</p>
+        <p>After nesting, open <strong>Cutting list</strong> to print the new sheets and count their pieces.
+          Mark <strong>Already cut</strong> on each finished sheet and save the project.
+          In <strong>Revise order</strong>, enter new totals including those already cut.
+          Use a version with <strong>Order check</strong> to reopen a linked project.</p>
         <p>Nesting LightBurn projects (.lbrn2 and .lbrn) is a preview feature: check the result in LightBurn before you cut.</p>
         <p>Newer versions are on the <a href="https://github.com/skulitom/Nestbolt/releases">releases page</a>. To report a problem, <a href="https://github.com/skulitom/Nestbolt/issues">open an issue</a> and
           name version {version}.</p>

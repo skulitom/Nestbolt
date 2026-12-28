@@ -12,6 +12,14 @@ Nestbolt is local software: a command-line tool (`nestbolt`), an MCP server for 
 
 **The browser app** at <https://skulitom.github.io/Nestbolt/> opens the drawings, sheet outlines and project ZIPs you pick or drop on the page. It reads and nests them inside the page, in Web Workers that run Nestbolt's WebAssembly engine, and does not upload them. Your browser saves the files you download.
 
+**Orders in builds from `main` after v0.6.0** are matched on your computer.
+The preview reads the CSV or the cells you paste. After **Apply order**, saved
+projects retain the board, filename, part ID, drawing fingerprint and quantity
+for each match. Unused spreadsheet columns and the original spreadsheet are
+discarded when you close the preview. The order reports and cutting lists can
+reveal design names and quantities to anyone you share a ZIP or printout with.
+The on-screen sorting ticks clear when the list closes.
+
 **The browser app as one file**, `nestbolt-app.html` (from v0.6.0), is the same app in an HTML file that you keep on your own disk and open in your browser. It works with no network, and reads and saves files in the same way.
 
 **`nestbolt-app.exe`, the Windows program** (from v0.6.0), shows that same file, which it holds inside, in a window of its own. The files you download go to your Downloads folder under a name that is free there, and it opens no network port. Where Microsoft WebView2, which draws the window, is missing, too old or does not start, the program writes the file to `%LOCALAPPDATA%\Nestbolt\nestbolt-app.html` and opens it in your default browser.

@@ -33,6 +33,9 @@ validator. Rebuild it with `python scripts/make_showcase.py --nest 120`.
 
 ## Versions
 
+- **On `main` after v0.6.0**, [import an order](docs/ORDERS.md) from a CSV
+  or paste spreadsheet cells. Check ordered, already-cut and remaining copies
+  for each design, then print a cutting list for the new sheets.
 - **[Browser app](https://skulitom.github.io/Nestbolt/):** deployed manually from
   `main`. Nothing is uploaded.
 - **[v0.6.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.0)** (2026-12-28)

@@ -14,7 +14,7 @@ trial and superseded result up to 2026-11-27 is kept unchanged in the
 | Stable release | [v0.6.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.0), 2026-12-28, with the Windows app and offline HTML |
 | MCP Registry | [v0.5.0](https://github.com/skulitom/Nestbolt/actions/runs/51146855602), published separately on 2026-12-22 |
 | Preview release | [v0.2.0-alpha.1](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0-alpha.1), 2026-10-16, superseded by v0.2.0 |
-| `main` | See [changes since v0.5.0](#in-v060-since-v050). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
+| `main` | See [work since v0.6.0](#on-main-after-v060). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
 
 Progress counts completed milestone weights only. The published benchmark
 figures belong to the frozen build `75cbb32`; nothing on `main` makes a new
@@ -56,7 +56,21 @@ of cutting distance at 0.2 mm kerf and 13.101% at 1.5 mm. All 234 layouts
 validated, and every job stayed within +1% material of ordinary nesting.
 Common-line mode still reserves holes by default.
 
+## On main after v0.6.0
+
+- **Workshop orders.** Drop a CSV with the drawings or paste from a spreadsheet.
+  Check filenames, part IDs and quantities before applying. A saved job remembers
+  the order across boards and compares each design with the copies already cut.
+  A mismatch stops nesting and cutting downloads. A partial order requires an
+  explicit choice before downloading the sheets. [Print a cutting list](ORDERS.md)
+  or use the counts and per-sheet CSVs in the cutting ZIP.
+
 ## In v0.6.0 since v0.5.0
+
+[Release build](https://github.com/skulitom/Nestbolt/actions/runs/52205132181)
+from [`608cd6fa`](https://github.com/skulitom/Nestbolt/commit/608cd6fad67dcbf23ad8034e9317618720c44577).
+All eight downloads have [checksums](https://github.com/skulitom/Nestbolt/releases/download/v0.6.0/SHA256SUMS)
+and GitHub build provenance attestations.
 
 - **Offline app.** Take [one HTML file](https://github.com/skulitom/Nestbolt/releases/download/v0.6.0/nestbolt-app.html)
   to a computer without a network, or open the [Windows app](https://github.com/skulitom/Nestbolt/releases/download/v0.6.0/nestbolt-app-windows-x64.zip).

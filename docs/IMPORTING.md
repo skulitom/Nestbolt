@@ -439,6 +439,9 @@ This is not `allow_mirror`, which lets the search turn copies of a part over to 
 
 ### Part names from the drawing
 
+For quantities from a spreadsheet, see [From an order to a cutting list](ORDERS.md).
+Use the template's part IDs when a drawing contains several designs.
+
 *From v0.6.0.* A DXF part takes its name from the drawing's own text: the largest line on the part, or else the
 closest one beside it, up to three times its height away. Sizes such as "300 mm" name nothing, and neither does a text
 about as close to two parts. It is a guess for people to go by: parts keep their ids, and cut files don't contain it.
