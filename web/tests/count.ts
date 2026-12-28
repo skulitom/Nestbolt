@@ -19,8 +19,8 @@ function boxOnSheet(part: LibraryPart, { transform: { mirrored, rotation_radians
   }));
 }
 
-/** The boxes of the outlines on layer CUT of a DXF file. Straight edges only, as the drawings of these tests have. */
-export function cutBoxes(dxf: string): Box[] {
+/** Outlines on layer CUT of a DXF file. Straight edges only, as the drawings of these tests have. */
+export function cutOutlines(dxf: string): [number, number][][] {
   const lines = dxf.split(/\r?\n/);
   const found: { layer: string; x: number[]; y: number[] }[] = [];
   let entity: (typeof found)[number] | null = null;
@@ -31,7 +31,11 @@ export function cutBoxes(dxf: string): Box[] {
     else if (entity && code === '10') entity.x.push(Number(value));
     else if (entity && code === '20') entity.y.push(Number(value));
   }
-  return found.filter((e) => e.layer === 'CUT').map((e) => boxOf(e.x.map((x, i) => [x, e.y[i]])));
+  return found.filter((e) => e.layer === 'CUT').map((e) => e.x.map((x, i) => [x, e.y[i]]));
+}
+
+export function cutBoxes(dxf: string): Box[] {
+  return cutOutlines(dxf).map(boxOf);
 }
 
 /** What a finished job has lost, or has twice, between its list of parts, its layout and its files, each of them written

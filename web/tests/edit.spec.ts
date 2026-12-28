@@ -1,8 +1,9 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { fitting, keptLayout, nextRotation, placementKey, problems, renamed, reoriented, usedSheets, violating, withTransform } from '../src/edit.js';
 import type { Layout, Library, Placement, Project } from '../src/types.js';
+import { grip } from './grip.js';
 import { zipEntry } from './zip-entry.js';
 
 // Editing a nested layout in the browser app: lock parts and nest the rest
@@ -140,24 +141,6 @@ const part = (page: Page, id: string, copy: number, locked = false) =>
   page.getByRole('button', { name: `${id} #${copy}${locked ? ', locked' : ''}`, exact: true });
 const placed = (p: Project, key: string) => p.result!.layout.placements.find((q) => placementKey(q) === key)!;
 const status = (page: Page) => page.locator('.edit-status');
-
-/**
- * A whole-pixel point well inside the drawn part: the middle of its box can be
- * a hole or lie outside a curved outline, and browsers round mouse positions.
- */
-async function grip(part: Locator): Promise<{ x: number; y: number }> {
-  const point = await part.evaluate((element) => {
-    const box = element.getBoundingClientRect();
-    const on = (x: number, y: number) => element.contains(document.elementFromPoint(x, y));
-    for (let i = 1; i < 16; i++) for (let j = 1; j < 16; j++) {
-      const [x, y] = [Math.round(box.left + box.width * i / 16), Math.round(box.top + box.height * j / 16)];
-      if ([[0, 0], [-3, 0], [3, 0], [0, -3], [0, 3]].every(([dx, dy]) => on(x + dx, y + dy))) return { x, y };
-    }
-    return null;
-  });
-  if (!point) throw new Error('no point well inside the part');
-  return point;
-}
 
 test('a selection stays under the pointer and both turn buttons respect locks and cut sheets', async ({ page }) => {
   await page.goto('/');
