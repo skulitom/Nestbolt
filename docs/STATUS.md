@@ -64,7 +64,9 @@ Common-line mode still reserves holes by default.
   Choose **Stop and use this layout** to check the quantities right away.
   For parts with holes, the browser can show a simpler arrangement while
   it looks for ways to fit smaller parts inside. The progress bar updates
-  without refreshing the whole parts table.
+  without refreshing the whole parts table. When a [timed order on plain
+  stock](ORDERS.md#when-a-large-order-runs-out-of-time) runs long, the
+  browser can finish on a complete layout after checking it independently.
 - **Offline startup.** The single HTML file decodes the embedded engine
   with the browser’s built-in decoder where available. Older browsers fill
   a single buffer. Both paths check the full engine before opening a job.

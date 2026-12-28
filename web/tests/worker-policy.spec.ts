@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { defaultWorkers, workersFor } from '../src/worker-policy.js';
+import { canFinishOnPreview, defaultWorkers, workersFor } from '../src/worker-policy.js';
 import type { Library, LibraryPart, NestRequest, Point, Polygon } from '../src/types.js';
 
 const circle = (count: number, radius: number): Point[] => Array.from({ length: count }, (_, i) =>
@@ -10,6 +10,23 @@ const part = (id: string, polygon: Polygon, components?: Polygon[]): LibraryPart
 const library = (parts: LibraryPart[]): Library => ({ version: 1, tolerance: 0.005, warnings: [], parts });
 const request = (id: string, quantity: number): NestRequest => ({ parts: [{ id, quantity,
   rotations: { kind: 'free' }, allow_mirror: false, priority: 1 }], sheets: [], spacing_mm: 1, edge_spacing_mm: 1, mode: 'all' });
+
+test('only ordinary timed jobs can finish on a checked preview', () => {
+  const sheet = { width_mm: 600, height_mm: 400, defects_mm: [], margins_mm: { left: 5, right: 5, bottom: 5, top: 5 } };
+  const plain = { ...request('tag', 4), sheets: [sheet] };
+  expect(canFinishOnPreview(plain, false)).toBe(true);
+  expect(canFinishOnPreview({ ...plain, quick_start: true, placement_anchor: 'none' }, false)).toBe(true);
+  expect(canFinishOnPreview(plain, true)).toBe(false);
+  const zone = { outer: circle(4, 10), holes: [] };
+  const special: Partial<NestRequest>[] = [
+    { mode: 'fill_priority' }, { mode: 'fill_area' }, { common_line: {} }, { placement_anchor: 'bottom-right' },
+    { lead_in: { kerf_mm: 1, length_mm: 2, style: 'line', outer_angle_degrees: 45, hole_angle_degrees: 45 } },
+    { keep: { version: 1, units: 'mm', sheets: [], placements: [] } }, { cut_sheets: ['a'] },
+    { sheets: [] }, { sheets: [sheet, sheet] }, { sheets: [{ ...sheet, use_first: true, count: 1 }] },
+    { sheets: [{ ...sheet, defects_mm: [zone] }] }, { sheets: [{ ...sheet, outline_mm: [zone] }] },
+  ];
+  for (const fields of special) expect(canFinishOnPreview({ ...plain, ...fields }, false)).toBe(false);
+});
 
 test('complexity includes every component and hole, without counting unused parts or fallback polygons', () => {
   const frame = { outer: circle(1000, 10), holes: [circle(500, 2)] };

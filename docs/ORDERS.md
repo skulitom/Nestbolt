@@ -79,6 +79,13 @@ On `main`, a successful quick layout appears before the detailed search
 starts. Choose **Stop and use this layout** to check it now, or let the
 search run to see if it can save material.
 
+For a timed order on one size of plain sheet, the browser can also check
+the complete layout on screen when **Time** runs out. If it passes, you
+can use it even while a longer search step would still be running. A
+missing part or a failed check leaves the search running. Repeatable
+runs, locked parts, fill modes and special cutting options wait for the
+engine to finish.
+
 If the quick attempt also runs out of time, increase **Time** and press
 **Nest** again. Starting the engine and checking the result can add time
 to the search budget. Check **Order matches** and the counts before exporting.

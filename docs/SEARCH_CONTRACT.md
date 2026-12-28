@@ -52,6 +52,16 @@ initial layout** offers the rectangle layout as soon as it passes validation.
 Neither preview supplies the starting layout for the search that fills the
 holes. Repeatable runs skip this preview.
 
+For a browser wall-clock run placing all copies on one type of plain
+rectangular stock, a complete live layout starts a timer for the remaining
+engine budget plus one progress interval (0.5 s). If a worker is still
+running, the browser checks the current layout against the original job
+before stopping the search. An invalid, incomplete or superseded preview
+cannot stop it. A better checked result from another worker wins. This
+does not apply to kept or preferred stock, defects, remnants, anchors,
+common lines, lead-ins or repeatable runs. Worker startup, the final check
+and browser scheduling can still add time.
+
 `placement_anchor` runs after the search and leaves its schedule, budget and
 work counts unchanged. Its checks run after the budget: without lead-ins one
 more final report only when a move is undone, with lead-ins at most two more.

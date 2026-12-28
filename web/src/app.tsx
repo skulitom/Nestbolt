@@ -36,7 +36,7 @@ import type { CheckReport, OrderLine } from './types';
 import { alsoText, changesText, cutAcrossLayers, cutLayers, earlierIds, fingerprint, freedText, goneText, heldOn, joinBoards, namedSizes, outdated, ownIds, partsFor, restocked, secondRows, splitBoards, stillDrawn, stockId, strayText, withNewer, withSecondRows } from './boards';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
 import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
-import { defaultWorkers, workersFor } from './worker-policy';
+import { canFinishOnPreview, defaultWorkers, workersFor } from './worker-policy';
 import type { Failed, Board, Example, ImportSelection, Layout, Library, LibraryPart, Mode, NestRequest, NestResult, OffcutMode, Placement, Project, QuoteResult, RequestPart, RequestSheet, Rotations, SheetOutline, SheetPreset, ShopPricing, Transform } from './types';
 import { areaText, cutLengthText, lengthText, nudgeStep, toMm, unitFromAddress, withUnit } from './units';
 import type { LengthLimits, Unit } from './units';
@@ -750,37 +750,69 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
     setBusy('Nesting…'); nestingNow.current += 1;
     const started = performance.now();
     let best: number | null = null;
+    const search = new Portfolio();
+    portfolio.current = search;
+    const previewInterval = 0.5;
+    const timed = canFinishOnPreview(asked, repeatable);
+    let finishAt = Infinity;
+    let lastCheck: Layout | null = null;
+    let checkingPreview = false;
+    let checked: NestResult | null = null;
+    // Previews can precede the engine's final check. Verify the original
+    // outlines and quantities in the utility worker before using one.
+    const checkPreview = async (layout: Layout, worker: number): Promise<NestResult | null> => {
+      const report = await validate(lib, asked, layout);
+      if (!report.valid) return null;
+      return { layout, validation: report, seed: seed + worker, seconds: (performance.now() - started) / 1000, repeatable: false,
+        parts_in_holes: 0, common_line: report.common_line ?? null, lead_in: report.lead_in ?? null };
+    };
     // The best layout any worker has shown so far, drawn at most four times a second.
-    let shown: { layout: Layout; material: number; missing: number } | null = null;
+    let shown: { layout: Layout; worker: number; material: number; missing: number } | null = null;
     const tick = setInterval(() => {
       setBestMaterial(best);
       setLive(shown);
+      if (shown && !shown.missing && performance.now() >= finishAt && !checkingPreview && lastCheck !== shown.layout) {
+        const candidate = shown;
+        lastCheck = candidate.layout;
+        checkingPreview = true;
+        void checkPreview(candidate.layout, candidate.worker).then(result => {
+          if (!result || portfolio.current !== search || shown !== candidate) return;
+          checked = result;
+          search.stop();
+        }, () => { /* If the preview cannot be checked, let the search finish. */ })
+          .finally(() => { checkingPreview = false; });
+      }
     }, 250);
     setSearchClock({ started, seconds: budget });
     setLive(null);
-    portfolio.current = new Portfolio();
     keepShown.current = false;
     try {
-      const r: NestResult = await portfolio.current.run(lib, asked, { seconds: budget, seed,
-        workers: workersFor(lib, req, chosenWorkers ?? defaultWorkers(req, cores)), repeatable, live: 0.5 },
-        (_w, _t, material, layout) => {
+      const finished = await search.run(lib, asked, { seconds: budget, seed,
+        workers: workersFor(lib, req, chosenWorkers ?? defaultWorkers(req, cores)), repeatable, live: previewInterval },
+        (worker, t, material, layout) => {
           // A fuller sheet uses more material, and a preview around locked parts or on a sheet to use first can lack
           // copies: there the figure is the shown layout's.
           const ofShown = asked.mode !== 'all' || !!asked.keep || asked.sheets.some((s) => s.use_first);
           if (!ofShown && (best === null || material < best)) best = material;
           if (layout && (!shown || replacesShown({ layout, material }, shown, lib, asked))) {
-            shown = { layout, material, missing: missingCopies(layout, asked) };
+            shown = { layout, worker, material, missing: missingCopies(layout, asked) };
+            // Use engine time, excluding setup. Allow a final progress interval
+            // for normal completion before checking for a worker stuck in a long step.
+            if (timed && !shown.missing && finishAt === Infinity)
+              finishAt = performance.now() + 1000 * (Math.max(0, budget - t) + previewInterval);
             if (ofShown) best = material;
           }
         }).catch(async (e) => {
+          if (checked) return checked;
           // Stopped for the layout on screen, or the search failed after showing one: keep it.
           if (!shown || (String(e).includes('cancelled') && !keepShown.current)) throw e;
-          // Drawn before the search's own final check, so the validator reads it first, as for an edited layout.
-          const report = await validate(lib, asked, shown.layout);
-          if (!report.valid) throw e;
-          return { layout: shown.layout, validation: report, seed, seconds: (performance.now() - started) / 1000, repeatable: false,
-            parts_in_holes: 0, common_line: report.common_line ?? null, lead_in: report.lead_in ?? null };
+          const saved = await checkPreview(shown.layout, shown.worker);
+          if (!saved) throw e;
+          return saved;
         });
+      // Another worker may already have finished with a better checked layout.
+      const r = checked && betterResult(checked, finished, asked.mode) ? checked : finished;
+      if (r === checked) setEditNote('Time limit reached. The complete layout on screen passed the final check.');
       // Locked placements stay the objects the app holds: reading numbers back
       // from the engine can change a coordinate in its last binary digit.
       const own = new Map((asked.keep?.placements ?? []).map((p) => [placementKey(p), p]));

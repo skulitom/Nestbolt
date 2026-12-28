@@ -140,6 +140,64 @@ test('the search clock advances before the first placement and clears on cancel'
   await expect(page.getByRole('button', { name: 'Nest', exact: true })).toBeEnabled();
 });
 
+// Hold just the final search result. Import, preview, validation and export
+// still run in the real engine. A bad preview has the full count but lies off the sheet.
+async function holdFinalResult(page: Page, offSheet = false) {
+  await page.addInitScript((offSheet) => {
+    const Engine = window.Worker;
+    window.Worker = class extends Engine {
+      set onmessage(handler: ((event: MessageEvent) => void) | null) {
+        super.onmessage = (event: MessageEvent) => {
+          const { type, value, layout } = event.data;
+          if (type === 'done' && typeof value === 'string' && value.includes('"seconds"')) {
+            window.addEventListener('finish-search', () => handler?.(event), { once: true });
+            document.documentElement.dataset.held = 'yes';
+            return;
+          }
+          if (offSheet && type === 'progress' && layout) {
+            const moved = JSON.parse(layout);
+            moved.placements[0].transform.translation = [-1000, -1000];
+            event.data.layout = JSON.stringify(moved);
+          }
+          if (type === 'done' && typeof value === 'string' && value.includes('"violation_count"'))
+            document.documentElement.dataset.checked = String(JSON.parse(value).valid);
+          handler?.(event);
+        };
+      }
+    };
+  }, offSheet);
+  await page.goto('/');
+  await give(page, 'plate.svg', drawing('<rect width="40" height="30"/>'));
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
+  await page.getByLabel('Time').fill('1');
+  await page.getByText('Advanced', { exact: true }).click();
+  await page.getByLabel('Workers', { exact: true }).fill('1');
+  await page.getByLabel('Quick initial layout').check();
+  await page.getByRole('button', { name: 'Nest', exact: true }).click();
+}
+
+test('a worker running past the budget can finish on an independently checked preview', async ({ page }) => {
+  await holdFinalResult(page);
+  await expect(page.locator('.summary')).toContainText('1/1', { timeout: 20_000 });
+  await expect(page.locator('html')).toHaveAttribute('data-checked', 'true');
+  await expect(page.locator('.summary')).toContainText('valid');
+  await expect(page.getByText(/Time limit reached/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download all sheets (ZIP)' })).toBeEnabled();
+  await expect.poll(() => page.workers().length).toBe(1);
+});
+
+test('an invalid preview at the budget leaves the worker running for its valid result', async ({ page }) => {
+  await holdFinalResult(page, true);
+  await expect(page.locator('html')).toHaveAttribute('data-checked', 'false', { timeout: 20_000 });
+  await expect(page.locator('html')).toHaveAttribute('data-held', 'yes', { timeout: 20_000 });
+  await expect(page.locator('.summary')).toHaveCount(0);
+  await expect(page.locator('.live')).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-search')));
+  await expect(page.locator('.summary')).toContainText('1/1');
+  await expect(page.locator('.summary')).toContainText('valid');
+  await expect(page.getByText(/Time limit reached/)).toHaveCount(0);
+});
+
 test('stopping a search keeps the layout on screen, checked and ready to download', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Try an example: two finger-jointed boxes' }).click();

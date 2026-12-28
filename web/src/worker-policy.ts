@@ -8,6 +8,16 @@ import type { Library, NestRequest } from './types.js';
 const COMPLEX_JOB_VERTICES = 500_000;
 const LARGE_JOB_COPIES = 1000;
 
+/** Only an ordinary timed run on one kind of plain stock can finish on a
+ * complete live layout. Keep the engine's final pass for special operations,
+ * locked or preferred stock, fill objectives and repeatable searches. */
+export function canFinishOnPreview(request: NestRequest, repeatable: boolean): boolean {
+  const [sheet] = request.sheets;
+  return !repeatable && request.mode === 'all' && !request.keep && !request.cut_sheets?.length
+    && !request.lead_in && !request.common_line && (request.placement_anchor ?? 'none') === 'none'
+    && request.sheets.length === 1 && !sheet.use_first && !sheet.outline_mm?.length && !sheet.defects_mm.length;
+}
+
 /** For one copy on plain stock there is no placement order to vary. Competing
  * searches can use the first-layout budget checking the same curved lead-in.
  * An explicit worker count in Advanced still takes precedence over this default. */
