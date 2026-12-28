@@ -1202,11 +1202,11 @@ export function App() {
                   ? ` (${report.layers?.length ?? 0} layer${report.layers?.length === 1 ? '' : 's'}, ${report.colors?.length ?? 0} colour${report.colors?.length === 1 ? '' : 's'})` : ''}</summary>
                 {report.units && !report.units.declared && /\.svg$/i.test(file) ? <label>SVG units per inch — {file}
                   <select value={importChoices[file]?.svgUnitMm ?? PIXEL_MM} disabled={!!busy}
-                    onChange={(e) => setImportChoices((current) => ({ ...current, [file]: { ...current[file], svgUnitMm: num(e) } }))}>
+                    onChange={(e) => setImportChoices((current) => ({ ...current, [file]: amended(current[file], { svgUnitMm: num(e) }) }))}>
                     <option value={PIXEL_MM}>96 (most programs)</option><option value={ILLUSTRATOR_MM}>72 (Adobe Illustrator)</option><option value={1}>25.4 (1 unit = 1 mm)</option>
                   </select></label> : report.units && !report.units.declared ? <label>DXF units when missing — {file}
                   <select value={importChoices[file]?.dxfUnitMm ?? 1} disabled={!!busy}
-                    onChange={(e) => setImportChoices((current) => ({ ...current, [file]: { ...current[file], dxfUnitMm: num(e) } }))}>
+                    onChange={(e) => setImportChoices((current) => ({ ...current, [file]: amended(current[file], { dxfUnitMm: num(e) }) }))}>
                     <option value={1}>Millimetres</option><option value={25.4}>Inches</option><option value={10}>Centimetres</option>
                   </select></label> : report.units ? <p class="hint">File units: {report.units.mm_per_unit} mm per drawing unit.</p> : null}
                 {report.cleanup ? <p class="hint">Cleanup: {report.cleanup.duplicate_segments_removed} duplicate segments removed; {report.cleanup.zero_length_segments_removed} zero-length segments removed; {report.cleanup.overlapping_segments_merged} collinear overlaps merged.</p> : null}
@@ -1222,7 +1222,7 @@ export function App() {
                         const values = checked ? [...new Set([...before, entry.name])] : before.filter((v) => v !== entry.name);
                         const engraveLayers = checked
                           ? importChoices[file]?.engraveLayers?.filter((v) => v !== entry.name) : importChoices[file]?.engraveLayers;
-                        setImportChoices((current) => ({ ...current, [file]: { ...current[file], [kind]: values, engraveLayers } }));
+                        setImportChoices((current) => ({ ...current, [file]: amended(current[file], { [kind]: values, engraveLayers }) }));
                       }} /> {entry.name} <small>{entry.entities} entities · {entry.selected_entities} selected outlines/paths</small>
                   </label>)}
                 </fieldset>)}
@@ -1234,7 +1234,7 @@ export function App() {
                       onChange={(e) => {
                         const before = importChoices[file]?.sheetLayers ?? (report.layers ?? []).filter((l) => l.name.toUpperCase() === 'SHEET').map((l) => l.name);
                         const values = (e.target as HTMLInputElement).checked ? [...new Set([...before, entry.name])] : before.filter((v) => v !== entry.name);
-                        setImportChoices((current) => ({ ...current, [file]: { ...current[file], sheetLayers: values, engraveLayers: current[file]?.engraveLayers?.filter((v) => !values.includes(v)) } }));
+                        setImportChoices((current) => ({ ...current, [file]: amended(current[file], { sheetLayers: values, engraveLayers: current[file]?.engraveLayers?.filter((v) => !values.includes(v)) }) }));
                       }} /> {entry.name}
                   </label>)}
                 </fieldset>
@@ -1249,10 +1249,10 @@ export function App() {
                         setImportChoices((current) => {
                           const choice = current[file];
                           const others = (list?: string[]) => list?.filter((v) => v !== name);
-                          return { ...current, [file]: { ...choice,
+                          return { ...current, [file]: amended(choice, {
                             engraveLayers: checked ? [...(others(choice?.engraveLayers) ?? []), name] : others(choice?.engraveLayers),
                             // One layer has one use.
-                            ...(checked ? { layers: others(choice?.layers)?.length ? others(choice?.layers) : undefined, colors: others(choice?.colors)?.length ? others(choice?.colors) : undefined, sheetLayers: others(choice?.sheetLayers) } : {}) } };
+                            ...(checked ? { layers: others(choice?.layers)?.length ? others(choice?.layers) : undefined, colors: others(choice?.colors)?.length ? others(choice?.colors) : undefined, sheetLayers: others(choice?.sheetLayers) } : {}) }) };
                         });
                       }} /> {kind === 'text' ? 'All text' : kind === 'open' ? 'Open lines on parts' : name}
                   </label>)}

@@ -595,28 +595,36 @@ for (const how of ['the boards are put together', 'it is opened on the other boa
   });
 }
 
-test('a choice that a version cannot follow outlives other choices made for it', async ({ page }) => {
-  await page.goto('/');
-  const text = ['0', 'TEXT', '8', 'NAMES', '10', '40', '20', '8', '40', '5', '1', 'A'];
-  const job = (pocket: boolean) => drawing(plate(0, 0, 80, 40), text, ...(pocket ? [on('POCKET', 10, 10, 10, 10)] : []));
-  const row = page.locator('table.parts tbody tr');
-  await give(page, 'job.dxf', job(true));
-  await openChoices(page, 'job.dxf');
-  // Only the cut layer is cut by itself here, so both are chosen by hand.
-  await page.getByLabel('Layer POCKET in job.dxf', { exact: true }).check();
-  await apply(page);
-  await expect(row).toContainText('31.0 cm²');
-  await engrave(page, 'job.dxf', 'POCKET');
-  await expect(row).toContainText('32.0 cm²');
-  await give(page, 'job.dxf', job(false));
-  await expect(page.locator('.warnings')).toContainText('nothing is drawn any more on the engraving layer POCKET');
-  await page.getByRole('button', { name: /^Engrave it/ }).click();
-  await page.waitForTimeout(50);
-  await page.waitForFunction(() => !/Importing…/.test(document.body.innerText));
-  await give(page, 'job.dxf', job(true));
-  await openChoices(page, 'job.dxf');
-  await expect(page.getByLabel('Engraving layer POCKET in job.dxf', { exact: true })).toBeChecked();
-});
+for (const by of ['button', 'box'] as const) {
+  test(`a choice that a version cannot follow outlives another one made by ${by}`, async ({ page }) => {
+    await page.goto('/');
+    const text = ['0', 'TEXT', '8', 'NAMES', '10', '40', '20', '8', '40', '5', '1', 'A'];
+    const job = (pocket: boolean) => drawing(plate(0, 0, 80, 40), text, ...(pocket ? [on('POCKET', 10, 10, 10, 10)] : []));
+    const row = page.locator('table.parts tbody tr');
+    await give(page, 'job.dxf', job(true));
+    await openChoices(page, 'job.dxf');
+    // Only the cut layer is cut by itself here, so both are chosen by hand.
+    await page.getByLabel('Layer POCKET in job.dxf', { exact: true }).check();
+    await apply(page);
+    await expect(row).toContainText('31.0 cm²');
+    await engrave(page, 'job.dxf', 'POCKET');
+    await expect(row).toContainText('32.0 cm²');
+    await give(page, 'job.dxf', job(false));
+    await expect(page.locator('.warnings')).toContainText('nothing is drawn any more on the engraving layer POCKET');
+    if (by === 'box') {
+      await openChoices(page, 'job.dxf');
+      await page.getByLabel('Engrave all text in job.dxf', { exact: true }).check();
+      await apply(page);
+    } else {
+      await page.getByRole('button', { name: /^Engrave it/ }).click();
+      await page.waitForTimeout(50);
+      await page.waitForFunction(() => !/Importing…/.test(document.body.innerText));
+    }
+    await give(page, 'job.dxf', job(true));
+    await openChoices(page, 'job.dxf');
+    await expect(page.getByLabel('Engraving layer POCKET in job.dxf', { exact: true })).toBeChecked();
+  });
+}
 
 test('an answer about the size is confirmed by a part of another board, and by one that only moved', async ({ page }) => {
   await page.goto('/');
