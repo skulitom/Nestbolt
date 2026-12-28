@@ -83,3 +83,67 @@ test('Choose files opens several drawings, and an empty DXF selection keeps the 
   await expect(rows).toHaveCount(2);
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
+
+test('a single order is visible before the drawings and is only read on request', async ({ page }, info) => {
+  const folder = info.outputPath('Job');
+  mkdirSync(join(folder, 'Backup'), { recursive: true });
+  writeFileSync(join(folder, 'Backup', 'old.csv'), 'Plate,77');
+  writeFileSync(join(folder, '._order.tsv'), 'Plate,99');
+  writeFileSync(join(folder, 'week 2.TSV'), 'Plate\t6');
+  writeFileSync(join(folder, 'Plate.dxf'), plate());
+  await page.goto('/');
+  await page.setViewportSize({ width: 390, height: 568 });
+  await page.evaluate(() => {
+    const read = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = function () {
+      if (/\.(csv|tsv)$/i.test(this.name)) document.documentElement.dataset.orderRead = this.name;
+      return read.call(this);
+    };
+  });
+  const dialog = page.getByRole('dialog');
+  const attach = dialog.getByRole('checkbox', { name: 'Review quantities from week 2.TSV' });
+  await choose(page, 'Open DXF folder', folder);
+  await expect(attach).toBeInViewport();
+  await expect(attach).not.toBeChecked();
+  await expect(dialog).toContainText('Drawings only');
+  await attach.check();
+  await expect(dialog).toContainText('Next, review week 2.TSV');
+  await attach.uncheck();
+  await button(page, 'Open 1 DXF').click();
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
+  await expect(page.locator('html')).not.toHaveAttribute('data-order-read');
+  await expect(dialog).toHaveCount(0);
+  await choose(page, 'Open DXF folder', folder);
+  await expect(attach).not.toBeChecked();
+  await attach.check();
+  await expect(page.locator('html')).not.toHaveAttribute('data-order-read');
+  await button(page, 'Open 1 DXF').click();
+  await expect(dialog).toContainText('6 ordered');
+  await expect(page.locator('html')).toHaveAttribute('data-order-read', 'week 2.TSV');
+  await button(page, 'Apply order').click();
+  await expect(page.locator('.order-start')).toContainText('6 ordered');
+});
+
+test('a pending spreadsheet and a folder file with the same name remain distinct', async ({ page }, info) => {
+  const folder = info.outputPath('Job');
+  mkdirSync(folder, { recursive: true });
+  const pending = info.outputPath('order.csv');
+  writeFileSync(pending, 'Plate,3');
+  writeFileSync(join(folder, 'order.csv'), 'Plate,8');
+  writeFileSync(join(folder, 'Plate.dxf'), plate());
+  await page.goto('/');
+  for (const replace of [false, true]) {
+    await choose(page, 'Choose files', pending);
+    await expect(page.locator('.order-start')).toContainText('Add the drawings');
+    await choose(page, 'Open DXF folder', folder);
+    const dialog = page.getByRole('dialog');
+    const list = dialog.getByLabel('Order to review');
+    await expect(list.locator('option')).toHaveText(['Keep pending order · order.csv', 'From this folder · order.csv']);
+    await expect(list).toHaveValue('');
+    if (replace) await list.selectOption('order.csv');
+    await button(page, 'Open 1 DXF').click();
+    await expect(dialog).toContainText(replace ? '8 ordered' : '3 ordered');
+    await button(page, 'Apply order').click();
+    await button(page, 'New').click();
+  }
+});

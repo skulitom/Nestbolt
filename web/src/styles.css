@@ -67,6 +67,10 @@ button.icon { padding: 0 6px; border: none; background: none; font-size: 18px; l
 .drop.dropping { border-color: var(--accent); color: var(--text); }
 .folder-review p { margin: 0; overflow-wrap: anywhere; }
 .folder-choice, .folder-order { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.folder-attach, .folder-order { padding: 9px 10px; background: var(--bg); border-radius: 5px; }
+.folder-attach { display: flex; align-items: baseline; gap: 8px; cursor: pointer; overflow-wrap: anywhere; }
+.folder-attach:focus-within { outline: 2px solid var(--accent); }
+.folder-review + .shop-actions > div { overflow-wrap: anywhere; max-height: 4.5em; overflow-y: auto; }
 .folder-order select { min-width: 0; }
 .folder-review .folder-files { flex: 0 1 auto; min-height: 6rem; max-height: 40vh; overflow: auto; border-radius: 5px; border: 1px solid var(--line); }
 .folder-files label { display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer; font-size: 14px; overflow-wrap: anywhere; }

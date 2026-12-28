@@ -112,9 +112,11 @@ in place.
   attempts by build and keeps practice and automation separate. A first
   unassisted operator run is still needed to evaluate the five-minute goal.
 - **Workshop controls.** [Open a DXF folder](ORDERS.md#from-a-usb-drive)
-  with all its drawings selected. Subfolders are skipped and an order file
-  is optional. Select a nested copy to see its angle and turn it above the
-  sheet. The drawing stays in place as you select it.
+  with all its drawings selected. Subfolders are skipped. A single CSV or TSV
+  appears by name above the drawings for optional review. The picker distinguishes
+  a pending order from a same-named file in the folder. Select a nested copy to
+  see its angle and turn it above the sheet. The drawing stays in place as you
+  select it.
 - **Workshop orders.** Drop a CSV with the drawings or paste from a spreadsheet.
   Check filenames, part IDs and quantities before applying. A saved job remembers
   the order across boards and compares each design with the copies already cut.

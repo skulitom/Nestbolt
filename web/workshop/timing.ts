@@ -32,9 +32,10 @@ export function resultText(check: Submission) {
   if (check.problem === 'stopped') return 'Stopped before submitting a ZIP';
   if (check.problem === 'skipped') return 'Skipped';
   if (!check.outcome) return 'Could not verify the ZIP';
-  const { differences, pieces } = check.outcome;
-  return differences ? `${differences} ${differences === 1 ? 'design differs' : 'designs differ'} from the order`
-    : `${pieces} pieces · All counts match`;
+  const { counts, differences, pieces } = check.outcome;
+  if (!differences) return `${pieces} pieces · All counts match`;
+  const mismatch = `${differences} ${differences === 1 ? 'design differs' : 'designs differ'} from the order`;
+  return counts.every(n => n === 1) ? `One copy of each design · ${mismatch}` : mismatch;
 }
 
 export function grade(first: Attempt | undefined, session: Session, help: Help) {

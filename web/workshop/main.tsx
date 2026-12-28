@@ -66,7 +66,7 @@ function Task({ stage, cut, finish }: {
       const checked = checkCuttingZip(new Uint8Array(await file.arrayBuffer()), stage, cut);
       attempt.outcome = checked;
       if (checked.differences) {
-        setError(`${checked.differences} ${checked.differences === 1 ? 'design differs' : 'designs differ'} from the order. You can try again or finish and record what happened.`);
+        setError(`${resultText(attempt)}. You can try again or finish and record what happened.`);
       }
     } catch (e) {
       attempt.problem = 'unverified file';

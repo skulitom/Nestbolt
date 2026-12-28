@@ -19,8 +19,13 @@ For a folder with a mix of files, use **Open DXF folder**. Select the job
 folder itself. All its DXFs start checked, and subfolders are skipped so an
 older drawing in a backup folder stays out of the job. Clear any drawings you
 want to leave out. **Reopen** means a file will replace an earlier import.
-If an order CSV or TSV is in this folder, choose it under **Order to review**.
-Then open the selected drawings. The order still needs your review.
+
+If the folder contains an order CSV or TSV, select it under **Order to
+review**. On `main`, when there is just one spreadsheet and no pending
+order, tick **Review quantities from** beside its name. Leaving it unticked
+opens only the drawings. If you supplied an order earlier, check which file
+you want to use, especially when both have the same name. Open the drawings,
+check the quantities in the preview, then choose **Apply order**.
 
 Some browsers call folder access “Upload”. The files stay on the computer.
 If your browser has no folder picker, use **Choose files**.

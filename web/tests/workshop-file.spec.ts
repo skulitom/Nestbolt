@@ -42,7 +42,9 @@ test('the offline trial checks real cutting ZIPs after saving, reopening and rev
   const { app, unexpected } = await start(page);
   const [folder] = await Promise.all([app.waitForEvent('filechooser'), button(app, 'Open DXF folder').click()]);
   await folder.setFiles(path('Job'));
-  await app.getByRole('dialog').getByLabel('Order to review').selectOption('order.csv');
+  const order = app.getByRole('checkbox', { name: 'Review quantities from order.csv' });
+  await expect(order).not.toBeChecked();
+  await order.check();
   await button(app, 'Open 20 DXFs').click();
   await expect(app.locator('table.parts tbody tr')).toHaveCount(20, { timeout: 30_000 });
   await expect(app.getByRole('dialog')).toContainText('50 ordered · 50 to cut');
@@ -100,6 +102,37 @@ test('the offline trial checks real cutting ZIPs after saving, reopening and rev
   await page.locator('summary').click();
   await expect(page.locator('.tasks')).toContainText('50 pieces');
   await expect(page.locator('.tasks')).toContainText('5 pieces');
+  expect(unexpected).toEqual([]);
+});
+
+test('a corrected order keeps the first ZIP with just one copy of each drawing', async ({ page }) => {
+  const { app, unexpected } = await start(page);
+  const [folder] = await Promise.all([app.waitForEvent('filechooser'), button(app, 'Open DXF folder').click()]);
+  await folder.setFiles(path('Job'));
+  await expect(app.getByRole('dialog')).toContainText('Drawings only');
+  await button(app, 'Open 20 DXFs').click();
+  await expect(app.locator('table.parts tbody tr')).toHaveCount(20, { timeout: 30_000 });
+  await app.getByLabel('Time').fill('3');
+  await nest(app);
+  await check(page, await (await save(app, 'Download all sheets (ZIP)')).path());
+  await expect(page.getByRole('alert')).toContainText('One copy of each design · 16 designs differ');
+
+  await button(app, 'Import order').click();
+  await app.getByRole('dialog').getByLabel('Order file').setInputFiles(path('Job/order.csv'));
+  await expect(app.getByRole('dialog')).toContainText('50 ordered');
+  await button(app, 'Apply order').click();
+  await nest(app);
+  await check(page, await (await save(app, 'Download all sheets (ZIP)')).path());
+  await expect(page.getByText('First order matches')).toBeVisible();
+  await button(page, 'Finish without revision').click();
+  await expect(page.locator('.summary')).toContainText('One copy of each design');
+  await page.getByLabel('Who ran the trial?').selectOption('automated');
+  await page.getByLabel('Was help needed').selectOption('alone');
+  const saved = await save(page, 'Save trial report');
+  expect(JSON.parse(readFileSync(await saved.path(), 'utf8')).tasks.first).toMatchObject({
+    checks: 2, firstCheck: { outcome: { pieces: 20, differences: 16 } },
+    outcome: { pieces: 50, differences: 0, linked: true },
+  });
   expect(unexpected).toEqual([]);
 });
 

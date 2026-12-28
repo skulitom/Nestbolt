@@ -61,7 +61,9 @@ async function trial(browser: Browser, page: Page, info: TestInfo, folder: boole
     await expect(review).toContainText('24 of 24 selected');
     await expect(review).toContainText('Files in subfolders were skipped');
     await expect(review.getByRole('checkbox', { checked: true })).toHaveCount(24);
-    await review.getByLabel('Order to review').selectOption('order.csv');
+    const attach = review.getByRole('checkbox', { name: 'Review quantities from order.csv' });
+    if (await attach.count()) await attach.check();
+    else await review.getByLabel('Order to review').selectOption('order.csv'); // v0.6.1
     await review.getByRole('button', { name: 'Open 24 DXFs' }).click();
     await expect(review).toContainText('24 ordered', { timeout: 20_000 });
     await review.getByRole('button', { name: 'Apply order' }).click();

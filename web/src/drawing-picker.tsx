@@ -30,11 +30,26 @@ function ReviewFolder({ batch, library, pending, onClose, onImport }: {
   const existing = new Set(library?.imports?.map((i) => i.file));
   const selected = drawings.filter((f) => !omitted.has(f));
   const reopens = selected.filter((f) => existing.has(f.name)).length;
+  const sheet = orders.find(f => f.name === order);
+  const review = sheet ?? pending;
+  const single = !pending && orders.length === 1 ? orders[0] : null;
   return <ShopDialog title="Open DXF folder" onClose={onClose}>
     <div class="shop-body folder-review">
       <p><strong>{folder}</strong> · {drawings.length ? `${drawings.length} DXF ${drawings.length === 1 ? 'file' : 'files'}` : 'No DXF files in this folder.'}
         <small>Only drawings directly in this folder are included. {nested > 0 ? 'Files in subfolders were skipped.' : ''}</small></p>
       {drawings.length ? <>
+        {single ? <label class="folder-attach">
+          <input type="checkbox" checked={!!sheet} onChange={e => setOrder(e.currentTarget.checked ? single.name : '')} />
+          <span>Review quantities from <strong><bdi>{single.name}</bdi></strong>
+            <small>Match the order to the drawings before applying it.</small>
+          </span>
+        </label> : orders.length ? <label class="folder-order">
+          <span>Order to review<small>{orders.length === 1 ? '1 file' : `${orders.length} files`} in this folder</small></span>
+          <select value={order} onChange={(event) => setOrder(event.currentTarget.value)}>
+            <option value="">{pending ? `Keep pending order · ${pending.name}` : 'Drawings only'}</option>
+            {orders.map(f => <option key={f.name} value={f.name}>{pending ? `From this folder · ${f.name}` : f.name}</option>)}
+          </select>
+        </label> : null}
         <div class="folder-choice">
           <strong>{selected.length} of {drawings.length} selected</strong>
           <button class="link" type="button" onClick={() => setOmitted(omitted.size ? new Set() : new Set(drawings))}>
@@ -52,19 +67,14 @@ function ReviewFolder({ batch, library, pending, onClose, onImport }: {
           </label>)}
         </div>
         {reopens > 0 ? <p class="folder-reopen">Reopening {reopens} {reopens === 1 ? 'drawing' : 'drawings'} will replace previously imported parts. Check any locked or cut copies.</p> : null}
-        {orders.length > 0 ? <label class="folder-order">Order to review
-          <select value={order} onChange={(event) => setOrder(event.currentTarget.value)}>
-            <option value="">{pending ? `Use ${pending.name}` : 'No order file'}</option>
-            {orders.map((f) => <option key={f.name} value={f.name}>{f.name}</option>)}
-          </select>
-        </label> : null}
       </> : <p>Choose the folder containing the drawings, or use <strong>Choose files</strong> to select individual files.</p>}
     </div>
     <div class="shop-actions">
-      <div>Files stay on this computer.</div>
+      <div aria-live="polite">{!drawings.length || (!orders.length && !pending) ? 'Files stay on this computer.'
+        : review ? <>Next, review <strong title={review.name}><bdi>{review.name}</bdi></strong></>
+        : 'Drawings only · No order selected'}</div>
       <button type="button" onClick={onClose}>Cancel</button>
       {drawings.length > 0 ? <button type="button" class="primary" disabled={!selected.length} onClick={() => {
-        const sheet = orders.find((f) => f.name === order);
         onImport(sheet ? [...selected, sheet] : selected);
       }}>Open {selected.length} {selected.length === 1 ? 'DXF' : 'DXFs'}</button> : null}
     </div>
