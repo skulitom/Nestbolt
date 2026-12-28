@@ -1,0 +1,204 @@
+import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { cutBoxes, expectCounted } from './count.js';
+import { nest } from './nest.js';
+import { zipEntry, zipNames } from './zip-entry.js';
+
+const box = (name: string, width = 60, height = 40, layer = 'CUT') => ({
+  name, mimeType: 'image/vnd.dxf',
+  buffer: Buffer.from(['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC',
+    '0', 'SECTION', '2', 'ENTITIES', '0', 'LWPOLYLINE', '8', layer, '90', '4', '70', '1',
+    ...[[0, 0], [width, 0], [width, height], [0, height]].flatMap(([x, y]) => ['10', x, '20', y]),
+    '0', 'ENDSEC', '0', 'EOF', ''].join('\n')),
+});
+const csv = (text: string) => ({ name: 'order.csv', mimeType: 'text/csv', buffer: Buffer.from(text) });
+const plate = box('Plate.dxf'), rail = box('Rail, short.dxf', 25, 10);
+const paste = 'File name\tQty\nRAIL, SHORT.DXF\t4\nPlate\t2';
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const drop = (page: Page) => page.locator('.drop input[type=file]');
+const dialog = (page: Page) => page.getByRole('dialog');
+const qty = (page: Page, part = 'Plate') => page.getByLabel('Quantity of ' + part + '-1', { exact: true });
+async function download(page: Page, name: string) {
+  const [file] = await Promise.all([page.waitForEvent('download'), button(page, name).click()]);
+  return file.path();
+}
+
+async function apply(page: Page, text?: string) {
+  if (text) await dialog(page).getByLabel('Paste order').fill(text);
+  await dialog(page).getByRole('button', { name: 'Apply order' }).click();
+  await expect(dialog(page)).toHaveCount(0);
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Time').fill('2');
+});
+
+test('pasting an order checks every row before applying, then catches a swap that keeps the same total', async ({ page }) => {
+  await drop(page).setInputFiles([plate, rail]);
+  await button(page, 'Import order').click();
+  const template = readFileSync(await download(page, 'Download CSV template'), 'utf8');
+  expect(template).toContain('filename,quantity\r\n');
+  expect(template).toContain('"Rail, short.dxf",1');
+  const preview = dialog(page).getByRole('region', { name: 'Order preview' });
+  await dialog(page).getByLabel('Paste order').fill('plate,4\nplate.dxf,1\nUnknown,8');
+  for (const problem of ['Duplicate of row 1', 'No matching design', 'Missing from order']) await expect(preview).toContainText(problem);
+  await expect(button(page, 'Apply order')).toBeDisabled();
+  await dialog(page).getByLabel('Paste order').fill(paste.replace('Plate\t2', 'Plate\t0'));
+  await dialog(page).getByLabel(/Show only rows/).check();
+  await expect(preview.locator('tbody tr')).toHaveCount(1);
+  await expect(preview).toContainText('whole number');
+  await expect(button(page, 'Apply order')).toBeDisabled();
+  await dialog(page).getByLabel('Paste order').fill(paste);
+  await expect(dialog(page)).toContainText('6 ordered · 6 to cut');
+  await page.keyboard.press('Escape');
+  await expect(qty(page)).toHaveValue('1');
+  await expect(qty(page, 'Rail, short')).toHaveValue('1');
+  await button(page, 'Import order').click();
+  await apply(page, paste);
+  await expect(qty(page)).toHaveValue('2');
+  await expect(qty(page, 'Rail, short')).toHaveValue('4');
+
+  await qty(page).fill('4');
+  await qty(page, 'Rail, short').fill('2');
+  await expect(button(page, 'Nest')).toBeDisabled();
+  const issues = page.getByRole('region', { name: 'Order differences' });
+  await expect(issues).toContainText('Entered 4, ordered 2');
+  await expect(issues).toContainText('Entered 2, ordered 4');
+  await button(page, 'Review differences').click();
+  await expect(dialog(page).locator('.order-issue')).toHaveCount(2);
+  await dialog(page).getByRole('button', { name: 'Restore order quantities' }).click();
+  await expect(qty(page)).toHaveValue('2');
+  await nest(page);
+  await expectCounted(page);
+
+  // A dropped revision by itself must not destroy a valid layout, even if the file is bad.
+  await drop(page).setInputFiles(csv('plate,12'));
+  await expect(dialog(page)).toContainText('Missing from order');
+  await button(page, 'Cancel').click();
+  await expect(page.locator('.summary')).toContainText('6/6');
+  await drop(page).setInputFiles(csv(paste));
+  await apply(page);
+  await expect(page.locator('.summary')).toContainText('6/6');
+});
+
+test('drawings and CSV together, portable project, cut sheets and a revision with only the additions', async ({ page }) => {
+  await drop(page).setInputFiles([csv(paste), rail, plate]);
+  await apply(page);
+  await nest(page);
+  await page.getByLabel('sheet-0 is already cut').check();
+  await page.getByLabel('Project name').fill('Order 21');
+  const project = await download(page, 'Project ZIP');
+  expect(JSON.parse(zipEntry(project, 'project.json')).order).toHaveLength(2);
+  expect(zipNames(project).filter((n) => n.startsWith('sheets/'))).toEqual([]);
+  await button(page, 'New').click();
+  await expect(button(page, 'Order check')).toHaveCount(0);
+  await page.locator('input[accept=".zip"]').setInputFiles(project);
+  await expect(page.locator('.order-start')).toContainText('6 ordered · 6 cut · 0 to cut');
+  await button(page, 'Revise order').click();
+  await dialog(page).getByLabel('Paste order').fill(paste.replace('Plate\t2', 'Plate\t1'));
+  await expect(dialog(page)).toContainText('2 copies locked or already cut');
+  await expect(button(page, 'Apply order')).toBeDisabled();
+  await apply(page, paste.replace('Plate\t2', 'Plate\t3'));
+  await expect(page.locator('.order-start')).toContainText('7 ordered · 6 cut · 1 to cut');
+  await nest(page);
+  await expectCounted(page);
+  const zip = await download(page, 'Download sheets not cut yet (ZIP)');
+  expect(zipNames(zip).filter((n) => n.endsWith('.dxf'))).toEqual(['sheets/Order_21-sheet-1.dxf']);
+  expect(cutBoxes(zipEntry(zip, /\.dxf$/))).toHaveLength(1);
+  await button(page, 'Counts by design').click();
+  const row = dialog(page).locator('tbody tr').filter({ hasText: 'Plate.dxf' });
+  await expect(row.locator('td').first()).toContainText('Plate-1');
+  expect((await row.locator('td').allTextContents()).slice(1)).toEqual(['3', '3', '2', '1', '1', '0']);
+});
+
+test('a saved reference recognises changed geometry even under the same part ID', async ({ page }) => {
+  await drop(page).setInputFiles([plate, csv('Plate.dxf,3')]);
+  await apply(page);
+  await page.getByLabel('Project name').fill('Original');
+  await button(page, 'Save').click();
+  await expect(page.getByLabel('Open saved project').locator('option', { hasText: 'Original' })).toHaveCount(1);
+  await page.reload();
+  await page.getByLabel('Open saved project').selectOption('Original');
+  await expect(qty(page)).toHaveValue('3');
+  await drop(page).setInputFiles(box('Plate.dxf', 90));
+  await expect(page.locator('.order-errors')).toContainText('Drawing changed');
+  await expect(button(page, 'Nest')).toBeDisabled();
+  await expect(button(page, 'Restore order quantities')).toHaveCount(0);
+  await button(page, 'Revise order').click();
+  await apply(page, 'Plate.dxf,3');
+  await expect(button(page, 'Nest')).toBeEnabled();
+  await button(page, 'Order check').click();
+  await button(page, 'Unlink order').click();
+  await button(page, 'Keep checking').click();
+  await button(page, 'Unlink order').click();
+  await button(page, 'Confirm unlink').click();
+  await expect(qty(page)).toHaveValue('3');
+  await expect(button(page, 'Import order')).toBeVisible();
+});
+
+test('limited stock needs an explicit partial export and cannot carry consent across a project or layout change', async ({ page }) => {
+  await drop(page).setInputFiles([box('Plate.dxf', 450, 300), csv('Plate,3')]);
+  await apply(page);
+  await page.getByLabel('Goal').selectOption('fill_area');
+  await page.getByLabel('Count', { exact: true }).fill('1');
+  await nest(page);
+  await expect(page.locator('.summary')).toContainText('1/3');
+  const files = button(page, 'Download all sheets (ZIP)');
+  const consent = page.getByLabel('Allow partial cutting files');
+  await expect(files).toBeDisabled();
+  await expect(button(page, 'DXF')).toBeDisabled();
+  await consent.check();
+  await expect(files).toBeEnabled();
+  const zip = await download(page, 'Download all sheets (ZIP)');
+  expect(cutBoxes(zipEntry(zip, /\.dxf$/))).toHaveLength(1);
+  const saved = await download(page, 'Project ZIP');
+  expect(zipNames(saved).filter((n) => n.startsWith('sheets/'))).toEqual([]);
+  await button(page, 'New').click();
+  await page.locator('input[accept=".zip"]').setInputFiles(saved);
+  await expect(consent).not.toBeChecked();
+  await expect(files).toBeDisabled();
+  await consent.check();
+  await page.getByLabel('sheet-0 is already cut').check();
+  await expect(consent).not.toBeChecked();
+  await expect(button(page, 'Download sheets not cut yet (ZIP)')).toBeDisabled();
+  await expect(page.locator('.order-start')).toContainText('3 ordered · 1 cut · 2 to cut');
+});
+
+test('order revisions span boards and protect every board from a difference on another', async ({ page }) => {
+  await drop(page).setInputFiles([box('plate.dxf', 60, 40, 'Steel'), box('cover.dxf', 50, 12, 'Copper'), csv('plate,2\ncover,3')]);
+  await apply(page);
+  await button(page, 'Nest each layer on its own sheets').click();
+  const board = (name: string) => page.getByRole('group', { name: 'Boards', exact: true })
+    .getByRole('button', { name: new RegExp('^' + name) });
+  await expect(page.locator('.order-start')).toContainText('5 ordered');
+  await board('Steel').click();
+  await expect(qty(page, 'plate')).toHaveValue('2');
+  await nest(page);
+  await expect(page.locator('.order-difference')).toContainText('Partial order');
+  await board('Copper').click();
+  await button(page, 'Revise order').click();
+  const template = readFileSync(await download(page, 'Download CSV template'), 'utf8');
+  expect(template).toContain('board,filename,quantity');
+  expect(template).toContain('Steel,plate.dxf,2');
+  expect(template).toContain('Copper,cover.dxf,3');
+  await apply(page, template.replace('cover.dxf,3', 'cover.dxf,4'));
+  await expect(qty(page, 'cover')).toHaveValue('4');
+  await nest(page);
+  await expectCounted(page);
+  await qty(page, 'cover').fill('2');
+  await board('Steel').click();
+  await expect(page.locator('.summary')).toContainText('2/2');
+  await expect(page.locator('.order-errors')).toContainText('Copper');
+  await expect(button(page, 'Download all sheets (ZIP)')).toBeDisabled();
+  await expect(button(page, 'DXF')).toBeDisabled();
+  const zip = await download(page, 'Project ZIP');
+  expect(zipNames(zip).filter((n) => n.startsWith('sheets/'))).toEqual([]);
+  await button(page, 'Restore order quantities').click();
+  await expect(page.locator('.order-start')).toContainText('6 ordered');
+  await board('Copper').click();
+  await expect(qty(page, 'cover')).toHaveValue('4');
+  await button(page, 'Put all parts together again').click();
+  await expect(page.locator('.order-start')).toContainText('6 ordered');
+  await expect(button(page, 'Nest')).toBeEnabled();
+});

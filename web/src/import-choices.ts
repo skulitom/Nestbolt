@@ -1,4 +1,4 @@
-import type { ImportChannel, ImportReport, ImportSelection, Library } from './types';
+import type { ImportChannel, ImportReport, ImportSelection, Library } from './types.js';
 
 /** Lines that Nestbolt writes itself are never cut outlines of a drawing. */
 const WRITTEN = ['COMMON', 'LEADIN', 'SHEET', 'DEFECT'];

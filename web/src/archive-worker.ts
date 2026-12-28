@@ -3,11 +3,12 @@ import { forFiles } from './curves';
 import { boardStems, exportFilename, fileStem, isNested } from './export-names';
 import type { Project } from './types';
 import { ZipBuilder } from './zip';
+import { designsFor, projectBoards, reviewOrder } from './order';
 
 // Generate checked cutting files, encode them and assemble the download here.
 // Only the immutable finished Blob crosses back to the main thread. Each text
 // export can be collected after add(), instead of retaining all exports at once.
-self.onmessage = async (event: MessageEvent<{ project: Project; includeProject: boolean }>) => {
+self.onmessage = async (event: MessageEvent<{ project: Project; includeProject: boolean; allowPartial: boolean }>) => {
   try {
     const { project, includeProject } = event.data;
     const { library, request, result } = project;
@@ -15,6 +16,15 @@ self.onmessage = async (event: MessageEvent<{ project: Project; includeProject: 
     if (includeProject) {
       archive.add('project.json', JSON.stringify(project, null, 1));
       if (result) archive.add('layout.json', JSON.stringify(result.layout, null, 1));
+    }
+    if (project.order) {
+      const review = reviewOrder(designsFor(projectBoards(project)), project.order);
+      if (review.issues.length || (review.unplaced && !event.data.allowPartial)) {
+        if (!includeProject) throw new Error('Check the order before downloading cutting files.');
+        // A project in progress is always portable, including while a drawing is missing.
+        self.postMessage({ type: 'done', value: archive.finish() });
+        return;
+      }
     }
     // The board on screen, or the job where it has none, then the other boards that are nested.
     const nested = [...(library && result ? [{ library, request, result, cutSheets: project.cutSheets, label: project.board }] : []),

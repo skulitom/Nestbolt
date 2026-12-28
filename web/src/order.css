@@ -1,0 +1,77 @@
+.order-start, .order-status, .order-difference {
+  display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center;
+  font-size: 13px; overflow-wrap: anywhere;
+}
+.order-start { margin-top: 10px; }
+.order-start button.link, .order-status button.link, .order-difference button.link, .shop-dialog button.link { font-size: inherit; }
+.order-start button.link { margin-left: auto; }
+.order-status { color: var(--text); }
+.order-difference { background: var(--ask); border: 1px solid var(--ask-line); border-radius: 6px; padding: 7px 10px; }
+.order-errors {
+  padding: 14px 16px; overflow-wrap: anywhere; border: 1px solid var(--ask-line); border-radius: 6px; background: var(--ask);
+}
+.order-errors ul { padding: 0; }
+.order-errors li { display: flex; gap: 12px; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--ask-line); }
+.order-errors li strong { color: var(--danger); text-align: right; }
+.order-errors small { display: block; color: var(--muted); }
+.shop-dialog {
+  color: var(--text); background: var(--panel); padding: 0; border-radius: 10px; border: 1px solid var(--line);
+  width: min(840px, 96vw); max-width: 96vw; max-height: 94dvh; box-shadow: 0 18px 70px #1117; overflow: hidden;
+}
+.shop-dialog[open] { display: flex; flex-direction: column; }
+.shop-dialog::backdrop { background: rgba(14, 23, 36, .55); }
+.shop-title, .shop-actions, .order-inputs { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.shop-title, .shop-actions { padding: 12px 18px; flex-shrink: 0; }
+.shop-title { border-bottom: 1px solid var(--line); }
+.shop-title h2 { margin: 0; font-size: 19px; }
+.shop-title button { font-size: 20px; padding: 0 10px; }
+.shop-actions { background: var(--bg); border-top: 1px solid var(--line); flex-wrap: wrap; }
+.shop-actions > div { flex: 1; min-width: 160px; font-size: 14px; }
+.shop-body { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; min-height: 0; overflow-y: auto; }
+.shop-body > * { flex-shrink: 0; }
+.shop-body p { margin: 0; }
+.order-inputs { flex-wrap: wrap; font-size: 14px; }
+.order-inputs input { padding: 6px 8px; min-width: 0; }
+.order-paste { display: grid; gap: 5px; font-weight: 600; font-size: 14px; }
+.order-paste textarea {
+  display: block; resize: vertical; width: 100%; min-height: 4.5em; max-height: 25vh; font: 14px/1.4 ui-monospace, monospace;
+  border: 1px solid var(--line); border-radius: 5px; background: var(--bg); color: var(--text); padding: 8px 10px;
+}
+.shop-dialog .hint, .shop-dialog small, .order-table small { display: block; color: var(--muted); font-size: 13px; }
+.order-table { overflow: auto; max-height: 54vh; flex-shrink: 1; min-height: 9rem; border-radius: 5px; border: 1px solid var(--line); }
+.order-table table { width: 100%; border-spacing: 0; font-size: 14px; font-variant-numeric: tabular-nums; }
+.order-table th, .order-table td {
+  padding: 6px 10px; text-align: right; overflow-wrap: anywhere; vertical-align: top;
+}
+.order-table td { border-top: 1px solid var(--line); }
+.order-table th, .order-table tfoot { font-weight: 600; background: var(--bg); }
+.order-table th { white-space: nowrap; }
+.order-table thead th { position: sticky; top: 0; }
+.order-table tfoot th { border-top: 1px solid var(--line); }
+.order-table :is(td, th):first-child, .order-table.preview :is(td, th):is(:nth-child(2), :last-child) { text-align: left; }
+.order-table :is(td, th):first-child { min-width: 10rem; }
+.order-table.preview :is(td, th):first-child { min-width: 0; width: 4ch; }
+.order-table.preview :is(td, th):nth-child(2) { min-width: 9rem; }
+.order-table.preview :is(td, th):last-child { min-width: 9rem; max-width: 14rem; }
+.order-table td strong { display: block; }
+.order-table .order-change { color: var(--accent); font-weight: 650; }
+.order-table .order-issue { background: var(--ask); }
+.order-table .order-issue strong, .order-table.preview .order-issue td:last-child { color: var(--danger); }
+.order-table button { margin: 8px; }
+@media screen and (max-width: 680px) {
+  .shop-body, .shop-title, .shop-actions { padding: 10px; }
+  .shop-actions > div { flex-basis: 100%; }
+  .shop-actions .spacer { display: none; }
+  .order-table table, .order-table tbody, .order-table tfoot { display: block; }
+  .order-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .order-table tr { display: grid; grid-template-columns: repeat(3, 1fr); padding: 6px; border-bottom: 1px solid var(--line); }
+  .order-table.preview tr { grid-template-columns: repeat(4, 1fr); }
+  .order-table tr :is(td, th) { text-align: left; border: none; padding: 3px; font-size: 13px; }
+  .order-table tr :is(td, th):first-child { grid-column: 1/-1; font-weight: 600; }
+  .order-table.preview tr td:first-child { grid-column: auto; width: auto; }
+  .order-table.preview tr td:nth-child(2) { grid-column: 2/-1; min-width: 0; font-weight: 600; }
+  .order-table.preview tr td:last-child { grid-column: 1/-1; max-width: none; }
+  .order-table td[data-label]::before { display: block; content: attr(data-label); color: var(--muted); font-size: 12px; font-weight: 400; }
+  .order-table small { font-size: 12px; }
+  .shop-dialog .shop-actions button.primary { padding: 8px 14px; }
+}

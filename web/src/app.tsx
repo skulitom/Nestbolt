@@ -20,6 +20,10 @@ import { allAsChosen, amended, applied, asChosen, carriedOver, engraveAlike, has
 import { LengthInput } from './length-input';
 import { NumberInput } from './number-input';
 import { copiesByPart, MAX_COPIES, quantityIssue, quantityProblem } from './quantities';
+import { designsFor, onBoards, projectBoards, quantitiesFor, reviewOrder, validOrder, withOrder } from './order';
+import type { OrderReview } from './order';
+import { ImportOrder, OrderCheck, OrderDifferences } from './order-dialog';
+import type { OrderLine } from './types';
 import { alsoText, changesText, cutAcrossLayers, cutLayers, earlierIds, fingerprint, freedText, goneText, heldOn, joinBoards, namedSizes, outdated, ownIds, partsFor, restocked, secondRows, splitBoards, stillDrawn, stockId, strayText, withNewer, withSecondRows } from './boards';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
 import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
@@ -171,6 +175,9 @@ export function App() {
   /** A job with parts for several boards shows one of them; the others wait here, with what is only in this tab. */
   const [board, setBoard] = useState<{ label: string; at: number } | null>(null);
   const [boards, setBoards] = useState<OtherBoard[]>([]);
+  const [order, setOrder] = useState<OrderLine[]>();
+  const [orderView, setOrderView] = useState<'import' | 'check' | File | null>(null);
+  const [partialFor, setPartialFor] = useState<OrderReview | null>(null);
   // The ZIP has the sheets of the other boards too.
   const curved = useMemo(() => [{ library, request }, ...boards.filter(isNested)]
     .some((b) => !!b.library && !b.library.lightburn && hasFreeCurves(b.library, b.request)), [library, request, boards]);
@@ -337,6 +344,18 @@ export function App() {
 
   async function onFiles(list: FileList | File[] | null) {
     if (!list?.length) return;
+    // A dropped spreadsheet opens a preview. In particular, dropping a revision alone leaves a good layout intact.
+    const orders = [...list].filter((f) => /\.(csv|tsv)$/i.test(f.name));
+    if (orders.length) {
+      if (orders.length > 1) { setError('Choose one order at a time.'); return; }
+      const drawings = [...list].filter((f) => f !== orders[0]);
+      if (drawings.length) await onFiles(drawings);
+      else if (!request.parts.length && !boards.some((b) => b.request.parts.length)) {
+        setError('Import the drawings first, or drop them together with one order file.'); return;
+      }
+      setOrderView(orders[0]);
+      return;
+    }
     setError(null); setBusy('Importing…');
     // A drawing opened again starts with the choices that its parts were imported with, also after a version that failed.
     const choices: Record<string, ImportSelection> = {};
@@ -403,7 +422,7 @@ export function App() {
       event.preventDefault();
       if (busyNow.current || nestingNow.current > 0) { setError('Wait for this to finish, or stop it, before dropping another drawing.'); return; }
       const files = event.dataTransfer!.files;
-      if (lightburnOpen.current && ![...files].some((f) => /\.lbrn2?$/i.test(f.name))) {
+      if (lightburnOpen.current && ![...files].every((f) => /\.(lbrn2?|csv|tsv)$/i.test(f.name))) {
         setError('Choose New before importing SVG/DXF parts into a separate project.');
         return;
       }
@@ -734,7 +753,7 @@ export function App() {
       setName(`Example: ${example.title}`);
       setLibrary(lib);
       setRequest(req);
-      forget();
+      forget(); setOrder(undefined); setOrderView(null);
       setBusy(null);
       setSeconds(example.seconds);
       await run(lib, req, example.seconds, true);
@@ -744,7 +763,7 @@ export function App() {
     }
   }
 
-  const project = (): Project => ({ lightburnOutline, version: 1, name, library, request, result, ...(!result && kept ? { kept } : {}), ...(failed.parts.length ? { failed, choices: allAsChosen(importChoices) } : {}),
+  const project = (): Project => ({ lightburnOutline, version: 1, name, library, request, result, ...(order ? { order } : {}), ...(!result && kept ? { kept } : {}), ...(failed.parts.length ? { failed, choices: allAsChosen(importChoices) } : {}),
     ...((result || kept) && locked.size ? { locked: [...locked] } : {}),
     ...((result || kept) && cut.size ? { cutSheets: [...cut], ...(before ? { before } : {}) } : {}), savedAt: new Date().toISOString(), ...(sheetMarks ? { sheetMarks } : {}), ...(dxfArcs ? { dxfArcs } : {}), ...(dxfInches ? { dxfInches } : {}),
     ...(board ? { board: board.label, boards: boards.map(({ choices, inventory: _, ...b }) => (b.failed?.parts.length ? { ...b, choices: allAsChosen(choices ?? {}) } : b)) } : {}) });
@@ -782,6 +801,7 @@ export function App() {
   function split() {
     const [first, ...others] = splitBoards(thisBoard())
       .map((b) => ({ ...b, choices: importChoices, inventory: importInventory }));
+    if (order) setOrder(onBoards(order, [first, ...others]));
     showBoard(first, others);
   }
   function join() {
@@ -790,10 +810,15 @@ export function App() {
     const choices: Record<string, ImportSelection> = Object.assign({}, ...boards.map((b) => b.choices), importChoices);
     for (const { file, options } of all.library.imports ?? []) if (options) choices[file] = options; else delete choices[file];
     setImportChoices(choices);
+    if (order) setOrder(onBoards(order, [all]));
     setBoard(null); setBoards([]); setLibrary(all.library); setRequest(all.request); restore(all);
   }
 
   function open(p: Project) {
+    if (p.order !== undefined && !validOrder(p.order)) {
+      setError('The saved order is unreadable. Open an intact project copy.'); return;
+    }
+    setOrder(p.order); setOrderView(null);
     const others = p.boards ?? [];
     setBoards(others);
     setBoard(p.board !== undefined && others.length
@@ -811,6 +836,13 @@ export function App() {
     setRequest(p.request);
     restore(p);
     setError(null);
+  }
+
+  function applyOrder(lines: OrderLine[]) {
+    const parts = quantitiesFor(request.parts, board?.label, lines);
+    if (parts !== request.parts) update({ parts });
+    setBoards((current) => current.map((b) => withOrder(b, lines)));
+    setOrder(lines); setOrderView(null); setError(null);
   }
 
   /** Check an edited layout with the validator; the newest edit wins. */
@@ -965,8 +997,16 @@ export function App() {
   const joinError = board && quantityProblem([...request.parts, ...failed.asked], heldCounts);
   const otherError = useMemo(() => boards.find((b) =>
     quantityProblem([...b.request.parts, ...b.failed?.asked ?? []], copiesByPart(heldOn(b)))), [boards]);
-  /** Exports wait for a layout that the validator has passed. */
-  const blocked = checking || !result?.validation.valid || !!quantityError;
+  const needDesigns = !!order || !!orderView;
+  const designs = useMemo(() => needDesigns ? designsFor(projectBoards({
+    library, request, result, locked: [...locked], kept, cutSheets: [...cut], board: board?.label, boards,
+  })) : [], [needDesigns, library, request, result, locked, kept, cut, board, boards]);
+  const review = useMemo(() => order ? reviewOrder(designs, order) : null, [designs, order]);
+  useEffect(() => { setPartialFor(null); }, [review]);
+  const differences = review?.issues.length ?? 0;
+  const partial = review && !differences && review.unplaced > 0;
+  /** A valid layout can still leave part of an order unplaced, for example when filling limited stock. */
+  const blocked = checking || !result?.validation.valid || !!quantityError || !!differences || (!!partial && partialFor !== review);
   /** The sheet sizes of what stays in place. */
   const inUse = useMemo(() => new Set(held?.sheets.map((s) => s.stock_id)), [held]);
   const keeping = result ? locked.size : kept?.placements.length ?? 0;
@@ -1046,7 +1086,7 @@ export function App() {
   /** Open the layer choices only when a file needs one: no units in it, or nothing taken from it. */
   const needsChoices = (file: string, report: NonNullable<Library['imports']>[number]['report']) =>
     (!!report.units && !report.units.declared) || !library?.parts.some((p) => p.source.startsWith(`${file}#`));
-  const canRun = !!library && request.parts.length > 0 && request.sheets.length > 0 && !busy && commonValid && leadValid && !quantityError;
+  const canRun = !!library && request.parts.length > 0 && request.sheets.length > 0 && !busy && commonValid && leadValid && !quantityError && !differences;
   const only = request.sheets.length === 1 ? request.sheets[0] : null;
   // A remnant from a drawing in pixels has a size like 264.583333 mm.
   const sizeOf = (s: RequestSheet) => { const [w, h] = [s.width_mm, s.height_mm].map((mm) => Math.round(mm * 100) / 100); return `${lengthText(w, unit)} × ${withUnit(h, unit)}`; };
@@ -1091,9 +1131,17 @@ export function App() {
             {host && !library?.lightburn ? <p class="hint">In {host.product}, use <strong>Send Design to Web Tool</strong> to put your selection in Parts.
               After nesting, use the sheet’s <strong>SVG</strong> button to return it to your open project (enable <strong>Keep the file's coordinates</strong> to keep the sheet positions).</p> : null}
             <label class={`drop${dropping ? ' dropping' : ''}`}>
-              <input key={opened} type="file" accept=".svg,.dxf,.lbrn,.lbrn2" multiple onChange={(e) => onFiles((e.target as HTMLInputElement).files)} />
+              <input key={opened} type="file" accept=".svg,.dxf,.lbrn,.lbrn2,.csv,.tsv" multiple onChange={(e) => onFiles((e.target as HTMLInputElement).files)} />
               <span>Import SVG, DXF or LightBurn, or drop files anywhere</span>
             </label>
+            {review ? <div class="order-start">
+              <button type="button" disabled={!!busy || checking} onClick={() => setOrderView('check')}>Order check</button>
+              <span class={differences ? 'error' : 'hint'}>{differences ? 'Order differs' : `${review.ordered} ordered · ${review.cut} cut · ${review.toCut} to cut`}</span>
+              <button type="button" class="link" disabled={!!busy || checking} onClick={() => setOrderView('import')}>Revise order</button>
+            </div> : request.parts.length ? <div class="order-start">
+              <button type="button" disabled={!!busy || checking} onClick={() => setOrderView('import')}>Import order</button>
+              <span class="hint">Drop a CSV or paste quantities from Excel.</span>
+            </div> : null}
             {!library && examples.length ? (
               <div class="examples">
                 <p>Or try an example:</p>
@@ -1453,6 +1501,10 @@ export function App() {
                 {request.parts.length ? <button type="button" onClick={() => setFailures([])}>Leave {failures.length > 1 ? 'them' : 'it'} out</button> : null}
               </div>
             </div> : null}
+            {differences ? <div class="order-difference">
+              <strong>{differences} {differences === 1 ? 'design differs' : 'designs differ'} from the order.</strong>{' '}
+              <button type="button" class="link" disabled={!!busy || checking} onClick={() => setOrderView('check')}>Review differences</button>
+            </div> : null}
             {quantityError ? <p class="error" role={failures.length || error ? undefined : 'alert'}>
               {quantityError} {heldCounts.size ? 'Check the locks and cut sheets.' : 'Use × to remove a part.'}
             </p> : null}
@@ -1524,7 +1576,9 @@ export function App() {
               </div>
             </div>
           ) : null}
-          {!result && !busy && !kept && !quantityError ? (library && request.parts.length ? (
+          {!busy && differences && review && order ? <OrderDifferences review={review}
+            onRestore={() => applyOrder(order)} onReview={() => setOrderView('check')} /> : null}
+          {!result && !busy && !kept && !quantityError && !differences ? (library && request.parts.length ? (
             <div class="ready">
               <p>{totalCopies.toLocaleString()} part{totalCopies === 1 ? '' : 's'} ready for {forSheets}. Check {request.parts.length === 1 ? 'its size' : 'their sizes'} and the <button type="button" class="link" onClick={() => sheetBox.current?.querySelector<HTMLInputElement>('.sheet-row input')?.focus()}>{only ? 'sheet size' : 'sheet sizes'}</button>, then press <strong>Nest</strong>.</p>
               <ul>
@@ -1542,7 +1596,8 @@ export function App() {
           ) : <p class="hint">Drop SVG, DXF or LightBurn files anywhere on this page, choose your sheet size and press Nest.</p>) : null}
           {!result && !busy && kept && library ? (
             <div class="kept">
-              <p class="hint">{kept.placements.length} locked part{kept.placements.length === 1 ? ' is' : 's are'} kept in place. Press Nest to place the remaining parts around {kept.placements.length === 1 ? 'it' : 'them'}.</p>
+              <p class="hint">{kept.placements.length} locked part{kept.placements.length === 1 ? ' is' : 's are'} kept in place.
+                {!differences ? ` Press Nest to place the remaining parts around ${kept.placements.length === 1 ? 'it' : 'them'}.` : ''}</p>
               {kept.sheets.every((s) => cut.has(s.id)) ? null : <div class="edit-actions"><button type="button" onClick={() => {
                 const done = keptLayout(kept, new Set(keysOn(kept, cut)));
                 setKept(done.placements.length ? done : null); setLocked(new Set(keysOn(kept, cut)));
@@ -1568,6 +1623,14 @@ export function App() {
                 <div><dt>Check</dt><dd>{checking ? 'checking…' : result.validation.valid ? 'valid' : 'invalid'}</dd></div>
                 {result.parts_in_holes ? <div><dt>In holes</dt><dd>{result.parts_in_holes}</dd></div> : null}
               </dl>
+              {review && !differences && !checking && result.validation.valid ? <div class={partial ? 'order-difference' : 'order-status'}>
+                {partial ? <>
+                  <strong>Partial order. {review.unplaced} {review.unplaced === 1 ? 'copy needs' : 'copies need'} a sheet.</strong>
+                  <label class="check"><input type="checkbox" checked={partialFor === review}
+                    onChange={(e) => setPartialFor(e.currentTarget.checked ? review : null)} /> Allow partial cutting files</label>
+                </> : <strong>Order matches · {review.cut} cut · {review.toCut} to cut</strong>}
+                <button class="link" onClick={() => setOrderView('check')}>Counts by design</button>
+              </div> : null}
               {fillLine ? <p class="fill-count-result" role="status">{fillLine}</p> : null}
               {lostParts.length ? <p class="left-out">Not in this layout: {lostParts.map(leftOutText).join(', ')}, left out at import because an outline crosses itself.</p> : null}
               {older.map((n) => (n.added.length && (!board || n.board === board.label)
@@ -1589,7 +1652,7 @@ export function App() {
               </div> : null}
               <div class="result-bar">
                 <button disabled={blocked} onClick={guarded(async () => download(boards.some(isNested) ? `${fileStem(name, 'boards')}-sheets.zip` : named('sheets.zip'),
-                  await exportArchive(project(), false), 'application/zip'))}>{cut.size || boards.some((b) => isNested(b) && b.cutSheets?.length) ? 'Download sheets not cut yet (ZIP)' : 'Download all sheets (ZIP)'}</button>
+                  await exportArchive(project(), false, !!partial && partialFor === review), 'application/zip'))}>{cut.size || boards.some((b) => isNested(b) && b.cutSheets?.length) ? 'Download sheets not cut yet (ZIP)' : 'Download all sheets (ZIP)'}</button>
                 {zipNotes.map((note) => <p key={note} class="left-out">{note}</p>)}
                 {quote ? <details class="quote-report">
                   <summary>
@@ -1692,6 +1755,12 @@ export function App() {
           ) : null}
         </section>
       </main>
+      {orderView === 'check' && review && order ? <OrderCheck review={review} onClose={() => setOrderView(null)}
+        onRestore={() => applyOrder(order)} onRevise={() => setOrderView('import')}
+        onUnlink={() => { setOrder(undefined); setOrderView(null); }} /> : null}
+      {orderView && orderView !== 'check' ? <ImportOrder file={orderView === 'import' ? undefined : orderView} revision={!!order}
+        designs={designs} onClose={() => setOrderView(null)} onApply={applyOrder}
+        template={(text) => download(`${fileStem(name, 'nestbolt')}-order.csv`, text, 'text/csv;charset=utf-8')} /> : null}
       <footer>
         Built on <a href="https://github.com/JeroenGar/jagua-rs">jagua-rs</a> and <a href="https://github.com/JeroenGar/sparrow">sparrow</a> by Jeroen Gardeyn et al. MIT licensed;{' '}
         <a href="./THIRD_PARTY_NOTICES.txt">third-party notices</a>. <a href="./results/">Benchmark results</a> against Deepnest, SVGnest and Sparrow.

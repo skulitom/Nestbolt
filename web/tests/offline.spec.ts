@@ -2,7 +2,8 @@ import { expect, test as base, type Page } from '@playwright/test';
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { nest } from './nest.js';
-import { zipEntry } from './zip-entry.js';
+import { zipEntry, zipNames } from './zip-entry.js';
+import { cutBoxes } from './count.js';
 
 // The browser app as one HTML file (offline/, vite.offline.config.ts), opened from disk as its users open it.
 const file = new URL('../../target/offline-app/nestbolt-app.html', import.meta.url);
@@ -39,6 +40,41 @@ const plate = (points: number[][]) => Buffer.from(['0', 'SECTION', '2', 'HEADER'
 
 test.describe('with no network', () => {
   test.use({ offline: true });
+
+  test('a 20-drawing order matches the actual DXFs by design, including a revision after cutting', async ({ page }) => {
+    await start(page);
+    const designs = Array.from({ length: 20 }, (_, i) => ({
+      name: `Strip ${i + 1}.dxf`, w: 24 + i, quantity: 1 + i % 4, added: i === 0 || i === 7 ? 2 : i === 19 ? 1 : 0,
+    }));
+    const order = (revised: boolean) => ({
+      name: 'order.csv', mimeType: 'text/csv', buffer: Buffer.from('filename,quantity\n' +
+        [...designs].reverse().map((d) => `${d.name},${d.quantity + (revised ? d.added : 0)}`).join('\n')),
+    });
+    const drop = page.locator('.drop input[type=file]');
+    await drop.setInputFiles([...designs.map(({ name, w }) => ({
+      name, mimeType: 'image/vnd.dxf', buffer: plate([[0, 0], [w, 0], [w, 15], [0, 15]]),
+    })), order(false)]);
+    for (const revised of [false, true]) {
+      if (revised) {
+        const project = await save(page, 'Project ZIP');
+        await page.getByRole('button', { name: 'New', exact: true }).click();
+        await page.locator('input[accept=".zip"]').setInputFiles(project.path);
+        await expect(page.locator('.order-start')).toContainText('50 ordered');
+        for (const check of await page.locator('input[aria-label$="is already cut"]').all()) await check.check();
+        await expect(page.locator('.order-start')).toContainText('50 cut · 0 to cut');
+        await drop.setInputFiles(order(true));
+      }
+      await expect(page.getByRole('dialog')).toContainText(revised ? '55 ordered · 5 to cut' : '50 ordered · 50 to cut');
+      await page.getByRole('button', { name: 'Apply order' }).click();
+      await page.getByLabel('Time').fill('4');
+      await nest(page);
+      const zip = await save(page, revised ? 'Download sheets not cut yet (ZIP)' : 'Download all sheets (ZIP)');
+      // Count every exported outline by its longest edge, independently of the layout JSON.
+      const widths = zipNames(zip.path).filter((name) => name.endsWith('.dxf'))
+        .flatMap((name) => cutBoxes(zipEntry(zip.path, name))).map(([x, y, x1, y1]) => Math.round(Math.max(x1 - x, y1 - y)));
+      expect(widths.sort()).toEqual(designs.flatMap((d) => new Array(revised ? d.added : d.quantity).fill(d.w)).sort());
+    }
+  });
 
   test('drawings with one part each nest, every download works, and a saved project outlives the page', async ({ page }) => {
     await start(page);

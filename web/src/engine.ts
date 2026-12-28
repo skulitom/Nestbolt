@@ -149,7 +149,7 @@ export class Portfolio {
 
 /** One short-lived worker owns export text/ZIP buffers and releases its engine
  * after returning the finished Blob. No large strings/buffers cross the UI. */
-export function exportArchive(project: Project, includeProject: boolean): Promise<Blob> {
+export function exportArchive(project: Project, includeProject: boolean, allowPartial = false): Promise<Blob> {
   const worker = new Worker(new URL('./archive-worker.ts', import.meta.url), { type: 'module' });
   return new Promise<Blob>((resolve, reject) => {
     worker.onmessage = event => {
@@ -158,7 +158,7 @@ export function exportArchive(project: Project, includeProject: boolean): Promis
     };
     worker.onerror = event => reject(new Error(event.message || 'archive worker failed'));
     worker.onmessageerror = () => reject(new Error('archive worker could not return the download'));
-    worker.postMessage({ project, includeProject });
+    worker.postMessage({ project, includeProject, allowPartial });
   }).finally(() => worker.terminate());
 }
 

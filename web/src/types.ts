@@ -159,9 +159,19 @@ export const FILL_COUNT = 'nestbolt-fill-count-v1';
 /** What failed imports took off the list, for when their drawings are opened again. */
 export interface Failed { parts: LibraryPart[]; asked: RequestPart[] }
 
+/** The confirmed order, kept apart from the editable quantities and from the solver request. */
+export interface OrderLine {
+  board?: string;
+  id: string;
+  file: string;
+  drawing: string;
+  quantity: number;
+}
+
 export interface Project { lightburnOutline?: boolean;
   version: 1;
   name: string;
+  order?: OrderLine[];
   library: Library | null;
   request: NestRequest;
   result: NestResult | null;

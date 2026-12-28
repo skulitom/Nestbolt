@@ -1,10 +1,10 @@
-import { asChosen, choicesOfAll } from './import-choices';
-import { fitting, keptLayout, placementKey, renamed, usedSheets } from './edit';
-import { partSize } from './fit';
-import { partGeometry } from './types';
-import { lengthText } from './units';
-import type { Unit } from './units';
-import type { Board, ImportSelection, Layout, Library, LibraryPart, NamedSize, NewerDrawing, Point, RequestPart, RequestSheet } from './types';
+import { asChosen, choicesOfAll } from './import-choices.js';
+import { fitting, keptLayout, placementKey, renamed, usedSheets } from './edit.js';
+import { partSize } from './fit.js';
+import { partGeometry } from './types.js';
+import { lengthText } from './units.js';
+import type { Unit } from './units.js';
+import type { Board, ImportSelection, Layout, Library, LibraryPart, NamedSize, NewerDrawing, Point, RequestPart, RequestSheet } from './types.js';
 
 /** The layer that a part's outline is drawn on, from its source: `<file>#<layer>:<entity>`. */
 export const layerOf = (part: LibraryPart): string => part.source.split('#')[1]?.split(':')[0] ?? '';
