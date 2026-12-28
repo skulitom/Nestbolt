@@ -703,9 +703,8 @@ fn optimize_with_areas(
     )
 }
 
-/// One pass of the constructor on the ungrouped job, reported when it is valid.
-/// The search does not use it, so a pass that fails or runs out of time is no error.
-/// Returns the material of the layout it showed.
+/// Offer a checked preview before grouping parts inside holes. Neither
+/// constructor supplies a seed to the search, which still runs on the groups.
 fn first_look(
     job: &Job,
     options: Options,
@@ -713,33 +712,37 @@ fn first_look(
     until: f64,
     progress: &mut impl FnMut(&Progress, &dyn Fn() -> Option<Layout>),
 ) -> Option<f64> {
-    let Ok(look) = warm_start(
-        job,
-        options.seed,
-        clock,
-        0.0,
-        until,
-        options.seconds,
-        None,
-        Fit::Require,
-    ) else {
-        return None;
+    // Prepare the fallback while there is time. With detailed curves a single
+    // constructor step can run past the allowance before its next clock check.
+    let backup = rectangle_warm_start(job, options.seed, clock, until)
+        .ok()
+        .flatten();
+    let look = if (options.quick_start && backup.is_some()) || clock.now() >= until {
+        backup
+    } else {
+        warm_start(
+            job,
+            options.seed,
+            clock,
+            0.0,
+            until,
+            options.seconds,
+            None,
+            Fit::Require,
+        )
+        .ok()
+        .filter(|start| start.best.complete && start.validation.valid)
+        .or(backup)
+    }?;
+    let metrics = look.validation.metrics.as_ref()?;
+    let shown = Progress {
+        elapsed_seconds: clock.now(),
+        stage: "look",
+        sheets: metrics.sheets_used,
+        material: metrics.normalized_material,
     };
-    if let (true, true, Some(metrics)) = (
-        look.best.complete,
-        look.validation.valid,
-        &look.validation.metrics,
-    ) {
-        let shown = Progress {
-            elapsed_seconds: clock.now(),
-            stage: "look",
-            sheets: metrics.sheets_used,
-            material: metrics.normalized_material,
-        };
-        progress(&shown, &|| Some(look.best.layout.clone()));
-        return Some(shown.material);
-    }
-    None
+    progress(&shown, &|| Some(look.best.layout.clone()));
+    Some(shown.material)
 }
 
 /// The stage of a warm start's first complete layout, reported when it is found
@@ -2211,6 +2214,60 @@ mod tests {
             assert!(validate(&job, &result.layout).unwrap().valid);
             assert_eq!(result.layout.placements.len(), 1);
         }
+    }
+
+    #[test]
+    fn the_preview_before_grouping_respects_quick_start_and_unsupported_angles() {
+        let mut job = job(Rotations::Free, false);
+        let mut frame = free_rectangle("frame", 40.0, 30.0);
+        frame.geometry[0]
+            .holes
+            .push(nestbolt_validator::job::rectangle(5.0, 5.0, 30.0, 20.0).outer);
+        job.parts.push(frame);
+        let options = Options {
+            quick_start: true,
+            first_look: true,
+            ..Options::default()
+        };
+        for angle in [0.0, 45.0] {
+            job.parts[0].rotations = Rotations::List {
+                degrees: vec![angle],
+            };
+            let clock = Clock::new(Timing::Wall, 30.0);
+            let mut seen = 0;
+            let material = first_look(&job, options, &clock, 5.0, &mut |event, layout| {
+                assert_eq!(event.stage, "look");
+                let layout = layout().unwrap();
+                assert_eq!(layout.placements.len(), 7);
+                assert!(validate(&job, &layout).unwrap().valid);
+                seen += 1;
+            });
+            assert!(material.is_some());
+            assert_eq!(seen, 1);
+            assert_eq!(clock.counts().rect_operations > 0.0, angle == 0.0);
+        }
+    }
+
+    #[test]
+    fn a_tight_frame_can_have_a_checked_preview_when_the_first_construction_misses() {
+        let mut job = job(Rotations::Free, false);
+        // There is 61 by 39 mm inside the required margins and edge gap.
+        // The ordinary constructor reserves extra space for its collision model.
+        let mut frame = free_rectangle("frame", 60.999, 38.999);
+        frame.geometry[0]
+            .holes
+            .push(nestbolt_validator::job::rectangle(10.0, 10.0, 10.0, 10.0).outer);
+        job.parts = vec![frame];
+        job.stocks[0].count = Some(1);
+        let preview = |job: &Job| {
+            let clock = Clock::new(Timing::Wall, 30.0);
+            first_look(job, Options::default(), &clock, 5.0, &mut |_, layout| {
+                assert!(validate(job, &layout().unwrap()).unwrap().valid);
+            })
+        };
+        assert!(preview(&job).is_some());
+        job.stocks[0].width -= 1.0;
+        assert!(preview(&job).is_none());
     }
 
     #[test]

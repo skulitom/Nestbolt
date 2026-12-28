@@ -44,6 +44,14 @@ The option is off by default. It changes the search schedule and can change
 material use, so retain it as part of the input when comparing or replaying runs.
 The published v1 benchmark defaults and work coefficients remain unchanged.
 
+While a browser search runs, one worker can show a checked layout before
+trying to fit smaller parts in holes. This preview has a tenth of the
+wall-clock budget. The worker prepares a checked rectangle fallback and
+uses the remaining preview time to try the ordinary constructor. **Quick
+initial layout** offers the rectangle layout as soon as it passes validation.
+Neither preview supplies the starting layout for the search that fills the
+holes. Repeatable runs skip this preview.
+
 `placement_anchor` runs after the search and leaves its schedule, budget and
 work counts unchanged. Its checks run after the budget: without lead-ins one
 more final report only when a move is undone, with lead-ins at most two more.
