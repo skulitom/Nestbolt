@@ -1450,7 +1450,9 @@ export function App() {
                 {request.parts.length ? <button type="button" onClick={() => setFailures([])}>Leave {failures.length > 1 ? 'them' : 'it'} out</button> : null}
               </div>
             </div> : null}
-            {quantityError ? <p class="error" role="alert">{quantityError} {heldCounts.size ? 'Check the locks and cut sheets.' : 'Use × to remove a part.'}</p> : null}
+            {quantityError ? <p class="error" role={failures.length || error ? undefined : 'alert'}>
+              {quantityError} {heldCounts.size ? 'Check the locks and cut sheets.' : 'Use × to remove a part.'}
+            </p> : null}
             {error ? <div class="error-box" ref={errorBox}>
               <p class="error" role="alert">{error}</p>
               {inMm(error) ? engineNote() : null}
