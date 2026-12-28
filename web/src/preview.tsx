@@ -53,6 +53,7 @@ export function sheetUsage(library: Library, request: NestRequest, layout: Layou
  */
 export interface SheetEdit {
   selected: string | null;
+  zoom?: { sheet: string; width: number } | null;
   locked: ReadonlySet<string>;
   /** Placements the validator names in a violation. */
   bad: ReadonlySet<string>;
@@ -64,6 +65,18 @@ export interface SheetEdit {
   /** Each position while the part is dragged, for the live check. */
   onDraft?: (key: string, transform: Transform) => void;
   onKey?: (key: string, event: KeyboardEvent) => void;
+}
+
+/** Size the existing drawing in CSS pixels. Keep the viewBox in millimetres
+ * for editing. Leave neighbours visible and bound the scale for tiny details. */
+export function zoomWidth(copy: SVGGElement): number {
+  const svg = copy.ownerSVGElement!;
+  const frame = svg.parentElement!.getBoundingClientRect();
+  const sheet = svg.viewBox.baseVal;
+  const box = copy.getBBox();
+  const fit = Math.min(frame.width / sheet.width, frame.height / sheet.height);
+  const detail = 0.65 * Math.min(frame.width / box.width, frame.height / box.height);
+  return sheet.width * Math.min(12 * fit, Math.max(2 * fit, detail));
 }
 
 /** Geometry stays in millimetres; `unit` (default mm) is only for the tooltips. */
@@ -110,7 +123,9 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
         // No text selection or native drag while a part is moved; focus is set by hand.
         event.preventDefault();
         event.stopPropagation();
-        (event.currentTarget as SVGGElement).focus();
+        // Focusing a partly visible neighbour must not scroll it out from
+        // under the pointer before the first position is read.
+        (event.currentTarget as SVGGElement).focus({ preventScroll: true });
         edit!.onSelect?.(key);
         const from = toSheet(event);
         if (!from || edit!.locked.has(key)) return;
@@ -160,7 +175,7 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
   }));
   const m = stock.margins_mm;
   const usage = sheetUsage(library, request, layout, sheet, leads);
-  return (
+  const drawing = (
     <svg class="sheet" viewBox={`-1 -1 ${width + 2} ${height + 2}`} role="img" aria-label={`Layout of ${sheet}`}
       onPointerDown={editable ? (e) => { if (e.button === 0) edit!.onSelect?.(null); } : undefined}>
       <defs>{Array.from(parts, ([key, part]) => <path key={key} id={ids.get(key)} d={part.path} vector-effect="non-scaling-stroke" />)}
@@ -220,6 +235,12 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
       ) : null}
     </svg>
   );
+  if (!editable) return drawing;
+  const zoom = edit?.zoom?.sheet === sheet ? edit.zoom : null;
+  return <div class={zoom ? 'sheet-window zoomed' : 'sheet-window'}
+    style={{ aspectRatio: `${width + 2} / ${height + 2}`, '--detail-width': zoom ? `${zoom.width}px` : undefined }}>
+    {drawing}
+  </div>;
 }
 
 export function PartThumb(props: { polygons: Polygon[]; color: string; part?: LibraryPart }) {

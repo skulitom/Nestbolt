@@ -85,7 +85,9 @@ Common-line mode still reserves holes by default.
   Select a small map to see the same copies among the surrounding parts.
 - **[Find part](ORDERS.md#finding-a-copy-on-main).** Jump to a placed
   copy by filename, part, sheet or copy number. Step through the same
-  design across sheets, including locked and already cut copies.
+  design across sheets, including locked and already cut copies. **Zoom
+  to part** enlarges a small copy for editing. **Fit sheet** restores
+  the whole sheet.
 - **Editing.** An interrupted check keeps the edit for **Retry check** or
   **Undo**. Cutting files and new cut marks wait for a successful check.
   Escape cancels a drag and disables edit shortcuts until a

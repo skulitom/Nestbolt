@@ -68,6 +68,19 @@ test('taking the first quick layout keeps all 250 cuts from a folder of 100 DXFs
   await expect(app.locator('.summary')).toContainText('250/250', { timeout: 30_000 });
   await expect(app.locator('.order-status')).toContainText('Order matches');
 
+  // Find the shortest strip and leave the view enlarged during export.
+  await button(app, 'Find part').click();
+  const search = app.getByRole('dialog').getByRole('searchbox');
+  await search.fill('Strip #1.dxf #1');
+  await search.press('Enter');
+  const strip = button(app, 'Strip #1-1 #1');
+  await expect(strip).toBeFocused();
+  const size = (await strip.boundingBox())!;
+  await button(app, 'Zoom to part').click();
+  await expect(button(app, 'Fit sheet')).toBeVisible();
+  await expect(strip).toBeInViewport();
+  expect((await strip.boundingBox())!.width).toBeGreaterThan(2 * size.width);
+
   // Match each exported outline to its design even if the search rotated it.
   const file = await (await save(app, 'Download all sheets (ZIP)')).path();
   const widths = zipNames(file).filter(name => name.endsWith('.dxf'))

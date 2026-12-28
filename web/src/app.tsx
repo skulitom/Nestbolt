@@ -9,7 +9,7 @@ import { exportArchive, exportFilename, exportOffcut, exportSheet, extractOffcut
 import { SheetCanvas } from './canvas';
 import { ILLUSTRATOR_MM, PIXEL_MM, guessedSize, isUnitMessage, sizeQuestions, unitChosen, withSvgOrDxfUnit } from './drawing-size';
 import { describe, isCovered, unengraved, isLeftLayer, leftLayers, missingFrom } from './engraving';
-import { PALETTE, PartThumb, SheetPreview, sheetUsage, stockOf } from './preview';
+import { PALETTE, PartThumb, SheetPreview, sheetUsage, stockOf, zoomWidth } from './preview';
 import type { SheetEdit } from './preview';
 import { betterResult, missingCopies, replacesShown } from './scoring';
 import { boardStems, fileStem, isNested, UNTITLED } from './export-names';
@@ -268,6 +268,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
   const uncutSheets = (result?.layout.sheets.length ?? 0) - cut.size;
   const cutFiles = uncutSheets - [...same.values()].reduce((n, ids) => n + ids.length, 0);
   const [selected, setSelected] = useState<string | null>(null);
+  const [zoom, setZoom] = useState<SheetEdit['zoom']>(null);
   const sheets = useRef<HTMLDivElement>(null);
   const [undo, setUndo] = useState<Layout[]>([]);
   const [checking, setChecking] = useState(false);
@@ -1103,8 +1104,17 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
     sheets: metrics?.sheets_used ?? result.layout.sheets.length }) : null;
   const bad = useMemo(() => (result && !result.validation.valid ? violating(result.layout, result.validation.violations) : new Set<string>()), [result]);
   const chosen = placed(selected);
+  useLayoutEffect(() => {
+    if (zoom && zoom.sheet !== chosen?.sheet_id) setZoom(null);
+  }, [zoom, chosen?.sheet_id]);
+  // Follow completed edits, including keyboard moves and Undo. Changing
+  // selection or checking a drag must not shift the sheet under the pointer.
+  useLayoutEffect(() => {
+    if (zoom) sheets.current?.querySelector('.sheet-window.zoomed .grip[aria-pressed="true"]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [result?.layout]);
   const copies = useMemo(() => placedCopies(result?.layout.placements ?? []), [result?.layout.placements]);
-  function showCopy(p: Placement) {
+  function showCopy(p: Placement, enlarge = !!zoom) {
     const key = placementKey(p);
     const target = sheets.current?.querySelector<SVGGElement>(`.grip[data-copy="${CSS.escape(key)}"]`);
     // The sheet can take focus once the modal closes. Don't jump to a replacement job.
@@ -1112,11 +1122,17 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
       if (!target?.isConnected) return;
       setSelected(key);
       target.focus({ preventScroll: true });
-      target.scrollIntoView({ block: 'center', inline: 'nearest' });
+      setZoom(enlarge ? { sheet: p.sheet_id, width: zoomWidth(target) } : null);
+      // Centre only on an explicit navigation. A pointer selection or drag
+      // must never move the drawing under the operator's hand.
+      requestAnimationFrame(() => {
+        if (target.isConnected && target === document.activeElement)
+          target.scrollIntoView({ block: 'center', inline: 'center' });
+      });
     });
   }
   const issues = useMemo(() => (result && !result.validation.valid ? problems(result.validation.violations, result.layout, label) : []), [result, library]);
-  const sheetEdit: SheetEdit | undefined = result ? { selected, locked, bad, draft, onSelect: setSelected,
+  const sheetEdit: SheetEdit | undefined = result ? { selected, zoom, locked, bad, draft, onSelect: setSelected,
     onMove: (key, transform) => change(key, () => transform), onDraft: checkDraft, onKey: partKey } : undefined;
   const held = useMemo(() => heldOn({ result, locked: [...locked], kept }), [result, locked, kept]);
   const heldCounts = useMemo(() => copiesByPart(held), [held]);
@@ -1868,6 +1884,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
               {showHelp || editNote || (!checking && !result.validation.valid) ? <div class="edit-bar">
                 {showHelp ? <p class="hint" id="edit-help">Click a name in Parts or select a copy on the sheet.
                   {result.layout.placements.length > 1 ? <> Use <strong>Find part</strong> to look up a filename, copy number or sheet.</> : null}
+                  {' '}Use <strong>Zoom to part</strong> for a close look and <strong>Fit sheet</strong> to see the whole sheet.
                   {' '}Drag or use the arrow keys to move, R to rotate and L to lock. Escape cancels a drag and clears the selection.
                   Locked parts stay in place when you press Nest again. To add parts, lock all, change the parts list and press Nest.
                   Mark finished sheets <strong>Already cut</strong> to keep new parts off them and leave them out of the cutting ZIP.</p> : null}
@@ -1882,6 +1899,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
                 {' '}{[...same].slice(0, 6).map(([id, ids]) => `${id} × ${ids.length + 1}`).join(', ')}{same.size > 6 ? ' and others' : ''}.
               </p> : null}
               <PartTools chosen={chosen} label={label} parts={request.parts} layout={result.layout} cut={cut} locked={locked}
+                zoomed={!!zoom} toggleZoom={() => { if (chosen) showCopy(chosen, !zoom); }}
                 turn={turn} flip={flip} toggleLock={toggleLock} moveToSheet={moveToSheet} canUndo={!!undo.length} undo={undoEdit}>
                 {result.layout.placements.length > 1 ? <PartFinder library={library} copies={copies} chosen={chosen} label={label}
                   locked={locked} cut={cut} show={showCopy} /> : null}

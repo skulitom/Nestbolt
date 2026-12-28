@@ -161,6 +161,11 @@ button.link { display: block; padding: 2px 0; border: none; background: none; co
 .error details { margin-top: 4px; font-size: 13px; color: var(--muted); }
 .error-box { display: flex; flex-direction: column; gap: 6px; }
 .sheet { width: 100%; height: auto; display: block; max-height: var(--sheet-max); }
+.sheet-window { flex: none; width: 100%; max-height: var(--sheet-max); overflow: clip; }
+.sheet-window > .sheet { height: 100%; max-height: none; }
+.sheet-window.zoomed { overflow: auto; outline: 1px solid var(--accent); outline-offset: -1px; }
+.sheet-window.zoomed > .sheet { width: var(--detail-width); height: auto; margin-inline: auto; }
+.sheet-window.zoomed .grip { scroll-margin: 8px; }
 .sheet .stock { fill: var(--stock); stroke: var(--margin); stroke-width: 0.5; vector-effect: non-scaling-stroke; }
 .sheet .margin { fill: none; stroke: var(--margin); stroke-dasharray: 4 3; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .sheet .defect { fill: var(--danger); opacity: 0.35; }
@@ -196,6 +201,7 @@ button.link { display: block; padding: 2px 0; border: none; background: none; co
 .part-tools .edit-actions { max-width: 100%; }
 .part-tools .edit-actions button, .find-part > button { padding: 4px 7px; white-space: nowrap; }
 .part-tools .part-lock { min-width: 4.7em; }
+.part-tools .part-zoom { min-width: 7.8em; }
 .part-tools .part-lock[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
 .part-tools .edit-actions button span { font-size: 17px; line-height: .8; vertical-align: -1px; }
 .part-name { flex: 1 1 205px; display: flex; gap: 8px; align-items: center; min-width: 0; }
@@ -255,7 +261,7 @@ button.link { display: block; padding: 2px 0; border: none; background: none; co
   /* A row is as high as its drawings, and at most as high as the area. */
   .results .sheets { overflow-y: auto; grid-auto-rows: max-content; container-type: size; }
   .results figure { min-height: 0; display: flex; flex-direction: column; }
-  .results figure > svg.sheet { flex: none; max-height: max(8rem, calc(100cqh - 62px)); }
+  .results figure > svg.sheet, .results figure > .sheet-window { flex: none; max-height: max(8rem, calc(100cqh - 62px)); }
   .results figure > .live-sheet { flex: none; align-self: center; max-height: 100%; }
   .pending .frame { flex: 1 1 0; min-height: 0; container-type: size; --fit-h: 100cqh; }
   .pending .sheet-skeleton { margin-top: 0; }

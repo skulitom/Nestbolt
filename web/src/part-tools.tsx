@@ -10,6 +10,8 @@ interface Props {
   layout: Layout;
   cut: ReadonlySet<string>;
   locked: ReadonlySet<string>;
+  zoomed: boolean;
+  toggleZoom: () => void;
   turn: (key: string, direction: 1 | -1) => void;
   flip: (key: string) => void;
   toggleLock: (key: string) => void;
@@ -22,7 +24,7 @@ const angle = (radians: number) => `${(Math.round(radians * 1800 / Math.PI) % 36
 
 /** Keep room for the same controls before and after selection. If the preview shifts under
  * the pointer on pointerdown, the first part of a drag moves the part by that amount too. */
-export function PartTools({ children, chosen, label, parts, layout, cut, locked, turn, flip, toggleLock, moveToSheet, canUndo, undo }: Props) {
+export function PartTools({ children, chosen, label, parts, layout, cut, locked, zoomed, toggleZoom, turn, flip, toggleLock, moveToSheet, canUndo, undo }: Props) {
   const key = chosen ? placementKey(chosen) : null;
   const spec = chosen && parts.find((p) => p.id === chosen.part_id);
   const done = !!chosen && cut.has(chosen.sheet_id);
@@ -47,6 +49,10 @@ export function PartTools({ children, chosen, label, parts, layout, cut, locked,
       {chosen ? <strong>{done ? 'Already cut · ' : held ? 'Locked · ' : fixed ? 'Fixed · ' : ''}{angle(chosen.transform.rotation_radians)}</strong> : null}
     </div>
     <div class="edit-actions">
+      <button type="button" class="part-zoom" disabled={!chosen} onClick={toggleZoom}
+        title={zoomed ? 'Return to the whole sheet' : 'Enlarge the selected copy and its neighbours'}>
+        {zoomed ? 'Fit sheet' : 'Zoom to part'}
+      </button>
       {rotate(1)}{rotate(-1)}
       <button class="part-lock" type="button" aria-pressed={held} disabled={!key || done} onClick={() => key && toggleLock(key)}>{held ? 'Unlock' : 'Lock'}</button>
       {parts.some((p) => p.allow_mirror) ? <button type="button" disabled={!spec?.allow_mirror || held || done} onClick={() => key && flip(key)}>Mirror</button> : null}

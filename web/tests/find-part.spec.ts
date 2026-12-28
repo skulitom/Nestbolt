@@ -98,6 +98,64 @@ test('find a drawing among 24 DXFs and move and turn only its second copy', asyn
   expect(await cuts(page)).toEqual(after);
 });
 
+test('zoom makes a small part grippable and a drag still exports the measured millimetres', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.locator('.drop input[type=file]').setInputFiles({
+    name: 'tab.svg', mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg width="12mm" height="8mm" viewBox="0 0 12 8"><rect width="12" height="8"/></svg>'),
+  });
+  await nest(page);
+  const before = await cuts(page);
+  expect(before).toHaveLength(1);
+  const zoom = button(page, 'Zoom to part'), fit = button(page, 'Fit sheet');
+  await expect(zoom).toBeDisabled();
+  const tab = button(page, 'tab-1 #1');
+  await tab.focus();
+  const normal = (await tab.boundingBox())!;
+  await zoom.click();
+  await expect(fit).toBeInViewport();
+  await expect(tab).toBeFocused();
+  await expect(tab).toBeInViewport();
+  expect((await tab.boundingBox())!.width).toBeGreaterThan(4 * normal.width);
+  await expect(button(page, 'Undo')).toBeDisabled();
+  expect(await cuts(page)).toEqual(before);
+
+  const frame = (await page.locator('.sheet-window').boundingBox())!;
+  // The SVG includes 1 mm outside each edge. The stock rectangle's painted
+  // bounds can include a half-pixel stroke that does not scale with the job.
+  const scale = (await page.locator('svg.sheet').boundingBox())!.width / 602;
+  const from = await grip(tab);
+  const dx = from.x < frame.x + frame.width / 2 ? 36 : -36;
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + dx, from.y, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.locator('.edit-status')).toHaveText('Edited layout: valid.');
+  const after = await cuts(page);
+  expect(after).toHaveLength(1);
+  for (const [i, [x, y]] of after[0].entries()) {
+    expect(x - before[0][i][0]).toBeCloseTo(dx / scale, 3);
+    expect(y).toBeCloseTo(before[0][i][1], 3);
+  }
+  await fit.click();
+  await expect(zoom).toBeEnabled();
+  expect((await tab.boundingBox())!.width).toBeCloseTo(normal.width, 1);
+  await button(page, 'Undo').click();
+  expect(await cuts(page)).toEqual(before);
+  await zoom.click();
+  await expect(fit).toBeVisible();
+  await expect(tab).toBeFocused();
+  const stock = (await page.locator('.sheet .stock').boundingBox())!;
+  const step = (await tab.boundingBox())!.y > stock.y + stock.height / 2 ? 'Shift+ArrowUp' : 'Shift+ArrowDown';
+  // A series of 10 mm moves can take the copy beyond the initial close-up.
+  for (let n = 0; n < 5; n++) await page.keyboard.press(step);
+  await expect(page.locator('.edit-status')).toHaveText('Edited layout: valid.');
+  await expect(tab).toBeInViewport({ ratio: 0.9 });
+  await tab.press('Escape');
+  await expect(zoom).toBeDisabled();
+  await expect(page.locator('.sheet-window.zoomed')).toHaveCount(0);
+});
+
 test('find copies across sheets on a phone, including locked and already-cut copies', async ({ page }) => {
   const stem = 'Déjà #100 [plate]';
   const piece = (n: number, held = false) => button(page, `${stem}-1 #${n}${held ? ', locked' : ''}`);
@@ -134,9 +192,14 @@ test('find copies across sheets on a phone, including locked and already-cut cop
   const turn = button(page, 'Rotate left');
   await expect(turn).toBeInViewport();
   await expect(turn).toBeEnabled();
+  await button(page, 'Zoom to part').click();
+  await expect(button(page, 'Fit sheet')).toBeInViewport();
+  await expect(page.locator('.sheet-window.zoomed').filter({ has: piece(12) })).toHaveCount(1);
   await button(page, 'Next copy').click();
   await expect(piece(1, true)).toBeFocused();
   await expect(piece(1, true)).toBeInViewport();
+  await expect(page.locator('.sheet-window.zoomed').filter({ has: piece(1, true) })).toHaveCount(1);
+  await expect(page.locator('.sheet-window.zoomed')).toHaveCount(1);
   await expect(turn).toBeDisabled();
   await expect(page.locator('.part-name')).toContainText('Already cut');
   await button(page, 'Next copy').click();
