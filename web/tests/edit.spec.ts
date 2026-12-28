@@ -474,14 +474,19 @@ test('the letter shortcuts work in a keyboard layout without Latin letters, and 
   await expect.poll(now).toEqual(turned);
   await press('Ь', 'KeyM', { shiftKey: true });
   await expect.poll(async () => (await now()).mirrored).toBe(!start.mirrored);
-  // A Latin layout keeps its own letters: R's place types P on Dvorak, and M's place a comma on AZERTY.
+  // A Latin layout keeps its own letters: R's place types P on Dvorak, M's place a comma on AZERTY, and AltGr+M a µ on many.
   const before = await now();
-  await press('p', 'KeyR'); await press(',', 'KeyM'); await press('ı', 'KeyR');
+  await press('p', 'KeyR'); await press(',', 'KeyM'); await press('µ', 'KeyM'); await press('ı', 'KeyR', { altKey: true });
   await press('д', 'KeyL');
   await expect(page.locator('.sheet .mark.locked')).toHaveCount(1);
   expect(await now()).toEqual(before);
   await press('д', 'KeyL');
   await expect(page.locator('.sheet .mark.locked')).toHaveCount(0);
+  // Hindi has a vowel sign in R's place.
+  await press('ी', 'KeyR');
+  await expect.poll(async () => (await now()).rotation_radians - before.rotation_radians).toBeCloseTo(Math.PI / 12, 9);
+  await press('ॆ', 'KeyZ', { ctrlKey: true });
+  await expect.poll(now).toEqual(before);
   // Option on a Mac makes a sign of the letter: a turn of 1°, not 15°.
   await press('®', 'KeyR', { altKey: true });
   await expect.poll(async () => (await now()).rotation_radians - before.rotation_radians).toBeCloseTo(Math.PI / 180, 9);
