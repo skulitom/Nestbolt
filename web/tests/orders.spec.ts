@@ -71,7 +71,7 @@ test('a batch with duplicate filenames or multiple orders leaves the existing jo
 
 test('a batch of DXFs with no layer table leaves room for distinct warnings and the parts', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
-  await drop(page).focus();
+  await button(page, 'Choose files').focus();
   const drawings = Array.from({ length: 8 }, (_, i) => box(`Strip ${i + 1}.dxf`));
   await drop(page).setInputFiles([...drawings, box('Spacer.dxf', 20, 10, 'PLY')]);
   const summary = page.locator('.warnings').first();

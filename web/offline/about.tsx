@@ -26,6 +26,10 @@ export function About({ version, files }: { version: string; files: Record<strin
           <p><strong>Save</strong> keeps a project in this browser. Firefox finds it again only while this file keeps its name and its folder, so
             download a <strong>Project ZIP</strong> before you move, rename or replace the file. <strong>Open ZIP</strong> brings the project back in any browser.</p>
         </>}
+        <h3>Drawings from a USB drive</h3>
+        <p>Use <strong>Choose files</strong> to open several drawings at once. In browsers with a folder picker,
+          <strong> Open DXF folder</strong> selects all DXFs directly in the job folder. Check the selection and
+          choose an order file if needed. Subfolders are skipped. Files stay on this computer.</p>
         <h3>Orders and cutting lists</h3>
         <p>Drop one CSV with your drawings or choose <strong>Import order</strong> in Parts.
           Paste two columns, filename and total quantity, or download the template for the exact part IDs.

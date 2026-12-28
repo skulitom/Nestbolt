@@ -1,5 +1,6 @@
 import { expect, test as base, type Page } from '@playwright/test';
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { nest } from './nest.js';
 import { zipEntry, zipNames } from './zip-entry.js';
@@ -41,7 +42,7 @@ const plate = (points: number[][]) => Buffer.from(['0', 'SECTION', '2', 'HEADER'
 test.describe('with no network', () => {
   test.use({ offline: true });
 
-  test('a 20-drawing order matches the actual DXFs by design, including a revision after cutting', async ({ page }) => {
+  test('a 20-drawing order matches the actual DXFs by design, including a revision after cutting', async ({ page }, info) => {
     await start(page);
     const designs = Array.from({ length: 20 }, (_, i) => ({
       name: `Strip ${i + 1}.dxf`, w: 24 + i, quantity: 1 + i % 4, added: i === 0 || i === 7 ? 2 : i === 19 ? 1 : 0,
@@ -51,9 +52,13 @@ test.describe('with no network', () => {
         [...designs].reverse().map((d) => `${d.name},${d.quantity + (revised ? d.added : 0)}`).join('\n')),
     });
     const drop = page.locator('.drop input[type=file]');
-    await drop.setInputFiles([...designs.map(({ name, w }) => ({
-      name, mimeType: 'image/vnd.dxf', buffer: plate([[0, 0], [w, 0], [w, 15], [0, 15]]),
-    })), order(false)]);
+    const folder = info.outputPath('Drawings');
+    mkdirSync(folder, { recursive: true });
+    for (const { name, w } of designs) writeFileSync(join(folder, name), plate([[0, 0], [w, 0], [w, 15], [0, 15]]));
+    await drop.setInputFiles(order(false));
+    const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open DXF folder' }).click()]);
+    await picker.setFiles(folder);
+    await page.getByRole('button', { name: 'Open 20 DXFs' }).click();
     for (const revised of [false, true]) {
       if (revised) {
         const project = await save(page, 'Project ZIP');

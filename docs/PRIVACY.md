@@ -20,6 +20,8 @@ original spreadsheet. The order reports and cutting lists can
 reveal design names and quantities to anyone you share a ZIP or printout with.
 The on-screen sorting ticks clear when the list closes.
 
+With **Open DXF folder** (in builds after v0.6.0), the browser gives the page access to the files in the selected folder and its subfolders. Choose the job folder itself. Nestbolt checks the relative names locally and only reads the selected drawings and order file. It skips subfolders and saves no folder path.
+
 **The browser app as one file**, `nestbolt-app.html` (from v0.6.0), is the same app in an HTML file that you keep on your own disk and open in your browser. It works with no network, and reads and saves files in the same way.
 
 **`nestbolt-app.exe`, the Windows program** (from v0.6.0), shows that same file, which it holds inside, in a window of its own. The files you download go to your Downloads folder under a name that is free there, and it opens no network port. Where Microsoft WebView2, which draws the window, is missing, too old or does not start, the program writes the file to `%LOCALAPPDATA%\Nestbolt\nestbolt-app.html` and opens it in your default browser.

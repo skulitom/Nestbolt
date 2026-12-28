@@ -6,6 +6,21 @@ use manual quantities. Look for **Import order** under Parts after opening your
 drawings. The hosted app is updated separately. To build the latest one-file
 app, follow the [browser build instructions](../README.md#browser-app).
 
+## From a USB drive
+
+Use **Choose files** to open several drawings together. In a folder of
+drawings, press **Ctrl+A** on Windows to select them all.
+
+For a folder with a mix of files, use **Open DXF folder**. Select the job
+folder itself. All its DXFs start checked, and subfolders are skipped so an
+older drawing in a backup folder stays out of the job. Clear any drawings you
+want to leave out. **Reopen** means a file will replace an earlier import.
+If an order CSV or TSV is in this folder, choose it under **Order to review**.
+Then open the selected drawings. The order still needs your review.
+
+Some browsers call folder access “Upload”. The files stay on the computer.
+If your browser has no folder picker, use **Choose files**.
+
 ## A first job
 
 1. Drop your drawings and one CSV onto the page together or in either order.

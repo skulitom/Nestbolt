@@ -1,0 +1,85 @@
+import { expect, test, type Page } from '@playwright/test';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { nest } from './nest.js';
+
+function plate(width = 60) {
+  return ['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC',
+    '0', 'SECTION', '2', 'ENTITIES', '0', 'LWPOLYLINE', '8', 'CUT', '90', '4', '70', '1',
+    ...[[0, 0], [width, 0], [width, 40], [0, 40]].flatMap(([x, y]) => [10, x, 20, y]),
+    '0', 'ENDSEC', '0', 'EOF', ''].join('\n');
+}
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+async function choose(page: Page, name: string, files: string | string[]) {
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), button(page, name).click()]);
+  expect(picker.isMultiple()).toBe(true);
+  await picker.setFiles(files);
+}
+
+test('a USB job picks only the DXFs in this folder, and an order only when selected', async ({ page }, info) => {
+  const folder = info.outputPath('Workshop parts');
+  mkdirSync(join(folder, 'Old versions'), { recursive: true });
+  writeFileSync(join(folder, 'Old versions', 'A.dxf'), plate(400));
+  writeFileSync(join(folder, 'A.dxf'), plate());
+  writeFileSync(join(folder, 'Side 10.dxf'), plate(80));
+  writeFileSync(join(folder, 'Side 2.DXF'), plate(70));
+  writeFileSync(join(folder, '._A.dxf'), 'not a drawing');
+  writeFileSync(join(folder, 'packing.svg'), 'not a drawing');
+  writeFileSync(join(folder, 'order.csv'), 'A.dxf,2\nSide 2.DXF,4\nSide 10.dxf,1');
+  writeFileSync(join(folder, 'draft.tsv'), 'not the order');
+  await page.goto('/');
+  await page.setViewportSize({ width: 390, height: 720 });
+  await choose(page, 'Open DXF folder', folder);
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('3 of 3 selected');
+  await expect(dialog).toContainText('Files in subfolders were skipped');
+  await expect(dialog.getByRole('checkbox')).toHaveCount(3);
+  await expect(dialog.locator('.folder-files span')).toHaveText(['A.dxf', 'Side 2.DXF', 'Side 10.dxf']);
+  await expect(dialog.getByLabel('Order to review')).toHaveValue('');
+  await button(page, 'Clear selection').click();
+  await expect(button(page, 'Open 0 DXFs')).toBeDisabled();
+  await button(page, 'Select all').click();
+  await dialog.getByLabel('A.dxf').uncheck();
+  await expect(button(page, 'Open 2 DXFs')).toBeEnabled();
+  await dialog.getByLabel('A.dxf').check();
+  await dialog.getByLabel('Order to review').selectOption('order.csv');
+  await expect(button(page, 'Open 3 DXFs')).toBeInViewport();
+  await button(page, 'Open 3 DXFs').click();
+  await expect(dialog).toContainText('7 ordered');
+  await button(page, 'Apply order').click();
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(3);
+  await expect(page.locator('table.parts')).toContainText('60 × 40 mm');
+  await expect(page.locator('table.parts')).not.toContainText('400 × 40 mm');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByLabel('Time').fill('2');
+  await nest(page);
+  await choose(page, 'Open DXF folder', folder);
+  await expect(dialog).toContainText('Reopening 3 drawings');
+  await button(page, 'Cancel').click();
+  await expect(page.locator('.summary')).toContainText('7/7');
+  await expect(page.locator('.order-status')).toContainText('Order matches');
+});
+
+test('Choose files opens several drawings, and an empty DXF selection keeps the job', async ({ page }, info) => {
+  const folder = info.outputPath('USB');
+  const sub = join(folder, 'Parts');
+  mkdirSync(sub, { recursive: true });
+  const names = ['A.dxf', 'B.dxf'].map((name) => join(sub, name));
+  for (const path of names) writeFileSync(path, plate());
+  writeFileSync(join(folder, 'note.txt'), 'files for a job');
+  await page.goto('/');
+  await choose(page, 'Choose files', names);
+  const rows = page.locator('table.parts tbody tr');
+  await expect(rows).toHaveCount(2);
+  await choose(page, 'Open DXF folder', folder);
+  await expect(page.getByRole('dialog')).toContainText('No DXF files');
+  await page.keyboard.press('Escape');
+  await expect(rows).toHaveCount(2);
+  await choose(page, 'Open DXF folder', sub);
+  await page.getByRole('dialog').getByLabel('B.dxf').uncheck();
+  await button(page, 'Open 1 DXF').click();
+  await expect(rows).toHaveCount(2);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});

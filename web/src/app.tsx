@@ -26,6 +26,7 @@ import type { OrderReview } from './order';
 import { ImportOrder, OrderCheck, OrderDifferences } from './order-dialog';
 import { countsCsv, cuttingCsv, cuttingFiles, cuttingList } from './cutting-list';
 import { CuttingDialog } from './cutting-dialog';
+import { DrawingPicker } from './drawing-picker';
 import type { ListView } from './cutting-dialog';
 import type { OrderLine } from './types';
 import { alsoText, changesText, cutAcrossLayers, cutLayers, earlierIds, fingerprint, freedText, goneText, heldOn, joinBoards, namedSizes, outdated, ownIds, partsFor, restocked, secondRows, splitBoards, stillDrawn, stockId, strayText, withNewer, withSecondRows } from './boards';
@@ -362,6 +363,10 @@ export function App() {
     const sheet = orders[0] ?? pendingOrder;
     if (sheet && sheet.size > ORDER_LIMIT) { setError('Use an order of at most 2 MB.'); return; }
     const drawings = batch.filter((f) => f !== sheet);
+    // Stop before clearing the layout, for the file picker as well as paste and drop.
+    if (library?.lightburn && drawings.some((f) => !/\.lbrn2?$/i.test(f.name))) {
+      setError('Choose New before importing SVG/DXF parts into a separate project.'); return;
+    }
     // Two folders may contain a file of the same name. Importing both would reuse the same part ID.
     const names = new Set<string>();
     for (const { name } of drawings) {
@@ -415,9 +420,6 @@ export function App() {
   // The document listener stays mounted while the importer and its project state change.
   const pasteImport = useRef(onFiles);
   pasteImport.current = onFiles;
-  // SVG/DXF parts cannot join an open LightBurn project; say so before the import clears the layout.
-  const lightburnOpen = useRef(false);
-  lightburnOpen.current = !!library?.lightburn;
   useEffect(() => {
     function paste(event: ClipboardEvent) {
       const target = event.target instanceof Element ? event.target : document.activeElement;
@@ -431,7 +433,6 @@ export function App() {
         orders.push(cells);
       }
       event.preventDefault();
-      if (lightburnOpen.current && files.length) { setError('Choose New before importing SVG/DXF parts into a separate project.'); return; }
       void pasteImport.current([...files, ...orders]);
     }
     document.addEventListener('paste', paste);
@@ -454,12 +455,7 @@ export function App() {
       event.preventDefault();
       if (document.querySelector('dialog[open]')) return;
       if (busyNow.current || nestingNow.current > 0) { setError('Wait for this to finish, or stop it, before dropping another drawing.'); return; }
-      const files = event.dataTransfer!.files;
-      if (lightburnOpen.current && ![...files].every((f) => /\.(lbrn2?|csv|tsv)$/i.test(f.name))) {
-        setError('Choose New before importing SVG/DXF parts into a separate project.');
-        return;
-      }
-      void pasteImport.current(files);
+      void pasteImport.current(event.dataTransfer!.files);
     };
     document.addEventListener('dragover', over);
     document.addEventListener('dragleave', leave);
@@ -1176,10 +1172,7 @@ export function App() {
             <h2 id="parts-title">Parts</h2>
             {host && !library?.lightburn ? <p class="hint">In {host.product}, use <strong>Send Design to Web Tool</strong> to put your selection in Parts.
               After nesting, use the sheet’s <strong>SVG</strong> button to return it to your open project (enable <strong>Keep the file's coordinates</strong> to keep the sheet positions).</p> : null}
-            <label class={`drop${dropping ? ' dropping' : ''}`}>
-              <input key={opened} type="file" accept=".svg,.dxf,.lbrn,.lbrn2,.csv,.tsv" multiple onChange={(e) => onFiles((e.target as HTMLInputElement).files)} />
-              <span>Drop SVG, DXF or LightBurn files and an optional order CSV</span>
-            </label>
+            <DrawingPicker key={opened} dropping={dropping} busy={!!busy || checking} library={library} pending={pendingOrder} onFiles={onFiles} />
             {pendingOrder ? <div class="order-start" role="status">
               <strong>{pendingOrder.name}</strong>
               <span>Add the drawings to review this order.</span>
