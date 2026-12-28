@@ -43,8 +43,13 @@ function ReportDetail({ report: r }: { report: Report }) {
   </div>;
 }
 
+function counts([label, entries]: readonly [string, [string, number][]]) {
+  return entries.length ? <div class="answers" key={label}><h4>{label}</h4>
+    {entries.map(([name, count]) => <div key={name}>{name}<b>{count}</b></div>)}</div> : null;
+}
+
 function BuildResults({ build, runs }: { build: string; runs: Report[] }) {
-  const { totals, measures, observations, unscored } = summarise(runs);
+  const { totals, measures, problems, observations, unscored } = summarise(runs);
   const answered = observations.filter(([, answers]) => answers.length);
   return <section class="build" aria-label={`Build ${build}`}>
     <div class="build-title"><h2>Build <code>{build}</code></h2>
@@ -55,11 +60,10 @@ function BuildResults({ build, runs }: { build: string; runs: Report[] }) {
     <div class="review-columns">
       <div><h3>Operator outcomes</h3>
         <dl class="measures">{measures.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+        {counts(problems)}
       </div>
-      <div><h3>Problems and observations</h3>
-        {answered.length ? answered.map(([label, entries]) =>
-          <div class="answers" key={label}><h4>{label}</h4>
-            {entries.map(([name, count]) => <div key={name}>{name}<b>{count}</b></div>)}</div>)
+      <div><h3>Operator feedback</h3>
+        {answered.length ? answered.map(counts)
           : <p class="small">No optional answers were recorded.</p>}
       </div>
     </div>

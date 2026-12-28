@@ -2,7 +2,8 @@ import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { groupReports, summarise, summaryText } from '../workshop/summary.js';
 import { openReport, readReport, type Report } from '../workshop/read-report.js';
-import { trialReport, type Run } from '../workshop/report.js';
+import { questions, trialReport, type Run } from '../workshop/report.js';
+import { issues } from '../workshop/review.js';
 import { drawings, type Stage } from '../workshop/sample.js';
 import type { Attempt } from '../workshop/timing.js';
 
@@ -118,6 +119,37 @@ test('the text handoff includes the fixed categories and no notes, run IDs or in
 });
 
 test.describe('standalone reviewer', () => {
+  test('submission problems and survey answers share a printed page without private notes', async ({ page, browserName }) => {
+    await page.goto(new URL('../../target/workshop-review/REVIEW-REPORTS.html', import.meta.url).href);
+    const { difficulty, method, rotation, sorting } = questions;
+    const problems = Object.keys(issues) as (keyof typeof issues)[];
+    const files = difficulty.choices.map((answer, i) => {
+      const first: Attempt = problems[i]
+        ? { checks: 1, problem: 'unverified file', issue: problems[i], elapsedMs: 8_000 } : match();
+      const report = fixture(i + 1, {
+        build: '12345678 + local changes', tasks: { first }, difficulty: answer, notes: 'Private note',
+        method: method.choices[i % method.choices.length], rotation: rotation.choices[i % rotation.choices.length],
+        sorting: sorting.choices[i % sorting.choices.length],
+      });
+      return { name: `survey-${i}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(report)) };
+    });
+    await page.locator('input[type=file]').setInputFiles(files);
+    await expect(page.getByRole('status')).toContainText(`${files.length} included`);
+    await page.locator('summary').first().click();
+    await page.emulateMedia({ media: 'print' });
+    await expect(page.locator('.individual')).toBeHidden();
+    const allAnswers = Object.values(questions).flatMap(q => q.choices);
+    const columns = page.locator('.review-columns > div');
+    await expect(columns.first().locator('.answers > div:visible')).toHaveCount(problems.length);
+    await expect(columns.last().locator('.answers > div:visible')).toHaveCount(allAnswers.length);
+    if (browserName === 'chromium') {
+      for (const format of ['Letter', 'A4']) {
+        const pdf = await page.pdf({ format });
+        expect(pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)).toHaveLength(1);
+      }
+    }
+  });
+
   test('review a mixed batch, resolve conflicting saves, and share only the counts offline', async ({ page }) => {
     const unexpected: string[] = [];
     page.on('request', r => { if (!/^(file|data|blob):/.test(r.url())) unexpected.push(r.url()); });

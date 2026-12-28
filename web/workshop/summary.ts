@@ -52,9 +52,9 @@ export function summarise(runs: Report[]) {
     'Target missed': operators.filter(r => r.decision === 'Target missed').length,
     'Timing unavailable': operators.filter(r => r.decision === 'Timing unavailable').length,
   };
+  const problems = ['First submission problems', tally(first.filter(t => t.outcome?.differences !== 0).map(resultText))] as const;
   const observations = [
     ['First delay reported', tally(operators.map(r => r.difficulty))],
-    ['First submission problems', tally(first.filter(t => t.outcome?.differences !== 0).map(resultText))],
     ['Drawing import', tally(operators.map(r => r.method))],
     ['Rotate and undo', tally(operators.map(r => r.rotation))],
     ['Sorting list', tally(operators.map(r => r.sorting))],
@@ -74,7 +74,7 @@ export function summarise(runs: Report[]) {
   ];
   const practice = runs.filter(r => r.session === 'practice').length;
   const unscored = `Unscored · ${practice} practice · ${runs.length - operators.length - practice} automated`;
-  return { totals, measures, observations, unscored };
+  return { totals, measures, problems, observations, unscored };
 }
 
 export function excluded({ copies, conflicts }: ReturnType<typeof groupReports>, rejected: number) {
@@ -88,11 +88,11 @@ export function summaryText(groups: ReturnType<typeof groupReports>, rejected: n
     'Only first-time operators count. Help and run type are self-reported.',
     `Excluded · ${excluded(groups, rejected)}`];
   for (const [build, runs] of groups.operators) {
-    const { totals, measures, observations, unscored } = summarise(runs);
+    const { totals, measures, problems, observations, unscored } = summarise(runs);
     lines.push('', `Build ${build}`, unscored);
     if (build.includes('local')) lines.push('A local build label can cover different edits.');
     for (const [label, count] of [...Object.entries(totals), ...measures]) lines.push(`${label} · ${count}`);
-    for (const [question, answers] of observations) {
+    for (const [question, answers] of [problems, ...observations]) {
       if (answers.length) lines.push(question, ...answers.map(([label, count]) => `  ${label} · ${count}`));
     }
   }
