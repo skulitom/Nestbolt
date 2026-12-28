@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       windows_picker:
-        description: Check Ctrl+A only, in the Windows Open dialog with the latest released HTML
+        description: Check Ctrl+A and rotation on Windows using the latest released HTML
         type: boolean
         default: false
 
@@ -44,7 +44,8 @@ jobs:
           Invoke-WebRequest "$base.sha256" -OutFile "$app.sha256"
           $expected = ((Get-Content "$app.sha256" -Raw) -split '\s+')[0]
           if ((Get-FileHash $app -Algorithm SHA256).Hash -ne $expected) { throw 'Wrong release checksum' }
-          node web/tests/windows-picker.mjs $app
+          $env:NESTBOLT_PICKER_HTML = $app
+          npm --prefix web test -- --config=manual --workers=1
 
   maker-rebuild:
     if: ${{ !inputs.windows_picker }}

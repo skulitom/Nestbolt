@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { nest } from './nest.js';
 import { zipEntry, zipNames } from './zip-entry.js';
-import { cutBoxes, cutOutlines } from './count.js';
-import { grip } from './grip.js';
+import { cutBoxes } from './count.js';
+import { checkBatch, workshopDrawings } from './usb-job.js';
 
 // The browser app as one HTML file (offline/, vite.offline.config.ts), opened from disk as its users open it.
 const file = new URL('../../target/offline-app/nestbolt-app.html', import.meta.url);
@@ -46,46 +46,11 @@ test.describe('with no network', () => {
   test('one batch of 24 DXFs, drag and turn one L, then verify all the exported cuts', async ({ page }, info) => {
     await page.setViewportSize({ width: 1440, height: 960 });
     await start(page);
-    const files = Array.from({ length: 24 }, (_, i) => {
-      const width = 15 + i;
-      const path = info.outputPath(i ? `Strip ${i}.dxf` : 'Angle.dxf');
-      writeFileSync(path, plate(i ? [[0, 0], [width, 0], [width, 12], [0, 12]]
-        : [[0, 0], [60, 0], [60, 14], [14, 14], [14, 40], [0, 40]]));
-      return path;
-    });
+    const files = workshopDrawings(info.outputPath('Nestbolt drawings'));
     const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Choose files' }).click()]);
     expect(picker.isMultiple()).toBe(true);
     await picker.setFiles(files);
-    await expect(page.locator('table.parts tbody tr')).toHaveCount(24);
-    await page.getByLabel('Time').fill('4');
-    await nest(page);
-    const cuts = async () => cutOutlines(readFileSync((await save(page, 'DXF')).path, 'utf8'));
-    const before = await cuts();
-    expect(before).toHaveLength(24);
-    const angle = page.getByRole('button', { name: 'Angle-1 #1', exact: true });
-    await angle.scrollIntoViewIfNeeded();
-    const from = await grip(angle);
-    const stock = (await page.locator('.sheet .stock').boundingBox())!;
-    await page.mouse.move(from.x, from.y);
-    await page.mouse.down();
-    await page.mouse.move(stock.x + stock.width / 2, stock.y + stock.height / 2, { steps: 6 });
-    await page.mouse.up();
-    await expect(page.locator('.edit-status')).toHaveText('Edited layout: valid.');
-    await page.getByRole('button', { name: 'Rotate left' }).click();
-    await expect(page.locator('.edit-status')).toHaveText('Edited layout: valid.');
-    const after = await cuts();
-    expect(after).toHaveLength(24);
-    const strips = (paths: typeof before) => paths.filter(p => p.length === 4);
-    expect(strips(before)).toHaveLength(23);
-    expect(strips(after)).toEqual(strips(before));
-    // Compare the actual vertices, independent of the preview and the saved project.
-    const corner = (paths: typeof before) => paths.find(p => p.length === 6)!;
-    const a = corner(before), b = corner(after);
-    expect(Math.hypot(a[0][0] - b[0][0], a[0][1] - b[0][1])).toBeGreaterThan(60);
-    for (let i = 1; i < a.length; i++) {
-      expect(b[i][0] - b[0][0]).toBeCloseTo(-(a[i][1] - a[0][1]), 4);
-      expect(b[i][1] - b[0][1]).toBeCloseTo(a[i][0] - a[0][0], 4);
-    }
+    await checkBatch(page);
   });
 
   test('a 20-drawing order matches the actual DXFs by design, including a revision after cutting', async ({ page }, info) => {

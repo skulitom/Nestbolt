@@ -30,10 +30,13 @@ export const drawings = order.map(([name, first, revision = 0], i) =>
   ({ name: name + '.dxf', first, revision, points: outline(i) }));
 
 function dxf(points: Point[]) {
-  return [0, 'SECTION', 2, 'HEADER', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC',
-    0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, 1,
-    0, 'LAYER', 2, 'CUT', 70, 0, 62, 7, 6, 'CONTINUOUS', 0, 'ENDTAB', 0, 'ENDSEC',
-    0, 'SECTION', 2, 'ENTITIES', 0, 'LWPOLYLINE', 8, 'CUT', 90, points.length, 70, 1,
+  // Without a version some CAD readers assume R12, before LWPOLYLINE.
+  return [0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1021', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC',
+    0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 5, '10', 100, 'AcDbSymbolTable', 70, 1,
+    0, 'LAYER', 5, '11', 330, '10', 100, 'AcDbSymbolTableRecord', 100, 'AcDbLayerTableRecord',
+    2, 'CUT', 70, 0, 62, 7, 6, 'CONTINUOUS', 0, 'ENDTAB', 0, 'ENDSEC',
+    0, 'SECTION', 2, 'ENTITIES', 0, 'LWPOLYLINE', 5, '101', 100, 'AcDbEntity',
+    8, 'CUT', 100, 'AcDbPolyline', 90, points.length, 70, 1,
     ...points.flatMap(([x, y]) => [10, x, 20, y]), 0, 'ENDSEC', 0, 'EOF', ''].join('\r\n');
 }
 

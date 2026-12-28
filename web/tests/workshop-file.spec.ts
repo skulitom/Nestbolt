@@ -39,10 +39,11 @@ test('the offline trial checks real cutting ZIPs after saving, reopening and rev
   await folder.setFiles(path('Job'));
   await app.getByRole('dialog').getByLabel('Order to review').selectOption('order.csv');
   await button(app, 'Open 20 DXFs').click();
+  await expect(app.locator('table.parts tbody tr')).toHaveCount(20, { timeout: 30_000 });
   await expect(app.getByRole('dialog')).toContainText('50 ordered · 50 to cut');
   await button(app, 'Apply order').click();
-  await app.getByLabel('Time').fill('5');
   await app.getByLabel('Project name').fill('Trial');
+  // Exercise the same search budget the operator gets on a fresh machine.
   await nest(app);
   const first = await (await save(app, 'Download all sheets (ZIP)')).path();
   await check(page, first);

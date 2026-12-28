@@ -10,14 +10,18 @@ import { elapsed, grade, time } from '../workshop/timing.js';
 const items = (stage: Stage) => drawings.flatMap(d => Array.from({ length: d[stage] }, () => d.points));
 function sheet(parts: Point[][], id = 0) {
   const name = `sheets/job-sheet-${id}`;
+  const pathsSvg: string[] = [];
   const paths = parts.flatMap((p, i) => {
     const x = 8 + i % 6 * 98, y = 8 + Math.floor(i / 6) * 43;
+    const coords = [...p].reverse().map(([u, v]) => `${x + u} ${400 - y - v}`);
+    pathsSvg.push(`<path d="M ${coords.join(' L ')} Z"/>`);
     return [0, 'LWPOLYLINE', 8, 'CUT', 90, p.length, 70, 1,
       ...p.flatMap(([u, v]) => [10, u + x, 20, v + y, 42, 0])];
   });
   const data = [0, 'SECTION', 2, 'HEADER', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC',
     0, 'SECTION', 2, 'ENTITIES', ...paths, 0, 'ENDSEC', 0, 'EOF', ''].join('\r\n');
-  return [{ name: name + '.dxf', data }, { name: name + '.svg', data: '<svg width="600mm" height="400mm"></svg>' }];
+  const svg = `<svg width="600mm" height="400mm" viewBox="0 0 600 400"><g id="CUT">${pathsSvg.reverse().join('')}</g></svg>`;
+  return [{ name: name + '.dxf', data }, { name: name + '.svg', data: svg }];
 }
 
 test('the USB kit contains one order per folder and 20 unambiguous designs', () => {
@@ -29,7 +33,10 @@ test('the USB kit contains one order per folder and 20 unambiguous designs', () 
     expect(rows).toHaveLength(20);
     expect(rows.reduce((n, r) => n + Number(r.quantity), 0)).toBe(revision ? 55 : 50);
     for (const d of drawings) {
-      expect(files.get('Job/' + d.name)).toContain('LWPOLYLINE');
+      const dxf = files.get('Job/' + d.name)!;
+      expect(dxf).toContain('$ACADVER\r\n1\r\nAC1021');
+      expect(dxf).toContain('LWPOLYLINE');
+      expect(dxf).toContain('AcDbPolyline');
       expect(rows.find(r => r.name === d.name)?.quantity).toBe(String(d.first + (revision ? d.revision : 0)));
     }
   }
@@ -73,6 +80,8 @@ test('reject damaged downloads, project archives, wrong units and unpaired or du
   expect(check({ name: 'project.json', data: '{}' }, dxf, svg)).toThrow('editable project');
   expect(check(dxf)).toThrow('600');
   expect(check(dxf, { ...svg, data: svg.data.replace('600mm', '610mm') })).toThrow('600');
+  expect(check(dxf, { ...svg, data: svg.data.replace('M ', 'M 12 34 L ') })).toThrow('cuts differ');
+  expect(check(dxf, { ...svg, data: svg.data.replace(/<path [^>]+>/, '') })).toThrow('cuts differ');
   expect(check(dxf, svg, { ...svg, name: 'sheets/extra-sheet-1.svg' })).toThrow('unknown');
   expect(check(dxf, svg, ...[dxf, svg].map(f => ({ ...f, name: f.name.replace('job-', 'other-') })))).toThrow('duplicate');
   expect(check({ ...dxf, data: dxf.data.replace('70\r\n4', '70\r\n1') }, svg)).toThrow('millimetres');

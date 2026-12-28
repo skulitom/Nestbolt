@@ -60,7 +60,7 @@ Remove the practice downloads from the workshop queue after the trial.
   **Timing unavailable**. Practice and automated runs are **Unscored**.
 - The checker reads the actual millimetre DXF cut outlines, allowing translation,
   quarter turns, either traversal direction and any starting corner. It checks
-  the paired SVG’s 600 × 400 mm stock size, at least 6 mm from each edge
+  the paired SVG’s cut paths and 600 × 400 mm stock size, at least 6 mm from each edge
   (5 mm margin plus 1 mm edge spacing), and at least 1 mm between pieces.
   It checks each design independently and rejects a reused original sheet
   number in the revision.
@@ -84,10 +84,13 @@ check of the actual Windows Open dialog, run **Checks** manually in GitHub
 Actions with **Check Ctrl+A** selected. This uses the latest released HTML,
 verifies its checksum, then opens it in Edge with the page offline. The test
 looks for 24 synthetic DXFs in the dialog, presses Ctrl+A, verifies the
-selected count and checks the names that arrive in Parts. No user drawings
-or physical USB drive are involved.
+selected count and checks the names that arrive in Parts. It nests the job,
+drags one L-shaped bracket and rotates it 90°. It compares every vertex in
+the two exported DXFs to check that the other 23 parts stayed in place.
+No user drawings or physical USB drive are involved.
 
 On a dedicated Windows test desktop, the same check accepts a local build
-with `node web/tests/windows-picker.mjs target/offline-app/nestbolt-app.html`
-after `npm --prefix web ci`. Leave the keyboard and mouse alone while the
+with `npm --prefix web test -- --config=manual --workers=1` after
+`npm --prefix web ci` and `python scripts/build_web.py --offline`. This uses
+the English dialog shortcuts. Leave the keyboard and mouse alone while the
 test has focus. Operators need only the HTML file.

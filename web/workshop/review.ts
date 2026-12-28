@@ -88,7 +88,39 @@ function countSheet(text: string) {
     counts[index]++;
   }
   if (!parts.length) throw new Error('A sheet is missing its cut outlines.');
-  return counts;
+  return { counts, parts };
+}
+
+// This job exports only straight M/L/Z paths on CUT. Never load a submitted
+// SVG as an image or insert it into the page. Compare the two coordinate
+// systems at the same position on the sheet, including every segment.
+function checkSvg(svg: string, parts: Point[][]) {
+  const fail = () => { throw new Error('The SVG and DXF cuts differ. Choose the original sheets ZIP.'); };
+  const layers = svg.split('<g id="CUT"');
+  const layer = layers[1]?.split('</g>')[0];
+  if (layers.length !== 2 || !layer || !layers[1].includes('</g>') || layer.includes('transform=')) return fail();
+  const paths = layer.split('<path ').slice(1);
+  if (paths.length !== parts.length) return fail();
+  const same = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= tolerance;
+  const remaining = [...parts];
+  for (const path of paths) {
+    const d = /\bd="([^"]+)"/.exec(path)?.[1];
+    if (!d || d.length > 512 || !d.startsWith('M ') || !d.endsWith(' Z')) return fail();
+    const points: Point[] = d.slice(2, -2).split(' L ').map(pair => {
+      const [x, y, extra] = pair.split(' ');
+      if (!x || !y || extra !== undefined) return fail();
+      return [Number(x), 400 - Number(y)];
+    });
+    if (same(points[0], points[points.length - 1])) points.pop();
+    const index = remaining.findIndex(part => {
+      if (part.length !== points.length) return false;
+      const start = part.findIndex(p => same(p, points[0]));
+      return start >= 0 && [1, -1].some(step => points.every((p, i) =>
+        same(p, part[(start + step * i + part.length) % part.length])));
+    });
+    if (index < 0) return fail();
+    remaining.splice(index, 1);
+  }
 }
 
 // Manual jobs have no order CSVs. Record that distinction. For a linked job,
@@ -139,10 +171,12 @@ export function checkCuttingZip(bytes: Uint8Array, stage: Stage, cut: string[] =
     if (!sheet || bySheet.has(sheet) || bySheet.size >= 55) throw new Error('Check the cutting files for duplicate or unknown sheets.');
     if (cut.includes(sheet)) throw new Error('This ZIP includes a sheet from the first batch. Check which sheets are marked cut.');
     const svg = files.get(name.replace(/\.dxf$/, '.svg'));
-    if (!svg || !/<svg [^>]*\bwidth="600mm" height="400mm"/.test(decode.decode(svg.subarray(0, 500)))) {
+    const xml = svg && decode.decode(svg);
+    if (!xml || !/<svg [^>]*\bwidth="600mm" height="400mm" viewBox="0 0 600 400"/.test(xml.slice(0, 500))) {
       throw new Error('Check the 600 × 400 mm sheet size and keep the original SVG and DXF pair.');
     }
-    const sheetCounts = countSheet(decode.decode(data));
+    const { counts: sheetCounts, parts } = countSheet(decode.decode(data));
+    checkSvg(xml, parts);
     sheetCounts.forEach((n, i) => { counts[i] += n; });
     bySheet.set(sheet, sheetCounts);
   }
