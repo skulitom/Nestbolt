@@ -80,13 +80,19 @@ see [From an order to a cutting list](ORDERS.md).
 ## Windows file selection check for maintainers
 
 The browser suite normally supplies the file list directly. For a separate
-check of the actual Windows Open dialog, run **Checks** manually in GitHub
+check of both Windows pickers, run **Checks** manually in GitHub
 Actions with **Check Ctrl+A** selected. This uses the latest released HTML,
 verifies its checksum, then opens it in Edge with the page offline. The test
-looks for 24 synthetic DXFs in the dialog, presses Ctrl+A, verifies the
-selected count and checks the names that arrive in Parts. It nests the job,
-drags one L-shaped bracket and rotates it 90°. It compares every vertex in
-the two exported DXFs to check that the other 23 parts stayed in place.
+checks two ways to open the same job.
+
+- **Choose files** selects 24 synthetic DXFs with Ctrl+A in the Open
+  dialog and checks the selected count against the names in Parts.
+- **Open DXF folder** selects a generated folder with those drawings, an
+  order CSV and an older drawing in a backup subfolder. All 24 top-level
+  drawings must start checked and the order must match.
+
+Both tests nest the job, drag one L-shaped bracket and rotate it 90°.
+They compare the exported DXFs to verify that the other 23 cuts stayed in place.
 No user drawings or physical USB drive are involved.
 
 On a dedicated Windows test desktop, the same check accepts a local build

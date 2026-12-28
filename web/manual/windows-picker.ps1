@@ -1,6 +1,6 @@
-# Driver for windows-picker.mjs. Restrict input to the file dialog owned
-# by this test's Edge process, and only select the synthetic DXFs.
-param([int]$BrowserId, [string]$Drawings)
+# Driver for windows-picker.spec.ts. Only interact with this test's Edge
+# process and its native picker, using the generated sample directory.
+param([int]$BrowserId, [string]$Drawings, [switch]$Folder)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
 Add-Type @'
@@ -33,6 +33,65 @@ function Send-PickerKeys([string]$keys) {
     if ($null -eq (Get-TestDialog)) { throw 'The test dialog lost focus.' }
     [Windows.Forms.SendKeys]::SendWait($keys)
 }
+function Select-TestFolder($dialog) {
+    # Navigate to the parent and select the exact, randomly named sample
+    # directory. Never accept the folder that the dialog starts in.
+    $name = Split-Path -Leaf $Drawings
+    if ($name -cnotmatch '^Nestbolt drawings-[a-zA-Z0-9]{6}$') { throw 'Expected a generated test folder.' }
+    Send-PickerKeys '%d'
+    Start-Sleep -Milliseconds 300
+    if ([Windows.Automation.AutomationElement]::FocusedElement.Current.ClassName -ne 'Edit') {
+        throw 'Expected the address bar edit.'
+    }
+    Send-PickerKeys '^a'
+    Send-PickerKeys ([regex]::Replace((Split-Path -Parent $Drawings), '[+^%~(){}\[\]]', '{$&}'))
+    Send-PickerKeys '{ENTER}'
+    $items = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
+    $scope = [Windows.Automation.TreeScope]::Descendants
+    $end = [DateTime]::UtcNow.AddSeconds(10)
+    do {
+        Start-Sleep -Milliseconds 250
+        $rows = @($dialog.FindAll($scope, $items) | Where-Object { $_.Current.Name -ceq $name })
+    } until ($rows.Count -or [DateTime]::UtcNow -gt $end)
+    if ($rows.Count -ne 1) { throw 'Could not identify the unique sample folder.' }
+    $rows[0].SetFocus()
+    $entry = $rows[0].GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern)
+    $entry.Select()
+    Start-Sleep -Milliseconds 250
+    $buttons = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    $pick = @($dialog.FindAll($scope, $buttons) | Where-Object {
+        $_.Current.AutomationId -eq '1' -and $_.Current.Name -match '^(Upload|Select Folder|Open)$'
+    })
+    if ($pick.Count -ne 1) { throw 'Missing the folder action in the test picker.' }
+    if (!$entry.Current.IsSelected -or [NativePicker]::GetForegroundWindow() -ne $dialog.Current.NativeWindowHandle) {
+        throw 'The sample folder is not selected in the active test picker.'
+    }
+    Write-Output "Selected the generated folder in the native $($pick[0].Current.Name) dialog."
+    $pick[0].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+
+    # Edge can ask a second time. Invoke only the Upload button on the
+    # foreground test browser prompt that names this exact sample folder.
+    $end = [DateTime]::UtcNow.AddSeconds(10)
+    do {
+        Start-Sleep -Milliseconds 300
+        $handle = [NativePicker]::GetForegroundWindow()
+        if ($handle -eq [IntPtr]::Zero) { continue }
+        $win = [Windows.Automation.AutomationElement]::FromHandle($handle)
+        if ($win.Current.ProcessId -ne $BrowserId -or $win.Current.ClassName -notlike 'Chrome_WidgetWin*') { continue }
+        $upload = @($win.FindAll($scope, $buttons) | Where-Object { $_.Current.Name -eq 'Upload' })
+        if ($upload.Count -ne 1) { continue }
+        $named = $win.FindAll($scope, [Windows.Automation.Condition]::TrueCondition) |
+            Where-Object { $_.Current.Name -clike "*$name*" }
+        if (!$named -or [NativePicker]::GetForegroundWindow() -ne $handle) { continue }
+        $upload[0].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Write-Output 'Edge confirmed folder access for the sample job.'
+        return
+    } until ([DateTime]::UtcNow -gt $end)
+    # The browser test must still see the exact folder and 24 checked DXFs.
+    Write-Output 'No matching Edge confirmation appeared. Checking the folder in Nestbolt.'
+}
 $end = [DateTime]::UtcNow.AddSeconds(15)
 do {
     Start-Sleep -Milliseconds 150
@@ -45,6 +104,7 @@ try {
     # metacharacters in paths such as the runner's RUNNER~1 directory.
     Start-Sleep -Milliseconds 750
     Write-Output "Native dialog $($dialog.Current.Name)"
+    if ($Folder) { Select-TestFolder $dialog; return }
     Send-PickerKeys '%n'
     Start-Sleep -Milliseconds 300
     $focused = [Windows.Automation.AutomationElement]::FocusedElement
