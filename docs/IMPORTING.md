@@ -436,6 +436,7 @@ MCP's `import_parts` and the npm package call this `mirrored_copies`. It adds th
 own quantity in the request, and with the pockets, drill holes and engraving where they belong. Text that Nestbolt
 draws stays readable; text that is shapes in the drawing is reversed. Import once without the option to see the ids.
 This is not `allow_mirror`, which lets the search turn copies of a part over to save material, in any number.
+A sheet drawn in the same file stays as it is drawn.
 
 ### Part names from the drawing
 

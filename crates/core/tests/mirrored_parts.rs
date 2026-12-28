@@ -2,7 +2,7 @@
 #![cfg(feature = "search")]
 use nestbolt_core::{
     import::Options,
-    project::{Library, Request},
+    project::{Library, Request, SheetImport},
 };
 
 /// `(code, value)` pairs as a DXF.
@@ -257,4 +257,48 @@ fn layers_keep_their_colours_and_never_get_each_others() {
     }
     assert!(colors.values().all(|c| c.len() == 1), "{colors:?}");
     assert_ne!(colors["POCKET"], colors["DRILL"]);
+}
+
+#[test]
+fn drawn_sheets_stay_as_they_are_beside_a_mirrored_copy() {
+    // Two parts on an L-shaped leftover, and one part on a leftover of its own.
+    let files = [
+        (
+            "plate.svg".to_owned(),
+            r#"<svg width="600mm" viewBox="0 0 600 300"><g id="SHEET"><path d="M0 0H600V300H200V200H0Z"/></g>
+            <g id="CUT"><path d="M20 20H80V40H40V70H20Z"/><path d="M120 20H180V40H140V70H120Z"/></g></svg>"#
+                .to_owned(),
+        ),
+        (
+            "rest.svg".to_owned(),
+            r#"<svg width="300mm" viewBox="0 0 300 200"><g id="SHEET"><path d="M0 0H300V200H90Z"/></g>
+            <g id="CUT"><path d="M120 20H180V40H140V70H120Z"/></g></svg>"#
+                .to_owned(),
+        ),
+    ];
+    for sheet_layers in [None, Some(vec!["SHEET".to_owned()])] {
+        let wanted = |mirrored: &[&str]| Options {
+            layers: None,
+            engrave_layers: None,
+            sheet_layers: sheet_layers.clone(),
+            ..options(mirrored)
+        };
+        let sheets = |outlines: &[_]| serde_json::to_value(outlines).unwrap();
+        let drawn = Library::import(&files, &wanted(&[])).unwrap();
+        assert_eq!((drawn.parts.len(), drawn.sheet_outlines.len()), (3, 2));
+        for id in ["plate-1", "plate-2", "rest-1"] {
+            let library = Library::import(&files, &wanted(&[id])).unwrap();
+            assert_eq!(library.parts.len(), 4, "{id}");
+            assert_eq!(library.warnings, drawn.warnings, "{id}");
+            assert_eq!(
+                sheets(&library.sheet_outlines),
+                sheets(&drawn.sheet_outlines),
+                "{id}"
+            );
+        }
+        // The sheet of one file by itself, with the options its parts were imported with.
+        let (name, text) = &files[0];
+        let sheet = SheetImport::read(name, text, &wanted(&["plate-1"])).unwrap();
+        assert_eq!(sheets(&sheet.outlines), sheets(&drawn.sheet_outlines[..1]));
+    }
 }

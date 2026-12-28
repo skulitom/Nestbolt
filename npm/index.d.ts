@@ -43,7 +43,7 @@ export interface ImportOptions {
   engrave_layers?: string[] | null;
   /** Keep engraved text as text; an SVG's then stays out of DXF exports. By default it is drawn as single lines, which every laser program reads alike. */
   live_text?: boolean;
-  /** Part ids to add a mirror image of, as the part `<id>-mirrored`: the right side to a left one. */
+  /** Part ids to add a mirror image of, as the part `<id>-mirrored`: the right side to a left one. `importSheet` ignores it. */
   mirrored_copies?: string[] | null;
 }
 
