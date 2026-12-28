@@ -24,6 +24,11 @@ Then open the selected drawings. The order still needs your review.
 Some browsers call folder access “Upload”. The files stay on the computer.
 If your browser has no folder picker, use **Choose files**.
 
+For a batch, the file count starts again at each step as Nestbolt reads the
+drawings, checks the layers and imports the parts. Wait for the parts list or
+the order preview before switching projects or saving. Nestbolt temporarily
+disables those actions so a slow USB drive cannot mix two jobs.
+
 ## A first job
 
 1. Drop your drawings and one CSV onto the page together or in either order.

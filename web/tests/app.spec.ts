@@ -70,8 +70,12 @@ test("a loading state, then a live view in the sheet's proportions, in a window 
   const box = (await canvas.boundingBox())!;
   expect(Math.abs(box.height / box.width - 2)).toBeLessThan(0.02);
   expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
+  await expect(page.getByRole('button', { name: 'New', exact: true })).toBeDisabled();
+  await expect(page.getByLabel('Time')).toBeDisabled();
   await page.getByRole('button', { name: 'Stop and use this layout' }).click();
   await expect(page.locator('.summary')).toContainText('138/138', { timeout: 60_000 });
+  await expect(page.getByRole('button', { name: 'New', exact: true })).toBeEnabled();
+  await expect(page.getByLabel('Time')).toBeEnabled();
 });
 
 test('projects save to the browser and to a ZIP', async ({ page }) => {

@@ -37,6 +37,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 sys
 header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 0; }
 header h1 { margin: 0 12px 0 0; font-size: 22px; }
 header .name { flex: 1 1 180px; min-width: 0; }
+fieldset.job-fields { display: contents; }
 .privacy { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
 main { display: grid; grid-template-columns: min(48%, 520px) minmax(0, 1fr); gap: 16px; align-items: start; }
 @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
@@ -213,6 +214,16 @@ button.link { display: block; padding: 2px 0; border: none; background: none; co
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
 .skeleton.line { height: 28px; margin: 4px 0; }
 .pending { --fit-h: 70vh; }
+.batch-status { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; margin: 1em 0; }
+.batch-status p { margin: 0; font-variant-numeric: tabular-nums; }
+.batch-status progress { flex: 1; min-width: 90px; accent-color: var(--accent); }
+@media (max-width: 860px) {
+  /* The Result column is below all the settings on small screens. */
+  .batch-status {
+    position: fixed; z-index: 2; inset: auto 12px 12px; margin: 0; padding: 12px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 2px 10px #0002;
+  }
+}
 .sheet-skeleton { margin: 8px auto 0; max-width: 100%; }
 @media (min-width: 861px) {
   :root { --sheet-max: calc(100dvh - 250px); }

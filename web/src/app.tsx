@@ -21,7 +21,7 @@ import { LengthInput } from './length-input';
 import { NumberInput } from './number-input';
 import { copiesByPart, MAX_COPIES, quantityIssue, quantityProblem } from './quantities';
 import { ORDER_LIMIT, pastedOrder } from './order-csv';
-import { designsFor, onBoards, projectBoards, quantitiesFor, reviewOrder, validOrder, withOrder } from './order';
+import { designsFor, onBoards, projectBoards, quantitiesFor, reviewOrder, withOrder } from './order';
 import type { OrderReview } from './order';
 import { ImportOrder, OrderCheck, OrderDifferences } from './order-dialog';
 import { countsCsv, cuttingCsv, cuttingFiles, cuttingList } from './cutting-list';
@@ -37,7 +37,7 @@ import { defaultWorkers, workersFor } from './worker-policy';
 import type { Failed, Board, Example, ImportSelection, Layout, Library, LibraryPart, Mode, NestRequest, NestResult, OffcutMode, Placement, Project, QuoteResult, RequestPart, RequestSheet, Rotations, SheetOutline, SheetPreset, ShopPricing, Transform } from './types';
 import { areaText, cutLengthText, lengthText, nudgeStep, toMm, unitFromAddress, withUnit } from './units';
 import type { LengthLimits, Unit } from './units';
-import { unzip } from './zip';
+import { checkedProject, readProjectZip } from './project';
 
 const copyCount = (parts: RequestPart[]) => parts.reduce((sum, p) => sum + p.quantity, 0);
 
@@ -127,12 +127,32 @@ const num = (e: Event) => Number((e.target as HTMLInputElement).value);
 const cores = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2) - 1));
 const host = webToolHost(navigator.userAgent);
 
+type ImportStep = { stage: string; done: number; total: number };
+
+// Update only this label as the worker finishes files. Rendering the whole
+// existing parts table once per drawing would slow down large imports.
+function BatchStatus({ step }: { step: { current: ImportStep | null } }) {
+  const [shown, show] = useState(() => step.current && { ...step.current });
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const next = step.current;
+      if (next) show(previous => previous?.stage === next.stage && previous.done === next.done ? previous : { ...next });
+    }, 200);
+    return () => clearInterval(timer);
+  }, [step]);
+  if (!shown) return null;
+  return <div class="batch-status">
+    <p class="hint">{shown.stage} · {shown.done} of {shown.total} files</p>
+    <progress aria-label={shown.stage} value={shown.done} max={shown.total} />
+  </div>;
+}
+
 /** Until the first layout arrives: the sheet's own shape, shimmering, and what is happening. */
-function Pending(props: { sheet: RequestSheet; label: string }) {
+function Pending(props: { sheet: RequestSheet; label: string; batch?: { current: ImportStep | null } }) {
   const { width_mm: w, height_mm: h } = props.sheet;
   return (
     <div class="pending" role="status">
-      <p class="hint">{props.label}</p>
+      {props.batch ? <BatchStatus step={props.batch} /> : <p class="hint">{props.label}</p>}
       <div class="frame">
         <div class="skeleton sheet-skeleton" aria-hidden="true"
           style={{ aspectRatio: `${w} / ${h}`, width: `min(100%, calc(var(--fit-h) * ${w / h}))` }} />
@@ -160,10 +180,17 @@ export function App() {
   const [busy, showBusy] = useState<string | null>(null);
   // A paste can arrive in the same event turn as a file hand-over, before the busy UI renders.
   const busyNow = useRef(false);
+  const importStep = useRef<ImportStep | null>(null);
+  function trackFiles(stage: string, total: number) {
+    const step = { stage, total, done: 0 };
+    importStep.current = total > 1 ? step : null;
+    return () => { step.done++; };
+  }
   // Nests still running: an import dropped in during a nest clears busyNow when it ends, and can let a second
   // nest start before the first one's finally.
   const nestingNow = useRef(0);
   function setBusy(activity: string | null) {
+    if (activity !== 'Importing…') importStep.current = null;
     busyNow.current = activity !== null;
     showBusy(activity);
   }
@@ -353,7 +380,7 @@ export function App() {
   }
 
   async function onFiles(list: FileList | File[] | null) {
-    if (!list?.length) return;
+    if (!list?.length || busyNow.current) return;
     const batch = [...list];
     if (batch.some((f) => /\.(xlsx?|xlsm|ods)$/i.test(f.name))) {
       setError('Copy the drawing names and quantities from your spreadsheet and paste them here, or save the order as CSV UTF-8.');
@@ -395,13 +422,16 @@ export function App() {
     try {
       const files: { name: string; text: string }[] = [];
       const unread: ImportFailure[] = [];
+      const read = trackFiles('Reading drawings', list.length);
       for (const file of list) {
         try { files.push(await readDrawingFile(file)); } catch (e) { unread.push({ file: file.name, message: messageOf(e) }); }
+        read();
       }
       setLastFiles(files);
       if (!files.some(f => /\.lbrn2?$/i.test(f.name))) {
         // A file that cannot be listed cannot be imported either, which says why.
-        const listed = (await Promise.all(files.map((f) => inspectFiles([f]).catch(() => [])))).flat();
+        const inspected = trackFiles('Checking layers', files.length);
+        const listed = (await Promise.all(files.map((f) => inspectFiles([f]).catch(() => []).finally(inspected)))).flat();
         setImportInventory(listed);
         for (const { file, report } of listed) {
           if (!choices[file]) continue;
@@ -508,12 +538,14 @@ export function App() {
       const isOf = (names: string[]) => (p: LibraryPart) => names.some((f) => p.source.startsWith(`${f}#`));
       const isNamed = isOf(named);
       let present = known;
+      const importedFile = trackFiles('Importing parts', files.length);
       for (const file of files) {
         const others = present.filter((p) => !isOf([file.name])(p));
         try {
           const next = ownIds(notes ? await importCarried(file, gaps, choices, [...known, ...boards.flatMap((b) => [...b.library?.parts ?? [], ...b.failed?.parts ?? []])], notes) : await importFiles([file], 0, gaps, choices[file.name]), others);
           imported.push(next); present = [...others, ...next.parts];
         } catch (e) { refused.push({ file: file.name, message: messageOf(e) }); }
+        importedFile();
       }
       setFailures(refused);
       // The parts of a drawing that failed wait, off the list, until it is opened again.
@@ -846,9 +878,6 @@ export function App() {
   }
 
   function open(p: Project) {
-    if (p.order !== undefined && !validOrder(p.order)) {
-      setError('The saved order is unreadable. Open an intact project copy.'); return;
-    }
     setOrder(p.order); setOrderView(null); setPendingOrder(null);
     const others = p.boards ?? [];
     setBoards(others);
@@ -997,16 +1026,18 @@ export function App() {
     download(`${fileStem(name, 'nestbolt')}.zip`, await exportArchive(project(), true), 'application/zip');
   }
 
-  async function openZip(list: FileList | null) {
-    if (!list?.length) return;
+  // Keep the current job intact until the replacement has finished loading.
+  // A late ZIP or IndexedDB read must never replace a newer job.
+  async function openProject(load: () => Promise<unknown>) {
+    if (busyNow.current) return;
+    setBusy('Opening project…');
     try {
-      const entries = unzip(new Uint8Array(await list[0].arrayBuffer()));
-      const json = entries.get('project.json');
-      if (!json) throw new Error('this ZIP has no project.json');
-      open(JSON.parse(new TextDecoder().decode(json)));
+      const next = await load();
+      if (next === undefined) throw new Error('That saved project is no longer available.');
+      open(checkedProject(next));
     } catch (e) {
       setError(messageOf(e));
-    }
+    } finally { setBusy(null); }
   }
 
   const guarded = (work: () => Promise<void>) => () => { work().catch((e) => setError(messageOf(e))); };
@@ -1149,15 +1180,15 @@ export function App() {
     <div class="app">
       <header>
         <h1>Nestbolt</h1>
+        <fieldset class="job-fields" aria-label="Project controls" disabled={!!busy || checking}>
         <input class="name" aria-label="Project name" value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
         <button onClick={guarded(async () => {
           await saveProject(project()).catch((e) => { throw new Error(`This browser could not save the project (${messageOf(e)}). Use Project ZIP to keep it.`); });
           setProjects(await listProjects());
         })}>Save</button>
-        <select aria-label="Open saved project" value="" onChange={async (e) => {
-          const n = (e.target as HTMLSelectElement).value;
-          const p = n && (await loadProject(n));
-          if (p) open(p);
+        <select aria-label="Open saved project" value="" onChange={(e) => {
+          const n = e.currentTarget.value;
+          if (n) void openProject(() => loadProject(n));
         }}>
           <option value="">Open saved…</option>
           {projects.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
@@ -1165,12 +1196,18 @@ export function App() {
         <button onClick={guarded(async () => { await deleteProject(name); setProjects(await listProjects()); })} disabled={!projects.some((p) => p.name === name)}>Delete</button>
         <button onClick={guarded(saveZip)}>Project ZIP</button>
         <button onClick={() => zipInput.current?.click()}>Open ZIP</button>
-        <input ref={zipInput} type="file" accept=".zip" hidden onChange={(e) => openZip((e.target as HTMLInputElement).files)} />
+        <input ref={zipInput} type="file" accept=".zip" hidden onChange={(e) => {
+          const file = e.currentTarget.files?.[0];
+          e.currentTarget.value = '';
+          if (file) void openProject(() => readProjectZip(file));
+        }} />
         <button onClick={() => open({ version: 1, name: UNTITLED, library: null, request: emptyRequest(), result: null, savedAt: '' })}>New</button>
+        </fieldset>
       </header>
       <p class="privacy">Free, open-source nesting for laser, CNC and other sheet cutting. Everything runs in this browser; files are never uploaded.</p>
       <main>
         <aside>
+          <fieldset class="job-fields" aria-label="Job settings" disabled={!!busy}>
           <section aria-labelledby="parts-title">
             <h2 id="parts-title">Parts</h2>
             {host && !library?.lightburn ? <p class="hint">In {host.product}, use <strong>Send Design to Web Tool</strong> to put your selection in Parts.
@@ -1535,6 +1572,7 @@ export function App() {
               <button type="button" onClick={() => update({ quick_start: true })}>Enable Quick initial layout</button>
             </p>
           ) : null}
+          </fieldset>
           <div class="run-bar">
             {failures.length ? <div class="error-box" role="alert" ref={failureBox}>
               {failures.map((f) => <div key={f.file} class="error"><strong>{f.file} was not opened.</strong> {plainReason(f, unit)}
@@ -1583,7 +1621,7 @@ export function App() {
         <section class="results" aria-labelledby="results-title">
           <div class="results-head">
             <h2 id="results-title">Result</h2>
-            {result && library ? <div class="edit-actions" role="group" aria-label="Edit layout">
+            {!busy && result && library ? <div class="edit-actions" role="group" aria-label="Edit layout">
               <button type="button" disabled={locked.size === result.layout.placements.length} onClick={() => setLocked(new Set(result.layout.placements.map(placementKey)))}>Lock all</button>
               <button type="button" disabled={locked.size === keysOn(result.layout, cut).length} onClick={() => setLocked(new Set(keysOn(result.layout, cut)))}>Unlock all</button>
               <button type="button" aria-expanded={showHelp} aria-controls="edit-help" onClick={() => setShowHelp(!showHelp)}>Help</button>
@@ -1596,7 +1634,7 @@ export function App() {
             </div> : null}
           </div>
           {busy && !(busy === 'Nesting…' && live) ? (
-            <Pending sheet={request.sheets[0]} label={busy !== 'Nesting…'
+            <Pending sheet={request.sheets[0]} batch={importStep.current ? importStep : undefined} label={busy !== 'Nesting…'
               ? (busy === 'Importing…' ? 'Reading the drawing…' : busy)
               : progress.elapsed < 1 ? 'Starting the search…' : `Finding a first layout… ${progress.elapsed.toFixed(0)} s`} />
           ) : null}
@@ -1648,7 +1686,7 @@ export function App() {
               </div>
             </div>
           ) : null}
-          {result && library ? (
+          {!busy && result && library ? (
             <>
               <dl class="summary">
                 <div><dt>Sheets</dt><dd>{metrics ? metrics.sheets_used : result.layout.sheets.length}</dd></div>

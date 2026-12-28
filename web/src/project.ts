@@ -1,0 +1,55 @@
+import { validOrder } from './order.js';
+import type { Board, Layout, NestRequest, Project } from './types.js';
+import { unzip } from './zip.js';
+
+export async function readProjectZip(file: File): Promise<unknown> {
+  const json = unzip(new Uint8Array(await file.arrayBuffer())).get('project.json');
+  if (!json) throw new Error('This ZIP has no project.json. Choose a Project ZIP.');
+  try {
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(json));
+  } catch {
+    throw new Error('The project.json in this ZIP is unreadable. Open an intact project copy.');
+  }
+}
+
+function hasRequest(r: NestRequest) {
+  return Array.isArray(r?.parts) && r.parts.every(p => typeof p?.id === 'string' && p.rotations
+      && (p.rotations.kind !== 'list' || Array.isArray(p.rotations.degrees)))
+    && Array.isArray(r.sheets) && r.sheets.length > 0
+    && r.sheets.every(s => Number.isFinite(s?.width_mm) && Number.isFinite(s.height_mm)
+      && s.margins_mm && Array.isArray(s.defects_mm));
+}
+
+function hasLayout(layout: Layout) {
+  return Array.isArray(layout?.sheets) && layout.sheets.every(s => typeof s?.id === 'string')
+    && Array.isArray(layout.placements) && layout.placements.every(p => typeof p?.part_id === 'string'
+      && typeof p.sheet_id === 'string' && Array.isArray(p.transform?.translation));
+}
+
+/** Check the structures needed to reopen a job before replacing any of the current state.
+ * Unfinished orders and layouts that still need edits must remain recoverable. The engine
+ * independently checks geometry before exporting cutting files. */
+function hasJob(b: Project | Board) {
+  const lib = b?.library;
+  return hasRequest(b?.request)
+    && (lib === null ? b.request.parts.length === 0 : Array.isArray(lib?.parts) && Array.isArray(lib.warnings)
+      && lib.parts.every(p => typeof p?.id === 'string' && typeof p.source === 'string'
+        && Array.isArray(p.bounds_mm) && Array.isArray(p.polygon?.outer) && Array.isArray(p.polygon.holes)))
+    && (b.result === null || (hasLayout(b.result?.layout) && typeof b.result.validation?.valid === 'boolean'
+      && Array.isArray(b.result.validation.violations)))
+    && (!b.kept || hasLayout(b.kept))
+    && (!b.before || (hasRequest(b.before.request) && hasLayout(b.before.layout)))
+    && (!b.failed || (Array.isArray(b.failed.parts) && Array.isArray(b.failed.asked)))
+    && [b.locked, b.cutSheets].every(list => list === undefined || (Array.isArray(list) && list.every(id => typeof id === 'string')));
+}
+
+export function checkedProject(value: unknown): Project {
+  const p = value as Project;
+  if (p?.version !== 1 || typeof p.name !== 'string' || !hasJob(p)
+    || (p.boards !== undefined && (!Array.isArray(p.boards)
+      || !p.boards.every(b => typeof b?.label === 'string' && Number.isInteger(b.at) && hasJob(b))))) {
+    throw new Error('This is an incomplete or unsupported Nestbolt project. Your current job is unchanged.');
+  }
+  if (p.order !== undefined && !validOrder(p.order)) throw new Error('The saved order is unreadable. Open an intact project copy.');
+  return p;
+}

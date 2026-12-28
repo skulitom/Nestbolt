@@ -35,6 +35,113 @@ test.beforeEach(async ({ page }) => {
   await page.getByLabel('Time').fill('2');
 });
 
+// Pause a real file read so an attempted job change cannot race the machine's disk speed.
+async function pauseRead(page: Page, name: string) {
+  await page.evaluate((file) => {
+    const read = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = async function () {
+      if (this.name === file) {
+        File.prototype.arrayBuffer = read;
+        await new Promise<void>((resolve) => {
+          window.addEventListener('resume-read', () => resolve(), { once: true });
+          document.documentElement.dataset.readHeld = 'yes';
+        });
+      }
+      return read.call(this);
+    };
+  }, name);
+}
+
+async function checkBusy(page: Page) {
+  await expect(page.locator('html')).toHaveAttribute('data-read-held', 'yes');
+  for (const name of ['New', 'Save', 'Open ZIP', 'Project ZIP', 'Choose files', 'Open DXF folder', 'Nest']) {
+    await expect(button(page, name)).toBeDisabled();
+  }
+  for (const label of ['Project name', 'Open saved project', 'Time']) await expect(page.getByLabel(label)).toBeDisabled();
+}
+
+test('a slow drawing batch shows file progress and cannot spill into a new project', async ({ page }) => {
+  const name = page.getByLabel('Project name');
+  await name.fill('Earlier job');
+  await button(page, 'Save').click();
+  await expect(button(page, 'Delete')).toBeEnabled();
+  await pauseRead(page, 'Side.dxf');
+  await drop(page).setInputFiles([plate, box('Side.dxf'), csv('Plate,2\nSide,3')]);
+  await checkBusy(page);
+  await expect(button(page, 'Delete')).toBeDisabled();
+  const progress = page.getByRole('progressbar', { name: 'Reading drawings' });
+  await expect(progress).toHaveAttribute('max', '2');
+  await expect(progress).toHaveAttribute('value', '1');
+  await expect(page.getByRole('status')).toContainText('1 of 2 files');
+  await expect(progress).toBeInViewport();
+  await page.setViewportSize({ width: 390, height: 720 });
+  await expect(progress).toBeInViewport();
+  await button(page, 'New').evaluate((el: HTMLButtonElement) => el.click());
+  await page.evaluate(() => window.dispatchEvent(new Event('resume-read')));
+  await expect(dialog(page)).toContainText('5 ordered');
+  await apply(page);
+  await expect(name).toHaveValue('Earlier job');
+  await expect(qty(page)).toHaveValue('2');
+  await expect(qty(page, 'Side')).toHaveValue('3');
+  await expect(progress).toHaveCount(0);
+  await expect(button(page, 'Save')).toBeEnabled();
+  await button(page, 'New').click();
+  await expect(page.locator('table.parts tbody tr, .order-start')).toHaveCount(0);
+});
+
+test('a slow project ZIP finishes opening before another job can start', async ({ page }) => {
+  const name = page.getByLabel('Project name');
+  await name.fill('From USB');
+  await drop(page).setInputFiles([plate, csv('Plate,3')]);
+  await apply(page);
+  const buffer = readFileSync(await download(page, 'Project ZIP'));
+  await button(page, 'New').click();
+  await name.fill('Current job');
+  await pauseRead(page, 'job.zip');
+  await page.locator('input[accept=".zip"]').setInputFiles({ name: 'job.zip', mimeType: 'application/zip', buffer });
+  await checkBusy(page);
+  await expect(page.locator('.pending')).toContainText('Opening project');
+  await expect(name).toHaveValue('Current job');
+  await page.evaluate(() => window.dispatchEvent(new Event('resume-read')));
+  await expect(name).toHaveValue('From USB');
+  await expect(qty(page)).toHaveValue('3');
+  await expect(button(page, 'New')).toBeEnabled();
+  await expect(button(page, 'Nest')).toBeEnabled();
+});
+
+test('an unreadable or incomplete project cannot replace the current layout or order', async ({ page }) => {
+  const errors: Error[] = [];
+  page.on('pageerror', e => errors.push(e));
+  await page.getByLabel('Project name').fill('Keep this job');
+  await drop(page).setInputFiles([plate, csv('Plate,3')]);
+  await apply(page);
+  await nest(page);
+  const saved = await download(page, 'Project ZIP');
+  const original = JSON.parse(zipEntry(saved, 'project.json'));
+  const input = page.locator('input[accept=".zip"]');
+  for (const [data, reason] of [
+    ['{}', 'current job is unchanged'],
+    [JSON.stringify({ ...original, request: { ...original.request, sheets: [] } }), 'current job is unchanged'],
+    [JSON.stringify({ ...original, boards: [{ label: 'Incomplete', at: 0 }] }), 'current job is unchanged'],
+    [JSON.stringify({ ...original, result: { validation: original.result.validation } }), 'current job is unchanged'],
+    [JSON.stringify({ ...original, order: [{}] }), 'saved order is unreadable'],
+    [new Uint8Array([123, 34, 255, 34, 58, 48, 125]), 'project.json in this ZIP is unreadable'],
+  ] as const) {
+    const buffer = Buffer.from(makeZip([{ name: 'project.json', data }]));
+    await input.setInputFiles({ name: 'damaged.zip', mimeType: 'application/zip', buffer });
+    await expect(page.getByRole('alert')).toContainText(reason);
+    await expect(button(page, 'Project ZIP')).toBeEnabled();
+    await expect(page.getByLabel('Project name')).toHaveValue('Keep this job');
+    await expect(page.locator('.summary')).toContainText('3/3');
+    await expect(page.locator('.order-status')).toContainText('Order matches');
+  }
+  await button(page, 'New').click();
+  await input.setInputFiles(saved);
+  await expect(page.locator('.summary')).toContainText('3/3');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('an order dropped first waits for drawings, can be discarded and never follows New', async ({ page }) => {
   await drop(page).setInputFiles(csv(paste));
   await expect(page.getByRole('status')).toContainText('Add the drawings');
