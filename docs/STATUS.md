@@ -99,8 +99,10 @@ one bracket and rotated it 90°. The exported DXFs kept the other 23 cuts
 in place.
 
 - **Project safety.** A batch shows its progress and stays in the original
-  job while the files load. Nestbolt checks project ZIPs before replacing
-  the current job and rejects damaged entries and incomplete projects.
+  job while the files load. Nestbolt checks ZIP entries and required fields
+  before replacing the current job. For split jobs, keep the original ZIP
+  and [check the boards after reopening](ORDERS.md#what-goes-to-the-workshop).
+  A damaged board list can still leave drawings out of the next save in v0.6.1.
 - **Drawn sheets.** Requesting mirrored copies of parts keeps the original
   sheet outline and no longer creates a mirrored sheet.
 - **[Timed workshop trial](WORKSHOP_TRIAL.md).** Test the first order and
