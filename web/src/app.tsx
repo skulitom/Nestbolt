@@ -16,10 +16,10 @@ import { fillCountBlocker, fillCountLine, fillQuantity, searchNote } from './fil
 import { fitsNoSheet, quarterTurn, turnedSheets, partSize } from './fit';
 import { gapForAll, isLeftOut, leftOutPart, leftOutParts, leftOutText, plainReason } from './import-failures';
 import type { ImportFailure } from './import-failures';
-import { asChosen, carriedOver, engraveAlike } from './import-choices';
+import { allAsChosen, applied, asChosen, carriedOver, engraveAlike, hasUnit, outsideNote, withoutCuts, withoutUnit } from './import-choices';
 import { LengthInput } from './length-input';
 import { NumberInput } from './number-input';
-import { alsoText, changesText, cutAcrossLayers, cutLayers, earlierIds, fingerprint, freedText, goneText, heldOn, joinBoards, namedSizes, outdated, ownIds, partsFor, restocked, secondRows, splitBoards, stillDrawn, stockId, strayText, withNewer, withSecondRows } from './boards';
+import { alsoText, changesText, cutAcrossLayers, cutLayers, earlierIds, fingerprint, freedText, goneText, heldOn, joinBoards, namedSizes, outdated, ownIds, partsFor, restocked, samePart, secondRows, splitBoards, stillDrawn, stockId, strayText, withNewer, withSecondRows } from './boards';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
 import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
 import { workersFor } from './worker-policy';
@@ -340,7 +340,7 @@ export function App() {
     // A drawing opened again starts with the choices that its parts were imported with, also after a version that failed.
     const choices: Record<string, ImportSelection> = {};
     for (const [file, choice] of Object.entries(importChoices)) if (failed.parts.some((p) => p.source.startsWith(`${file}#`))) choices[file] = asChosen(choice);
-    for (const { file, options } of library?.imports ?? []) if (options) choices[file] = options; else delete choices[file];
+    for (const { file, options, chosen = options } of library?.imports ?? []) if (chosen) choices[file] = chosen; else delete choices[file];
     const notes: string[] = [];
     setAside(); setLastFiles([]); setImportChoices({ ...choices }); setImportInventory([]);
     try {
@@ -421,8 +421,8 @@ export function App() {
   async function importDrawings(files: { name: string; text: string }[], choices = importChoices, gaps = closeGaps ? gapLimit : undefined,
     // Files that could not even be read stay listed when the others are imported again.
     unread = failures.filter((f) => !files.some((g) => g.name === f.file)),
-    // What the choices of the version before could not say about this one.
-    notes: string[] = []) {
+    // For drawings that are opened, not for options that are applied: what is said of the choices carried over to them.
+    notes?: string[]) {
     setError(null); setFailures([]);
     setAside();
     setBusy('Importing…');
@@ -461,7 +461,7 @@ export function App() {
       for (const file of files) {
         const others = present.filter((p) => !isOf([file.name])(p));
         try {
-          const next = ownIds(await importFiles([file], 0, gaps, choices[file.name]), others);
+          const next = ownIds(notes ? await importCarried(file, gaps, choices, known, notes) : await importFiles([file], 0, gaps, choices[file.name]), others);
           imported.push(next); present = [...others, ...next.parts];
         } catch (e) { refused.push({ file: file.name, message: messageOf(e) }); }
       }
@@ -472,8 +472,11 @@ export function App() {
       const merged: Library = { version: 1, tolerance: imported[0].tolerance,
         sheet_outlines: imported.flatMap((r) => r.sheet_outlines ?? []),
         parts: imported.flatMap((r) => r.parts), warnings: imported.flatMap((r) => r.warnings), imports: imported.flatMap((r) => r.imports ?? [])
-          .map((i) => ({ ...i, drawing: fingerprint(files.find((f) => f.name === i.file)!.text, choices[i.file]), options: choices[i.file] })) };
-      merged.warnings.unshift(...notes.filter((n) => merged.imports!.some(({ file }) => n.startsWith(`${file}: `))));
+          .map((i) => ({ ...i, drawing: fingerprint(files.find((f) => f.name === i.file)!.text, choices[i.file]), ...applied(choices[i.file]) })) };
+      if (notes) {
+        merged.warnings.unshift(...notes.filter((n) => merged.imports!.some(({ file }) => n.startsWith(`${file}: `))));
+        setImportChoices({ ...choices });
+      }
       // The layers of a file that failed stay listed, since leaving one out may be the repair.
       setImportInventory((current) => files.flatMap((f) => merged.imports!.find((r) => r.file === f.name) ?? current.find((r) => r.file === f.name) ?? []));
       const retained = (library?.parts ?? []).filter((p) => !isNamed(p));
@@ -503,7 +506,7 @@ export function App() {
       const earlier = known.filter((p) => isNamed(p) && !waiting.includes(p));
       const engravedAlike = (file: string) => {
         const last = library?.imports?.find((i) => i.file === file);
-        return !!last?.drawing && engraveAlike(last.options, choices[file]);
+        return !!last?.drawing && engraveAlike(last.chosen ?? last.options, choices[file] && asChosen(choices[file]));
       };
       const drawn = earlier.filter((p) => !p.id.endsWith('-mirrored'));
       const rows = secondRows(drawn);
@@ -544,6 +547,29 @@ export function App() {
     } finally {
       setBusy(null);
     }
+  }
+
+  /** Import a drawing with the choices carried over to it, and without those that it does not bear out: they are taken out of `choices`. */
+  async function importCarried(file: { name: string; text: string }, gaps: number | undefined, choices: Record<string, ImportSelection>, known: LibraryPart[], notes: string[]) {
+    const read = () => importFiles([file], 0, gaps, choices[file.name]);
+    const carried = choices[file.name];
+    if (!carried) return read();
+    let next = await read().catch(async (e) => {
+      const less = /no cutting geometry/.test(messageOf(e)) ? withoutCuts(file.name, carried) : null;
+      if (!less) throw e;
+      choices[file.name] = less.choice;
+      const found = await read().catch(() => { choices[file.name] = carried; throw e; });
+      notes.push(less.note);
+      return found;
+    });
+    // An answer about the size holds while a part has the size that it gave.
+    if (hasUnit(choices[file.name]) && !next.parts.some((p) => known.some((q) => samePart(q, p)))) {
+      choices[file.name] = withoutUnit(choices[file.name]);
+      next = await read();
+    }
+    const outside = outsideNote(file.name, choices[file.name], next.imports![0].report, library?.imports?.find((i) => i.file === file.name)?.report);
+    if (outside) notes.push(outside);
+    return next;
   }
 
   /** Locks and cut sheets of parts that were imported again go with the parts. */
@@ -710,10 +736,10 @@ export function App() {
     }
   }
 
-  const project = (): Project => ({ lightburnOutline, version: 1, name, library, request, result, ...(!result && kept ? { kept } : {}), ...(failed.parts.length ? { failed, choices: importChoices } : {}),
+  const project = (): Project => ({ lightburnOutline, version: 1, name, library, request, result, ...(!result && kept ? { kept } : {}), ...(failed.parts.length ? { failed, choices: allAsChosen(importChoices) } : {}),
     ...((result || kept) && locked.size ? { locked: [...locked] } : {}),
     ...((result || kept) && cut.size ? { cutSheets: [...cut], ...(before ? { before } : {}) } : {}), savedAt: new Date().toISOString(), ...(sheetMarks ? { sheetMarks } : {}), ...(dxfArcs ? { dxfArcs } : {}), ...(dxfInches ? { dxfInches } : {}),
-    ...(board ? { board: board.label, boards: boards.map(({ choices, inventory: _, ...b }) => (b.failed?.parts.length ? { ...b, choices } : b)) } : {}) });
+    ...(board ? { board: board.label, boards: boards.map(({ choices, inventory: _, ...b }) => (b.failed?.parts.length ? { ...b, choices: allAsChosen(choices ?? {}) } : b)) } : {}) });
 
   /** The board on screen, to put it with the others. */
   const thisBoard = (): OtherBoard => ({ ...board!, library, request, result, locked: [...locked], cutSheets: [...cut], before,
@@ -753,7 +779,9 @@ export function App() {
   function join() {
     const all = joinBoards(thisBoard(), boards);
     // A drawing that failed on another board is opened again with the choices made there.
-    setImportChoices(Object.assign({}, ...boards.map((b) => b.choices), importChoices));
+    const choices: Record<string, ImportSelection> = Object.assign({}, ...boards.map((b) => b.choices), importChoices);
+    for (const { file, options } of all.library.imports ?? []) if (options) choices[file] = options; else delete choices[file];
+    setImportChoices(choices);
     setBoard(null); setBoards([]); setLibrary(all.library); setRequest(all.request); restore(all);
   }
 
