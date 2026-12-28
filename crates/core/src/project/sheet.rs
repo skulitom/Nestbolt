@@ -96,7 +96,11 @@ impl SheetImport {
     /// normal cutting selection, so pre-arranged cutting parts are not holes
     /// in the stock. Plain remnant files retain normal outline selection.
     pub fn read(name: &str, text: &str, options: &ImportOptions) -> Result<Self> {
-        let mut options = options.clone();
+        // Mirrored copies are of parts: a sheet is only what the drawing has.
+        let mut options = ImportOptions {
+            mirrored_copies: None,
+            ..options.clone()
+        };
         if options.layers.is_none() && options.colors.is_none() {
             let report = if name.to_ascii_lowercase().ends_with(".svg") {
                 crate::import::inspect_svg(text, &options)
