@@ -1,8 +1,8 @@
 # From an order to a cutting list
 
-**Available from v0.6.1** in the
-[offline HTML](https://github.com/skulitom/Nestbolt/releases/download/v0.6.1/nestbolt-app.html)
-and the [Windows app](https://github.com/skulitom/Nestbolt/releases/download/v0.6.1/nestbolt-app-windows-x64.zip).
+Use the [offline HTML](https://github.com/skulitom/Nestbolt/releases/latest/download/nestbolt-app.html)
+or the [Windows app](https://github.com/skulitom/Nestbolt/releases/latest/download/nestbolt-app-windows-x64.zip).
+Order import arrived in v0.6.1. Finding a copy, zoom and sorting maps require v0.6.2 or later.
 The hosted app is updated separately. Look for **Import order** under Parts
 after opening your drawings. Before updating an older copy, save your job
 with **Project ZIP**. Use **Open ZIP** in the new app to continue.
@@ -20,12 +20,12 @@ folder itself. All its DXFs start checked, and subfolders are skipped so an
 older drawing in a backup folder stays out of the job. Clear any drawings you
 want to leave out. **Reopen** means a file will replace an earlier import.
 
-If the folder contains an order CSV or TSV, select it under **Order to
-review**. On `main`, when there is just one spreadsheet and no pending
-order, tick **Review quantities from** beside its name. Leaving it unticked
-opens only the drawings. If you supplied an order earlier, check which file
-you want to use, especially when both have the same name. Open the drawings,
-check the quantities in the preview, then choose **Apply order**.
+If the folder has one CSV or TSV and you have no pending order, tick
+**Review quantities from** beside the filename. Leave it unticked to
+open only the drawings. With multiple spreadsheets, a pending order or
+v0.6.1, use **Order to review**. Check the source when two files have the
+same name. Open the drawings, check the quantities in the preview, then
+choose **Apply order**.
 
 Some browsers call folder access “Upload”. The files stay on the computer.
 If your browser has no folder picker, use **Choose files**.
@@ -75,7 +75,7 @@ with Quick initial layout**. This keeps the order and tries fitting the
 bounding rectangles of the parts first. You can also select **Advanced →
 Quick initial layout** before pressing **Nest**.
 
-On `main`, a successful quick layout appears before the detailed search
+From v0.6.2, a successful quick layout appears before the detailed search
 starts. Choose **Stop and use this layout** to check it now, or let the
 search run to see if it can save material.
 
@@ -102,27 +102,23 @@ press **Undo**. Cutting downloads wait for a valid layout.
 The controls explain when a copy has a fixed angle, is locked or has
 already been cut. Always leave finished sheets marked **Already cut**.
 
-**In v0.6.1**, click empty sheet space to finish editing. Escape clears the
-highlight but can leave keyboard shortcuts active on the last copy. If it
-moves or turns by accident, press **Undo** and check the layout before
-exporting.
-
-On `main`, Escape also stops the shortcuts and cancels a drag in progress.
+From v0.6.2, Escape stops the shortcuts and cancels a drag in progress.
 Press Enter or Space to select the focused copy again.
 
-If the app reports an error while checking an edit in v0.6.1, stop even
-if the last check still says **valid**. Reopen the app and load a copy
-you saved before the edit. Check the layout again before cutting.
-
-On `main`, an interrupted check shows **not checked**. **Retry check**
+An interrupted check shows **not checked**. **Retry check**
 checks the same positions again. You can also undo the edit or save a
 **Project ZIP** for repair. The affected board stays out of cutting files
 and the cutting list until its layout passes. You cannot mark new sheets
 on that board **Already cut** while the check is unresolved.
 
-## Finding a copy on main
+**Still using v0.6.1?** Click empty sheet space to finish editing. Escape
+alone can leave shortcuts active. If the app reports an error while checking
+an edit, stop even if the last check still says **valid**. Reopen the app,
+load a copy saved before the edit and check the layout again before cutting.
 
-These controls are available in workshop previews built from `main` after v0.6.1.
+<a id="finding-a-copy-on-main"></a>
+
+## Finding a copy
 
 After nesting, click a name in **Parts** to jump to its first unlocked copy.
 If all copies are locked, this shows the first one.
@@ -217,7 +213,7 @@ even when you have authorised a separate partial cutting download.
 - Tick rows to count pieces as you sort them. Ticks are temporary and clear
   when you close the list. Mark **Already cut** separately to record the sheet
   in the job, then save the project again.
-- In the workshop preview on `main`, turn on **Show sheet positions** in
+- From v0.6.2, turn on **Show sheet positions** in
   **Cutting list**. The small map beside a design shows every copy of it on
   that sheet. Select the map to see those copies filled in among the other
   outlines. **Print cutting list** includes visible maps. These are sorting
@@ -238,7 +234,7 @@ after opening it. In v0.6.1, a damaged board list can hide drawings and
 leave them out of the next save. Keep the original and reopen an intact
 copy if any board is missing.
 
-The workshop preview on `main` checks each saved layout again when you
+From v0.6.2, Nestbolt checks each saved layout again when you
 open a Project ZIP or a job saved in the browser. It recalculates the counts
 and checks the geometry on every board without moving any parts. A layout
 with an overlap opens for repair. If the board list is inconsistent or
