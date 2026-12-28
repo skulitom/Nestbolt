@@ -11,6 +11,13 @@ public static class NativePicker {
     [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr window, uint flags);
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr dialog, int id);
     [DllImport("user32.dll")] private static extern bool IsChild(IntPtr parent, IntPtr child);
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+    public static void ConfirmFolder(IntPtr dialog, IntPtr button) {
+        // The folder picker exposes a native split button without UIA Invoke.
+        if (dialog != GetForegroundWindow() || !IsChild(dialog, button) || button != GetDlgItem(dialog, 1)
+            || !PostMessage(button, 0x00F5, IntPtr.Zero, IntPtr.Zero)) // BM_CLICK on the verified IDOK only
+            throw new InvalidOperationException("Could not confirm the test folder in the active dialog.");
+    }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr SendMessage(IntPtr window, uint message, int count, System.Text.StringBuilder text);
     public static string SelectedFiles(IntPtr dialog, IntPtr edit) {
@@ -73,7 +80,7 @@ function Select-TestFolder($dialog) {
         throw 'The sample folder is not selected in the active test picker.'
     }
     Write-Output "Selected the generated folder with the native $($pick.Current.Name) button."
-    $pick.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    [NativePicker]::ConfirmFolder($window, $ok)
 
     # Edge can ask a second time. Invoke only the Upload button on the
     # foreground test browser prompt that names this exact sample folder.
@@ -81,6 +88,7 @@ function Select-TestFolder($dialog) {
         [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
     $end = [DateTime]::UtcNow.AddSeconds(10)
     $foundButton = $false
+    $foundPrompt = $false
     do {
         Start-Sleep -Milliseconds 300
         $handle = [NativePicker]::GetForegroundWindow()
@@ -88,17 +96,17 @@ function Select-TestFolder($dialog) {
         $win = [Windows.Automation.AutomationElement]::FromHandle($handle)
         if ($win.Current.ProcessId -ne $BrowserId -or $win.Current.ClassName -notlike 'Chrome_WidgetWin*') { continue }
         $upload = @($win.FindAll($scope, $buttons) | Where-Object { $_.Current.Name -match '^Upload( folder)?$' })
-        if ($upload.Count -ne 1) { continue }
-        $foundButton = $true
+        if ($upload.Count -eq 1) { $foundButton = $true }
         $named = $win.FindAll($scope, [Windows.Automation.Condition]::TrueCondition) |
             Where-Object { $_.Current.Name -clike "*$name*" }
-        if (!$named -or [NativePicker]::GetForegroundWindow() -ne $handle) { continue }
+        if ($named) { $foundPrompt = $true }
+        if (!$named -or $upload.Count -ne 1 -or [NativePicker]::GetForegroundWindow() -ne $handle) { continue }
         $upload[0].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
         Write-Output 'Edge confirmed folder access for the sample job.'
         return
     } until ([DateTime]::UtcNow -gt $end)
     # The browser test must still see the exact folder and 24 checked DXFs.
-    Write-Output "No matching Edge prompt. Upload button seen: $foundButton. Checking the folder in Nestbolt."
+    Write-Output "Sample name visible: $foundPrompt. Upload button visible: $foundButton. Checking the folder in Nestbolt."
 }
 $end = [DateTime]::UtcNow.AddSeconds(15)
 do {
