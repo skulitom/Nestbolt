@@ -16,6 +16,14 @@ fn sorted(mut outlines: Outlines) -> Outlines {
     outlines
 }
 
+/// Whether a sentence names this part, and not one whose id only starts with this one.
+fn names(summary: &str, id: &str) -> bool {
+    let ends = |rest: &str| !rest.starts_with(|c: char| c.is_ascii_digit() || c == '-');
+    summary
+        .match_indices(id)
+        .any(|(at, _)| ends(&summary[at + id.len()..]))
+}
+
 /// - Each of the `drawn` outlines is a part of the library, or `summary` counts it as skipped with its file.
 /// - Each part has the copies that `request` asks for, or `summary` names it. A fill mode may place fewer.
 /// - The files of every sheet hold the outlines of the copies on it, no more and no fewer.
@@ -52,7 +60,7 @@ pub fn expect_counted(
             part.id
         );
         assert!(
-            placed > 0 || summary.contains(&part.id),
+            placed > 0 || names(summary, &part.id),
             "{} is not named in {summary}",
             part.id
         );

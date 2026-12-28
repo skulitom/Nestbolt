@@ -543,17 +543,26 @@ fn thin(ring: Vec<Point>) -> Vec<Point> {
     kept
 }
 
-/// Whether a ring without signed area still encloses something: lobes that cancel
-/// out, as in a bow tie. A line drawn there and back encloses nothing.
-fn has_lobes(ring: &[Point]) -> bool {
-    let [x0, y0, x1, y1] = crate::curves::bounds(ring);
-    let mut drawn = std::collections::HashMap::new();
-    for (i, a) in ring.iter().enumerate() {
-        let b = &ring[(i + 1) % ring.len()];
-        let [a, b] = [a, b].map(|p| p.map(|v| (v + 0.0).to_bits()));
-        *drawn.entry((a.min(b), a.max(b))).or_insert(0) += a.cmp(&b) as i32;
+/// The area that a ring encloses. The lobes of an even bow tie or figure eight
+/// cancel out in its signed area, so without one they are measured by themselves.
+/// A line drawn there and back encloses nothing, however its corners fall.
+fn enclosed_area(ring: &[Point]) -> f64 {
+    use clipper2_rust::{ClipType, Clipper64, FillRule, Paths64};
+    let edges = ring.iter().zip(ring.iter().cycle().skip(1));
+    let length: f64 = edges.map(|(&a, &b)| dist(a, b)).sum();
+    let signed = signed_area(ring).abs();
+    // Less than a nanometre wide on average is rounding, not an outline.
+    if signed > 1e-6 * length {
+        return signed;
     }
-    x0 < x1 && y0 < y1 && drawn.values().any(|&times| times != 0)
+    let mut union = Clipper64::new();
+    union.add_subject(&Paths64::from([to_path(ring)]));
+    let mut lobes = Paths64::new();
+    if !union.execute(ClipType::Union, FillRule::NonZero, &mut lobes, None) {
+        return 0.0;
+    }
+    let area: f64 = lobes.iter().map(|l| signed_area(&from_path(l))).sum();
+    if area > 1e-3 * length { area } else { 0.0 }
 }
 
 /// Collision shapes are single precision: distinct vertices must stay distinct.
@@ -781,24 +790,25 @@ fn assemble(
     let mut part_warnings = Diagnostics::default();
     let warnings_after_open = warnings;
     let warnings = &mut part_warnings;
-    let mut loops = vec![];
+    let (mut loops, mut areas) = (vec![], vec![]);
     for piece in closed {
         let source = piece.source.clone();
         let contour = close(piece);
-        match contour.flatten(options.tolerance) {
-            Ok(points) if signed_area(&points).abs() > 0.0 || has_lobes(&points) => {
-                loops.push((contour, points, source));
-            }
-            Ok(_) | Err(_) => warnings.push(
+        let points = contour.flatten(options.tolerance).unwrap_or_default();
+        let area = enclosed_area(&points);
+        if area > 0.0 {
+            loops.push((contour, points, source));
+            areas.push(area);
+        } else {
+            warnings.push(
                 ImportEntry::DegenerateContour {
                     source: source.location.clone(),
                 },
                 format!("{source}: degenerate contour skipped"),
-            ),
+            );
         }
     }
     // Containment depth by the smallest containing loop; even depth is an outer.
-    let areas: Vec<f64> = loops.iter().map(|l| signed_area(&l.1).abs()).collect();
     let parent = parents(&loops, &areas);
     let mut children = vec![vec![]; loops.len()];
     for (j, p) in parent.iter().enumerate() {
@@ -2612,11 +2622,20 @@ mod tests {
         let cutout = |left: &str| read(&format!("M20 10L60 40V10L20 {left}Z"));
         assert_eq!(cutout("40"), (vec![(1, 4500.0)], false, 0));
         assert_eq!(cutout("41"), (vec![(1, 4485.0)], false, 0));
+        // What lies in a lobe is a hole of the part, or a part in the cutout.
+        let eight = "M100 0L140 40V0L100 40ZM105 15H107V25H105ZM133 15H135V25H133Z";
+        assert_eq!(read(eight).0.len(), 2);
+        assert_eq!(read(eight).0[1].0, 2);
+        let nested = "M20 10L60 40V10L20 40ZM24 22H27V25H24Z";
+        assert_eq!(read(nested).0, [(1, 4500.0), (0, 9.0)]);
         // A line drawn there and back encloses nothing, whatever its corners.
         for line in [
             "M100 10H150Z",
-            "M100 10L140 10L140 40L140 10Z",
             "M100 10L150 35Z",
+            "M100 10L140 10L140 40L140 10Z",
+            "M100 10L140 50L120 30Z",
+            "M100 10L133 47L111.7 23.118181818181817Z",
+            "M100 10H140V40V25V10H120Z",
         ] {
             assert_eq!(read(line), (vec![(0, 4800.0)], false, 1), "{line}");
         }
