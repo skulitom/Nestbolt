@@ -5,8 +5,8 @@ fixed sheets and offcuts: your program gives it SVG or DXF drawings, quantities 
 that an independent check has passed, with the place of every placed part, and each sheet as SVG or DXF. There are three
 ways to call it: run the [command line](#run-the-command-line) from any language, link the
 [Rust crates](#link-the-rust-crates), or load the WebAssembly build ([from Node](#webassembly-from-node), or
-[in a page or an add-on](#in-a-web-page-or-an-add-on-that-ships-it)). v0.5.0's
-[release](https://github.com/skulitom/Nestbolt/releases/tag/v0.5.0) has all three, the crates as source; none is on
+[in a page or an add-on](#in-a-web-page-or-an-add-on-that-ships-it)). v0.6.0's
+[release](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.0) has all three, the crates as source; none is on
 crates.io or npm. The Rust and WebAssembly functions can change between versions, so pin one.
 
 The original measurements used v0.2.0 (the tag `1c2a354c`, 28 November 2026) on Windows 11 with an AMD Ryzen 9 7950X3D, on
@@ -49,10 +49,10 @@ number can be too low, except in a common-line job, where it counts every part i
 
 ### On a server or in a container
 
-Your own web service, or a job in your own container, can run the same command line. For Linux, v0.5.0's
-[release assets](https://github.com/skulitom/Nestbolt/releases/tag/v0.5.0) include
-`nestbolt-v0.5.0-x86_64-unknown-linux-gnu.tar.gz`, the Linux x64 tools (a glibc build), and
-`nestbolt-v0.5.0-source.tar.gz`, the
+Your own web service, or a job in your own container, can run the same command line. For Linux, v0.6.0's
+[release assets](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.0) include
+`nestbolt-v0.6.0-x86_64-unknown-linux-gnu.tar.gz`, the Linux x64 tools (a glibc build), and
+`nestbolt-v0.6.0-source.tar.gz`, the
 [source archive](../CONTRIBUTING.md#use-the-rust-crates-from-a-releases-source-archive), from which
 `cargo build --release -p nestbolt-cli -p nestbolt-mcp` builds them. The release workflow checks that both tools start on GitHub's Ubuntu
 runner; nothing on this page was measured on Linux or in a container.
@@ -64,8 +64,7 @@ Linux tools of v0.2.0 to v0.4.0 need glibc 2.43 (`readelf -V nestbolt`) and stop
 on any older glibc, such as Debian 12, Ubuntu 24.04 or RHEL 9; there, use v0.5.0 or later, or build from the source
 archive. Alpine and other musl systems need a build from source.
 
-**Checking the download:** `SHA256SUMS` in each release lists the SHA-256 of every archive. From the release after
-v0.5.0 (on `main` now), each archive also has its own `<archive>.sha256`, so a setup script can fetch the two and run
+**Checking the download:** `SHA256SUMS` in each release lists the SHA-256 of every archive. From v0.6.0, each archive also has its own `<archive>.sha256`, so a setup script can fetch the two and run
 `sha256sum --check nestbolt-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz.sha256` in that folder.
 
 Give each job its own new `--out-dir`, since a run stops rather than overwrite a file, and go by the exit code. Repeatable runs (`--repeatable`)
@@ -87,7 +86,7 @@ search takes ([search contract](SEARCH_CONTRACT.md#two-timings)):
 
 On a small server:
 
-- **To make each call shorter, lower `--seconds`.** (On `main` after v0.5.0, a run without `--repeatable` may still take
+- **To make each call shorter, lower `--seconds`.** (From v0.6.0, a run without `--repeatable` may still take
   about five seconds, if its first layout does.) In a repeatable run it sets the work, and the limit too unless
   `--time-limit` is given; `--time-limit` changes no work. The promise of the same layout covers the same job,
   engine version, seed and budget, so a new budget is a new search: compare layouts made with the same `--seconds`.
@@ -100,10 +99,10 @@ On a small server:
   job. Floating-point libraries may differ between operating systems, so equal layouts across platforms are not
   promised.
 
-If you pinned v0.2.0 and move to v0.3.0, v0.4.0 or v0.5.0:
+If you pinned v0.2.0 and move to v0.3.0, v0.4.0, v0.5.0 or v0.6.0:
 
-- `--seconds` (default 60), `--seed`, `--repeatable` and `--time-limit` mean the same in all four. The repeatable work
-  clock is `nestbolt-work-v5` up to v0.4.0 `nestbolt-work-v6` in v0.5.0 and `nestbolt-work-v7` since. New in v0.3.0: `--keep` and `--anchor`;
+- `--seconds` (default 60), `--seed`, `--repeatable` and `--time-limit` mean the same across these versions. The repeatable work
+  clock is `nestbolt-work-v5` up to v0.4.0, `nestbolt-work-v6` in v0.5.0 and `nestbolt-work-v7` since. New in v0.3.0: `--keep` and `--anchor`;
   in v0.4.0: `--tool-paths`; in v0.5.0: drawings, `--sheet` and the other options of the one-step `nest`.
 - From v0.3.0:
   - a job whose part spacing and edge spacing differ can give a different layout with the same seed and budget,
@@ -126,6 +125,10 @@ If you pinned v0.2.0 and move to v0.3.0, v0.4.0 or v0.5.0:
     a run, another `library.json` or a file named `sheet-…` is refused before the search;
   - a run on the clock whose parts have holes starts searching sooner, so its layout can differ;
   - `fill_area` results can change, as the paragraph after this list says.
+- From v0.6.0, wall-clock `nest` can use several threads. Pass `--threads 1` for a single search.
+  The repeatable work clock is version 7. Orders over 12 sheets and jobs with limited stock can produce
+  different layouts. Older releases reject new options such as `cut_sheets`, `dxf_arcs` and `dxf_inches`.
+  See the [v0.6.0 upgrade notes](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.0).
 - The JSON schemas gained fields in v0.3.0, and the request schema gained `common_line.tool_paths` in v0.4.0. A
   program that reads the reports should read the [v0.3.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0),
   [v0.4.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0) and
@@ -299,13 +302,13 @@ go on improving its layout, which can save material but is not promised; an easy
   computer, and check `repeatable`. On one job (42 small copies on two sheets, `main` on 22 December 2026, Chromium 156,
   that PC), 1 second was never enough, 2 not always and 6 were: the work took about 4.4 seconds, against 2.9 with the
   native command line.
-- If no complete layout is found in time, `nest` throws an `engine` error. On `main` after v0.5.0, a search in real time
+- If no complete layout is found in time, `nest` throws an `engine` error. From v0.6.0, a search in real time
   may take up to five seconds to build its first layout, even when `seconds` is less; up to v0.5.0, one or two seconds
   could fail on a busy computer even for a few plain parts. The error's text may ask for more time even when the
   real cause is too few sheets (`count`). In the fill modes, copies that do not fit are left out without an error.
 - To stop a search early, terminate its Worker. Its result is lost. Only layouts that your Worker has already posted to
   the page from `onProgress` remain (`liveIntervalSeconds` above 0). Up to v0.5.0 a search in a fill mode may report
-  none; on `main` after it, it reports its first layout, unless it places nothing.
+  none; from v0.6.0, it reports its first layout, unless it places nothing.
 
 **Following releases.** Install one version by its release address, as above, rather than copy files from the hosted
 app, which is deployed from `main` between releases too; to host the app itself, [build it](../README.md#browser-app)
@@ -321,7 +324,7 @@ upgrade" part) and nest a few of your own jobs again. GitHub also lists the rele
 - **The first checked layout.** In three runs of the bundled example on this PC, the first progress line on standard error came
   about 1.2 seconds after the process started with a wall-clock budget (`--seconds 10`), and about 0.7 seconds
   with a repeatable one (`--seconds 10 --repeatable`). On another computer and another job it will differ. Up to v0.5.0
-  that line usually comes after a tenth of the search time; on `main` after it, the first layout is reported when it is
+  that line usually comes after a tenth of the search time; from v0.6.0, the first layout is reported when it is
   found, usually as `"stage": "first"` (with `--keep` and every part to be placed, only if it holds them all), and the
   finished layouts of repeatable runs are the same as before. In a
   repeatable run the `elapsed_seconds` in those lines is the work clock, not real time.

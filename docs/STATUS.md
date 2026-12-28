@@ -1,4 +1,4 @@
-# Status — 2026-12-22
+# Status — 2026-12-28
 
 This page is the current state in one screen. Every dated checkpoint, failed
 trial and superseded result up to 2026-11-27 is kept unchanged in the
@@ -11,9 +11,10 @@ trial and superseded result up to 2026-11-27 is kept unchanged in the
 | --- | --- |
 | v1 (fixed-sheet nesting) | **Accepted** on 2026-10-13. Final run: 8.5% less material at the median at 60 s; the 60-second win-rate bar was missed |
 | v1.1 (real shop files) | **75% of milestone weight.** Five of six gates complete; import acceptance (H2) stays open |
-| Stable release | [v0.5.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.5.0), 2026-12-22, listed in the MCP Registry the same day ([registry publication](https://github.com/skulitom/Nestbolt/actions/runs/51146855602)) |
+| Stable release | [v0.6.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.0), 2026-12-28, with the Windows app and offline HTML |
+| MCP Registry | [v0.5.0](https://github.com/skulitom/Nestbolt/actions/runs/51146855602), published separately on 2026-12-22 |
 | Preview release | [v0.2.0-alpha.1](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0-alpha.1), 2026-10-16, superseded by v0.2.0 |
-| `main` | v0.5.0 plus `nestbolt-mcp --version` and `--help`, a double-clicked `nestbolt.exe` that explains itself, and later fixes; see [what it added to v0.4.0](#in-v050-since-v040). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
+| `main` | See [changes since v0.5.0](#in-v060-since-v050). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
 
 Progress counts completed milestone weights only. The published benchmark
 figures belong to the frozen build `75cbb32`; nothing on `main` makes a new
@@ -54,6 +55,25 @@ for more shared cuts*. The 13-job development comparison saved a median 13.031%
 of cutting distance at 0.2 mm kerf and 13.101% at 1.5 mm. All 234 layouts
 validated, and every job stayed within +1% material of ordinary nesting.
 Common-line mode still reserves holes by default.
+
+## In v0.6.0 since v0.5.0
+
+- **Offline app.** Take [one HTML file](https://github.com/skulitom/Nestbolt/releases/download/v0.6.0/nestbolt-app.html)
+  to a computer without a network, or open the [Windows app](https://github.com/skulitom/Nestbolt/releases/download/v0.6.0/nestbolt-app-windows-x64.zip).
+  Use **Project ZIP** to move jobs between them. See [privacy and storage](PRIVACY.md).
+- **Shop jobs.** Keep engraving and pockets with each part, create mirrored pairs,
+  split a drawing by board and preserve already-cut sheets when the order changes.
+  The ZIP includes all nested boards. Check the [import guide](IMPORTING.md) for details.
+- **DXF.** Choose inches or curves drawn with only circular arcs and lines. Parts inside
+  holes precede the holes and outer contours in the file.
+- **Quotes and stock.** Price each size, allow for multiple passes and engraving time,
+  quote an order change, turn a drawn remnant and use leftovers first.
+- **Search.** The CLI and MCP server can run several searches in parallel.
+  [Work clock version 7](SEARCH_CONTRACT.md#calibration) changes the search for
+  orders over 12 sheets and jobs with limited stock.
+- **First use.** The Windows tools include `START-HERE.txt` and accept `*.dxf`.
+  Use the filename for a one-part drawing when specifying quantities. The result names
+  unrequested designs. `nestbolt-mcp --version` and `--help` now work without a client.
 
 ## In v0.5.0 since v0.4.0
 
@@ -206,8 +226,7 @@ All of this is in v0.2.0.
   ([#13](https://github.com/skulitom/Nestbolt/issues/13)): the crates are not on
   crates.io. `nestbolt-core` depends on Sparrow from Git, which crates.io does
   not accept; `nestbolt-validator` has no such dependency.
-- **Releases:** v0.5.0 is the newest tagged build and the latest version in
-  the MCP Registry. Releases and registry publication
+- **Releases:** v0.6.0 is the newest tagged build. The MCP Registry still lists v0.5.0. Releases and registry publication
   happen on Artem's instruction; since 2026-12-15 that includes a weekly
   release when `main` is green and has user-facing changes.
 

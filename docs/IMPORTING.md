@@ -35,7 +35,7 @@ and clears the previous layout; unrelated files stay available.
 The browser keeps the other drawings opened with such a file, and shows what was left
 out, and why, until you repair it or choose **Leave it out**.
 
-*Newer than v0.5.0.* Open a drawing again in the browser after a change, and each part whose outline is still in it keeps
+*From v0.6.0.* Open a drawing again in the browser after a change, and each part whose outline is still in it keeps
 its quantity and settings, its locked places and its place on sheets already cut, wherever it is drawn now and whatever
 its number. A part with another outline, or another name in a DXF, is not the one that was cut or locked: the import
 messages name it, and its copies are nested as new ones. The same holds after a version that could not be imported, unless
@@ -45,7 +45,7 @@ with the lines that engrave it: when you choose engraving, or take it back, for 
 the same one in its place in the drawing, or as the only one with its outline. The first text or engraving on a blank part
 is not noticed after a version that could not be imported, or in an older saved project: take its **Already cut** mark back.
 
-*Newer than v0.5.0.* A drawing opened again also keeps the choices that its parts were imported with: engraving, cut
+*From v0.6.0.* A drawing opened again also keeps the choices that its parts were imported with: engraving, cut
 layers and colours, and sheet layers. A kept pocket stays a pocket. The answer about its size holds while a part of the new
 version has the size that it gives; otherwise the app asks again. With several boards, each has its own choices, and a
 saved project keeps them; put together again, the boards engrave what any of them did, and cut layers that they chose
@@ -54,11 +54,11 @@ again. The import messages name it, as well as a layer or colour that is new bes
 chose, since nothing on it is cut, and shapes outside every part when a layer is engraved, since they are in no file.
 **Use automatic selection** clears the choices of a file.
 
-*Newer than v0.5.0.* Two drawings that differ only in their ending, such as `plate.svg` and `plate.dxf`, can be open
+*From v0.6.0.* Two drawings that differ only in their ending, such as `plate.svg` and `plate.dxf`, can be open
 together in the browser: the parts of the second are called `plate.dxf-1` and so on. The command line and MCP refuse such a pair; rename one file.
 
-Libraries and CLI/MCP responses include an `imports` entry per file (newer MCP responses
-than v0.5.0 leave out empty fields):
+Libraries and CLI/MCP responses include an `imports` entry per file (MCP responses
+from v0.6.0 omit empty fields):
 
 ```json
 {
@@ -211,7 +211,7 @@ not participate in cleanup of the chosen cutting geometry.
 
 ## Layers and colours
 
-*Newer than v0.5.0.* Drawings imported together may have their cut outlines on different layers. Name them all: each file
+*From v0.6.0.* Drawings imported together may have their cut outlines on different layers. Name them all: each file
 uses those that it has, and a warning names the ones it lacks. A layer that no file has is refused, and so is a file with
 none of them.
 
@@ -373,7 +373,7 @@ as an unknown field; re-import the drawing with that release if needed.
 
 ### Engraving in DXF files
 
-*Newer than v0.5.0.* DXF exports hold only cuts unless you name the engraving layers:
+*From v0.6.0.* DXF exports hold only cuts unless you name the engraving layers:
 
 ```sh
 nestbolt import bracket.dxf --engrave-layers ENGRAVE --output library.json
@@ -401,7 +401,7 @@ the drawing, in a standard shade, if it can. It gets another if a cut has one li
 DXF exports have shared cuts in blue and lead-ins in red. It never gets the drawing colour of another engraving layer.
 Things to know:
 
-- Text is drawn as single lines (after v0.5.0 in DXF files without splines and ellipses, which some laser software
+- Text is drawn as single lines (from v0.6.0 in DXF files without splines and ellipses, which some laser software
   cannot read), with its position, height, angle and alignment: `TEXT` and plain
   `MTEXT` from a DXF, `<text>` from an SVG. Laser programs read these lines alike, while
   some leave live text out and others set it in a font of their own. The letters are Nestbolt's plain
@@ -426,7 +426,7 @@ own, apart from the cut-out, for your CAM program to give each its tool and dept
 
 ### Left and right pairs
 
-*Newer than v0.5.0.* When only the left side of a cabinet is drawn, name its part id to get the right one too:
+*From v0.6.0.* When only the left side of a cabinet is drawn, name its part id to get the right one too:
 
 ```sh
 nestbolt import cabinet.dxf --engrave-layers POCKET,DRILL --mirrored-copies cabinet-1 --output library.json
@@ -439,13 +439,13 @@ This is not `allow_mirror`, which lets the search turn copies of a part over to 
 
 ### Part names from the drawing
 
-*Newer than v0.5.0.* A DXF part takes its name from the drawing's own text: the largest line on the part, or else the
+*From v0.6.0.* A DXF part takes its name from the drawing's own text: the largest line on the part, or else the
 closest one beside it, up to three times its height away. Sizes such as "300 mm" name nothing, and neither does a text
 about as close to two parts. It is a guess for people to go by: parts keep their ids, and cut files don't contain it.
 
 ### Several boards in one drawing
 
-*Newer than v0.5.0.* When a drawing has its outlines on two to six cut layers, such as `18MM_CUT` and `6MM_CUT`, the
+*From v0.6.0.* When a drawing has its outlines on two to six cut layers, such as `18MM_CUT` and `6MM_CUT`, the
 browser app asks whether they are different boards. **Nest each layer on its own sheets** gives each a tab with its own
 parts, sheets, settings and result; the next board starts with the sheet size, margin and spacing of the one before it.
 Downloads carry the board's name. **Download all sheets (ZIP)** has the sheets of every board that is nested, and the app
@@ -521,19 +521,19 @@ SVG groups and DXF layers use the locally verified LightBurn palette:
 | SHEET | T1 | `#f36926` | 30 |
 | DEFECT | T2 | `#0c96d9` | 150 |
 
-SHEET, and DEFECT for a sheet's damaged areas (newer than v0.5.0), are only drawn when the sheet outline is asked for.
+SHEET, and DEFECT for a sheet's damaged areas (from v0.6.0), are only drawn when the sheet outline is asked for.
 
-*Newer than v0.5.0.* An outline of lines and circular arcs is one polyline (`LWPOLYLINE`), so CAM software does not
+*From v0.6.0.* An outline of lines and circular arcs is one polyline (`LWPOLYLINE`), so CAM software does not
 have to join its edges, and a full circle is one `CIRCLE`. Outlines with splines or elliptical arcs are still written
 piece by piece, with ends that meet.
 
-*Newer than v0.5.0.* Some older cutting software cannot read splines or ellipses. For it, DXF files can have circular
+*From v0.6.0.* Some older cutting software cannot read splines or ellipses. For it, DXF files can have circular
 arcs and lines in their place, within 0.01 mm of the drawing: tick **Only lines and arcs in the DXF files** in the
 browser app, add `--dxf-arcs` to `nestbolt nest` or `nestbolt export`, or set `"dxf_arcs": true` in the request.
 Drawn lines and circular arcs stay exact, SVG files keep the drawn curves, and gaps between parts can shrink by up to
 0.02 mm.
 
-*Newer than v0.5.0.* DXF files are in millimetres and say so. For software that ignores the unit and takes the numbers as
+*From v0.6.0.* DXF files are in millimetres and say so. For software that ignores the unit and takes the numbers as
 inches, tick **DXF files in inches** in the browser app (shown while its lengths are in inches), add `--dxf-inches` to
 `nestbolt nest` or `nestbolt export`, or set `"dxf_inches": true` in the request. Offcut drawings of that run are then in
 inches too. Requests, reports and SVG files stay in millimetres.
@@ -608,8 +608,8 @@ A nesting request can select the returned ID without copying its geometry:
 This works with CLI `nest` and MCP `nest`, `validate_layout`, `export_layout` and
 `estimate_sheets`. `from_import` resolves against the same part library. A drawing
 that is only the sheet, such as a leftover on layer 0, imports as a part: give that
-part's id (newer than v0.5.0). It is then not cut unless `parts` names it. `"turn_degrees": 90` turns the drawn sheet
-counterclockwise, for example to line up a leftover's grain with the other sheets (newer than v0.5.0).
+part's id (from v0.6.0). It is then not cut unless `parts` names it. `"turn_degrees": 90` turns the drawn sheet
+counterclockwise, for example to line up a leftover's grain with the other sheets (from v0.6.0).
 Dimensions may be omitted or set to the measured values; conflicting sizes are
 rejected, never used to stretch the stock. Count, margins and defects remain
 request settings. MCP returns bounded summaries; complete outline geometry is
@@ -693,7 +693,7 @@ where `within_mm` is the largest distance allowed between those Béziers and the
 spline.
 
 A part whose outline crosses or touches itself is left out with an
-`outline_crosses` entry. After v0.5.0 the entry and its sentence say where, as
+`outline_crosses` entry. From v0.6.0 the entry and its sentence say where, as
 `at_mm`: the first such place, in the same coordinates as the parts (Y up). It is
 absent when a ring crosses another ring instead. The browser app lists these
 parts beside the drawing and again beside the result.
@@ -707,7 +707,7 @@ in the same report. Drawing-level entries identify missing units, duplicate
 handles and undefined layers.
 
 Find each file's report at `imports[i].report` in the CLI library and MCP
-`import_parts` result. After v0.5.0 the MCP result leaves out `entries`, whose sentences
+`import_parts` result. From v0.6.0 the MCP result leaves out `entries`, whose sentences
 it has in `warnings`, and everything empty; the library file at `library_path` has it all.
 In a browser project ZIP, open `project.json` and read
 `library.imports[i].report`. Older JSON can omit `entries`. Rust reads that

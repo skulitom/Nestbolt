@@ -1,6 +1,6 @@
 # Privacy
 
-Last updated 26 December 2026; changes to this page are in its history on GitHub. It applies to Nestbolt v0.3.0, v0.4.0 and v0.5.0 and to `main`.
+Last updated 28 December 2026. This page covers Nestbolt v0.3.0 through v0.6.0 and `main`. Its GitHub history records earlier versions.
 
 Nestbolt is local software: a command-line tool (`nestbolt`), an MCP server for AI agents (`nestbolt-mcp`) and a browser app. It has no accounts, telemetry, analytics or update check, and it sends nothing to its maintainers. This page covers the files it reads and writes, what it keeps between runs, how to delete that, and what it sends over the network or shares.
 
@@ -12,9 +12,9 @@ Nestbolt is local software: a command-line tool (`nestbolt`), an MCP server for 
 
 **The browser app** at <https://skulitom.github.io/Nestbolt/> opens the drawings, sheet outlines and project ZIPs you pick or drop on the page. It reads and nests them inside the page, in Web Workers that run Nestbolt's WebAssembly engine, and does not upload them. Your browser saves the files you download.
 
-**The browser app as one file**, `nestbolt-app.html` (on `main`, after v0.5.0), is the same app in an HTML file that you keep on your own disk and open in your browser. It works with no network, and reads and saves files in the same way.
+**The browser app as one file**, `nestbolt-app.html` (from v0.6.0), is the same app in an HTML file that you keep on your own disk and open in your browser. It works with no network, and reads and saves files in the same way.
 
-**`nestbolt-app.exe`, the Windows program** (on `main`, after v0.5.0), shows that same file, which it holds inside, in a window of its own. The files you download go to your Downloads folder under a name that is free there, and it opens no network port. Where Microsoft WebView2, which draws the window, is missing, too old or does not start, the program writes the file to `%LOCALAPPDATA%\Nestbolt\nestbolt-app.html` and opens it in your default browser.
+**`nestbolt-app.exe`, the Windows program** (from v0.6.0), shows that same file, which it holds inside, in a window of its own. The files you download go to your Downloads folder under a name that is free there, and it opens no network port. Where Microsoft WebView2, which draws the window, is missing, too old or does not start, the program writes the file to `%LOCALAPPDATA%\Nestbolt\nestbolt-app.html` and opens it in your default browser.
 
 ## What it keeps between runs
 

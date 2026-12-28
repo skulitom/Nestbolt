@@ -14,8 +14,9 @@ listed in the MCP Registry the same day on his word, after the downloaded
 bundle's checksum, provenance and `mcpb/verify.mjs` run passed. v0.4.0,
 released on 2026-12-17 under Artem's weekly agent releases of 2026-12-15, was listed in the MCP Registry the same day ([registry publication](https://github.com/skulitom/Nestbolt/actions/runs/49945030390)), after the downloaded
 bundle's checksum, provenance and `mcpb/verify.mjs` run passed. v0.5.0,
-released on 2026-12-22 on Artem's word, is the stable Latest and was listed in the MCP Registry the same day,
-on his separate word, after the same checks ([registry publication](https://github.com/skulitom/Nestbolt/actions/runs/51146855602)). Registry publication is always a separate step.
+released on 2026-12-22 on Artem's word, was listed in the MCP Registry the same day,
+on his separate word, after the same checks ([registry publication](https://github.com/skulitom/Nestbolt/actions/runs/51146855602)). Artem authorized the v0.6.0 GitHub release on 2026-12-28, including the offline app.
+Registry publication is always a separate step.
 
 Pushing a version tag runs **Release**: locked Rust 1.98.1 builds of `nestbolt`
 and `nestbolt-mcp` for Windows x64 (C runtime linked statically, so no Visual C++
@@ -32,7 +33,7 @@ Windows program (`desktop/`), packed as `nestbolt-app-windows-x64.zip`, whose
 `--self-test` nests in a hidden window from the unpacked ZIP; and
 `mcp-publisher validate` of the generated registry entry. After every check
 passes, it attests the archives, bundle, package and app and creates the GitHub
-release with checksums: `SHA256SUMS`, and from the release after v0.5.0 a
+release with checksums: `SHA256SUMS`, and from v0.6.0 a
 `<asset>.sha256` beside each archive and the app, as the bundle already had. Reruns skip identical release assets and fail on different bytes; they
 never replace assets. Tags with a prerelease suffix produce a GitHub prerelease
 and never become Latest. Only the highest stable tag becomes Latest. A rerun

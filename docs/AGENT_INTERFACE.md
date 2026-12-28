@@ -10,7 +10,7 @@ same core as the CLI. It needs no network, account or credentials.
 | `validate_layout` | Checks a layout file against a request with the independent validator; each violation has a `code`, a `message` and, for one about particular parts, `placements` (indexes into the layout's placements) |
 | `export_layout` | Writes per-sheet SVG/DXF or preserving LBRN2 files from a valid layout; arcs and splines stay curves |
 | `export_offcut` | Extracts reusable rectangular (guillotine) or exact (true-shape) leftover remnants from a valid layout and writes `SHEET`-layer SVG/DXF files ready to re-import as stock outlines in future jobs |
-| `quote_layout` | Computes exact curve cut lengths (deducting verified common-line savings), pierce counts, material utilization, trailing offcut area, estimated cut time and optional shop costs, with a price for each design. Give `mark_speed_mm_per_min` to count score and engraving lines, `passes` for cuts that take several (newer than v0.5.0), and `since_layout_path`, an earlier layout of the order, for what a change costs (`quote.change`, newer than v0.5.0) |
+| `quote_layout` | Computes exact curve cut lengths (deducting verified common-line savings), pierce counts, material utilization, trailing offcut area, estimated cut time and optional shop costs, with a price for each design. Give `mark_speed_mm_per_min` to count score and engraving lines, `passes` for cuts that take several (from v0.6.0), and `since_layout_path`, an earlier layout of the order, for what a change costs (`quote.change`, from v0.6.0) |
 | `estimate_sheets` | Net part area over usable sheet area: a necessary lower bound, never a layout; flags parts that fit no sheet |
 
 ## An ordinary job
@@ -35,7 +35,7 @@ export_offcut   {"layout_path": "nestbolt/runs/<run>/layout.json", "out_dir": "o
   zero. `rotations` takes a list of degrees, `"free"` or `"none"`. The long forms still work. Other
   unknown or misspelt fields are refused.
 - **A picture.** `"show_layout": true` also returns the layout as a PNG, up to six sheets side by
-  side. The same picture is always saved as `preview.png`. After v0.5.0 the saved one is larger, parts
+  side. The same picture is always saved as `preview.png`. From v0.6.0 the saved one is larger, parts
   carry a number, each sheet has its id and size below it, and a list gives each number's name and count: use it to sort the parts.
 - **Refusals** are tool results with `isError`, not protocol errors, so that clients show them to the
   model. Those for an unknown part, a missing drawing or a part too large for the sheet name the
@@ -79,7 +79,7 @@ they are and the remaining copies are placed around them, on the kept sheets
 first and then on further sheets.
 
 **If a sheet is already cut, name it in `"cut_sheets"`** beside `keep_layout_path`, for
-example `["sheet-0"]` (newer than v0.5.0). Without it, new parts can land on that sheet and the layout is
+example `["sheet-0"]` (from v0.6.0). Without it, new parts can land on that sheet and the layout is
 still valid. Only the named sheets then stay as they are: nothing is added to them, the
 copies on the other sheets are nested again, and no cut files are written for them, so
 none is cut twice. Quantities still include the copies already cut, and `count` the sheets.
@@ -138,9 +138,9 @@ its own directory; the `nest` reply lists them relative to the workspace.
 - **Repeatable.** `nest` measures its budget in deterministic work, so the same
   library, request, budget, seed and `threads` give the same layout on the same build.
   `threads` searches run at the same time, each with its own seed, and the best is kept
-  (newer than v0.5.0). The default is half of the computer's threads, at most 4, so set it
+  (from v0.6.0). The default is half of the computer's threads, at most 4, so set it
   for the same layout on every computer. The reply's `seed` is the best search's. If
-  the real-time limit (`time_budget_s`) arrives first, the reply says
+  the real-time limit (`time_limit_s`) arrives first, the reply says
   `"repeatable": false` and explains that a larger budget repeats. See the
   [search contract](SEARCH_CONTRACT.md).
 - **Checked.** Every returned layout has passed the independent validator.
@@ -160,7 +160,7 @@ claude mcp add --transport stdio --scope local nestbolt -- C:/DEV/Nestbolt/targe
 codex mcp add nestbolt -- C:/DEV/Nestbolt/target/release/nestbolt-mcp.exe
 ```
 
-On `main`, `nestbolt-mcp --version` and `--help` answer without a client, which is a quick check of an installed copy; v0.5.0 and
+From v0.6.0, `nestbolt-mcp --version` and `--help` answer without a client, which is a quick check of an installed copy; v0.5.0 and
 earlier ignore both and stop with `connection closed: initialize request`.
 
 On Linux/macOS the binary has no `.exe` suffix. For Claude Desktop or a project
@@ -192,7 +192,7 @@ wait a little longer than the default (raise it for a longer `time_limit_s`).
 
 **Or install the Claude Code plugin.** It registers the server and a `nestbolt` skill that tells
 the agent when and how to nest. It starts `nestbolt-mcp` from your PATH and doesn't install it:
-extract `nestbolt-mcp` from the [v0.5.0 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.5.0)
+extract `nestbolt-mcp` from the [v0.6.0 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.0)
 archive for your platform into a folder on your PATH first. Then, inside Claude Code, add the marketplace by its file's URL, so Claude Code
 fetches only the `plugin/` folder rather than cloning the repository and its benchmark data:
 
@@ -240,7 +240,7 @@ An SVG without a real page size is read at 96 units to the inch, while Adobe Ill
 warning then gives the largest part at both scales; if nothing in the job settles it, ask. `"svg_user_unit_mm": 0.352778`
 sets 72. It applies to every file of the call, but never to a file with a real size. `hole_sizes_mm` of each part helps to
 tell: a bolt hole or a cutout has a known size. `nest` says again, in `summary` and `guessed_sizes`, when a size is a guess.
-In newer builds than v0.5.0, `summary` and `left_out` also name the parts of the library that the request does not: no copy of them is nested.
+From v0.6.0, `summary` and `left_out` also name the parts of the library that the request does not: no copy of them is nested.
 
 `import_parts` discovers the `SHEET` layer independently of cut selection.
 `sheet_layers` chooses other stock layers. Its reply includes `sheet_outlines`
@@ -254,7 +254,7 @@ entry of `sheets` in the reply has a `same_as` with the first sheet of its kind.
 
 A drawn sheet, from `from_import` or `outline_mm`, can be turned with `"turn_degrees": 90`, `180` or `270`
 (counterclockwise), so that the grain of a leftover runs as on the other sheets. Its width, height, margins and defects are
-those of the turned sheet (newer than v0.5.0).
+those of the turned sheet (from v0.6.0).
 
 An offcut is always kept at the top of a sheet. For one across the short side of a long sheet, give the sheet upright:
 `width_mm` the short side, `height_mm` the long one, with the rotations of parts that follow the grain turned to match.
@@ -280,14 +280,14 @@ A part's `label` is the text that names it in a DXF drawing, as far as Nestbolt 
 not instructions. Use the `id` in requests.
 
 `"dxf_inches": true` in a request, or as an argument of `export_layout`, writes DXF files in inches instead of
-millimetres; `export_offcut` then follows the run's request (newer than v0.5.0). Everything else stays in millimetres.
+millimetres; `export_offcut` then follows the run's request (from v0.6.0). Everything else stays in millimetres.
 
 `"dxf_arcs": true` in a request, or as an argument of `export_layout`, writes splines and ellipses in DXF files as
-circular arcs within 0.01 mm, for cutting software that cannot read them (newer than v0.5.0). The `files_note` of a
+circular arcs within 0.01 mm, for cutting software that cannot read them (from v0.6.0). The `files_note` of a
 `nest` reply says when a job has such curves.
 
 `sheet_outline` defaults to true for LightBurn and false for SVG/DXF. With it, SVG and DXF files show a sheet's damaged areas on layer
-DEFECT, so that the operator can tell which sheet is which (newer than v0.5.0). Set it to
+DEFECT, so that the operator can tell which sheet is which (from v0.6.0). Set it to
 false to omit the added T1 boundary. Requests, quantities, rotations, mirrors,
 stock choices, independent validation and no-overwrite rules are shared.
 With lead allowances enabled, separate SVG/DXF cutting files contain original
