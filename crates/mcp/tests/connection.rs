@@ -3,6 +3,9 @@ use serde_json::{Value, json};
 use std::time::Duration;
 use tokio::{process::Command, time::timeout};
 
+#[path = "../../core/tests/support/count.rs"]
+mod count;
+
 fn args(value: Value) -> serde_json::Map<String, Value> {
     value.as_object().unwrap().clone()
 }
@@ -1042,6 +1045,57 @@ async fn an_agent_needs_few_words_for_an_ordinary_job() {
         std::fs::copy(workspace.join(layout.as_str().unwrap()), workspace.join("moved.json")).unwrap();
         let alone = refusal(call("validate_layout", json!({"layout_path": "moved.json"})).await);
         assert!(alone.contains("give library_path and request"), "{alone}");
+        client.cancel().await.unwrap();
+    })
+    .await
+    .expect("MCP session timed out");
+    let _ = std::fs::remove_dir_all(&workspace);
+}
+
+/// A crossing outline is in no library, so the reply of `nest` is the last place to name it.
+#[tokio::test(flavor = "current_thread")]
+async fn a_part_skipped_at_import_is_named_in_the_reply_of_nest() {
+    let workspace =
+        std::env::temp_dir().join(format!("nestbolt-mcp-skipped-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&workspace);
+    std::fs::create_dir_all(&workspace).unwrap();
+    // A frame with a window, a plate, and two outlines that cross themselves.
+    let panel = r##"<svg xmlns="http://www.w3.org/2000/svg" width="300mm" height="200mm" viewBox="0 0 300 200"><g fill="none" stroke="#000"><rect width="80" height="60"/><rect x="10" y="10" width="60" height="40"/><rect x="100" width="50" height="30"/><path d="M160 0L200 30V0L160 30Z"/><path d="M210 0L250 30V0L210 34Z"/></g></svg>"##;
+    let tray = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><rect width="45" height="25" fill="none" stroke="#000"/></svg>"##;
+    std::fs::write(workspace.join("panel #1.svg"), panel).unwrap();
+    std::fs::write(workspace.join("tray.svg"), tray).unwrap();
+    timeout(Duration::from_secs(90), async {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nestbolt-mcp"));
+        command.env("NESTBOLT_WORKSPACE", &workspace);
+        let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
+        let call = |name: &'static str, value: Value| {
+            let client = &client;
+            async move {
+                let request = CallToolRequestParams::new(name).with_arguments(args(value));
+                client.call_tool(request).await.unwrap().structured_content.unwrap()
+            }
+        };
+        let imported = call("import_parts", json!({"paths": ["panel #1.svg", "tray.svg"]})).await;
+        let library_path = imported["library_path"].as_str().unwrap();
+        let text = std::fs::read_to_string(workspace.join(library_path)).unwrap();
+        let library = serde_json::from_str(&text).unwrap();
+        // Several sheets, and every sheet's files; then a request that leaves a part out as well.
+        for parts in [
+            json!([{"id": "panel #1-1", "quantity": 5}, {"id": "panel #1-2", "quantity": 4}, {"id": "tray-1", "quantity": 3}]),
+            json!([{"id": "panel #1-1", "quantity": 1}]),
+        ] {
+            let request = json!({"parts": parts, "sheets": [{"width_mm": 170, "height_mm": 130, "margins_mm": 5}], "spacing_mm": 1});
+            let reply = call("nest", json!({"library_path": library_path, "request": request, "time_budget_s": 1, "time_limit_s": 30})).await;
+            let folder = workspace.join(reply["out_dir"].as_str().unwrap());
+            let summary = reply["summary"].as_str().unwrap();
+            let request = serde_json::from_value(request).unwrap();
+            count::expect_counted(&folder, &library, &request, 5, summary);
+            let skipped = json!([{"file": "panel #1.svg", "parts": 2}]);
+            let report = std::fs::read_to_string(folder.join("report.json")).unwrap();
+            let report: Value = serde_json::from_str(&report).unwrap();
+            assert_eq!((&reply["skipped_at_import"], &report["skipped_at_import"]), (&skipped, &skipped));
+            assert!(summary.contains("NOT IN THIS LAYOUT: 2 parts of panel #1.svg, skipped at import"), "{summary}");
+        }
         client.cancel().await.unwrap();
     })
     .await

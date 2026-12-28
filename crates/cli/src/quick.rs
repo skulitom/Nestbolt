@@ -370,22 +370,25 @@ pub fn import_messages(library: &Library) -> Vec<String> {
 }
 
 /// A part's name in its drawing, when that differs from its id.
-fn drawn_name(part: &LibraryPart) -> Option<&str> {
+fn drawn_name<'a>(library: &'a Library, part: &'a LibraryPart) -> Option<&'a str> {
     if part.label.is_some() {
         return part.label.as_deref();
     }
-    let (_, name) = part.source.rsplit_once('#')?;
+    let (_, name) = library.drawing_and_element(&part.source)?;
     (!name.is_empty() && name != part.id).then_some(name)
 }
 
 /// The parts a message can list, with their names in the drawing.
 fn names(library: &Library) -> String {
-    format!("the parts are {}", listed(library.parts.iter()))
+    format!("the parts are {}", listed(library, library.parts.iter()))
 }
 
-fn listed<'a>(parts: impl ExactSizeIterator<Item = &'a LibraryPart>) -> String {
+fn listed<'a>(
+    library: &'a Library,
+    parts: impl ExactSizeIterator<Item = &'a LibraryPart>,
+) -> String {
     let more = parts.len().saturating_sub(20);
-    let shown = parts.take(20).map(|p| match drawn_name(p) {
+    let shown = parts.take(20).map(|p| match drawn_name(library, p) {
         Some(name) => format!("{} ({name})", p.id),
         None => p.id.clone(),
     });
@@ -398,23 +401,13 @@ fn listed<'a>(parts: impl ExactSizeIterator<Item = &'a LibraryPart>) -> String {
 
 /// The parts drawn in the files with this name, given with or without its ending.
 fn in_file(library: &Library, name: &str) -> Vec<usize> {
-    let project = library.lightburn.iter().map(|project| &project.file);
-    let files: Vec<_> = (library.imports.iter().map(|f| &f.file))
-        .chain(project)
-        .collect();
     let named =
         |file: &str| file == name || file.rsplit_once('.').is_some_and(|(stem, _)| stem == name);
-    // A source is `<file>#<element>`, and a file's name can hold a `#` too: the longest that fits is the file.
     let drawn_in = |part: &LibraryPart| {
-        let fits = |file: &&&String| {
-            part.source
-                .strip_prefix(file.as_str())
-                .is_some_and(|rest| rest.starts_with('#'))
-        };
-        files.iter().filter(fits).max_by_key(|file| file.len())
+        (library.drawing_and_element(&part.source)).is_some_and(|(file, _)| named(file))
     };
     (0..library.parts.len())
-        .filter(|&i| drawn_in(&library.parts[i]).is_some_and(|file| named(file)))
+        .filter(|&i| drawn_in(&library.parts[i]))
         .collect()
 }
 
@@ -425,7 +418,7 @@ fn find(library: &Library, id: &str) -> Result<usize> {
         return Ok(index);
     }
     let named: Vec<_> = (0..library.parts.len())
-        .filter(|&i| drawn_name(&library.parts[i]) == Some(id))
+        .filter(|&i| drawn_name(library, &library.parts[i]) == Some(id))
         .collect();
     match named[..] {
         [index] => Ok(index),
@@ -435,7 +428,7 @@ fn find(library: &Library, id: &str) -> Result<usize> {
             ref all => bail!(
                 "{id:?} holds {} parts, so name one of them: {}",
                 all.len(),
-                listed(all.iter().map(|&i| &library.parts[i]))
+                listed(library, all.iter().map(|&i| &library.parts[i]))
             ),
         },
         _ => bail!(

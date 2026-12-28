@@ -95,7 +95,13 @@ Common-line mode still reserves holes by default.
   to finish editing.
 - **DXF names.** A `#` in a filename or layer no longer hides the board
   choices. Reopening `rail.dxf` leaves `rail.dxf#2.dxf` and its quantities
-  in place.
+  in place. The command line and the MCP server read such names too: the
+  size warning and the names of parts no longer go missing.
+- **Parts that are not nested.** The command line and the MCP server name
+  the drawings whose [crossing outlines](IMPORTING.md#structured-diagnostics-for-library-users) the import
+  skipped, in the summary and in `report.json`, and the designs of which a
+  fill mode placed no copy. An even bow tie is no longer read as an empty
+  outline, which left it out of a plate as a cutout.
 
 ## In v0.6.1 since v0.6.0
 

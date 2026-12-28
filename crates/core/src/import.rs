@@ -543,6 +543,19 @@ fn thin(ring: Vec<Point>) -> Vec<Point> {
     kept
 }
 
+/// Whether a ring without signed area still encloses something: lobes that cancel
+/// out, as in a bow tie. A line drawn there and back encloses nothing.
+fn has_lobes(ring: &[Point]) -> bool {
+    let [x0, y0, x1, y1] = crate::curves::bounds(ring);
+    let mut drawn = std::collections::HashMap::new();
+    for (i, a) in ring.iter().enumerate() {
+        let b = &ring[(i + 1) % ring.len()];
+        let [a, b] = [a, b].map(|p| p.map(|v| (v + 0.0).to_bits()));
+        *drawn.entry((a.min(b), a.max(b))).or_insert(0) += a.cmp(&b) as i32;
+    }
+    x0 < x1 && y0 < y1 && drawn.values().any(|&times| times != 0)
+}
+
 /// Collision shapes are single precision: distinct vertices must stay distinct.
 fn simple_in_f32(ring: &[Point]) -> bool {
     touch_in_f32(ring).is_none()
@@ -773,7 +786,9 @@ fn assemble(
         let source = piece.source.clone();
         let contour = close(piece);
         match contour.flatten(options.tolerance) {
-            Ok(points) if signed_area(&points).abs() > 0.0 => loops.push((contour, points, source)),
+            Ok(points) if signed_area(&points).abs() > 0.0 || has_lobes(&points) => {
+                loops.push((contour, points, source));
+            }
             Ok(_) | Err(_) => warnings.push(
                 ImportEntry::DegenerateContour {
                     source: source.location.clone(),
@@ -2563,6 +2578,47 @@ mod tests {
             };
             assert_eq!(source.id.as_deref(), Some("end"));
             assert_eq!(*at_mm, Some(at));
+        }
+    }
+
+    /// The lobes of an even bow tie cancel out, so its signed area is nothing. It is
+    /// read as the uneven one beside it, and never dropped as an empty outline.
+    #[test]
+    fn an_even_bow_tie_is_read_as_an_uneven_one() {
+        let read = |path: &str| {
+            let svg = format!(
+                r##"<svg width="200mm" height="100mm" viewBox="0 0 200 100"><g fill="none" stroke="#000"><rect id="plate" width="80" height="60"/><path id="bow" d="{path}"/></g></svg>"##
+            );
+            let import = import_svg(&svg, &Options::default()).unwrap();
+            let entries = import.report.entries.iter();
+            let empty = |e: &&ImportEntry| matches!(e, ImportEntry::DegenerateContour { .. });
+            let crossed = entries
+                .clone()
+                .any(|e| matches!(e, ImportEntry::OutlineCrosses { .. }));
+            let parts: Vec<_> = (import.parts.iter())
+                .map(|p| (p.holes.len(), p.area.round()))
+                .collect();
+            (parts, crossed, entries.filter(empty).count())
+        };
+        // Its lobes too large to close: no part, and the message for a crossing outline.
+        assert_eq!(
+            read("M100 0L140 30V0L100 30Z"),
+            (vec![(0, 4800.0)], true, 0)
+        );
+        // Lobes that meet in a point are a part, and as a cutout they stay in their plate.
+        let part = |right: &str| read(&format!("M120 20L140 30V10L120 20L100 {right}V10Z"));
+        assert_eq!(part("30"), (vec![(0, 4800.0), (0, 400.0)], false, 0));
+        assert_eq!(part("32"), (vec![(0, 4800.0), (0, 420.0)], false, 0));
+        let cutout = |left: &str| read(&format!("M20 10L60 40V10L20 {left}Z"));
+        assert_eq!(cutout("40"), (vec![(1, 4500.0)], false, 0));
+        assert_eq!(cutout("41"), (vec![(1, 4485.0)], false, 0));
+        // A line drawn there and back encloses nothing, whatever its corners.
+        for line in [
+            "M100 10H150Z",
+            "M100 10L140 10L140 40L140 10Z",
+            "M100 10L150 35Z",
+        ] {
+            assert_eq!(read(line), (vec![(0, 4800.0)], false, 1), "{line}");
         }
     }
 

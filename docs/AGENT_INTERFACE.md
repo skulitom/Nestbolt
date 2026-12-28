@@ -241,6 +241,9 @@ warning then gives the largest part at both scales; if nothing in the job settle
 sets 72. It applies to every file of the call, but never to a file with a real size. `hole_sizes_mm` of each part helps to
 tell: a bolt hole or a cutout has a known size. `nest` says again, in `summary` and `guessed_sizes`, when a size is a guess.
 From v0.6.0, `summary` and `left_out` also name the parts of the library that the request does not: no copy of them is nested.
+On `main` after v0.6.1, `summary` and `skipped_at_import` count the parts that `import_parts` skipped in each drawing because an
+outline crosses or touches itself. They are in no library: tell the user, whose drawing needs the correction. In a fill mode `summary` names the
+parts without a copy.
 
 `import_parts` discovers the `SHEET` layer independently of cut selection.
 `sheet_layers` chooses other stock layers. Its reply includes `sheet_outlines`

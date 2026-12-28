@@ -188,6 +188,22 @@ pub fn outcome(job: &Job, layout: &Layout, report: &Report) -> String {
         );
     }
     text += ".";
+    // Only a fill mode may leave a design out, and the total does not say which.
+    let placed = |id: &str| layout.placements.iter().any(|p| p.part_id == id);
+    let without: Vec<_> = (job.parts.iter())
+        .filter(|p| !placed(&p.id))
+        .map(|p| p.id.as_str())
+        .collect();
+    if !without.is_empty() {
+        let more = match without.len().saturating_sub(10) {
+            0 => String::new(),
+            n => format!(" and {n} more"),
+        };
+        text += &format!(
+            " Without a copy in this layout: {}{more}.",
+            without[..without.len().min(10)].join(", ")
+        );
+    }
     let id = m.last_sheet_id.as_deref().unwrap_or_default();
     text += &last
         .and_then(|s| short_side_note(job, layout, s, id))
