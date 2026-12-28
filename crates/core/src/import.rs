@@ -544,17 +544,23 @@ fn thin(ring: Vec<Point>) -> Vec<Point> {
 }
 
 /// The area that a ring encloses. The lobes of an even bow tie or figure eight
-/// cancel out in its signed area, so without one they are measured by themselves.
-/// A line drawn there and back encloses nothing, however its corners fall.
+/// cancel out in its signed area, so without any they are measured themselves.
 fn enclosed_area(ring: &[Point]) -> f64 {
+    let signed = signed_area(ring).abs();
+    if signed > 0.0 {
+        signed
+    } else {
+        lobes_area(ring)
+    }
+}
+
+/// The area of a ring's lobes together, whichever way round each is drawn. A line
+/// drawn there and back has none, however its corners fall: less than a micrometre
+/// wide on average is rounding.
+fn lobes_area(ring: &[Point]) -> f64 {
     use clipper2_rust::{ClipType, Clipper64, FillRule, Paths64};
     let edges = ring.iter().zip(ring.iter().cycle().skip(1));
     let length: f64 = edges.map(|(&a, &b)| dist(a, b)).sum();
-    let signed = signed_area(ring).abs();
-    // Less than a nanometre wide on average is rounding, not an outline.
-    if signed > 1e-6 * length {
-        return signed;
-    }
     let mut union = Clipper64::new();
     union.add_subject(&Paths64::from([to_path(ring)]));
     let mut lobes = Paths64::new();
@@ -687,6 +693,16 @@ fn checked_polygon(
             );
             return Some(p);
         }
+    }
+    // Rounding can give a line drawn there and back an area. It is no part all the same.
+    if polygon.holes.is_empty() && lobes_area(&polygon.outer) == 0.0 {
+        warnings.push(
+            ImportEntry::DegenerateContour {
+                source: source.location.clone(),
+            },
+            format!("{source}: degenerate contour skipped"),
+        );
+        return None;
     }
     // A ring that meets another ring instead has no place to name here.
     let at_mm = std::iter::once(&polygon.outer)
@@ -2628,17 +2644,21 @@ mod tests {
         assert_eq!(read(eight).0[1].0, 2);
         let nested = "M20 10L60 40V10L20 40ZM24 22H27V25H24Z";
         assert_eq!(read(nested).0, [(1, 4500.0), (0, 9.0)]);
-        // A line drawn there and back encloses nothing, whatever its corners.
+        // A line drawn there and back encloses nothing, whatever its corners. Rounding gives
+        // some of them an area, and they are no crossing outlines for that.
         for line in [
             "M100 10H150Z",
             "M100 10L150 35Z",
             "M100 10L140 10L140 40L140 10Z",
             "M100 10L140 50L120 30Z",
-            "M100 10L133 47L111.7 23.118181818181817Z",
+            "M100 10L119 53L103.8 18.6Z",
             "M100 10H140V40V25V10H120Z",
         ] {
             assert_eq!(read(line), (vec![(0, 4800.0)], false, 1), "{line}");
         }
+        // One inside a plate is a slit, which rounding keeps apart from nothing: it is cut.
+        let slit = read("M20 30A25 25 0 0 1 60 30A25 25 0 0 0 20 30Z");
+        assert_eq!(slit, (vec![(1, 4800.0)], false, 0));
     }
 
     /// Exported DXF writes each segment as an entity: the relief SPLINE that
