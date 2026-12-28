@@ -8,6 +8,16 @@ import type { Library, NestRequest } from './types.js';
 const COMPLEX_JOB_VERTICES = 500_000;
 const LARGE_JOB_COPIES = 1000;
 
+/** For one copy on plain stock there is no placement order to vary. Competing
+ * searches can use the first-layout budget checking the same curved lead-in.
+ * An explicit worker count in Advanced still takes precedence over this default. */
+export function defaultWorkers(request: NestRequest, cores: number): number {
+  const [sheet] = request.sheets;
+  if (request.lead_in && request.mode === 'all' && request.parts.length === 1 && request.parts[0].quantity === 1
+    && request.sheets.length === 1 && !sheet.outline_mm?.length && !sheet.defects_mm.length) return 1;
+  return Math.min(4, cores);
+}
+
 export function workersFor(library: Library, request: NestRequest, chosen: number): number {
   const requested = Number.isFinite(chosen) ? Math.max(1, Math.floor(chosen)) : 1;
   const vertices = new Map(library.parts.map(part => [part.id, partGeometry(part).reduce((sum, polygon) =>

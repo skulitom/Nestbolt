@@ -33,7 +33,7 @@ import type { OrderLine } from './types';
 import { alsoText, changesText, cutAcrossLayers, cutLayers, earlierIds, fingerprint, freedText, goneText, heldOn, joinBoards, namedSizes, outdated, ownIds, partsFor, restocked, secondRows, splitBoards, stillDrawn, stockId, strayText, withNewer, withSecondRows } from './boards';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
 import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
-import { workersFor } from './worker-policy';
+import { defaultWorkers, workersFor } from './worker-policy';
 import type { Failed, Board, Example, ImportSelection, Layout, Library, LibraryPart, Mode, NestRequest, NestResult, OffcutMode, Placement, Project, QuoteResult, RequestPart, RequestSheet, Rotations, SheetOutline, SheetPreset, ShopPricing, Transform } from './types';
 import { areaText, cutLengthText, lengthText, nudgeStep, toMm, unitFromAddress, withUnit } from './units';
 import type { LengthLimits, Unit } from './units';
@@ -154,7 +154,7 @@ export function App() {
   const chooseUnit = (next: Unit) => { setUnit(next); saveUnit(next); };
   const [seconds, setSeconds] = useState(30);
   const [runSeconds, setRunSeconds] = useState(30);
-  const [workers, setWorkers] = useState(Math.min(4, cores));
+  const [chosenWorkers, setWorkers] = useState<number>();
   const [seed, setSeed] = useState(0);
   const [repeatable, setRepeatable] = useState(false);
   const [busy, showBusy] = useState<string | null>(null);
@@ -705,7 +705,8 @@ export function App() {
     portfolio.current = new Portfolio();
     keepShown.current = false;
     try {
-      const r: NestResult = await portfolio.current.run(lib, asked, { seconds: budget, seed, workers: workersFor(lib, req, workers), repeatable, live: 0.5 },
+      const r: NestResult = await portfolio.current.run(lib, asked, { seconds: budget, seed,
+        workers: workersFor(lib, req, chosenWorkers ?? defaultWorkers(req, cores)), repeatable, live: 0.5 },
         (_w, _t, material, layout) => {
           // A fuller sheet uses more material, and a preview around locked parts or on a sheet to use first can lack
           // copies: there the figure is the shown layout's.
@@ -1131,6 +1132,7 @@ export function App() {
   const sizeOf = (s: RequestSheet) => { const [w, h] = [s.width_mm, s.height_mm].map((mm) => Math.round(mm * 100) / 100); return `${lengthText(w, unit)} × ${withUnit(h, unit)}`; };
   const tooLarge = only ? `Larger than the ${sizeOf(only)} sheet` : 'Larger than every sheet';
   const turned = turnedSheets(request.parts, request.sheets);
+  const workers = chosenWorkers ?? defaultWorkers(request, cores);
   const actualWorkers = library ? workersFor(library, request, workers) : workers;
   const totalCopies = copyCount(request.parts);
   // A smaller manual quantity must not let a larger linked order move onto one board.

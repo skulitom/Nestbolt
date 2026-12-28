@@ -126,10 +126,12 @@ export function unzip(bytes: Uint8Array): Map<string, Uint8Array> {
   if (end < 0) throw new Error('not a ZIP file');
   const count = view.getUint16(end + 10, true);
   let at = view.getUint32(end + 16, true);
+  const directory = at;
+  if (directory + view.getUint32(end + 12, true) !== end || count * 46 > end - directory) throw new Error('damaged ZIP directory');
   const decoder = new TextDecoder();
   const files = new Map<string, Uint8Array>();
   for (let i = 0; i < count; i++) {
-    if (view.getUint32(at, true) !== 0x02014b50) throw new Error('damaged ZIP directory');
+    if (at + 46 > end || view.getUint32(at, true) !== 0x02014b50) throw new Error('damaged ZIP directory');
     const method = view.getUint16(at + 10, true);
     const size = view.getUint32(at + 20, true);
     const nameLength = view.getUint16(at + 28, true);
@@ -138,11 +140,19 @@ export function unzip(bytes: Uint8Array): Map<string, Uint8Array> {
     const offset = view.getUint32(at + 42, true);
     const name = decoder.decode(bytes.subarray(at + 46, at + 46 + nameLength));
     if (method !== 0) throw new Error(`${name} is compressed; Nestbolt project ZIPs store files uncompressed`);
+    if (files.has(name)) throw new Error(`The ZIP contains two entries named ${name}.`);
+    if (offset + 30 > directory || view.getUint32(offset, true) !== 0x04034b50) throw new Error('damaged ZIP entry');
     const localName = view.getUint16(offset + 26, true);
     const localExtra = view.getUint16(offset + 28, true);
     const start = offset + 30 + localName + localExtra;
-    files.set(name, bytes.slice(start, start + size));
+    // A changed digit in a quantity can still parse as JSON. Check the stored bytes first.
+    const data = bytes.subarray(start, start + size);
+    if (start + size > directory || view.getUint32(at + 24, true) !== size
+      || decoder.decode(bytes.subarray(offset + 30, offset + 30 + localName)) !== name
+      || crc32(data) !== view.getUint32(at + 16, true)) throw new Error(`${name} is damaged. Open the original ZIP again.`);
+    files.set(name, data);
     at += 46 + nameLength + extra + comment;
   }
+  if (at !== end) throw new Error('damaged ZIP directory');
   return files;
 }

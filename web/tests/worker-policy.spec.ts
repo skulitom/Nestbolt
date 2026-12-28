@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { workersFor } from '../src/worker-policy.js';
+import { defaultWorkers, workersFor } from '../src/worker-policy.js';
 import type { Library, LibraryPart, NestRequest, Point, Polygon } from '../src/types.js';
 
 const circle = (count: number, radius: number): Point[] => Array.from({ length: count }, (_, i) =>
@@ -29,6 +29,26 @@ test('simpler jobs retain their requested count and the existing high-quantity c
   expect(workersFor(lib, request('box', 2000), 1)).toBe(1);
   expect(workersFor(lib, request('box', 1), 0)).toBe(1);
   expect(workersFor(lib, request('box', 1), Number.NaN)).toBe(1);
+});
+
+test('one copy with leads starts one search on plain stock and keeps an explicit choice', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 8 }));
+  await page.goto('/');
+  await page.locator('.drop input[type=file]').setInputFiles({ name: 'oval.svg', mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg width="90mm" height="50mm" viewBox="0 0 90 50"><ellipse cx="45" cy="25" rx="40" ry="20"/></svg>') });
+  const quantity = page.getByLabel('Quantity of oval-1');
+  await expect(quantity).toHaveValue('1');
+  await page.getByText('Advanced', { exact: true }).click();
+  const workers = page.getByLabel('Workers');
+  await expect(workers).toHaveValue('4');
+  await page.getByLabel('Lead-in allowances', { exact: true }).check();
+  await expect(workers).toHaveValue('1');
+  await quantity.fill('2');
+  await expect(workers).toHaveValue('4');
+  await workers.fill('2');
+  await quantity.fill('1');
+  await expect(workers).toHaveValue('2');
+  expect(defaultWorkers(request('single', 1), 2)).toBe(2);
 });
 
 test('the actual app explains and launches one search worker for the curve-heavy job', async ({ page }) => {

@@ -25,3 +25,14 @@ test('empty Blob ZIP remains readable by the project ZIP reader', async () => {
   expect(bytes).toEqual(zip([]));
   expect(unzip(bytes).size).toBe(0);
 });
+
+test('a damaged quantity and two versions of a project cannot silently replace the saved job', () => {
+  const entry = { name: 'project.json', data: '{"quantity":5}' };
+  const bytes = zip([entry]);
+  bytes[30 + entry.name.length + entry.data.indexOf('5')] = '8'.charCodeAt(0);
+  expect(() => unzip(bytes)).toThrow('project.json is damaged');
+  expect(() => unzip(zip([entry, entry]))).toThrow('two entries named project.json');
+  const wrongName = zip([entry]);
+  wrongName[30] = 'x'.charCodeAt(0);
+  expect(() => unzip(wrongName)).toThrow('project.json is damaged');
+});
