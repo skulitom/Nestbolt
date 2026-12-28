@@ -8,8 +8,7 @@ const dxf = (...entities: string[][]) => Buffer.from(['0', 'SECTION', '2', 'HEAD
   '0', 'SECTION', '2', 'ENTITIES', ...entities.flat(), '0', 'ENDSEC', '0', 'EOF', ''].join('\n'));
 const give = async (page: Page, name: string, buffer: Buffer) => {
   await page.locator('.drop input[type=file]').setInputFiles({ name, mimeType: 'image/vnd.dxf', buffer });
-  await page.waitForTimeout(50);
-  await page.waitForFunction(() => !/Importing…/.test(document.body.innerText));
+  await expect(page.getByRole('button', { name: 'Choose files', exact: true })).toBeEnabled({ timeout: 20_000 });
 };
 const boards = (page: Page) => page.getByRole('group', { name: 'Boards', exact: true });
 const show = (page: Page, label: string) => boards(page).getByRole('button', { name: new RegExp(`^${label}`) }).click();
@@ -21,6 +20,43 @@ const listed = (page: Page) => expect.poll(async () => (await page.locator('tabl
 // The middle part crosses itself in the first drawing, so the import leaves it out and the last part has its number.
 const crossed = dxf(plate('PLY18', box(0, 80, 40)), plate('PLY18', [[100, 3], [120, 3], [117, 0], [117, 20], [100, 20]]), plate('PLY6', box(200, 60, 50)));
 const corrected = dxf(plate('PLY18', box(0, 80, 40)), plate('PLY18', box(100, 17, 20)), plate('PLY6', box(200, 60, 50)));
+
+test('a # in the filename or layer keeps the board, quantity and drawing name on reimport', async ({ page }) => {
+  await page.goto('/');
+  const file = 'Floor #4.DXF';
+  const small = plate('PLY#6', box(200, 60, 50));
+  const large = plate('PLY18', box(0, 80, 40));
+  await give(page, file, dxf(large, small));
+  const list = page.locator('table.parts');
+  await expect(list).toContainText('PLY#6 (Floor #4-2)');
+  await page.getByLabel('Quantity of Floor #4-2').fill('4');
+  await page.getByRole('button', { name: 'Nest each layer on its own sheets' }).click();
+  await show(page, 'PLY#6');
+  await listed(page).toEqual(['60 × 50 mm: 4']);
+  await show(page, 'PLY18');
+  await listed(page).toEqual(['80 × 40 mm: 1']);
+  await together(page);
+  await give(page, file, dxf(small, large));
+  await listed(page).toEqual(['60 × 50 mm: 4', '80 × 40 mm: 1']);
+  await page.getByRole('button', { name: 'Import order' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Paste order').fill('part_id,quantity\nFloor #4-1,2\nFloor #4-2,3');
+  await expect(dialog).toContainText('5 ordered');
+  await expect(dialog.getByRole('cell').filter({ hasText: file })).toHaveCount(2);
+});
+
+test('reopening a drawing keeps a second drawing whose filename starts with the first and a #', async ({ page }) => {
+  await page.goto('/');
+  await give(page, 'rail.dxf', dxf(plate('CUT', box(0, 40, 20))));
+  await give(page, 'rail.dxf#2.dxf', dxf(plate('CUT', box(0, 60, 20))));
+  await page.getByLabel('Quantity of rail.dxf#2-1').fill('5');
+  await give(page, 'rail.dxf', dxf(plate('CUT', box(0, 42, 20))));
+  await listed(page).toEqual(['42 × 20 mm: 1', '60 × 20 mm: 5']);
+  await page.getByRole('button', { name: 'Import order' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Paste order').fill('filename,quantity\nrail.dxf,4\nrail.dxf#2.dxf,5');
+  await expect(dialog).toContainText('9 ordered');
+});
 
 test('boards put together again have every part once after a corrected drawing on one of them', async ({ page }) => {
   await page.goto('/');

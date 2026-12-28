@@ -1,7 +1,8 @@
 import { fingerprint, heldOn } from './boards.js';
 import { csv, parseOrder } from './order-csv.js';
+import { drawingName } from './part-source.js';
 import { copiesByPart, MAX_COPIES, quantityIssue } from './quantities.js';
-import type { Board, Library, LibraryPart, OrderLine, Project, RequestPart } from './types.js';
+import type { Board, LibraryPart, OrderLine, Project, RequestPart } from './types.js';
 
 export type OrderBoard = Pick<Board, 'library' | 'request' | 'result' | 'locked' | 'kept' | 'cutSheets'> & { label?: string };
 export const orderKey = (id: string, board?: string) => JSON.stringify([board, id]);
@@ -30,22 +31,13 @@ export interface Design {
 const folded = (s: string) => s.trim().normalize('NFC').toLowerCase();
 const stem = (s: string) => s.replace(/\.(?:dxf|svg|lbrn2?)$/i, '');
 
-/** A filename may itself contain a #. Only treat it as the boundary after a known filename. */
-function drawingName(library: Library, part: LibraryPart): string {
-  if (library.lightburn) return library.lightburn.file;
-  const source = part.source;
-  const first = source.split('#', 1)[0];
-  if (first.length === source.length || source.indexOf('#', first.length + 1) < 0) return first;
-  return library.imports?.filter((i) => source.startsWith(i.file + '#')).sort((a, b) => b.file.length - a.file.length)[0]?.file ?? first;
-}
-
 export function designsFor(boards: OrderBoard[]): Design[] {
   return boards.flatMap((b) => {
     const { library } = b;
     const parts = new Map(library?.parts.map((p) => [p.id, p]));
     const files = new Map<string, string>(), count = new Map<string, number>();
     if (library) for (const p of library.parts) {
-      const file = drawingName(library, p);
+      const file = drawingName(p, library);
       files.set(p.id, file);
       count.set(file, (count.get(file) ?? 0) + 1);
     }

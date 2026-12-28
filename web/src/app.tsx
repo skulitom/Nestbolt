@@ -27,6 +27,7 @@ import { ImportOrder, OrderCheck, OrderDifferences } from './order-dialog';
 import { countsCsv, cuttingCsv, cuttingFiles, cuttingList } from './cutting-list';
 import { CuttingDialog } from './cutting-dialog';
 import { DrawingPicker } from './drawing-picker';
+import { drawingName, layerOf } from './part-source';
 import { PartTools } from './part-tools';
 import type { ListView } from './cutting-dialog';
 import type { OrderLine } from './types';
@@ -327,12 +328,13 @@ export function App() {
 
   const colors = useMemo(() => new Map((library?.parts ?? []).map((p, i) => [p.id, PALETTE[i % PALETTE.length]])), [library]);
   const sizeText = (p: LibraryPart) => partSize(p).map((v) => Number(lengthText(v, unit, 1))).join(' × ') + ` ${unit}`;
-  const part = (id: string) => library?.parts.find((p) => p.id === id);
+  const byId = useMemo(() => new Map(library?.parts.map((p) => [p.id, p])), [library]);
+  const part = (id: string) => byId.get(id);
   /** The drawing's own element name ("front", "bracket") when it has one. */
   const label = (id: string) => {
-    const named = part(id)?.label;
-    if (named) return `${named} (${id})`;
-    const name = part(id)?.source.split('#')[1]?.split(':')[0];
+    const design = part(id);
+    if (design?.label) return `${design.label} (${id})`;
+    const name = design && layerOf(design);
     return name && !/^(path|rect|circle|ellipse|polygon|g|use)-?\d*$/.test(name) ? `${name} (${id})` : id;
   };
   /** Drop the result of a request that changed. Locked parts stay, as the layout the next Nest builds on. */
@@ -368,14 +370,15 @@ export function App() {
       return;
     }
     // Keep unrelated files, but never nest stale parts after a failed re-import.
-    const retained = (library?.parts ?? []).filter((p) => !files.some((f) => p.source.startsWith(`${f.name}#`)));
+    const dropped = new Set(files.map((f) => f.name));
+    const retained = (library?.parts ?? []).filter((p) => !dropped.has(drawingName(p, library)));
     const ids = new Set(retained.map((p) => p.id));
     const lost = (library?.parts ?? []).filter((p) => !ids.has(p.id));
     if (lost.length) setFailed({ parts: [...failed.parts, ...lost], asked: [...failed.asked, ...request.parts.filter((p) => !ids.has(p.id))] });
     if (library) setLibrary({ ...library, parts: retained,
-      sheet_outlines: (library.sheet_outlines ?? []).filter((s) => !files.some((f) => s.source.startsWith(`${f.name}#`))),
+      sheet_outlines: (library.sheet_outlines ?? []).filter((s) => !dropped.has(drawingName(s, library))),
       warnings: library.warnings.filter((w) => !files.some((f) => w.startsWith(`${f.name}:`))),
-      imports: (library.imports ?? []).filter((r) => !files.some((f) => f.name === r.file)) });
+      imports: (library.imports ?? []).filter((r) => !dropped.has(r.file)) });
     update({ parts: request.parts.filter((p) => ids.has(p.id)) });
   }
 
@@ -416,7 +419,7 @@ export function App() {
     // A drawing opened again starts with the choices that its parts were imported with, also after a version that failed.
     const choices: Record<string, ImportSelection> = {};
     for (const { file, options, chosen = options } of library?.imports ?? []) if (chosen) choices[file] = chosen;
-    for (const [file, choice] of Object.entries(importChoices)) if (failed.parts.some((p) => p.source.startsWith(`${file}#`))) choices[file] = asChosen(choice);
+    for (const [file, choice] of Object.entries(importChoices)) if (failed.parts.some((p) => drawingName(p) === file)) choices[file] = asChosen(choice);
     const notes: string[] = [];
     setAside(); setLastFiles([]); setImportChoices({ ...choices }); setImportInventory([]);
     try {
@@ -522,7 +525,7 @@ export function App() {
         const next = await importFiles(files);
         const was = earlierIds(next.parts, known);
         const now = stillDrawn(next.parts, known, was);
-        if (held) next.warnings.unshift(...freedText(known.filter((p) => p.source.startsWith(`${files[0].name}#`)), held, now, cut));
+        if (held) next.warnings.unshift(...freedText(known.filter((p) => drawingName(p) === files[0].name), held, now, cut));
         setBoard(null); setBoards([]);
         setLibrary(next); setImportInventory([]); setCloseGaps(false); setLightburnOutline(true);
         setName(files[0].name.replace(/\.lbrn2?$/i, ''));
@@ -535,12 +538,15 @@ export function App() {
       const imported: Library[] = [];
       const refused = [...unread];
       const named = [...files.map((f) => f.name), ...unread.map((f) => f.file)];
-      const isOf = (names: string[]) => (p: LibraryPart) => names.some((f) => p.source.startsWith(`${f}#`));
+      const isOf = (names: string[]) => {
+        const set = new Set(names);
+        return (p: LibraryPart | SheetOutline) => set.has(drawingName(p));
+      };
       const isNamed = isOf(named);
       let present = known;
       const importedFile = trackFiles('Importing parts', files.length);
       for (const file of files) {
-        const others = present.filter((p) => !isOf([file.name])(p));
+        const others = present.filter((p) => drawingName(p) !== file.name);
         try {
           const next = ownIds(notes ? await importCarried(file, gaps, choices, [...known, ...boards.flatMap((b) => [...b.library?.parts ?? [], ...b.failed?.parts ?? []])], notes) : await importFiles([file], 0, gaps, choices[file.name]), others);
           imported.push(next); present = [...others, ...next.parts];
@@ -565,7 +571,7 @@ export function App() {
       // The same drawing again brings back this board's parts only; the other boards say what it changes for them.
       if (board) {
         const shares = merged.imports!.map(({ file }) => ({ file,
-          ...partsFor({ ...board, library, request, result }, boards, file, merged.parts.filter((p) => p.source.startsWith(`${file}#`))) }));
+          ...partsFor({ ...board, library, request, result }, boards, file, merged.parts.filter((p) => drawingName(p) === file)) }));
         for (const { file, stray, also } of shares) {
           if (stray.length) merged.warnings.unshift(strayText(file, stray, board.label));
           if (also.parts.length) merged.warnings.unshift(alsoText(file, also.parts, also.boards));
@@ -573,7 +579,7 @@ export function App() {
         const rest = shares.flatMap((s) => s.rest);
         // What a drawing changes for another board is read with the import options chosen there, but for its unit.
         const asThere = async (b: OtherBoard): Promise<Library> => ({ ...merged, parts: (await Promise.all(files.map(async (file) => {
-          const here = merged.parts.filter((p) => p.source.startsWith(`${file.name}#`));
+          const here = merged.parts.filter((p) => drawingName(p) === file.name);
           const there = b.library?.imports?.find((i) => i.file === file.name);
           if (!there || there.drawing === fingerprint(file.text, choices[file.name])) return here;
           const chosen = choices[file.name] ?? {};
@@ -582,7 +588,7 @@ export function App() {
           const options = { ...there.options, dxfUnitMm: chosen.dxfUnitMm ?? (unconfirmed ? undefined : there.options?.dxfUnitMm), svgUnitMm: chosen.svgUnitMm ?? (unconfirmed ? undefined : there.options?.svgUnitMm) };
           const closed = there.report.close_gaps_mm ?? gaps;
           const key = (o: ImportSelection) => JSON.stringify([o.layers, o.colors, o.dxfUnitMm, o.svgUnitMm, o.sheetLayers, o.engraveLayers]);
-          return closed === gaps && key(options) === key(chosen) ? here : importFiles([file], 0, closed, options).then((l) => ownIds(l, present.filter((p) => !isOf([file.name])(p))).parts, () => here);
+          return closed === gaps && key(options) === key(chosen) ? here : importFiles([file], 0, closed, options).then((l) => ownIds(l, present.filter((p) => drawingName(p) !== file.name)).parts, () => here);
         }))).flat() });
         setBoards(await Promise.all(boards.map(async (b) => withNewer(b, await asThere(b), rest))));
         merged.parts = shares.flatMap((s) => s.taken);
@@ -598,7 +604,7 @@ export function App() {
       merged.parts = withSecondRows(merged.parts, rows, was, retained);
       const found = new Set([...was.values()].flatMap((id) => [id, mirroredId(id)]));
       for (const { file } of merged.imports!) {
-        const gone = earlier.filter((p) => p.source.startsWith(`${file}#`) && !found.has(p.id))
+        const gone = earlier.filter((p) => drawingName(p) === file && !found.has(p.id))
           .flatMap((p) => asked.filter((q) => q.id === p.id).map(({ quantity }) => ({ part: p, quantity })));
         if (gone.length) merged.warnings.unshift(goneText(file, gone));
       }
@@ -609,7 +615,7 @@ export function App() {
         if (!before || !asked.some((p) => p.id === mirroredId(before)) || merged.parts.some((p) => p.id === copy)) continue;
         was.set(copy, mirroredId(before));
         try { merged.parts.splice(merged.parts.indexOf(original) + 1, 0, await mirrorPart(original)); }
-        catch (e) { merged.warnings.unshift(`${original.source.split('#')[0]}: ${messageOf(e)}`); }
+        catch (e) { merged.warnings.unshift(`${drawingName(original)}: ${messageOf(e)}`); }
       }
       const parts = [...retained, ...merged.parts];
       // Locks, cut sheets and the order they were cut for name parts by their ids too.
@@ -618,7 +624,7 @@ export function App() {
       if (held) merged.warnings.unshift(...freedText(known, held, now, cut));
       const retainedIds = new Set(retained.map((p) => p.id));
       const next: Library = { version: 1, tolerance: merged.tolerance, parts,
-        sheet_outlines: [...(library?.sheet_outlines ?? []).filter((s) => !named.some((f) => s.source.startsWith(`${f}#`))), ...(merged.sheet_outlines ?? [])],
+        sheet_outlines: [...(library?.sheet_outlines ?? []).filter((s) => !isNamed(s)), ...(merged.sheet_outlines ?? [])],
         warnings: [...(library?.warnings ?? []).filter((w) => !named.some((f) => w.startsWith(`${f}:`))), ...merged.warnings],
         imports: [...(library?.imports ?? []).filter((r) => !named.includes(r.file)), ...(merged.imports ?? [])] };
       setLibrary(next);
@@ -648,7 +654,7 @@ export function App() {
       return found;
     });
     // An answer about the size holds while a part has the size that it gave.
-    const isSize = (p: LibraryPart, q: LibraryPart) => q.source.startsWith(`${file.name}#`) && partSize(p).every((mm, i) => Math.abs(mm - partSize(q)[i]) < 0.01);
+    const isSize = (p: LibraryPart, q: LibraryPart) => drawingName(q) === file.name && partSize(p).every((mm, i) => Math.abs(mm - partSize(q)[i]) < 0.01);
     if (hasUnit(choices[file.name]) && !next.parts.some((p) => known.some((q) => isSize(p, q)))) {
       choices[file.name] = withoutUnit(choices[file.name]);
       next = await read();
@@ -806,11 +812,10 @@ export function App() {
     try {
       const text = await (await fetch(`./examples/${example.file}`)).text();
       const lib = await importFiles([{ name: example.file, text }]);
-      const element = (p: LibraryPart) => p.source.split('#')[1]?.split(':')[0] ?? '';
       const req: NestRequest = {
         ...emptyRequest(sheet),
-        parts: lib.parts.map((p) => ({ id: p.id, quantity: example.quantities[element(p)] ?? example.default_quantity ?? 1,
-          rotations: example.overrides?.[element(p)] ?? example.rotations, allow_mirror: false, priority: 1 })),
+        parts: lib.parts.map((p) => ({ id: p.id, quantity: example.quantities[layerOf(p)] ?? example.default_quantity ?? 1,
+          rotations: example.overrides?.[layerOf(p)] ?? example.rotations, allow_mirror: false, priority: 1 })),
         spacing_mm: example.spacing, edge_spacing_mm: example.edge,
       };
       setName(`Example: ${example.title}`);
@@ -1108,8 +1113,8 @@ export function App() {
   const unitSettled = (library?.imports ?? []).map(({ file }) => file)
     .filter((file) => sizes.some((s) => s.file === file) || unitChosen(file, importChoices[file]));
   // Parts of a drawing that is on no board's list any more are not missed, and another board names its own.
-  const isListed = (file: string) => [{ library, request }, ...boards].some((b) => b.request.parts.some(({ id }) =>
-    b.library?.parts.find((p) => p.id === id)?.source.startsWith(`${file}#`)));
+  const isListed = (file: string) => [{ library, request }, ...boards].some((b) =>
+    b.library?.parts.some((p) => drawingName(p) === file && b.request.parts.some(({ id }) => p.id === id)));
   const lostParts = (library?.imports ?? []).flatMap(({ file, report }) => leftOutParts(file, report) ?? [])
     .map((lost) => ({ ...lost, parts: lost.parts.filter((p) => !boards.some((b) => b.label === p.layer)
       // A part on no board's layer goes to the board that the corrected drawing is opened on.
@@ -1121,14 +1126,14 @@ export function App() {
   const inOrder = [...boards].sort((a, b) => a.at - b.at);
   const missing = inOrder.filter((b) => !isNested(b) && (b.request.parts.length || b.failed?.asked.length))
     .map((b) => `board ${b.label}, ${b.result ? 'whose layout is not valid' : b.request.parts.length ? 'which is not nested yet' : 'whose drawing could not be read'}`);
-  const unread = (waiting?: Failed) => [...new Set((waiting?.parts ?? []).map((p) => p.source.split('#')[0]))].join(', ');
+  const unread = (waiting?: Failed) => [...new Set((waiting?.parts ?? []).map((p) => drawingName(p)))].join(', ');
   const zipNotes = [...(missing.length ? [`Not in the ZIP: ${missing.join('; ')}.`] : []),
     ...(failed.asked.length && !failures.length ? [`Not in the ZIP: the parts of ${unread(failed)}, which could not be read.`] : []),
     ...inOrder.filter((b) => isNested(b) && b.result!.layout.sheets.some((s) => !b.cutSheets?.includes(s.id))).flatMap((b) => {
       const lead = b.result!.lead_in, flagged = lead?.flagged_contours;
       return [...(b.failed?.asked.length ? [`Board ${b.label} is in the ZIP without the parts of ${unread(b.failed)}, which could not be read.`] : []),
         ...(lead ? [`Board ${b.label} has lead allowances on the red review layer LEADIN${flagged ? `, and ${flagged} ${flagged === 1 ? 'contour needs' : 'contours need'} manual attention` : ''}: see its tab before cutting.`] : []),
-        ...older.filter((n) => n.board === b.label).map((n) => (b.library!.parts.some((p) => p.source.startsWith(`${n.file}#`))
+        ...older.filter((n) => n.board === b.label).map((n) => (b.library!.parts.some((p) => drawingName(p) === n.file)
           ? `Board ${b.label} is in the ZIP as it was before ${n.file} changed.` : `Board ${b.label} is in the ZIP without its parts of ${n.file}.`))];
     })];
   const importMessages = (library?.warnings ?? []).filter((w) => !isCovered(w, marks) && !isLeftOut(w, lostParts) && !isLeftLayer(w, leftOut) && !unitSettled.some((file) => isUnitMessage(w, file)));
@@ -1156,7 +1161,7 @@ export function App() {
   }
   /** Open the layer choices only when a file needs one: no units in it, or nothing taken from it. */
   const needsChoices = (file: string, report: NonNullable<Library['imports']>[number]['report']) =>
-    (!!report.units && !report.units.declared) || !library?.parts.some((p) => p.source.startsWith(`${file}#`));
+    (!!report.units && !report.units.declared) || !library?.parts.some((p) => drawingName(p) === file);
   const canRun = !!library && request.parts.length > 0 && request.sheets.length > 0 && !busy && commonValid && leadValid && !quantityError && !differences;
   const only = request.sheets.length === 1 ? request.sheets[0] : null;
   // A remnant from a drawing in pixels has a size like 264.583333 mm.

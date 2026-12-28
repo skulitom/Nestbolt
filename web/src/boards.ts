@@ -1,13 +1,11 @@
 import { asChosen, choicesOfAll } from './import-choices.js';
 import { fitting, keptLayout, placementKey, renamed, usedSheets } from './edit.js';
 import { partSize } from './fit.js';
+import { drawingName, layerOf } from './part-source.js';
 import { partGeometry } from './types.js';
 import { lengthText } from './units.js';
 import type { Unit } from './units.js';
 import type { Board, ImportSelection, Layout, Library, LibraryPart, NamedSize, NewerDrawing, Point, RequestPart, RequestSheet } from './types.js';
-
-/** The layer that a part's outline is drawn on, from its source: `<file>#<layer>:<entity>`. */
-export const layerOf = (part: LibraryPart): string => part.source.split('#')[1]?.split(':')[0] ?? '';
 
 /** The cut layers that parts come from, in the order of the parts; empty with fewer than two, where there is nothing to
  * split, and when a part's layer is unknown. */
@@ -76,7 +74,7 @@ export function splitBoards(all: Board): Board[] {
   });
 }
 
-const isFrom = (part: LibraryPart, file: string) => part.source.startsWith(`${file}#`);
+const isFrom = (part: LibraryPart, file: string) => drawingName(part) === file;
 const isMirrored = (id: string) => id.endsWith('-mirrored');
 
 /** Points this close, in mm, are one: a drawing holds few decimals, so moving a part rounds each of its points anew. */
@@ -152,14 +150,14 @@ function sameMarks(a: LibraryPart, b: LibraryPart, alikeIn: EngravedAlike): bool
   if (m.size && m.size === n.size && [...m.keys()].every((layer) => n.has(layer))) {
     return m.get('') === n.get('') && [...engraved(a)].every(([layer, lines]) => alike(lines, engraved(b).get(layer) ?? [], sameMark));
   }
-  if ((m.size || n.size) && alikeIn(b.source.split('#')[0])) return false;
+  if ((m.size || n.size) && alikeIn(drawingName(b))) return false;
   // Lines without their numbers can be alike: they only tell that two parts differ.
   if ([...m].some(([layer, mark]) => layer && n.has(layer) && n.get(layer) !== mark)) return false;
   return (!!a.label && a.label === b.label) || (!m.size && !n.size) || undefined;
 }
 /** A part's file, layer and outline tell the parts of two versions of a drawing apart, where ids cannot: those only count
  * the parts of one version. */
-const samePart = (a: LibraryPart, b: LibraryPart) => a.source.split('#')[0] === b.source.split('#')[0] && drawnOn(a) === drawnOn(b) && sameOutline(a, b);
+const samePart = (a: LibraryPart, b: LibraryPart) => drawingName(a) === drawingName(b) && drawnOn(a) === drawnOn(b) && sameOutline(a, b);
 /** The layer, or the name of an SVG element; not the number that an element without a name got from its place in the file. */
 const drawnOn = (part: LibraryPart) => layerOf(part).replace(/^(path|rect|circle|ellipse|polygon|polyline|line|g|use)-\d+$/, '');
 
@@ -235,7 +233,7 @@ export function freedText(before: LibraryPart[], layout: Layout, now: ReadonlyMa
   const texts = (done: boolean, what: string) => {
     const freed = before.filter((p) => !now.has(p.id)).map((part) => ({ part,
       quantity: layout.placements.filter((q) => q.part_id === part.id && cut.has(q.sheet_id) === done).length })).filter((p) => p.quantity);
-    return [...new Set(freed.map(({ part }) => part.source.split('#')[0]))]
+    return [...new Set(freed.map(({ part }) => drawingName(part)))]
       .map((file) => `${file}: ${what}: ${copiesOf(freed.filter(({ part }) => isFrom(part, file)))}`);
   };
   return [...texts(true, 'these parts on sheets already cut are changed or gone in the drawing, so nothing on the list counts as cut for them'),
@@ -249,7 +247,7 @@ export function ownIds(library: Library, others: LibraryPart[]): Library {
   const taken = new Set(others.map((p) => stem(p.id)));
   const [first] = library.parts;
   if (!first || library.lightburn || !taken.has(stem(first.id))) return library;
-  let name = first.source.split('#')[0];
+  let name = drawingName(first, library);
   while (taken.has(name)) name += '+';
   return { ...library, parts: library.parts.map((p) => ({ ...p, id: name + p.id.slice(stem(p.id).length) })) };
 }
@@ -393,7 +391,8 @@ export function joinBoards(first: Board, others: Board[]) {
       // One part on two boards: as many as on both, with the settings of the first.
       wanted.set(id, { ...there, quantity: there.quantity + asked.quantity, allow_mirror: there.allow_mirror && asked.allow_mirror });
       if (settings(there) !== settings(asked)) {
-        notes.push(`${parts.get(id)?.source.split('#')[0]}: ${id} had other settings on board ${label} than on board ${on.get(id)}. All its copies have those of board ${on.get(id)} now, and are mirrored only if both allowed it.`);
+        const drawing = parts.get(id);
+        notes.push(`${drawing ? drawingName(drawing) + ': ' : ''}${id} had other settings on board ${label} than on board ${on.get(id)}. All its copies have those of board ${on.get(id)} now, and are mirrored only if both allowed it.`);
       }
     }
     if (held) {
@@ -432,7 +431,7 @@ export function joinBoards(first: Board, others: Board[]) {
     result: null, failed: { parts: waits(parts.values()), asked: waits(wanted.values()) }, ...(stays.placements.length ? holding(stays, cut) : {}),
     library: { ...libraries[0], parts: waits(parts.values(), false), imports,
       warnings: [...notes, ...new Set(libraries.flatMap((l) => l.warnings.filter((w) => !isOfBoard(w) && files.every(([file, of]) => of === l || !isOf(file, w)))))],
-      sheet_outlines: files.flatMap(([file, l]) => (l.sheet_outlines ?? []).filter((s) => s.source.startsWith(`${file}#`))) },
+      sheet_outlines: files.flatMap(([file, l]) => (l.sheet_outlines ?? []).filter((s) => drawingName(s, l) === file)) },
     request: { ...first.request, sheets, parts: waits(wanted.values(), false) },
   };
 }
