@@ -1,16 +1,17 @@
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { checkCuttingZip, MAX_BYTES } from './review.js';
+import { CheckError, checkCuttingZip, MAX_BYTES } from './review.js';
 import { drawings } from './sample.js';
 import type { Stage } from './sample.js';
-import { elapsed, grade, now, time } from './timing.js';
+import { elapsed, explainGrade, grade, now, resultText, time } from './timing.js';
 import type { Attempt, Help, Session, Start } from './timing.js';
+import { fields, newRunId, questions, trialReport, type Answers, type Tasks } from './report.js';
 
 const root = document.getElementById('trial')!;
-const build = root.dataset.build;
+const build = root.dataset.build ?? 'local build';
 const stages: Stage[] = ['first', 'revision'];
 const labels = { first: 'First order', revision: 'Revision', report: 'Results' };
-type Attempts = Partial<Record<Stage, Attempt>>;
+type Trial = { page: 'first' } | { page: 'revision'; first: Attempt } | { page: 'report'; tasks: Tasks };
 
 function Clock({ start }: { start: Start | null }) {
   const [ms, setMs] = useState(0);
@@ -38,8 +39,8 @@ function Ticket({ stage }: { stage: Stage }) {
   </div>;
 }
 
-function Task({ stage, saved, finish }: {
-  stage: Stage; saved: Attempts; finish: (attempt: Attempt, end: boolean) => void;
+function Task({ stage, cut, finish }: {
+  stage: Stage; cut?: string[]; finish: (attempt: Attempt, end: boolean) => void;
 }) {
   const first = stage === 'first';
   const picker = useRef<HTMLInputElement>(null);
@@ -54,18 +55,21 @@ function Task({ stage, saved, finish }: {
     if (!start || busy || matched) return;
     const attempt: Attempt = { checks: (last?.checks ?? 0) + 1, elapsedMs: elapsed(start, file.lastModified, now()) };
     // Keep the original submission for review even if the operator fixes the job.
-    if (last) attempt.firstCheck = last.firstCheck ?? { elapsedMs: last.elapsedMs, outcome: last.outcome, problem: last.problem };
+    if (last) attempt.firstCheck = last.firstCheck ?? {
+      elapsedMs: last.elapsedMs, outcome: last.outcome, problem: last.problem, issue: last.issue,
+    };
     setBusy(true);
     setError('');
     try {
       if (file.size > MAX_BYTES) throw new Error('Choose the original, unmodified ZIP for these sample drawings.');
-      const checked = checkCuttingZip(new Uint8Array(await file.arrayBuffer()), stage, saved.first?.outcome?.sheets);
+      const checked = checkCuttingZip(new Uint8Array(await file.arrayBuffer()), stage, cut);
       attempt.outcome = checked;
       if (checked.differences) {
         setError(`${checked.differences} ${checked.differences === 1 ? 'design differs' : 'designs differ'} from the order. You can try again or finish and record what happened.`);
       }
     } catch (e) {
       attempt.problem = 'unverified file';
+      if (e instanceof CheckError) attempt.issue = e.issue;
       setError(e instanceof Error && !(e instanceof RangeError || e instanceof TypeError)
         ? e.message : 'This ZIP could not be read. Choose an original Nestbolt cutting ZIP.');
     }
@@ -88,6 +92,7 @@ function Task({ stage, saved, finish }: {
         <p>{last.outcome!.pieces} pieces on {last.outcome!.sheets.length} {last.outcome!.sheets.length === 1 ? 'sheet' : 'sheets'}. All 20 designs checked.</p>
         <div class="clock">{last.elapsedMs === null ? '—' : time(last.elapsedMs)}</div>
         <p class="small">{last.elapsedMs === null ? 'The download time falls outside this attempt or the system clock changed. This time cannot be scored.' : 'Time to the verified download, minutes and seconds.'}</p>
+        {last.firstCheck ? <p class="warning">Matched on check {last.checks}. First check · {resultText(last.firstCheck)}</p> : null}
         {first ? <p>Keep the original job open for the revision. You can also save and reopen the editable project.</p> : null}
         <button class="primary" onClick={() => finish(last, false)}>{first ? 'Continue to revision' : 'Record observations'} <span aria-hidden="true">→</span></button>
         {first ? <button class="quiet" onClick={() => finish(last, true)}>Finish without revision</button> : null}
@@ -127,20 +132,17 @@ function Task({ stage, saved, finish }: {
   </div>;
 }
 
-function Results({ saved }: { saved: Attempts }) {
+function Results({ saved }: { saved: Tasks }) {
+  const [runId] = useState(newRunId);
   const [session, setSession] = useState<Session>('');
   const [help, setHelp] = useState<Help>('');
-  const [method, setMethod] = useState('');
-  const [rotation, setRotation] = useState('');
-  const [sorting, setSorting] = useState('');
+  const [answers, setAnswers] = useState<Answers>({ difficulty: '', method: '', rotation: '', sorting: '' });
   const [notes, setNotes] = useState('');
   const decision = grade(saved.first, session, help);
   const complete = !!session && !!help;
   function download() {
-    const report = { format: 'nestbolt-workshop-1', build, session, help, decision, method, rotation, sorting, notes,
-      target: 'First cutting ZIP correct under 300000 ms, first attempt without help',
-      elapsedSource: 'Original local file time minus task start. Null means timing unavailable.',
-      tasks: saved, sample: drawings.map(({ name, first, revision }) => ({ name, first, revision })) };
+    if (!session || !help) return;
+    const report = trialReport({ build, runId, session, help, ...answers, notes, tasks: saved });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2) + '\n'], { type: 'application/json' }));
     link.download = 'Nestbolt-trial-result.json';
@@ -154,13 +156,12 @@ function Results({ saved }: { saved: Attempts }) {
       const task = saved[stage], out = task?.outcome;
       return <div key={stage}>
         <h2>{labels[stage]}</h2><b>{task?.elapsedMs == null ? '—' : time(task.elapsedMs)}</b>
-        <p>{out ? (out.differences ? `${out.differences} ${out.differences === 1 ? 'design' : 'designs'} to check` : `${out.pieces} pieces · All counts match`)
-          : task?.checks ? 'No verified ZIP' : 'No submission'}{task?.checks ? ` · ${task.checks} ${task.checks === 1 ? 'check' : 'checks'}` : ''}</p>
+        <p>{task ? resultText(task) : 'Not attempted'}{task?.checks ? ` · ${task.checks} ${task.checks === 1 ? 'check' : 'checks'}` : ''}</p>
+        {task?.firstCheck ? <p class="warning">First check{task.firstCheck.elapsedMs === null ? '' : ` at ${time(task.firstCheck.elapsedMs)}`} · {resultText(task.firstCheck)}</p> : null}
         {out?.linked !== undefined ? <small>{out.linked ? 'Order and sorting list checked' : 'Manual quantities · No linked order'}</small> : null}
       </div>;
     })}</div>
-    <p class="small">The goal is a correct first submission in under five minutes on an operator’s first try without coaching.
-      Only the first order counts toward the goal. Practice runs and automated checks are unscored.</p>
+    <p class="small" role="status">{explainGrade(saved.first, session, help)}</p>
     <h2>Observations</h2>
     <div class="questions">
       <label>Who ran the trial? *
@@ -178,24 +179,15 @@ function Results({ saved }: { saved: Attempts }) {
           <option value="assisted">Needed help</option>
         </select>
       </label>
-      <label>How were the drawings opened?
-        <select value={method} onChange={(e) => setMethod(e.currentTarget.value)}>
-          <option value="">Unknown</option><option>DXF folder</option><option>Choose files</option><option>Drag or paste</option><option>Couldn’t open them</option>
+      {fields.map(key => <label key={key}>{questions[key].label}
+        <select value={answers[key]} onChange={e => setAnswers({ ...answers, [key]: e.currentTarget.value })}>
+          <option value="">{questions[key].empty}</option>
+          {questions[key].choices.map(choice => <option key={choice}>{choice}</option>)}
         </select>
-      </label>
-      <label>Was the sorting list clear?
-        <select value={sorting} onChange={(e) => setSorting(e.currentTarget.value)}>
-          <option value="">Not tested</option><option>Clear</option><option>Some parts were unclear</option><option>Couldn’t find the list</option>
-        </select>
-      </label>
-      <label>Could you rotate a selected part and undo it?
-        <select value={rotation} onChange={(e) => setRotation(e.currentTarget.value)}>
-          <option value="">Not tested</option><option>Yes, without help</option><option>Needed help</option><option>Couldn’t turn the part</option>
-        </select>
-        <small>Try this on an uncut piece after timing. Leave cut sheets alone.</small>
-      </label>
-      <label>What slowed you down?
-        <textarea rows={3} maxLength={600} placeholder="Optional. Leave out names and customer details." value={notes} onInput={(e) => setNotes(e.currentTarget.value)} />
+        {key === 'rotation' ? <small>Try this on an uncut piece after timing. Leave cut sheets alone.</small> : null}
+      </label>)}
+      <label class="notes">What slowed you down?
+        <textarea rows={2} maxLength={600} placeholder="Optional. Leave out names, paths and customer details." value={notes} onInput={(e) => setNotes(e.currentTarget.value)} />
       </label>
     </div>
     {saved.first?.outcome ? <details>
@@ -208,15 +200,15 @@ function Results({ saved }: { saved: Attempts }) {
       </table>
     </details> : null}
     <div class="save">
-      <p class="small">{complete ? 'The report includes timings, sample counts and your answers. Share it only if you choose.' : 'Choose both required answers (*) to save a local report.'}</p>
+      <p class="small">{complete ? 'The report includes timings, sample counts, your answers and a random trial ID to spot duplicate saves. Share only the JSON file if you choose.' : 'Choose both required answers (*) to save a local report.'}</p>
       <button disabled={!complete} class="primary" onClick={download}>Save trial report</button>
     </div>
   </section>;
 }
 
 function Workshop() {
-  const [page, setPage] = useState<Stage | 'report'>('first');
-  const [saved, setSaved] = useState<Attempts>({});
+  const [trial, setTrial] = useState<Trial>({ page: 'first' });
+  const { page } = trial;
   useEffect(() => {
     window.scrollTo(0, 0);
     document.title = labels[page] + ' · Nestbolt trial';
@@ -235,9 +227,11 @@ function Workshop() {
       <ol>{[...stages, 'report' as const].map((step, i) => <li key={step} aria-current={page === step ? 'step' : undefined}>
         <span>{i + 1}</span>{labels[step]}
       </li>)}</ol>
-      {page === 'report' ? <Results saved={saved} /> : <Task key={page} stage={page} saved={saved} finish={(attempt, end) => {
-        setSaved({ ...saved, [page]: attempt });
-        setPage(end || page === 'revision' ? 'report' : 'revision');
+      {trial.page === 'report' ? <Results saved={trial.tasks} /> : <Task key={page} stage={trial.page}
+        cut={trial.page === 'revision' ? trial.first.outcome?.sheets : undefined} finish={(attempt, end) => {
+        if (trial.page === 'revision') setTrial({ page: 'report', tasks: { first: trial.first, revision: attempt } });
+        else if (end) setTrial({ page: 'report', tasks: { first: attempt } });
+        else setTrial({ page: 'revision', first: attempt });
       }} />}
     </main>
     <footer><p>Sample drawings only. Keep the machine disconnected. All checks run on this computer.</p>

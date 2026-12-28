@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { nest } from './nest.js';
+import { zip } from '../src/zip.js';
 
 const kit = new URL('../../target/workshop/', import.meta.url);
 const path = (name: string) => fileURLToPath(new URL(name, kit));
@@ -77,6 +78,7 @@ test('the offline trial checks real cutting ZIPs after saving, reopening and rev
   const report = await save(page, 'Save trial report');
   expect(report.suggestedFilename()).toBe('Nestbolt-trial-result.json');
   const result = JSON.parse(readFileSync(await report.path(), 'utf8'));
+  expect(result.runId).toMatch(/^[a-f0-9]{32}$/);
   expect(result).toMatchObject({
     format: 'nestbolt-workshop-1', session: 'automated', decision: 'Unscored',
     tasks: {
@@ -92,9 +94,10 @@ test('the offline trial checks real cutting ZIPs after saving, reopening and rev
 test('a failed attempt can be recorded without saving filenames or file contents', async ({ page }) => {
   const { unexpected } = await start(page);
   await page.locator('input[type=file]').setInputFiles({
-    name: 'private.zip', mimeType: 'application/zip', buffer: Buffer.from('Confidential contents'),
+    name: 'private.zip', mimeType: 'application/zip',
+    buffer: Buffer.from(zip([{ name: 'project.json', data: 'Confidential contents' }])),
   });
-  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('editable project');
   await button(page, 'I couldn’t finish').click();
   await button(page, 'Keep going').click();
   await page.locator('input[type=file]').setInputFiles({
@@ -103,12 +106,19 @@ test('a failed attempt can be recorded without saving filenames or file contents
   await expect(page.getByRole('alert')).toBeVisible();
   await button(page, 'I couldn’t finish').click();
   await button(page, 'End attempt').click();
+  await expect(page.locator('.summary')).toContainText('Editable project instead of cutting files');
   await page.getByLabel('Who ran the trial?').selectOption('automated');
   await page.getByLabel('Was help needed').selectOption('assisted');
+  await page.getByLabel('Where did you first slow down').selectOption('Downloading the cutting ZIP');
   const result = readFileSync(await (await save(page, 'Save trial report')).path(), 'utf8');
   expect(result).not.toMatch(/private\.zip|Confidential contents/);
-  expect(JSON.parse(result).tasks.first).toMatchObject({
-    checks: 2, problem: 'unverified file', firstCheck: { problem: 'unverified file' },
+  const report = JSON.parse(result);
+  expect(report).toMatchObject({ decision: 'Unscored', difficulty: 'Downloading the cutting ZIP' });
+  expect(report.tasks.first).toMatchObject({
+    checks: 2, problem: 'unverified file', firstCheck: { problem: 'unverified file', issue: 'project' },
   });
+  await page.getByLabel('What slowed you down?').fill('Picked the wrong kind of ZIP');
+  const amended = JSON.parse(readFileSync(await (await save(page, 'Save trial report')).path(), 'utf8'));
+  expect(amended).toEqual({ ...report, notes: 'Picked the wrong kind of ZIP' });
   expect(unexpected).toEqual([]);
 });

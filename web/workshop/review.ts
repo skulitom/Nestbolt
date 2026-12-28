@@ -8,6 +8,19 @@ import type { Point, Stage } from './sample.js';
 export const MAX_BYTES = 4 * 1024 * 1024;
 const tolerance = 0.001;
 
+// Reports retain a short category only. Parser errors can contain private filenames.
+export const issues = {
+  project: 'Editable project instead of cutting files',
+  previous: 'A sheet from the first batch was included',
+  stock: 'Sheet size or paired cutting files',
+  reports: 'Order or sorting list disagreed with the cuts',
+  shape: 'Drawing units or outlines',
+  spacing: 'Margins or spacing',
+} as const;
+export class CheckError extends Error {
+  constructor(readonly issue: keyof typeof issues, message: string) { super(message); }
+}
+
 // Translation, quarter turn, starting vertex and traversal direction do not change a part.
 function signature(points: Point[]) {
   const variants = [];
@@ -47,7 +60,7 @@ function countSheet(text: string) {
   const sections = file.split('\nENTITIES\n');
   const end = sections[1]?.indexOf('\nENDSEC\n');
   if (sections.length !== 2 || end < 0 || !/\n\$INSUNITS\n *70\n4\n/.test(sections[0])) {
-    throw new Error('Check that the DXFs are in millimetres.');
+    throw new CheckError('shape', 'Check that the DXFs are in millimetres.');
   }
   const lines = sections[1].slice(0, end).split('\n');
   if (lines.pop()?.trim() !== '0') throw new Error('The DXF section is incomplete.'); // ENDSEC code
@@ -71,18 +84,18 @@ function countSheet(text: string) {
     if (values('8').join() === 'SHEET') continue;
     if (kind !== 'LWPOLYLINE' || values('8').join() !== 'CUT' || values('70').join() !== '1'
       || values('42').some(value => Number(value) !== 0)) {
-      throw new Error('Use the original sample drawings with separate, closed cut outlines.');
+      throw new CheckError('shape', 'Use the original sample drawings with separate, closed cut outlines.');
     }
     const xs = values('10'), ys = values('20');
     const points: Point[] = xs.map((x, i) => [Number(x), Number(ys[i])]);
     const index = xs.length === ys.length && points.length === Number(values('90').join()) && points.length <= 8 && points.length >= 3
       && points.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y)) ? designs.get(signature(points)) : undefined;
-    if (index === undefined) throw new Error('An outline differs from the samples. Check the job, units and quarter turns.');
+    if (index === undefined) throw new CheckError('shape', 'An outline differs from the samples. Check the job, units and quarter turns.');
     if (points.some(([x, y]) => Math.min(x, y, 600 - x, 400 - y) < 6 - tolerance)) {
-      throw new Error('A piece is too close to the sheet edge. Check margins and edge spacing.');
+      throw new CheckError('spacing', 'A piece is too close to the sheet edge. Check margins and edge spacing.');
     }
     if (parts.length >= 55 || parts.some((part) => near(points, part) || near(part, points))) {
-      throw new Error('Check the number of pieces and the 1 mm spacing between them.');
+      throw new CheckError('spacing', 'Check the number of pieces and the 1 mm spacing between them.');
     }
     parts.push(points);
     counts[index]++;
@@ -95,7 +108,7 @@ function countSheet(text: string) {
 // SVG as an image or insert it into the page. Compare the two coordinate
 // systems at the same position on the sheet, including every segment.
 function checkSvg(svg: string, parts: Point[][]) {
-  const fail = () => { throw new Error('The SVG and DXF cuts differ. Choose the original sheets ZIP.'); };
+  const fail = () => { throw new CheckError('stock', 'The SVG and DXF cuts differ. Choose the original sheets ZIP.'); };
   const layers = svg.split('<g id="CUT"');
   const layer = layers[1]?.split('</g>')[0];
   if (layers.length !== 2 || !layer || !layers[1].includes('</g>') || layer.includes('transform=')) return fail();
@@ -128,7 +141,7 @@ function checkSvg(svg: string, parts: Point[][]) {
 function checkReports(files: Map<string, Uint8Array>, stage: Stage, bySheet: Map<string, number[]>) {
   const list = files.get('cutting-list.csv'), order = files.get('order-check.csv');
   if (!list && !order) return false;
-  const fail = () => { throw new Error('The order or sorting list differs from the cutting files. Check the original download.'); };
+  const fail = () => { throw new CheckError('reports', 'The order or sorting list differs from the cutting files. Check the original download.'); };
   function table(data?: Uint8Array) {
     if (!data) return fail();
     const [header, ...rows] = csvRecords(new TextDecoder('utf8', { fatal: true }).decode(data));
@@ -161,7 +174,7 @@ function checkReports(files: Map<string, Uint8Array>, stage: Stage, bySheet: Map
 export function checkCuttingZip(bytes: Uint8Array, stage: Stage, cut: string[] = []) {
   if (bytes.length > MAX_BYTES) throw new Error('This ZIP is too large for the sample job.');
   const files = unzip(bytes);
-  if (files.has('project.json')) throw new Error('This is the editable project. Choose the cutting ZIP for the sheets.');
+  if (files.has('project.json')) throw new CheckError('project', 'This is the editable project. Choose the cutting ZIP for the sheets.');
   const decode = new TextDecoder('utf-8', { fatal: true });
   const counts = drawings.map(() => 0), bySheet = new Map<string, number[]>();
   for (const [name, data] of files) {
@@ -169,11 +182,11 @@ export function checkCuttingZip(bytes: Uint8Array, stage: Stage, cut: string[] =
     if (name.endsWith('.svg') && files.has(name.replace(/\.svg$/, '.dxf'))) continue;
     const sheet = /^sheets\/[^/]*(sheet-(?:0|[1-9]\d*))\.dxf$/.exec(name)?.[1];
     if (!sheet || bySheet.has(sheet) || bySheet.size >= 55) throw new Error('Check the cutting files for duplicate or unknown sheets.');
-    if (cut.includes(sheet)) throw new Error('This ZIP includes a sheet from the first batch. Check which sheets are marked cut.');
+    if (cut.includes(sheet)) throw new CheckError('previous', 'This ZIP includes a sheet from the first batch. Check which sheets are marked cut.');
     const svg = files.get(name.replace(/\.dxf$/, '.svg'));
     const xml = svg && decode.decode(svg);
     if (!xml || !/<svg [^>]*\bwidth="600mm" height="400mm" viewBox="0 0 600 400"/.test(xml.slice(0, 500))) {
-      throw new Error('Check the 600 × 400 mm sheet size and keep the original SVG and DXF pair.');
+      throw new CheckError('stock', 'Check the 600 × 400 mm sheet size and keep the original SVG and DXF pair.');
     }
     const { counts: sheetCounts, parts } = countSheet(decode.decode(data));
     checkSvg(xml, parts);

@@ -3,7 +3,7 @@ import { csv, parseOrder } from '../src/order-csv.js';
 import { zip } from '../src/zip.js';
 import { drawings, jobFiles, type Point, type Stage } from '../workshop/sample.js';
 import { checkCuttingZip, MAX_BYTES } from '../workshop/review.js';
-import { elapsed, grade, time } from '../workshop/timing.js';
+import { elapsed, explainGrade, grade, resultText, time } from '../workshop/timing.js';
 
 // Independent synthetic sheets. Deliberately change the starting corner,
 // direction and angle rather than relying on the order of exported vertices.
@@ -141,4 +141,16 @@ test('only a correct first submission under five minutes by an unassisted operat
     { ...first, outcome: { ...outcome, differences: 2 } }, { checks: 0, elapsedMs: null }]) {
     expect(grade(attempt, 'operator', 'alone')).toBe('Target missed');
   }
+});
+
+test('a corrected download still explains the first submission and help received', () => {
+  const firstCheck = { elapsedMs: 20_000, problem: 'unverified file', issue: 'project' } as const;
+  const outcome = checkCuttingZip(zip(sheet(items('first'))), 'first');
+  const corrected = { firstCheck, checks: 2, elapsedMs: 26_000, outcome };
+  expect(grade(corrected, 'operator', 'alone')).toBe('Target missed');
+  expect(explainGrade(corrected, 'operator', 'assisted')).toContain('retry cannot replace it. Help was needed');
+  expect(resultText(firstCheck)).toContain('Editable project');
+  expect(resultText(corrected)).toContain('50 pieces');
+  expect(explainGrade(corrected, 'practice', 'alone')).toContain('Only first attempts');
+  expect(explainGrade({ checks: 1, elapsedMs: null, outcome }, 'operator', 'alone')).toContain('could not be confirmed');
 });

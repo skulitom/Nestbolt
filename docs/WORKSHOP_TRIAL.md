@@ -34,15 +34,18 @@ person and mark that run **Practice**.
    separate timer. The original sheets count as cut for this exercise only.
    After timing, ask the operator to try turning one uncut part and undoing
    the change. Ask how they would sort the pieces.
-5. Record the answers and choose **Save trial report**. Keep
-   `Nestbolt-trial-result.json` for review. Do not include names, paths or
-   customer details in the note. A repeat attempt is practice.
+5. Record the answers, including where the operator first slowed down.
+   Choose **Save trial report** and keep `Nestbolt-trial-result.json` for
+   review. Leave names, paths and customer details out of the optional
+   note. A repeat attempt is practice.
 
 The app and checker run locally. The trial keeps its state in the current tab.
 The report contains a build label, the supplied sample names, counts, sheet
 numbers, elapsed times, check counts and the answers. A retry preserves the
-first submission’s result. It saves no uploaded CAD data, original paths,
-operator ID or absolute clock times. Sharing the report is a separate choice.
+first submission’s result, including the type of problem when known. A
+random trial ID links repeat saves of the same form. Each new trial gets
+a different ID. Nestbolt records no submitted CAD data, original paths,
+operator ID or absolute clock times. Share only the JSON report if you choose.
 Remove the practice downloads from the workshop queue after the trial.
 
 ## Interpret the result

@@ -72,6 +72,8 @@ footer span { font-family: ui-monospace, monospace; font-size: 12px; }
 .summary { margin: 22px 0 12px; }
 .summary > div { padding: 17px 22px; }
 .summary p { color: var(--muted); font-size: 14px; }
+.summary .warning { color: #912f14; margin: 7px 0; }
+.questions .notes { grid-column: 1 / -1; }
 .summary b { display: block; font-size: 36px; margin: 8px 0; }
 .results > h2 { margin: 25px 0 12px; }
 label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 630; min-width: 0; }
