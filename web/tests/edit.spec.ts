@@ -451,6 +451,33 @@ test('a part moved or turned by hand is checked by the validator as it moves', a
   expect((await project(page)).result!.layout).toEqual(moved.result!.layout);
 });
 
+test('the letter shortcuts work in a keyboard layout without Latin letters, and with Option on a Mac', async ({ page }) => {
+  await setUp(page, { 'parts-3': 2, 'parts-4': 2 }, 220, 160);
+  await nest(page);
+  const start = await project(page);
+  const angle = async () => placed(await project(page), 'parts-4#0').transform.rotation_radians;
+  const press = (key: string, code: string, more: KeyboardEventInit = {}) => part(page, 'parts-4', 1).dispatchEvent('keydown', { key, code, ...more });
+  await part(page, 'parts-4', 1).focus();
+  // Russian: R is К, L is Д, M is Ь and Z is Я.
+  await press('к', 'KeyR');
+  await expect(status(page)).toHaveText(/^Edited layout/);
+  const turned = await angle();
+  expect(turned).not.toBeCloseTo(placed(start, 'parts-4#0').transform.rotation_radians, 6);
+  await press('я', 'KeyZ', { ctrlKey: true });
+  await expect.poll(angle).toBeCloseTo(placed(start, 'parts-4#0').transform.rotation_radians, 9);
+  await press('r', 'KeyR');
+  await expect.poll(angle).toBeCloseTo(turned, 9);
+  await press('Ь', 'KeyM', { shiftKey: true });
+  await expect.poll(async () => placed(await project(page), 'parts-4#0').transform.mirrored).toBe(!placed(start, 'parts-4#0').transform.mirrored);
+  await press('д', 'KeyL');
+  await expect(status(page)).toHaveText(/1 of 4 parts locked/);
+  await press('д', 'KeyL');
+  // A Latin layout keeps its own letters: the key in R's place types P on Dvorak, and a comma is in M's place on AZERTY.
+  const before = await project(page);
+  await press('p', 'KeyR'); await press(',', 'KeyM'); await press('ı', 'KeyR');
+  expect((await project(page)).result!.layout).toEqual(before.result!.layout);
+});
+
 test('parts are added to a nested layout without moving what is already placed', async ({ page }) => {
   await setUp(page, { 'parts-3': 2, 'parts-4': 2 }, 220, 160);
   await nest(page);
