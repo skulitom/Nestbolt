@@ -192,15 +192,7 @@ impl Strip<'_, '_> {
     /// Replace the blocker that ends the last region at `s.last`. It stays
     /// inside the deflated container even after its own inflation.
     fn set_blocker(&self, layout: &mut JLayout, s: Shape) -> Result<()> {
-        let old: Vec<_> = layout
-            .placed_items()
-            .iter()
-            .filter(|(_, p)| self.is_blocker(p))
-            .map(|(k, _)| k)
-            .collect();
-        for k in old {
-            layout.remove_item(k);
-        }
+        self.clear_blocker(layout);
         if s.sheets == 1 {
             return Ok(());
         }

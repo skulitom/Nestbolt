@@ -981,13 +981,6 @@ pub fn dxf_with_review_paths(
         let holes_first = contours.iter().enumerate();
         for (index, c) in holes_first.clone().skip(last).chain(holes_first.take(last)) {
             if review.starts.get(&id).is_some_and(|s| s[index].is_some()) {
-                ensure!(
-                    review
-                        .original_cuts
-                        .get(&id)
-                        .is_none_or(|p| p[index].closed),
-                    "open cut cannot receive a closed contour start"
-                );
                 w.ordered_contour("CUT", c)?;
                 continue;
             }

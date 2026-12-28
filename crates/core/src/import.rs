@@ -367,8 +367,6 @@ pub(crate) fn map_segments(
     (a.apply(start), out)
 }
 
-/// Join open runs whose ends meet within `tolerance`; return closed loops and
-/// the number of runs left open.
 /// Join pieces that follow each other in file order, as exporters write one
 /// outline's entities, for as long as each starts where the chain ends. An
 /// outline may pass through its own start point (a pinch) or carry relief loops
@@ -504,13 +502,7 @@ fn closed_polygon(
     let mut union = Clipper64::new();
     union.add_subject(&rings);
     let mut merged = Paths64::new();
-    let mut open = Paths64::new();
-    if !union.execute(
-        ClipType::Union,
-        FillRule::NonZero,
-        &mut merged,
-        Some(&mut open),
-    ) {
+    if !union.execute(ClipType::Union, FillRule::NonZero, &mut merged, None) {
         return None;
     }
     let mut paths = merged;
@@ -925,7 +917,6 @@ fn svg_transform(value: Option<&str>) -> Result<Affine> {
 }
 
 /// SVG endpoint arc to centre form (SVG 1.1, appendix F.6.5).
-#[allow(clippy::too_many_arguments)]
 fn svg_arc(
     from: Point,
     rx: f64,
@@ -1501,7 +1492,6 @@ fn dxf_pairs(text: &str) -> Result<Vec<(i32, &str)>> {
     Ok(pairs)
 }
 
-#[derive(Default, Clone)]
 struct Entity<'a> {
     kind: &'a str,
     codes: Vec<(i32, &'a str)>,
@@ -1608,7 +1598,7 @@ fn dxf_entity(
     tolerance_mm: f64,
     stretch: f64,
     warnings: &mut Diagnostics,
-) -> Result<Vec<Piece>> {
+) -> Result<Vec<(Point, Vec<Segment>)>> {
     let layer = e.text(8).unwrap_or("0").to_owned();
     let source = Origin {
         label: format!("{layer}:{}", e.kind),
@@ -1621,14 +1611,7 @@ fn dxf_entity(
         "LINE" | "ELLIPSE" | "SPLINE" => Affine::IDENTITY,
         _ => e.ocs(),
     };
-    let map = |start: Point, segments: Vec<Segment>| {
-        let (start, segments) = map_segments(start, &segments, &ocs);
-        Piece {
-            start,
-            segments,
-            source: source.clone(),
-        }
-    };
+    let map = |start: Point, segments: Vec<Segment>| map_segments(start, &segments, &ocs);
     Ok(match e.kind {
         "LINE" => {
             let (Some(a), Some(b)) = (point(10, 20), point(11, 21)) else {
@@ -1826,18 +1809,7 @@ fn dxf_entity(
         }
         "POLYLINE" | "VERTEX" | "SEQEND" | "INSERT" => unreachable!("handled by the caller"),
         other => {
-            if !matches!(
-                other,
-                "TEXT"
-                    | "MTEXT"
-                    | "POINT"
-                    | "DIMENSION"
-                    | "HATCH"
-                    | "SOLID"
-                    | "ATTRIB"
-                    | "ATTDEF"
-                    | "VIEWPORT"
-            ) {
+            if !matches!(other, "POINT" | "VIEWPORT") {
                 warnings.push(
                     ImportEntry::Skipped {
                         source: source.location.clone(),
@@ -1904,13 +1876,11 @@ fn dxf_entities<'a>(pairs: &[(i32, &'a str)]) -> Vec<Entity<'a>> {
     entities
 }
 
-/// Convert a flat entity list (POLYLINE/VERTEX runs and INSERTs resolved) to pieces.
 struct Block<'a> {
     base: Point,
     entities: Vec<Entity<'a>>,
 }
 
-#[derive(Clone)]
 struct DxfStyle {
     layer: String,
     color: String,
@@ -2170,8 +2140,9 @@ fn dxf_pieces(
             }
             _ if texts.is_some() => {}
             _ if ignored.is_none() => {
-                for p in dxf_entity(e, &style.layer, options.tolerance, stretch, warnings)? {
-                    let (s, segs) = map_segments(p.start, &p.segments, &transform);
+                for (s, segs) in dxf_entity(e, &style.layer, options.tolerance, stretch, warnings)?
+                {
+                    let (s, segs) = map_segments(s, &segs, &transform);
                     pieces.push(Piece {
                         start: s,
                         segments: segs,

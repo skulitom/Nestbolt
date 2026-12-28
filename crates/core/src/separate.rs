@@ -263,13 +263,9 @@ fn weighted(
 ) -> f32 {
     match hazard {
         BasicHazardEntity::PlacedItem { pk, .. } => {
-            let other = &layout.placed_items()[*pk];
-            let loss = if Some(other.item().idx()) == tracker.pinned {
-                quantify_static(shape, other.shape().bbox())
-            } else {
-                quantify_collision_poly_poly(other.shape(), shape)
-            };
-            loss * tracker.pair_weight(key, *pk)
+            // Only the pinned blocker: `score::pair` takes every other placed item.
+            let region = layout.placed_items()[*pk].shape().bbox();
+            quantify_static(shape, region) * tracker.pair_weight(key, *pk)
         }
         hazard => static_loss(layout, shape, hazard) * tracker.static_weight(key),
     }
@@ -284,7 +280,6 @@ impl SampleEvaluator for Evaluator<'_> {
         self.evals += 1;
         let bound = match upper_bound {
             Some(SampleEval::Collision { loss }) => loss,
-            Some(SampleEval::Clear { .. }) => 0.0,
             _ => f32::INFINITY,
         };
         let Self {

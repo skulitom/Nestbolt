@@ -251,9 +251,6 @@ impl Document {
             let bounds = Footprint::new(&box_polygon(b), Units::Mm, RigidTransform::default())?;
             let mut containing = vec![];
             for &parent in &candidates {
-                if parent == top {
-                    continue;
-                }
                 let footprint = footprints[parent].as_ref().expect("movable candidate");
                 let relation = bounds.inside(footprint, tolerance_mm)?;
                 if relation.outside_area == 0.0 && !relation.clearance_violation {
