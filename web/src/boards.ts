@@ -1,4 +1,4 @@
-import { choicesOfAll } from './import-choices';
+import { asChosen, choicesOfAll } from './import-choices';
 import { fitting, keptLayout, placementKey, renamed, usedSheets } from './edit';
 import { partSize } from './fit';
 import { partGeometry } from './types';
@@ -159,7 +159,7 @@ function sameMarks(a: LibraryPart, b: LibraryPart, alikeIn: EngravedAlike): bool
 }
 /** A part's file, layer and outline tell the parts of two versions of a drawing apart, where ids cannot: those only count
  * the parts of one version. */
-export const samePart = (a: LibraryPart, b: LibraryPart) => a.source.split('#')[0] === b.source.split('#')[0] && drawnOn(a) === drawnOn(b) && sameOutline(a, b);
+const samePart = (a: LibraryPart, b: LibraryPart) => a.source.split('#')[0] === b.source.split('#')[0] && drawnOn(a) === drawnOn(b) && sameOutline(a, b);
 /** The layer, or the name of an SVG element; not the number that an element without a name got from its place in the file. */
 const drawnOn = (part: LibraryPart) => layerOf(part).replace(/^(path|rect|circle|ellipse|polygon|polyline|line|g|use)-\d+$/, '');
 
@@ -419,7 +419,9 @@ export function joinBoards(first: Board, others: Board[]) {
     const newer = outdated(libraries).filter((n) => n.file === file).map(({ file: _, ...n }) => n);
     const { newer: _, options: _o, chosen: _c, ...of } = l.imports!.find((i) => i.file === file)!;
     const choices = choicesOfAll(l.imports!.find((i) => i.file === file)!,
-      libraries.filter((b) => b.parts.some((p) => isFrom(p, file))).flatMap((b) => b.imports?.filter((i) => i.file === file) ?? []));
+      [...libraries.filter((b) => b.parts.some((p) => isFrom(p, file))).flatMap((b) => b.imports?.filter((i) => i.file === file) ?? []),
+        // A board that waits for a readable version has its choices apart from the import.
+        ...all.filter((b) => b.failed?.parts.some((p) => isFrom(p, file))).map((b) => ({ file, report: l.imports!.find((i) => i.file === file)!.report, options: b.choices?.[file] && asChosen(b.choices[file]) }))]);
     // With parts of two versions, the drawing is neither.
     return newer.length ? { file, report: of.report, newer, ...choices } : { ...of, ...choices };
   });

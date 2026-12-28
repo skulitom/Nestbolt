@@ -571,3 +571,61 @@ test('a drawing with nothing on the chosen layer in the chosen colour is importe
   await give(page, 'c.dxf', broken('A'));
   await expect(page.getByRole('alert')).toContainText('An outline is not closed');
 });
+
+for (const how of ['the boards are put together', 'it is opened on the other board first'] as const) {
+  test(`a pocket kept on a board that waits for a readable version stays kept when ${how}`, async ({ page }) => {
+    await page.goto('/');
+    const job = drawing(on('PLY18', 0, 0, 80, 40), on('PLY6', 200, 0, 60, 50), on('POCKET', 210, 10, 10, 10));
+    await give(page, 'job.dxf', job);
+    await ownBoards(page);
+    await showBoard(page, 'PLY6');
+    await engrave(page, 'job.dxf', 'POCKET');
+    await give(page, 'job.dxf', broken('PLY18'));
+    await expect(page.getByRole('alert')).toBeVisible();
+    if (how === 'the boards are put together') {
+      await page.getByRole('button', { name: 'Put all parts together again' }).click();
+      await give(page, 'job.dxf', job);
+    } else {
+      await showBoard(page, 'PLY18');
+      await give(page, 'job.dxf', job);
+      await showBoard(page, 'PLY6');
+      await give(page, 'job.dxf', job);
+    }
+    await expect(page.locator('table.parts tbody tr').filter({ hasText: 'PLY6' })).toContainText('30.0 cm²');
+  });
+}
+
+test('a choice that a version cannot follow outlives other choices made for it', async ({ page }) => {
+  await page.goto('/');
+  const text = ['0', 'TEXT', '8', 'NAMES', '10', '40', '20', '8', '40', '5', '1', 'A'];
+  const job = (pocket: boolean) => drawing(plate(0, 0, 80, 40), text, ...(pocket ? [on('POCKET', 10, 10, 10, 10)] : []));
+  const row = page.locator('table.parts tbody tr');
+  await give(page, 'job.dxf', job(true));
+  await openChoices(page, 'job.dxf');
+  // Only the cut layer is cut by itself here, so both are chosen by hand.
+  await page.getByLabel('Layer POCKET in job.dxf', { exact: true }).check();
+  await apply(page);
+  await expect(row).toContainText('31.0 cm²');
+  await engrave(page, 'job.dxf', 'POCKET');
+  await expect(row).toContainText('32.0 cm²');
+  await give(page, 'job.dxf', job(false));
+  await expect(page.locator('.warnings')).toContainText('nothing is drawn any more on the engraving layer POCKET');
+  await page.getByRole('button', { name: /^Engrave it/ }).click();
+  await page.waitForTimeout(50);
+  await page.waitForFunction(() => !/Importing…/.test(document.body.innerText));
+  await give(page, 'job.dxf', job(true));
+  await openChoices(page, 'job.dxf');
+  await expect(page.getByLabel('Engraving layer POCKET in job.dxf', { exact: true })).toBeChecked();
+});
+
+test('an answer about the size is confirmed by a part of another board, and by one that only moved', async ({ page }) => {
+  await page.goto('/');
+  const file = (width: number, by: number) => Buffer.from(['0', 'SECTION', '2', 'ENTITIES', ...on('PLY18', 0, 0, width, 3), ...on('PLY6', 20 + by, by, 5.1234, 2.4321), '0', 'ENDSEC', '0', 'EOF', ''].join('\n'));
+  await give(page, 'p.dxf', file(9, 0));
+  await page.getByRole('group', { name: 'Size of p.dxf' }).getByRole('button').nth(1).click();
+  await listed(page).toEqual(['130.1 × 61.8 mm: 1', '228.6 × 76.2 mm: 1']);
+  await ownBoards(page);
+  // This board's part is corrected; the other's was moved by a distance with more decimals than the file holds.
+  await give(page, 'p.dxf', Buffer.from(file(8, 1.23456789).toString().replace(/\d+\.\d{5,}/g, (n) => Number(n).toFixed(4))));
+  await listed(page).toEqual(['203.2 × 76.2 mm: 1']);
+});

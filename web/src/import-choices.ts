@@ -11,6 +11,14 @@ export const asChosen = (choice: ImportSelection): ImportSelection => origins.ge
 const reducedFrom = (choice: ImportSelection, next: ImportSelection) => { origins.set(next, choice); return next; };
 type Choices = Record<string, ImportSelection>;
 export const allAsChosen = (choices: Choices): Choices => Object.fromEntries(Object.entries(choices).map(([file, choice]) => [file, asChosen(choice)]));
+/** A choice that someone adds to or answers keeps what this version of the drawing could not follow. */
+export function amended(choice: ImportSelection = {}, change: Partial<ImportSelection>): ImportSelection {
+  const from = asChosen(choice);
+  const next = { ...choice, ...change };
+  if (from === choice) return next;
+  const lost = (from.engraveLayers ?? []).filter((name) => !choice.engraveLayers?.some((n) => same(n, name)));
+  return reducedFrom({ ...from, ...change, engraveLayers: [...new Set([...(next.engraveLayers ?? []), ...lost])] }, next);
+}
 /** What an import keeps of its choice. */
 export const applied = (choice?: ImportSelection) => ({ options: choice, ...(choice && asChosen(choice) !== choice ? { chosen: asChosen(choice) } : {}) });
 
