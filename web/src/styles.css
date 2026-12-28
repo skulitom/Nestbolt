@@ -103,7 +103,9 @@ button.icon { padding: 0 6px; border: none; background: none; font-size: 18px; l
 /* The radio covers its label, unseen, so a click anywhere on the segment is a click on it. */
 .units input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .quote-actions .hint { flex-basis: 100%; margin: 0; }
-.sheet-row { border: 1px solid var(--line); border-radius: 6px; margin: 0 0 8px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+/* Let the fieldset and its file picker shrink to the space on a phone. */
+.sheet-row { min-width: 0; border: 1px solid var(--line); border-radius: 6px; margin: 0 0 8px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.sheet-row > label, .sheet-row > details { max-width: 100%; }
 .sheet-row legend { font-size: 13px; color: var(--muted); }
 .defect-form { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; }
 .defect-form label { display: flex; gap: 4px; align-items: center; }

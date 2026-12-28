@@ -58,6 +58,16 @@ test('the app still fills a wide window, with the text kept below it', async ({ 
   expect((await page.locator('.about').boundingBox())!.y).toBeGreaterThanOrEqual(800);
 });
 
+test('sheet settings and the remnant picker fit a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/');
+  const sheet = page.locator('.sheet-row').first();
+  await sheet.locator('summary').click();
+  const right = await sheet.getByLabel('Remnant outline for sheet size 1').evaluate(el => el.getBoundingClientRect().right);
+  expect(right).toBeLessThanOrEqual(await sheet.evaluate(el => el.getBoundingClientRect().right));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
 test('the offline download leaves an unsaved job open even if GitHub returns a page', async ({ page, context }) => {
   const url = 'https://github.com/skulitom/Nestbolt/releases/latest/download/nestbolt-app.html';
   const requests: string[] = [];
