@@ -452,30 +452,39 @@ test('a part moved or turned by hand is checked by the validator as it moves', a
 });
 
 test('the letter shortcuts work in a keyboard layout without Latin letters, and with Option on a Mac', async ({ page }) => {
-  await setUp(page, { 'parts-3': 2, 'parts-4': 2 }, 220, 160);
+  await setUp(page, { 'parts-4': 1 }, 200, 150);
+  await page.getByLabel('Allow mirroring parts-4').check();
+  await page.getByLabel('Rotations of parts-4').selectOption({ label: 'Free' });
   await nest(page);
-  const start = await project(page);
-  const angle = async () => placed(await project(page), 'parts-4#0').transform.rotation_radians;
-  const press = (key: string, code: string, more: KeyboardEventInit = {}) => part(page, 'parts-4', 1).dispatchEvent('keydown', { key, code, ...more });
+  const now = async () => placed(await project(page), 'parts-4#0').transform;
+  const press = (key: string, code: string, more: KeyboardEventInit = {}) => page.locator('.grip[data-copy="parts-4#0"]').dispatchEvent('keydown', { key, code, ...more });
   await part(page, 'parts-4', 1).focus();
-  // Russian: R is К, L is Д, M is Ь and Z is Я.
+  // Away from the margins, so that every turn fits.
+  for (const arrow of ['Shift+ArrowUp', 'Shift+ArrowUp', 'Shift+ArrowLeft', 'Shift+ArrowLeft']) await page.keyboard.press(arrow);
+  await expect(status(page)).toHaveText('Edited layout: valid.');
+  const start = await now();
+  // Russian: R is К, Z is Я, M is Ь and L is Д.
   await press('к', 'KeyR');
-  await expect(status(page)).toHaveText(/^Edited layout/);
-  const turned = await angle();
-  expect(turned).not.toBeCloseTo(placed(start, 'parts-4#0').transform.rotation_radians, 6);
+  await expect(status(page)).toHaveText('Edited layout: valid.');
+  const turned = await now();
+  expect(turned).not.toEqual(start);
   await press('я', 'KeyZ', { ctrlKey: true });
-  await expect.poll(angle).toBeCloseTo(placed(start, 'parts-4#0').transform.rotation_radians, 9);
+  await expect.poll(now).toEqual(start);
   await press('r', 'KeyR');
-  await expect.poll(angle).toBeCloseTo(turned, 9);
+  await expect.poll(now).toEqual(turned);
   await press('Ь', 'KeyM', { shiftKey: true });
-  await expect.poll(async () => placed(await project(page), 'parts-4#0').transform.mirrored).toBe(!placed(start, 'parts-4#0').transform.mirrored);
-  await press('д', 'KeyL');
-  await expect(status(page)).toHaveText(/1 of 4 parts locked/);
-  await press('д', 'KeyL');
-  // A Latin layout keeps its own letters: the key in R's place types P on Dvorak, and a comma is in M's place on AZERTY.
-  const before = await project(page);
+  await expect.poll(async () => (await now()).mirrored).toBe(!start.mirrored);
+  // A Latin layout keeps its own letters: R's place types P on Dvorak, and M's place a comma on AZERTY.
+  const before = await now();
   await press('p', 'KeyR'); await press(',', 'KeyM'); await press('ı', 'KeyR');
-  expect((await project(page)).result!.layout).toEqual(before.result!.layout);
+  await press('д', 'KeyL');
+  await expect(page.locator('.sheet .mark.locked')).toHaveCount(1);
+  expect(await now()).toEqual(before);
+  await press('д', 'KeyL');
+  await expect(page.locator('.sheet .mark.locked')).toHaveCount(0);
+  // Option on a Mac makes a sign of the letter: a turn of 1°, not 15°.
+  await press('®', 'KeyR', { altKey: true });
+  await expect.poll(async () => (await now()).rotation_radians - before.rotation_radians).toBeCloseTo(Math.PI / 180, 9);
 });
 
 test('parts are added to a nested layout without moving what is already placed', async ({ page }) => {
