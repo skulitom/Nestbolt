@@ -58,6 +58,9 @@ Common-line mode still reserves holes by default.
 
 ## On main since v0.6.1
 
+- **Offline startup.** The single HTML file decodes the embedded engine
+  with the browser’s built-in decoder where available. Older browsers fill
+  a single buffer. Both paths check the full engine before opening a job.
 - **Reopening projects.** Both browser saves and Project ZIPs get a fresh
   geometry and quantity check on each nested board. An invalid layout stays
   editable and is left out of the cutting files.

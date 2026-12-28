@@ -43,6 +43,24 @@ const plate = (points: number[][]) => Buffer.from(['0', 'SECTION', '2', 'HEADER'
 test.describe('with no network', () => {
   test.use({ offline: true });
 
+  for (const fallback of [false, true]) {
+    test(`checks the exact embedded engine ${fallback ? 'without Uint8Array.fromBase64' : 'on startup'}`, async ({ page }) => {
+      await page.addInitScript((fallback) => {
+        if (fallback) Object.defineProperty(Uint8Array, 'fromBase64', { value: undefined, configurable: true });
+        const validate = WebAssembly.validate;
+        WebAssembly.validate = (bytes) => {
+          const expected = atob(document.getElementById('engine')!.textContent!);
+          const same = bytes instanceof Uint8Array && bytes.length === expected.length &&
+            bytes.every((value, i) => value === expected.charCodeAt(i));
+          document.documentElement.dataset.checkedEngine = String(same);
+          return validate(bytes);
+        };
+      }, fallback);
+      await start(page);
+      await expect(page.locator('html')).toHaveAttribute('data-checked-engine', 'true');
+    });
+  }
+
   test('one batch of 24 DXFs, drag and turn one L, then verify all the exported cuts', async ({ page }, info) => {
     await page.setViewportSize({ width: 1440, height: 960 });
     await start(page);

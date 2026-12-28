@@ -15,9 +15,18 @@ const block = (id: string) => document.getElementById(id)!.textContent!;
 const bundled: Bundled = JSON.parse(block('bundled'));
 const engine = block('engine');
 
+function decodeEngine(encoded: string): Uint8Array<ArrayBuffer> {
+  if ('fromBase64' in Uint8Array && typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(encoded);
+  // Chrome 109 and Firefox 115 need atob. Fill one buffer without an iterator and callback per byte.
+  const binary = atob(encoded);
+  const data = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) data[i] = binary.charCodeAt(i);
+  return data;
+}
+
 // Without these the page would show an app in which nothing works. Stopping here leaves the page's own message:
 // an engine this browser cannot read, or WebAssembly refused (its first 8 bytes are a module that does nothing).
-const bytes = Uint8Array.from(atob(engine), (c) => c.charCodeAt(0));
+const bytes = decodeEngine(engine);
 if (!WebAssembly.validate(bytes)) throw new Error('this browser cannot read the engine');
 new WebAssembly.Module(bytes.slice(0, 8));
 
@@ -29,8 +38,9 @@ window.fetch = (input, init) => {
 };
 
 // On a file:// page Chromium lets a worker read no blob of the page's, so each worker's own code carries the engine.
+const workerEngine = new Blob(['self.nestboltEngine="data:application/wasm;base64,', engine, '";\n']);
 const workerUrls = new Map(Object.entries(bundled.workers).map(([name, code]) => [name, URL.createObjectURL(
-  new Blob(['self.nestboltEngine="data:application/wasm;base64,', engine, '";\n', code], { type: 'text/javascript' }))]));
+  new Blob([workerEngine, code], { type: 'text/javascript' }))]));
 const NativeWorker = window.Worker;
 window.Worker = class extends NativeWorker {
   constructor(url: string | URL) {
