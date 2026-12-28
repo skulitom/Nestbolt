@@ -116,6 +116,30 @@ test('an open outline is repaired from the error itself', async ({ page }) => {
   await expect(page.getByLabel('Close larger gaps')).toBeChecked();
 });
 
+test('the search clock advances before the first placement and clears on cancel', async ({ page }) => {
+  await page.goto('/');
+  await give(page, 'plate.svg', drawing('<rect width="40" height="30"/>'));
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
+  await page.getByLabel('Time').fill('12');
+  // Simulate workers still starting, with no material or layout updates.
+  await page.evaluate(() => {
+    const send = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message) {
+      if (message.type !== 'nest') send.call(this, message);
+    };
+  });
+  await page.getByRole('button', { name: 'Nest', exact: true }).click();
+  const clock = page.getByLabel('Search progress');
+  await expect(clock).toHaveAttribute('max', '12');
+  await expect(page.locator('.pending')).toContainText(/Finding a first layout… \d+ s/);
+  await expect.poll(() => clock.evaluate(el => (el as HTMLProgressElement).value)).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(clock).toHaveCount(0);
+  await expect(page.locator('.pending')).toHaveCount(0);
+  await expect(page.getByRole('alert')).toContainText('Cancelled.');
+  await expect(page.getByRole('button', { name: 'Nest', exact: true })).toBeEnabled();
+});
+
 test('stopping a search keeps the layout on screen, checked and ready to download', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Try an example: two finger-jointed boxes' }).click();

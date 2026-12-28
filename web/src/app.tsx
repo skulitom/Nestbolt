@@ -1,4 +1,5 @@
 import { partGeometry } from './types';
+import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fitting, keptLayout, keysOn, nextRotation, placementKey, problems, renamed, reoriented, usedSheets, violating, withTransform } from './edit';
 import { forFiles, hasFreeCurves } from './curves';
@@ -149,8 +150,20 @@ function BatchStatus({ step }: { step: { current: ImportStep | null } }) {
   </div>;
 }
 
+// Keep time locally so ticking the bar or the wait message doesn't redraw
+// every row of a large order. Both read the same start, including worker setup.
+function SearchClock({ started, seconds }: { started: number; seconds?: number }) {
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    const tick = setInterval(() => setElapsed((performance.now() - started) / 1000), 250);
+    return () => clearInterval(tick);
+  }, [started]);
+  if (seconds !== undefined) return <progress max={seconds} value={elapsed} aria-label="Search progress" />;
+  return elapsed < 1 ? 'Starting the search…' : `Finding a first layout… ${elapsed.toFixed(0)} s`;
+}
+
 /** Until the first layout arrives: the sheet's own shape, shimmering, and what is happening. */
-function Pending(props: { sheet: RequestSheet; label: string; batch?: { current: ImportStep | null } }) {
+function Pending(props: { sheet: RequestSheet; label: ComponentChildren; batch?: { current: ImportStep | null } }) {
   const { width_mm: w, height_mm: h } = props.sheet;
   return (
     <div class="pending" role="status">
@@ -175,7 +188,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
   const [unit, setUnit] = useState<Unit>(() => unitFromAddress(location.search) ?? loadUnit() ?? 'mm');
   const chooseUnit = (next: Unit) => { setUnit(next); saveUnit(next); };
   const [seconds, setSeconds] = useState(30);
-  const [runSeconds, setRunSeconds] = useState(30);
+  const [searchClock, setSearchClock] = useState({ started: 0, seconds: 30 });
   const [chosenWorkers, setWorkers] = useState<number>();
   const [seed, setSeed] = useState(0);
   const [repeatable, setRepeatable] = useState(false);
@@ -223,7 +236,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
   const [importInventory, setImportInventory] = useState<NonNullable<Library['imports']>>([]);
   // A message with lengths is a function of the unit, so the switch changes it too.
   const [sheetMessages, setSheetMessages] = useState<(string | ((unit: Unit) => string))[]>([]);
-  const [progress, setProgress] = useState<{ elapsed: number; best: number | null }>({ elapsed: 0, best: null });
+  const [bestMaterial, setBestMaterial] = useState<number | null>(null);
   const [projects, setProjects] = useState<{ name: string; savedAt: string }[]>([]);
   const [examples, setExamples] = useState<Example[]>([]);
   const [customPresets, setCustomPresets] = useState<SheetPreset[]>(() => loadSheetPresets());
@@ -740,10 +753,10 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
     // The best layout any worker has shown so far, drawn at most four times a second.
     let shown: { layout: Layout; material: number; missing: number } | null = null;
     const tick = setInterval(() => {
-      setProgress({ elapsed: (performance.now() - started) / 1000, best });
+      setBestMaterial(best);
       setLive(shown);
     }, 250);
-    setRunSeconds(budget);
+    setSearchClock({ started, seconds: budget });
     setLive(null);
     portfolio.current = new Portfolio();
     keepShown.current = false;
@@ -796,7 +809,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
       nestingNow.current -= 1;
       setBusy(null);
       setLive(null);
-      setProgress({ elapsed: 0, best: null });
+      setBestMaterial(null);
     }
   }
 
@@ -1638,8 +1651,8 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
             <div class="run">
               {busy === 'Nesting…' ? (
                 <>
-                  <progress max={runSeconds} value={progress.elapsed} aria-label="Search progress" />
-                  <span>{progress.best !== null && !live?.missing ? `best ${progress.best.toFixed(3)} sheets` : 'searching…'}</span>
+                  <SearchClock {...searchClock} />
+                  <span>{bestMaterial !== null && !live?.missing ? `best ${bestMaterial.toFixed(3)} sheets` : 'searching…'}</span>
                   <button onClick={stop}>{usable ? 'Stop and use this layout' : 'Cancel'}</button>
                 </>
               ) : <>
@@ -1669,7 +1682,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
           {busy && !(busy === 'Nesting…' && live) ? (
             <Pending sheet={request.sheets[0]} batch={importStep.current ? importStep : undefined} label={busy !== 'Nesting…'
               ? (busy === 'Importing…' ? 'Reading the drawing…' : busy)
-              : progress.elapsed < 1 ? 'Starting the search…' : `Finding a first layout… ${progress.elapsed.toFixed(0)} s`} />
+              : <SearchClock started={searchClock.started} />} />
           ) : null}
           {busy === 'Nesting…' && live && library ? (
             <div class="live" aria-live="off">
