@@ -9,7 +9,7 @@ import { exportArchive, exportFilename, exportOffcut, exportSheet, extractOffcut
 import { SheetCanvas } from './canvas';
 import { ILLUSTRATOR_MM, PIXEL_MM, guessedSize, isUnitMessage, sizeQuestions, unitChosen, withSvgOrDxfUnit } from './drawing-size';
 import { describe, isCovered, unengraved, isLeftLayer, leftLayers, missingFrom } from './engraving';
-import { PALETTE, PartThumb, SheetPreview, sheetUsage, stockOf, zoomWidth } from './preview';
+import { PALETTE, PartThumb, revealCopy, SheetPreview, sheetUsage, stockOf, zoomWidth } from './preview';
 import type { SheetEdit } from './preview';
 import { betterResult, missingCopies, replacesShown } from './scoring';
 import { boardStems, fileStem, isNested, UNTITLED } from './export-names';
@@ -1110,8 +1110,9 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
   // Follow completed edits, including keyboard moves and Undo. Changing
   // selection or checking a drag must not shift the sheet under the pointer.
   useLayoutEffect(() => {
-    if (zoom) sheets.current?.querySelector('.sheet-window.zoomed .grip[aria-pressed="true"]')
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (!zoom) return;
+    const copy = sheets.current?.querySelector<SVGGElement>('.sheet-window.zoomed .grip[aria-pressed="true"]');
+    if (copy) revealCopy(copy, 'nearest');
   }, [result?.layout]);
   const copies = useMemo(() => placedCopies(result?.layout.placements ?? []), [result?.layout.placements]);
   function showCopy(p: Placement, enlarge = !!zoom) {
@@ -1126,8 +1127,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
       // Centre only on an explicit navigation. A pointer selection or drag
       // must never move the drawing under the operator's hand.
       requestAnimationFrame(() => {
-        if (target.isConnected && target === document.activeElement)
-          target.scrollIntoView({ block: 'center', inline: 'center' });
+        if (target.isConnected && target === document.activeElement) revealCopy(target, 'center');
       });
     });
   }

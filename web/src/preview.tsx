@@ -79,6 +79,30 @@ export function zoomWidth(copy: SVGGElement): number {
   return sheet.width * Math.min(12 * fit, Math.max(2 * fit, detail));
 }
 
+/** Firefox can scroll to the root SVG instead of the selected group. Pan
+ * inside the close-up in screen pixels, then reveal the window itself. */
+export function revealCopy(copy: SVGGElement, align: 'center' | 'nearest') {
+  const frame = copy.ownerSVGElement!.parentElement!;
+  if (!frame.classList.contains('zoomed')) {
+    copy.scrollIntoView({ block: align, inline: align });
+    return;
+  }
+  const view = frame.getBoundingClientRect();
+  const box = copy.getBoundingClientRect();
+  const pan = (start: number, size: number, space: number) => {
+    if (align === 'center') return start + (size - space) / 2;
+    // Leave room for the outline. If the part covers the whole window,
+    // neither edge needs to move. Otherwise use the nearer edge.
+    const near = start - 8, far = start + size + 8 - space;
+    if (near < 0 && far < 0) return Math.max(near, far);
+    if (near > 0 && far > 0) return Math.min(near, far);
+    return 0;
+  };
+  frame.scrollBy(pan(box.left - view.left - frame.clientLeft, box.width, frame.clientWidth),
+    pan(box.top - view.top - frame.clientTop, box.height, frame.clientHeight));
+  frame.scrollIntoView({ block: align, inline: 'nearest' });
+}
+
 /** Geometry stays in millimetres; `unit` (default mm) is only for the tooltips. */
 export function SheetPreview(props: { library: Library; request: NestRequest; layout: Layout; sheet: string; leads?: LeadReport; edit?: SheetEdit; unit?: Unit }) {
   const id = useId();
