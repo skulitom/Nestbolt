@@ -18,11 +18,11 @@ import { gapForAll, isLeftOut, leftOutPart, leftOutParts, leftOutText, plainReas
 import type { ImportFailure } from './import-failures';
 import { LengthInput } from './length-input';
 import { NumberInput } from './number-input';
-import { alsoText, changesText, cutLayers, earlierIds, fingerprint, freedText, goneText, joinBoards, namedSizes, outdated, ownIds, partsFor, splitBoards, stillDrawn, strayText, withNewer } from './boards';
+import { alsoText, changesText, cutAcrossLayers, cutLayers, earlierIds, fingerprint, freedText, goneText, heldOn, joinBoards, namedSizes, outdated, ownIds, partsFor, restocked, secondRows, splitBoards, stillDrawn, stockId, strayText, withNewer, withSecondRows } from './boards';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
 import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
 import { workersFor } from './worker-policy';
-import type { Board, Example, ImportSelection, Layout, Library, LibraryPart, Mode, NestRequest, NestResult, OffcutMode, Placement, Project, QuoteResult, RequestPart, RequestSheet, Rotations, SheetOutline, SheetPreset, ShopPricing, Transform } from './types';
+import type { Failed, Board, Example, ImportSelection, Layout, Library, LibraryPart, Mode, NestRequest, NestResult, OffcutMode, Placement, Project, QuoteResult, RequestPart, RequestSheet, Rotations, SheetOutline, SheetPreset, ShopPricing, Transform } from './types';
 import { areaText, cutLengthText, lengthText, nudgeStep, toMm, unitFromAddress, withUnit } from './units';
 import type { LengthLimits, Unit } from './units';
 import { unzip } from './zip';
@@ -76,9 +76,7 @@ const blankSheet = (w = 600, h = 400, m = 5): RequestSheet => ({
 const emptyRequest = (sheet = blankSheet()): NestRequest => ({ parts: [], sheets: [sheet], spacing_mm: 1, edge_spacing_mm: 1, mode: 'all' });
 
 /** A board that is not on screen, with what a saved project does not keep. */
-type OtherBoard = Board & { choices?: Record<string, ImportSelection>; inventory?: NonNullable<Library['imports']>; kept?: Layout | null; failed?: Failed };
-/** What failed imports took off the list, for when their drawings are opened again. */
-interface Failed { parts: LibraryPart[]; asked: RequestPart[] }
+type OtherBoard = Board & { choices?: Record<string, ImportSelection>; inventory?: NonNullable<Library['imports']> };
 const NONE: Failed = { parts: [], asked: [] };
 
 function download(name: string, data: string | Uint8Array | Blob, type: string) {
@@ -482,7 +480,10 @@ export function App() {
         merged.parts = shares.flatMap((s) => s.taken);
       }
       const earlier = known.filter((p) => isNamed(p) && !waiting.includes(p));
-      const was = earlierIds(merged.parts, earlier.filter((p) => !p.id.endsWith('-mirrored')));
+      const drawn = earlier.filter((p) => !p.id.endsWith('-mirrored'));
+      const rows = secondRows(drawn);
+      const was = earlierIds(merged.parts, drawn.filter((p) => !rows.has(p.id)));
+      merged.parts = withSecondRows(merged.parts, rows, was, retained);
       const found = new Set([...was.values()].flatMap((id) => [id, mirroredId(id)]));
       for (const { file } of merged.imports!) {
         const gone = earlier.filter((p) => p.source.startsWith(`${file}#`) && !found.has(p.id))
@@ -631,7 +632,10 @@ export function App() {
       if (!done.length) setBefore(undefined);
     } catch (e) {
       if (String(e).includes('cancelled')) setError('Cancelled.');
-      else setError(messageOf(e));
+      else {
+        const refused = /keep is not a valid layout for this request \([^)]*\): (.*)/s.exec(messageOf(e));
+        setError(refused ? `What is locked or already cut does not fit the settings any more: ${refused[1]}. Set the spacing, margins, sheet sizes and rotations as they were for it, or take its Already cut mark back and unlock it.` : messageOf(e));
+      }
       // A layout with locks is not lost to a failed search.
       if (asked.keep && before) { setResult(before); setKept(null); }
     } finally {
@@ -681,10 +685,10 @@ export function App() {
     }
   }
 
-  const project = (): Project => ({ lightburnOutline, version: 1, name, library, request, result,
-    ...(result && locked.size ? { locked: [...locked] } : {}),
-    ...(result && cut.size ? { cutSheets: [...cut], ...(before ? { before } : {}) } : {}), savedAt: new Date().toISOString(), ...(sheetMarks ? { sheetMarks } : {}), ...(dxfArcs ? { dxfArcs } : {}), ...(dxfInches ? { dxfInches } : {}),
-    ...(board ? { board: board.label, boards: boards.map(({ choices: _, inventory: _i, kept: _k, failed: _f, ...b }) => b) } : {}) });
+  const project = (): Project => ({ lightburnOutline, version: 1, name, library, request, result, ...(!result && kept ? { kept } : {}), ...(failed.parts.length ? { failed } : {}),
+    ...((result || kept) && locked.size ? { locked: [...locked] } : {}),
+    ...((result || kept) && cut.size ? { cutSheets: [...cut], ...(before ? { before } : {}) } : {}), savedAt: new Date().toISOString(), ...(sheetMarks ? { sheetMarks } : {}), ...(dxfArcs ? { dxfArcs } : {}), ...(dxfInches ? { dxfInches } : {}),
+    ...(board ? { board: board.label, boards: boards.map(({ choices: _, inventory: _i, ...b }) => b) } : {}) });
 
   /** The board on screen, to put it with the others. */
   const thisBoard = (): OtherBoard => ({ ...board!, library, request, result, locked: [...locked], cutSheets: [...cut], before,
@@ -695,9 +699,19 @@ export function App() {
     setImportChoices(b.choices ?? {}); setImportInventory(b.inventory ?? []);
     setSheetMessages([]); setFailures([]); setError(null);
     setLibrary(b.library); setRequest(b.request);
+    restore(b);
+  }
+  /** A job's result, or without one what stays in place, with its locks and cut sheets. */
+  function restore(b: Pick<Board, 'result' | 'kept' | 'locked' | 'cutSheets' | 'before' | 'failed'>) {
     forget();
-    setResult(b.result); setKept(b.kept ?? null); setFailed(b.failed ?? NONE);
-    setCut(new Set(b.cutSheets ?? [])); setBefore(b.before); setLocked(new Set(b.locked ?? []));
+    setResult(b.result); setFailed(b.failed ?? NONE);
+    const layout = b.result?.layout ?? b.kept;
+    if (!layout) return;
+    if (!b.result) setKept(layout);
+    const done = new Set(b.cutSheets);
+    setCut(done);
+    setBefore(done.size ? b.before : undefined);
+    setLocked(new Set([...b.locked ?? [], ...keysOn(layout, done)]));
   }
   function switchBoard(to: OtherBoard) {
     const first = request.sheets[0];
@@ -707,13 +721,15 @@ export function App() {
     showBoard(next, [...boards.filter((o) => o !== to), thisBoard()]);
   }
   function split() {
-    const [first, ...others] = splitBoards(library!, request)
+    const [first, ...others] = splitBoards(thisBoard())
       .map((b) => ({ ...b, choices: importChoices, inventory: importInventory }));
     showBoard(first, others);
   }
   function join() {
     const all = joinBoards(thisBoard(), boards);
-    setBoard(null); setBoards([]); setLibrary(all.library); setRequest(all.request); forget();
+    // A drawing that failed on another board is opened again with the choices made there.
+    setImportChoices(Object.assign({}, ...boards.map((b) => b.choices), importChoices));
+    setBoard(null); setBoards([]); setLibrary(all.library); setRequest(all.request); restore(all);
   }
 
   function open(p: Project) {
@@ -732,12 +748,7 @@ export function App() {
     setName(p.name);
     setLibrary(p.library);
     setRequest(p.request);
-    forget();
-    setResult(p.result);
-    const done = new Set(p.result ? p.cutSheets ?? [] : []);
-    setCut(done);
-    setBefore(done.size ? p.before : undefined);
-    setLocked(new Set(p.result ? [...p.locked ?? [], ...keysOn(p.result.layout, done)] : []));
+    restore(p);
     setError(null);
   }
 
@@ -807,13 +818,15 @@ export function App() {
   };
   /** Mark a sheet as cut, or take the mark back; its parts stay locked either way. */
   function toggleCut(sheet: string) {
-    if (!result) return;
+    const layout = result?.layout ?? kept;
+    if (!layout) return;
     const next = new Set(cut);
     if (!next.delete(sheet)) next.add(sheet);
     setCut(next);
     if (!next.size) setBefore(undefined);
-    else if (!cut.size) setBefore({ request, layout: result.layout });
-    setLocked(new Set([...locked, ...keysOn(result.layout, next)]));
+    // Without a result, the order is not all placed and has no price.
+    else if (!cut.size) setBefore(result ? { request, layout } : undefined);
+    setLocked(new Set([...locked, ...keysOn(layout, next)]));
     // Undo could move a part that is cut by now.
     setUndo([]);
   }
@@ -886,6 +899,8 @@ export function App() {
     onMove: (key, transform) => change(key, () => transform), onDraft: checkDraft, onKey: partKey } : undefined;
   /** Exports wait for a layout that the validator has passed. */
   const blocked = checking || !result?.validation.valid;
+  /** The sheet sizes of what stays in place. */
+  const inUse = useMemo(() => new Set(heldOn({ result, locked: [...locked], kept })?.sheets.map((s) => s.stock_id)), [result, locked, kept]);
   const keeping = result ? locked.size : kept?.placements.length ?? 0;
   const fillBlocker = fillCountBlocker(request, keeping > 0);
   /** The count search's request: it never reads Quick initial layout, so the app does not offer it. */
@@ -905,6 +920,8 @@ export function App() {
     .flatMap(({ file, report }) => unengraved(file, report, importChoices[file]?.engraveLayers) ?? []);
   // More layers than this are hardly boards.
   const layers = board || cutLayers(library).length > 6 ? [] : cutLayers(library);
+  const mixed = layers.length ? cutAcrossLayers(thisBoard()) : [];
+  const oneWay = !!board && [thisBoard(), ...boards].some((b) => cutAcrossLayers(b).length);
   const leftOut = library?.lightburn ? [] : (library?.imports ?? []).filter(({ file }) => lastFiles.some((f) => f.name === file))
     .flatMap(({ file, report }) => leftLayers(file, report, importChoices[file]) ?? []);
   // Asked only where the answer can be applied: the drawing itself is at hand.
@@ -1013,7 +1030,7 @@ export function App() {
                   onClick={() => { const next = boards.find((o) => o.label === b.label); if (next) switchBoard(next); }}>
                   {b.label}<small>{n ? `${n} ${n === 1 ? 'sheet' : 'sheets'}` : 'not nested yet'}</small></button>;
               })}
-              <p class="hint">Each board has its own parts, sheets, settings and result. <button type="button" class="link" disabled={!!busy || checking} onClick={join}>Put all parts together again</button></p>
+              <p class="hint">Each board has its own parts, sheets, settings and result. <button type="button" class="link" disabled={!!busy || checking} onClick={join}>Put all parts together again</button>{oneWay ? ' Then they stay one job: a sheet is already cut with parts of several layers.' : ''}</p>
             </div> : null}
             {library?.lightburn ? <details open class="import-channels">
               <summary>LightBurn layers — preserved</summary>
@@ -1060,7 +1077,8 @@ export function App() {
             </div> : null}
             {!board && layers.length ? <div class="split" role="group" aria-label="Boards">
               <p>The parts are drawn on {layers.length} layers: {layers.map((l) => `${l.layer} (${l.parts})`).join(', ')}. Are they different boards, such as 18 mm and 6 mm?</p>
-              <button type="button" disabled={!!busy} onClick={split}>Nest each layer on its own sheets</button>
+              <button type="button" disabled={!!busy || mixed.length > 0} onClick={split}>Nest each layer on its own sheets</button>
+              {mixed.length ? <small class="hint"> {mixed.join(', ')} {mixed.length === 1 ? 'is' : 'are'} already cut with parts of several layers, so they stay one job.</small> : null}
               {leftOut.length || marks.length ? <small class="hint"> Keep pockets and engraving first.</small> : null}
             </div> : null}
             {importMessages.length ? <ul class="warnings">{importMessages.slice(0, 5).map((w) => <li>{w}</li>)}</ul> : null}
@@ -1242,7 +1260,13 @@ export function App() {
                   </form>
                 </details>
                 <button type="button" disabled={!!busy} onClick={() => saveSheetAsPreset(s)} title="Save this sheet size in your browser">Save preset</button>
-                {request.sheets.length > 1 ? <button class="icon" aria-label={`Remove sheet size ${i + 1}`} onClick={() => { const sheets = request.sheets.filter((_, j) => j !== i); updatePricing(pricesWithout(pricing, request, sheets)); update({ sheets }); }}>×</button> : null}
+                {request.sheets.length > 1 ? <button class="icon" aria-label={`Remove sheet size ${i + 1}`} disabled={inUse.has(stockId(request.sheets, i))}
+                  title={inUse.has(stockId(request.sheets, i)) ? 'A sheet that is already cut, or has locked parts, is of this size' : undefined}
+                  onClick={() => {
+                    const left = [...request.sheets.keys()].filter((j) => j !== i), sheets = left.map((j) => request.sheets[j]);
+                    updatePricing(pricesWithout(pricing, request, sheets)); update({ sheets });
+                    setKept((k) => k && restocked(k, request.sheets, left));
+                  }}>×</button> : null}
               </fieldset>
             ))}
             <select aria-label="Add a sheet size" value="" onChange={(e) => {
@@ -1439,6 +1463,7 @@ export function App() {
                   <figure key={s.id}>
                     <SheetPreview library={library} request={request} layout={kept} sheet={s.id} unit={unit} edit={{ selected: null, locked, bad: new Set() }} />
                     <figcaption>{s.id}{cut.has(s.id) ? ' · already cut' : ''}</figcaption>
+                    <label class="check"><input type="checkbox" aria-label={`${s.id} is already cut`} checked={cut.has(s.id)} onChange={() => toggleCut(s.id)} /> Already cut</label>
                   </figure>
                 ))}
               </div>
