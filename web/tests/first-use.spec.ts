@@ -207,6 +207,23 @@ test('a search that fails after showing a layout keeps that layout', async ({ pa
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
+test('a drawing dropped as soon as the form appears reaches Parts', async ({ page }) => {
+  const svg = drawing('<rect width="40" height="30"/>').toString();
+  await page.addInitScript((text) => {
+    const observer = new MutationObserver(() => {
+      const target = document.querySelector('.results');
+      if (!target) return;
+      observer.disconnect();
+      const files = new DataTransfer();
+      files.items.add(new File([text], 'first.svg', { type: 'image/svg+xml' }));
+      target.dispatchEvent(new DragEvent('drop', { dataTransfer: files, bubbles: true, cancelable: true }));
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  }, svg);
+  await page.goto('/');
+  await expect(page.getByLabel('Quantity of first-1')).toHaveValue('1', { timeout: 20_000 });
+});
+
 test('a drawing dropped anywhere on the page is imported', async ({ page }) => {
   await page.goto('/');
   const data = await page.evaluateHandle((text) => {

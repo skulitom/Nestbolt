@@ -1,5 +1,5 @@
 import { partGeometry } from './types';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fitting, keptLayout, keysOn, nextRotation, placementKey, problems, renamed, reoriented, usedSheets, violating, withTransform } from './edit';
 import { forFiles, hasFreeCurves } from './curves';
 import { sameSheets } from './same-sheets';
@@ -458,7 +458,8 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
   // The document listener stays mounted while the importer and its project state change.
   const pasteImport = useRef(onFiles);
   pasteImport.current = onFiles;
-  useEffect(() => {
+  // Accept a paste or a drop as soon as the controls are visible, even on the first frame.
+  useLayoutEffect(() => {
     function paste(event: ClipboardEvent) {
       const target = event.target instanceof Element ? event.target : document.activeElement;
       if (busyNow.current || nestingNow.current > 0 || !event.clipboardData || target?.closest('input:not([type=file]), textarea') || document.querySelector('dialog[open]')
@@ -478,7 +479,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
   }, []);
 
   // Anywhere on the page: a drawing dropped beside the box would otherwise replace the app in the tab.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const holdsFiles = (event: DragEvent) => !!event.dataTransfer?.types.includes('Files')
       && !(event.target instanceof Element && event.target.closest('input[type=file]'));
     const over = (event: DragEvent) => {
