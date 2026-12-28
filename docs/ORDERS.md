@@ -75,6 +75,14 @@ press **Undo**. Cutting downloads wait for a valid layout.
 The controls explain when a copy has a fixed angle, is locked or has
 already been cut. Always leave finished sheets marked **Already cut**.
 
+**In v0.6.1**, click empty sheet space to finish editing. Escape clears the
+highlight but can leave keyboard shortcuts active on the last copy. If it
+moves or turns by accident, press **Undo** and check the layout before
+exporting.
+
+On `main`, Escape also stops the shortcuts and cancels a drag in progress.
+Press Enter or Space to select the focused copy again.
+
 ## What matches
 
 - Supply each design on the Parts list exactly once across the whole project.

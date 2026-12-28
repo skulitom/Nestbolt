@@ -159,6 +159,7 @@ button.link { display: block; padding: 2px 0; border: none; background: none; co
 .sheet .defect { fill: var(--danger); opacity: 0.35; }
 .sheet .offcut { fill: var(--offcut); }
 .sheet .grip { outline: none; touch-action: none; }
+.sheet .grip[aria-pressed=false]:focus-visible { outline: 1px dashed var(--text); outline-offset: 3px; }
 .engraving { fill: none; stroke: #1a1a1a; stroke-width: 1; pointer-events: none; }
 .parts .thumb .engraving { stroke-width: 0.4; }
 .guessed-size .choices, .error-box .choices { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

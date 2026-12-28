@@ -82,6 +82,7 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
     return [p.x, p.y];
   };
   const shown = (p: Placement): Transform => (drag && drag.key === placementKey(p) ? drag.transform : p.transform);
+  const cancelDrag = () => { grip.current = null; setDrag(null); };
   const handlers = (p: Placement) => {
     const key = placementKey(p);
     if (!editable) return {};
@@ -92,11 +93,22 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
       'aria-pressed': edit!.selected === key,
       'aria-label': `${p.part_id} #${p.copy_index + 1}${edit!.locked.has(key) ? ', locked' : ''}`,
       onFocus: () => { if (edit!.selected !== key) edit!.onSelect?.(key); },
-      onKeyDown: (event: KeyboardEvent) => edit!.onKey?.(key, event),
+      onKeyDown: (event: KeyboardEvent) => {
+        if (event.ctrlKey || event.metaKey) return;
+        // Escape leaves focus on this button. Require a fresh selection before editing again.
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          edit!.onSelect?.(key);
+        } else if (edit!.selected === key) {
+          if (event.key === 'Escape') cancelDrag();
+          if (!grip.current) edit!.onKey?.(key, event);
+        }
+      },
       onPointerDown: (event: PointerEvent) => {
         if (event.button !== 0) return;
         // No text selection or native drag while a part is moved; focus is set by hand.
         event.preventDefault();
+        event.stopPropagation();
         (event.currentTarget as SVGGElement).focus();
         edit!.onSelect?.(key);
         const from = toSheet(event);
@@ -124,7 +136,7 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
         if (g.moved && drag?.key === key) edit!.onMove?.(key, drag.transform);
         setDrag(null);
       },
-      onPointerCancel: () => { grip.current = null; setDrag(null); },
+      onPointerCancel: cancelDrag,
     };
   };
   const marks = (p: Placement) => {
@@ -148,13 +160,14 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
   const m = stock.margins_mm;
   const usage = sheetUsage(library, request, layout, sheet, leads);
   return (
-    <svg class="sheet" viewBox={`-1 -1 ${width + 2} ${height + 2}`} role="img" aria-label={`Layout of ${sheet}`}>
+    <svg class="sheet" viewBox={`-1 -1 ${width + 2} ${height + 2}`} role="img" aria-label={`Layout of ${sheet}`}
+      onPointerDown={editable ? (e) => { if (e.button === 0) edit!.onSelect?.(null); } : undefined}>
       <defs>{Array.from(parts, ([key, part]) => <path key={key} id={ids.get(key)} d={part.path} vector-effect="non-scaling-stroke" />)}
         {Array.from(engraved.values(), (e) => <g key={e.id} id={e.id}>{e.lines.map(({ d, matrix: [a, b, c, f, x, y] }, i) =>
           <path key={i} d={d} transform={`matrix(${a} ${-b} ${c} ${-f} ${x} ${-y})`} vector-effect="non-scaling-stroke" />)}</g>)}</defs>
       {stock.outline_mm?.length
         ? stock.outline_mm.map((o, i) => <path key={`o${i}`} d={pathData(o, null, height)} class="stock" fill-rule="evenodd" />)
-        : <rect x={0} y={0} width={width} height={height} class="stock" onPointerDown={editable ? () => edit!.onSelect?.(null) : undefined} />}
+        : <rect x={0} y={0} width={width} height={height} class="stock" />}
       {(m.left || m.right || m.top || m.bottom) ? (
         <rect x={m.left} y={m.top} width={width - m.left - m.right} height={height - m.top - m.bottom} class="margin" />
       ) : null}

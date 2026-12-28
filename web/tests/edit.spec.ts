@@ -193,6 +193,43 @@ test('a selection stays under the pointer and both turn buttons respect locks an
   await expect(bar.getByRole('button', { name: 'Undo' })).toBeDisabled();
 });
 
+test('Escape cancels a drag and edit shortcuts require a selected copy', async ({ page }) => {
+  await setUp(page, { 'parts-4': 1 }, 200, 150);
+  await page.getByLabel('Allow mirroring parts-4').check();
+  await nest(page);
+  const before = await project(page);
+  const piece = part(page, 'parts-4', 1);
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  await piece.focus();
+  await page.keyboard.press('Escape');
+  // Focus stays on the SVG button so the operator can reselect it with the keyboard.
+  await expect(piece).toBeFocused();
+  await expect(piece).toHaveAttribute('aria-pressed', 'false');
+  for (const key of ['r', 'Shift+r', 'm', 'ArrowDown', 'l']) await page.keyboard.press(key);
+  await expect(undo).toBeDisabled();
+  await expect(piece).toHaveAttribute('aria-pressed', 'false');
+
+  await page.keyboard.press('Enter');
+  await expect(piece).toHaveAttribute('aria-pressed', 'true');
+  const from = await grip(piece);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 20, from.y - 20, { steps: 3 });
+  await expect(page.locator('.part.dragging')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(page.locator('.part.dragging')).toHaveCount(0);
+  await expect(piece).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('Space');
+  await expect(piece).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('.sheet .offcut').click();
+  await expect(piece).toHaveAttribute('aria-pressed', 'false');
+  await expect(undo).toBeDisabled();
+  const after = await project(page);
+  expect(after.locked).toEqual(before.locked);
+  expect(after.result!.layout).toEqual(before.result!.layout);
+});
+
 test('a fixed angle is explained and cannot be turned with the pointer or R', async ({ page }) => {
   await setUp(page, { 'parts-4': 1 }, 200, 150);
   await page.getByLabel('Rotations of parts-4').selectOption({ label: 'Fixed 0°' });
