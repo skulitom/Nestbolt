@@ -37,16 +37,17 @@ window.fetch = (input, init) => {
   return Promise.resolve(file === undefined ? new Response(null, { status: 404 }) : new Response(file));
 };
 
-// On a file:// page Chromium lets a worker read no blob of the page's, so each worker's own code carries the engine.
-const workerEngine = new Blob(['self.nestboltEngine="data:application/wasm;base64,', engine, '";\n']);
+// A worker on a file:// page cannot fetch the page's engine blob in Chromium.
+// Give it a copy of the bytes we already checked, before its first request.
 const workerUrls = new Map(Object.entries(bundled.workers).map(([name, code]) => [name, URL.createObjectURL(
-  new Blob([workerEngine, code], { type: 'text/javascript' }))]));
+  new Blob([code], { type: 'text/javascript' }))]));
 const NativeWorker = window.Worker;
 window.Worker = class extends NativeWorker {
   constructor(url: string | URL) {
     // Always a classic worker, without the options asked for: Chromium refuses a module worker from a blob on a
     // file:// page, and says nothing.
     super(workerUrls.get(String(url).split('/').pop()!)!);
+    super.postMessage(bytes);
   }
 };
 

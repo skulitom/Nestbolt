@@ -65,6 +65,8 @@ Common-line mode still reserves holes by default.
 - **Offline startup.** The single HTML file decodes the embedded engine
   with the browser’s built-in decoder where available. Older browsers fill
   a single buffer. Both paths check the full engine before opening a job.
+  The app passes the checked bytes directly to each worker, so importing,
+  nesting and saving no longer require decoding the engine again.
 - **Taking work offline.** The next site build links straight to the
   [latest stable HTML](https://github.com/skulitom/Nestbolt/releases/latest/download/nestbolt-app.html).
   Take a **Project ZIP** too. Use **Open ZIP** in the downloaded app

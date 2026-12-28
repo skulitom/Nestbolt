@@ -58,6 +58,15 @@ test.describe('with no network', () => {
       }, fallback);
       await start(page);
       await expect(page.locator('html')).toHaveAttribute('data-checked-engine', 'true');
+      // Both workers get the same initial engine message. The archive of an
+      // unnested job must handle it even though it needs no geometry engine.
+      await page.locator('.drop input[type=file]').setInputFiles({
+        name: 'plate.dxf', mimeType: 'image/vnd.dxf', buffer: plate([[0, 0], [20, 0], [20, 10], [0, 10]]),
+      });
+      await expect(page.locator('table.parts tbody tr')).toHaveCount(1, { timeout: 30_000 });
+      const file = await save(page, 'Project ZIP');
+      expect(zipNames(file.path)).toEqual(['project.json']);
+      expect(JSON.parse(zipEntry(file.path, 'project.json')).library.parts).toHaveLength(1);
     });
   }
 
@@ -253,13 +262,15 @@ test('it cannot use the network, even where there is one', async ({ page, reques
     const refused: string[] = [];
     document.addEventListener('securitypolicyviolation', (event) => refused.push(event.effectiveDirective));
     const attempt = await fetch('https://skulitom.github.io/Nestbolt/').then(() => 'sent', () => 'refused');
+    // Even a data URL is unnecessary now that workers receive the checked bytes.
+    const data = await fetch('data:application/wasm;base64,AGFzbQEAAAA=').then(() => 'read', () => 'refused');
     const picture = new Image();
     const loaded = new Promise((resolve) => { picture.onload = () => resolve('loaded'); picture.onerror = () => resolve('refused'); });
     picture.src = 'https://skulitom.github.io/Nestbolt/og/app.png';
-    return { attempt, picture: await loaded, refused: refused.sort() };
+    return { attempt, data, picture: await loaded, refused: refused.sort() };
   });
-  expect(outcome).toEqual({ attempt: 'refused', picture: 'refused', refused: ['connect-src', 'img-src'] });
-  // Chromium names these two as requests although it refused to send them. No other test may ask for any.
+  expect(outcome).toEqual({ attempt: 'refused', data: 'refused', picture: 'refused', refused: ['connect-src', 'connect-src', 'img-src'] });
+  // Chromium can name refused attempts as requests. No other test may ask for any.
   requests.length = 0;
 });
 
