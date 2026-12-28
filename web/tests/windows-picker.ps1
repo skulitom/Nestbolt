@@ -30,11 +30,27 @@ do {
 } until ($dialog -or [DateTime]::UtcNow -gt $end)
 if (!$dialog) { throw 'No Windows Open dialog for this Edge process.' }
 try {
-    Send-PickerKeys '^l'
-    Start-Sleep -Milliseconds 400
-    $address = [Windows.Automation.AutomationElement]::FocusedElement
-    $field = $address.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+    # The shell's address bar may be a breadcrumb widget without ValuePattern.
+    # The Open dialog also accepts a folder in its File name edit control.
+    $edits = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Edit)
+    $end = [DateTime]::UtcNow.AddSeconds(6)
+    do {
+        Start-Sleep -Milliseconds 200
+        $fields = $dialog.FindAll([Windows.Automation.TreeScope]::Descendants, $edits)
+        $name = $fields | Where-Object {
+            $_.Current.Name -like 'File name*' -or $_.Current.AutomationId -eq '1148'
+        } | Select-Object -First 1
+    } until ($name -or [DateTime]::UtcNow -gt $end)
+    if (!$name) {
+        $fields | ForEach-Object { Write-Output "Edit control $($_.Current.AutomationId) $($_.Current.Name)" }
+        throw 'No File name edit control in the Open dialog.'
+    }
+    $name.SetFocus()
+    $field = $name.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
     $field.SetValue($Drawings)
+    if ($field.Current.Value -ne $Drawings) { throw 'The Open dialog did not accept the sample folder.' }
+    Write-Output 'Entered the synthetic DXF folder in the File name field.'
     Send-PickerKeys '{ENTER}'
     $condition = [Windows.Automation.PropertyCondition]::new(
         [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
