@@ -1,6 +1,6 @@
 # Privacy
 
-Last updated 28 December 2026. This page covers Nestbolt v0.3.0 through v0.6.1 and `main`. Its GitHub history records earlier versions.
+Last updated 28 December 2026. This page covers Nestbolt v0.3.0 through v0.6.2 and `main`. Its GitHub history records earlier versions.
 
 Nestbolt is local software: a command-line tool (`nestbolt`), an MCP server for AI agents (`nestbolt-mcp`) and a browser app. It has no accounts, telemetry, analytics or update check, and it sends nothing to its maintainers. This page covers the files it reads and writes, what it keeps between runs, how to delete that, and what it sends over the network or shares.
 
@@ -13,12 +13,13 @@ Nestbolt is local software: a command-line tool (`nestbolt`), an MCP server for 
 **The browser app** at <https://skulitom.github.io/Nestbolt/> opens the drawings, sheet outlines and project ZIPs you pick or drop on the page. It reads and nests them inside the page, in Web Workers that run Nestbolt's WebAssembly engine, and does not upload them. Your browser saves the files you download.
 
 **Orders in v0.6.1 and later** are matched on your computer.
-The preview reads the CSV or the cells you paste. After **Apply order**, saved
+The preview reads the CSV, TSV or the cells you paste. After **Apply order**, saved
 projects retain the board, filename, part ID, drawing fingerprint and quantity
 for each match. Saved projects omit unused spreadsheet columns and the
 original spreadsheet. The order reports and cutting lists can
 reveal design names and quantities to anyone you share a ZIP or printout with.
-The on-screen sorting ticks clear when the list closes.
+Printed sheet maps also reveal the positions and shapes of parts. The
+on-screen sorting ticks clear when the list closes.
 
 With **Open DXF folder** (from v0.6.1), the browser gives the page access to the files in the selected folder and its subfolders. Choose the job folder itself. Nestbolt checks the relative names locally and only reads the selected drawings and order file. It skips subfolders and saves no folder path.
 

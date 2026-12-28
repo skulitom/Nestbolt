@@ -17,6 +17,7 @@ bundle's checksum, provenance and `mcpb/verify.mjs` run passed. v0.5.0,
 released on 2026-12-22 on Artem's word, was listed in the MCP Registry the same day,
 on his separate word, after the same checks ([registry publication](https://github.com/skulitom/Nestbolt/actions/runs/51146855602)). Artem authorized the v0.6.0 GitHub release on 2026-12-28, including the offline app.
 Artem authorized the v0.6.1 GitHub release on 2026-12-28.
+Artem authorized the v0.6.2 GitHub release on 2026-12-28.
 Registry publication is always a separate step.
 
 Pushing a version tag runs **Release**: locked Rust 1.98.1 builds of `nestbolt`
