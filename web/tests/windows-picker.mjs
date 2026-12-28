@@ -22,8 +22,8 @@ try {
   for (const [i, name] of names.entries()) {
     const width = 32 + i;
     writeFileSync(join(drawings, name + '.dxf'), [
-      0, 'SECTION', 2, 'HEADER', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC',
-      0, 'SECTION', 2, 'ENTITIES', 0, 'LWPOLYLINE', 8, 'CUT', 90, 4, 70, 1,
+      0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1021', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC',
+      0, 'SECTION', 2, 'ENTITIES', 0, 'LWPOLYLINE', 100, 'AcDbEntity', 8, 'CUT', 100, 'AcDbPolyline', 90, 4, 70, 1,
       10, 0, 20, 0, 10, width, 20, 0, 10, width, 20, 20, 10, 0, 20, 20, 0, 'ENDSEC', 0, 'EOF', '',
     ].join('\r\n'));
   }

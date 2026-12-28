@@ -49,19 +49,20 @@ try {
         Start-Sleep -Milliseconds 250
         $items = @($dialog.FindAll([Windows.Automation.TreeScope]::Descendants, $condition) |
             Where-Object { $_.Current.Name -match '^NB-Test-\d\d(\.dxf)?$' })
-    } until ($items.Count -eq 24 -or [DateTime]::UtcNow -gt $end)
-    if ($items.Count -ne 24) {
-        $focused = [Windows.Automation.AutomationElement]::FocusedElement
-        Write-Output "After navigation $($focused.Current.ClassName) $($focused.Current.AutomationId)"
-        throw "Expected 24 sample drawings in the file list, found $($items.Count)."
-    }
+    } until ($items.Count -or [DateTime]::UtcNow -gt $end)
+    if (!$items.Count) { throw 'No sample DXFs in the Open dialog.' }
+    # Windows virtualizes offscreen rows. The File name field lists the
+    # entire selection, including entries below the fold.
+    Write-Output "Found $($items.Count) visible sample rows."
     $items[0].SetFocus()
     Send-PickerKeys '^a'
     Start-Sleep -Milliseconds 300
-    $selected = @($items | Where-Object {
-        $_.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected
-    })
-    if ($selected.Count -ne 24) { throw "Ctrl+A selected $($selected.Count) of 24 drawings." }
+    Send-PickerKeys '%n'
+    Start-Sleep -Milliseconds 300
+    $focused = [Windows.Automation.AutomationElement]::FocusedElement
+    $names = $focused.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
+    $selected = @([regex]::Matches($names, 'NB-Test-\d\d') | ForEach-Object { $_.Value } | Sort-Object -Unique)
+    if ($selected.Count -ne 24) { throw "Ctrl+A selected $($selected.Count) of 24 drawings in File name." }
     Write-Output 'Windows Open dialog confirmed 24 separate DXFs selected with Ctrl+A.'
     Send-PickerKeys '{ENTER}'
 } catch {
