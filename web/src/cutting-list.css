@@ -31,6 +31,10 @@
 .position-detail figcaption { justify-content: space-between; margin: 0 0 8px; font-size: 14px; }
 .position-detail .position-map { height: min(42dvh, 345px); padding: 4px; }
 .position-detail .map-chosen { stroke-width: .6px; }
+/* Adjacent copies may share an edge. Keep a visible seam between their
+   fills, including on monochrome printers, without erasing thin parts. */
+.map-chosen use:not(:only-child) { stroke: var(--panel); stroke-opacity: .7; stroke-width: .7px; }
+.position-detail .map-chosen use:not(:only-child) { stroke-width: 1.4px; }
 .cut-sheet .cut-box { margin: 0; width: 17px; height: 17px; vertical-align: middle; accent-color: var(--accent); }
 .cut-sheet tr:has(.cut-box:checked) { background: var(--bg); }
 .cut-short { margin-top: 18px; border: 1px solid var(--ask-line); background: var(--ask); padding: 12px; }
