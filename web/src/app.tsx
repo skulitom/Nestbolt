@@ -39,7 +39,7 @@ import { defaultWorkers, workersFor } from './worker-policy';
 import type { Failed, Board, Example, ImportSelection, Layout, Library, LibraryPart, Mode, NestRequest, NestResult, OffcutMode, Placement, Project, QuoteResult, RequestPart, RequestSheet, Rotations, SheetOutline, SheetPreset, ShopPricing, Transform } from './types';
 import { areaText, cutLengthText, lengthText, nudgeStep, toMm, unitFromAddress, withUnit } from './units';
 import type { LengthLimits, Unit } from './units';
-import { checkedProject, readProjectZip } from './project';
+import { checkedProject, readProjectZip, withCheck } from './project';
 
 const copyCount = (parts: RequestPart[]) => parts.reduce((sum, p) => sum + p.quantity, 0);
 
@@ -923,8 +923,7 @@ export function App() {
       if (awaited.current !== layout) return;
       awaited.current = null;
       setChecking(false);
-      setResult((r) => (r && r.layout === layout ? { ...r, validation: report, common_line: report.common_line ?? null,
-        lead_in: report.lead_in ?? null, placement_anchor: null } : r));
+      setResult((r) => (r && r.layout === layout ? { ...withCheck(r, report), placement_anchor: null } : r));
     }).catch((e) => {
       if (awaited.current !== layout) return;
       awaited.current = null;
@@ -1043,7 +1042,7 @@ export function App() {
     try {
       const next = await load();
       if (next === undefined) throw new Error('That saved project is no longer available.');
-      open(checkedProject(next));
+      open(await checkedProject(next, validate));
     } catch (e) {
       setError(messageOf(e));
     } finally { setBusy(null); }

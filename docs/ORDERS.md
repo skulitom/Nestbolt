@@ -185,3 +185,9 @@ even when you have authorised a separate partial cutting download.
 Saved projects include the matched design references and quantities. Open a
 linked project in a build with **Order check**. Older versions do not enforce
 the link. See [privacy and storage](PRIVACY.md) before sharing any ZIP.
+
+The workshop preview on `main` checks each saved layout again when you
+open a Project ZIP or a job saved in the browser. It recalculates the counts
+and checks the geometry on every board without moving any parts. A layout
+with an overlap opens for repair. If the engine cannot read a layout, the
+current job stays open.

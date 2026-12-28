@@ -1,5 +1,5 @@
 import { validOrder } from './order.js';
-import type { Board, Layout, NestRequest, Project } from './types.js';
+import type { Board, CheckReport, Layout, Library, NestRequest, NestResult, Project } from './types.js';
 import { unzip } from './zip.js';
 
 export async function readProjectZip(file: File): Promise<unknown> {
@@ -43,7 +43,14 @@ function hasJob(b: Project | Board) {
     && [b.locked, b.cutSheets].every(list => list === undefined || (Array.isArray(list) && list.every(id => typeof id === 'string')));
 }
 
-export function checkedProject(value: unknown): Project {
+export function withCheck(result: NestResult, report: CheckReport): NestResult {
+  const { common_line = null, lead_in = null, ...validation } = report;
+  return { ...result, validation, common_line, lead_in };
+}
+
+type Check = (library: Library, request: NestRequest, layout: Layout) => Promise<CheckReport>;
+
+export async function checkedProject(value: unknown, check: Check): Promise<Project> {
   const p = value as Project;
   if (p?.version !== 1 || typeof p.name !== 'string' || !hasJob(p)
     || (p.boards !== undefined && (!Array.isArray(p.boards)
@@ -51,5 +58,21 @@ export function checkedProject(value: unknown): Project {
     throw new Error('This is an incomplete or unsupported Nestbolt project. Your current job is unchanged.');
   }
   if (p.order !== undefined && !validOrder(p.order)) throw new Error('The saved order is unreadable. Open an intact project copy.');
-  return p;
+  // A saved report may predate the layout or the current engine. Check every
+  // board before showing counts, including boards outside the current tab.
+  // Keep invalid layouts editable. A partial set of locks (kept) is not a result.
+  const next = { ...p, boards: p.boards?.map(board => ({ ...board })) };
+  for (const job of [next, ...next.boards ?? []]) {
+    if (!job.result) continue;
+    if (!job.library) throw new Error('The layout has no drawings. Your current job is unchanged.');
+    try {
+      const report = await check(job.library, job.request, job.result.layout);
+      job.result = withCheck(job.result, report);
+    } catch (error) {
+      const board = 'label' in job ? job.label : next.board;
+      const what = board ? `board ${board}` : 'the saved layout';
+      throw new Error(`Could not check ${what}. Your current job is unchanged. ${error instanceof Error ? error.message : error}`);
+    }
+  }
+  return next;
 }

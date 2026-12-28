@@ -58,6 +58,9 @@ Common-line mode still reserves holes by default.
 
 ## On main since v0.6.1
 
+- **Reopening projects.** Both browser saves and Project ZIPs get a fresh
+  geometry and quantity check on each nested board. An invalid layout stays
+  editable and is left out of the cutting files.
 - **[Sorting on the shop floor](ORDERS.md#what-goes-to-the-workshop).**
   The cutting list can show and print each design's positions on its sheet.
   Select a small map to see the same copies among the surrounding parts.

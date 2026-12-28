@@ -142,6 +142,44 @@ test('an unreadable or incomplete project cannot replace the current layout or o
   expect(errors).toEqual([]);
 });
 
+test('a reopened project uses the real layout for counts and catches overlap despite a saved pass', async ({ page }) => {
+  const name = page.getByLabel('Project name');
+  await name.fill('Original');
+  await drop(page).setInputFiles([plate, csv('Plate,3')]);
+  await apply(page);
+  await nest(page);
+  const saved = JSON.parse(zipEntry(await download(page, 'Project ZIP'), 'project.json'));
+  const reopen = async (title: string) => {
+    const buffer = Buffer.from(makeZip([{ name: 'project.json', data: JSON.stringify({ ...saved, name: title }) }]));
+    await page.locator('input[accept=".zip"]').setInputFiles({ name: 'job.zip', mimeType: 'application/zip', buffer });
+  };
+  saved.result.validation.metrics.placed_parts = 17;
+  await reopen('Earlier counts');
+  await expect(name).toHaveValue('Earlier counts');
+  await expect(page.locator('.summary')).toContainText('3/3');
+  await expect(page.locator('.order-status')).toContainText('Order matches');
+
+  const placements = saved.result.layout.placements;
+  placements[1].transform = placements[0].transform;
+  await reopen('Needs editing');
+  await expect(name).toHaveValue('Needs editing');
+  await expect(page.locator('.summary')).toContainText('invalid');
+  await expect(page.locator('.violations')).toContainText('overlap');
+  await expect(button(page, 'DXF')).toBeDisabled();
+  await expect(button(page, 'Cutting list')).toBeDisabled();
+  await expect(page.locator('.order-status')).toHaveCount(0);
+  // The job can still be saved for repair without emitting cutting files.
+  const repair = await download(page, 'Project ZIP');
+  expect(zipNames(repair).filter(n => n.startsWith('sheets/'))).toEqual([]);
+  expect(JSON.parse(zipEntry(repair, 'project.json')).result.validation.valid).toBe(false);
+
+  placements[1].transform.translation = [null, 20];
+  await reopen('Unreadable transform');
+  await expect(page.getByRole('alert')).toContainText('current job is unchanged');
+  await expect(name).toHaveValue('Needs editing');
+  await expect(page.locator('.violations')).toContainText('overlap');
+});
+
 test('an order dropped first waits for drawings, can be discarded and never follows New', async ({ page }) => {
   await drop(page).setInputFiles(csv(paste));
   await expect(page.getByRole('status')).toContainText('Add the drawings');
@@ -427,6 +465,21 @@ test('order revisions span boards and protect every board from a difference on a
   await expect(dialog(page).locator('.position-detail use')).toHaveCount(4);
   await expect(dialog(page).locator('.position-detail')).toContainText('Copper');
   await page.keyboard.press('Escape');
+  // An outdated pass on a background board must not count toward this job.
+  const intact = await download(page, 'Project ZIP');
+  const saved = JSON.parse(zipEntry(intact, 'project.json'));
+  expect(saved.boards[0].label).toBe('Steel');
+  const placements = saved.boards[0].result.layout.placements;
+  placements[1].transform = placements[0].transform;
+  const buffer = Buffer.from(makeZip([{ name: 'project.json', data: JSON.stringify(saved) }]));
+  const input = page.locator('input[accept=".zip"]');
+  await input.setInputFiles({ name: 'stale.zip', mimeType: 'application/zip', buffer });
+  await expect(page.locator('.order-difference')).toContainText('2 copies need a sheet');
+  await expect(button(page, 'Download all sheets (ZIP)')).toBeDisabled();
+  await board('Steel').click();
+  await expect(page.locator('.violations')).toContainText('overlap');
+  await input.setInputFiles(intact);
+  await expect(page.locator('.order-status')).toContainText('Order matches');
   await qty(page, 'cover').fill('2');
   await board('Steel').click();
   await expect(page.locator('.summary')).toContainText('2/2');
