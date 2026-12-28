@@ -10,12 +10,16 @@ on:
         description: Check Ctrl+A, folder import and rotation on Windows using the latest released HTML
         type: boolean
         default: false
+      windows_workshop:
+        description: Build a workshop kit and check the extracted ZIP and report viewer in Windows Edge
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: checks-${{ inputs.windows_picker && 'picker-' || '' }}${{ github.ref }}
+  group: checks-${{ inputs.windows_picker && 'picker-' || '' }}${{ inputs.windows_workshop && 'workshop-' || '' }}${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -48,7 +52,7 @@ jobs:
           npm --prefix web test -- --config=manual --workers=1
 
   maker-rebuild:
-    if: ${{ !inputs.windows_picker }}
+    if: ${{ !inputs.windows_picker && !inputs.windows_workshop }}
     strategy:
       fail-fast: false
       matrix:
@@ -84,7 +88,7 @@ jobs:
           python scripts/maker_freeze.py --rebuild
 
   checks:
-    if: ${{ !inputs.windows_picker }}
+    if: ${{ !inputs.windows_picker && !inputs.windows_workshop }}
     strategy:
       fail-fast: false
       matrix:
@@ -111,7 +115,7 @@ jobs:
   # The release tests, WASM builds and schema check of the Windows checks, in a job of
   # their own: together the two parts took up to 42 of one job's 45 minutes.
   checks-windows-builds:
-    if: ${{ !inputs.windows_picker }}
+    if: ${{ !inputs.windows_picker && !inputs.windows_workshop }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -131,7 +135,7 @@ jobs:
         run: python scripts/check.py --part builds
 
   web:
-    if: ${{ !inputs.windows_picker }}
+    if: ${{ !inputs.windows_picker || inputs.windows_workshop }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -152,17 +156,34 @@ jobs:
         run: |
           rustup show
           cargo install wasm-bindgen-cli --version 0.2.129 --locked
-      - name: Install locked npm packages and test browsers
+      - name: Install locked npm packages
         working-directory: web
-        run: |
-          npm ci
-          npx playwright install --with-deps chromium firefox
+        run: npm ci
+      - name: Install test browsers
+        if: ${{ !inputs.windows_workshop }}
+        working-directory: web
+        run: npx playwright install --with-deps chromium firefox
       - name: Build the browser app and run Chromium and Firefox tests
+        if: ${{ !inputs.windows_workshop }}
         env:
           CI: 'true'
         run: python scripts/build_web.py --test
       - name: Pack the WebAssembly package and run its README example from an empty folder
+        if: ${{ !inputs.windows_workshop }}
         run: python scripts/npm_package.py --pack "${{ runner.temp }}/npm-pack"
+      - name: Build the offline workshop kit and standalone reviewer
+        if: inputs.windows_workshop
+        run: python scripts/build_web.py --skip-bundle --workshop
+      - name: Send the original ZIP and reviewer to the Windows runner
+        if: inputs.windows_workshop
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Nestbolt-workshop-${{ github.sha }}
+          path: |
+            target/Nestbolt-workshop-trial.zip
+            target/workshop-review/REVIEW-REPORTS.html
+          if-no-files-found: error
+          retention-days: 14
       - name: Retain browser failure diagnostics
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -171,8 +192,34 @@ jobs:
           path: web/test-results/
           retention-days: 7
 
+  windows-workshop:
+    if: inputs.windows_workshop
+    needs: web
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: web
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.19.0'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: Nestbolt-workshop-${{ github.sha }}
+          path: target
+      - name: Install the pinned browser test driver
+        run: npm --prefix web ci --ignore-scripts --no-audit --no-fund
+      - name: Extract the operator kit and check the offline order, revision and reports in Edge
+        shell: pwsh
+        run: |
+          Get-FileHash -Path target/Nestbolt-workshop-trial.zip, target/workshop-review/REVIEW-REPORTS.html | Format-List Hash, Path
+          Expand-Archive -LiteralPath target/Nestbolt-workshop-trial.zip -DestinationPath target/workshop
+          npm --prefix web test -- --config=manual/workshop.config.ts
+
   benchmark-smoke:
-    if: ${{ !inputs.windows_picker }}
+    if: ${{ !inputs.windows_picker && !inputs.windows_workshop }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

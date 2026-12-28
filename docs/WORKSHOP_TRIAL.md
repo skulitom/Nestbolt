@@ -104,6 +104,21 @@ separate first attempts on the same build. Keep practice and automated runs
 out of the operator results. For a guided walkthrough **after** the trial,
 see [From an order to a cutting list](ORDERS.md).
 
+## Check the packaged trial on Windows
+
+Run **Checks** manually in GitHub Actions with **Build a workshop kit**
+selected. The Windows job extracts the actual ZIP and uses Edge offline to
+open the order, save and reopen the project, apply the revision and review
+the saved JSON. It uses automated file selection and counts as a rehearsal.
+After both jobs pass, the run’s **Nestbolt-workshop** artifact contains the
+tested kit and viewer for 14 days. Give the operator only the inner
+`Nestbolt-workshop-trial.zip`.
+
+To repeat locally on Windows with Edge installed, put the extracted kit in
+`target/workshop` and the viewer in `target/workshop-review`. From the root
+run `npm --prefix web ci`, then
+`npm --prefix web test -- --config=manual/workshop.config.ts`.
+
 ## Windows file selection check for maintainers
 
 The browser suite normally supplies the file list directly. For a separate
