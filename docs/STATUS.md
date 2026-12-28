@@ -68,6 +68,8 @@ Common-line mode still reserves holes by default.
   it went missing from its plate.
 - **A `#` in a drawing's or a layer's name** no longer hides the size
   warning of the command line and the MCP server.
+- **Shortcuts.** R, M, L and Ctrl+Z also work in keyboard layouts without
+  Latin letters, such as Russian, and Option+R on a Mac.
 
 <a id="on-main-since-v061"></a>
 
