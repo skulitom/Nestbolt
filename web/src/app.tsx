@@ -961,7 +961,10 @@ export function App() {
   const held = useMemo(() => heldOn({ result, locked: [...locked], kept }), [result, locked, kept]);
   const heldCounts = useMemo(() => copiesByPart(held), [held]);
   const quantityError = quantityProblem(request.parts, heldCounts);
-  const otherError = useMemo(() => boards.find((b) => quantityProblem(b.request.parts, copiesByPart(heldOn(b)))), [boards]);
+  // Joining carries the quantities of temporarily unreadable drawings too. Nest can use only the listed parts.
+  const joinError = board && quantityProblem([...request.parts, ...failed.asked], heldCounts);
+  const otherError = useMemo(() => boards.find((b) =>
+    quantityProblem([...b.request.parts, ...b.failed?.asked ?? []], copiesByPart(heldOn(b)))), [boards]);
   /** Exports wait for a layout that the validator has passed. */
   const blocked = checking || !result?.validation.valid || !!quantityError;
   /** The sheet sizes of what stays in place. */
@@ -1109,7 +1112,7 @@ export function App() {
                   onClick={() => { const next = boards.find((o) => o.label === b.label); if (next) switchBoard(next); }}>
                   {b.label}<small>{n ? `${n} ${n === 1 ? 'sheet' : 'sheets'}` : 'not nested yet'}</small></button>;
               })}
-              <p class="hint">Each board has its own parts, sheets, settings and result. <button type="button" class="link" disabled={!!busy || checking || !!quantityError || !!otherError} onClick={join}>Put all parts together again</button>{oneWay ? ' Then they stay one job: a sheet is already cut with parts of several layers.' : ''}</p>
+              <p class="hint">Each board has its own parts, sheets, settings and result. <button type="button" class="link" disabled={!!busy || checking || !!joinError || !!otherError} onClick={join}>Put all parts together again</button>{oneWay ? ' Then they stay one job: a sheet is already cut with parts of several layers.' : ''}</p>
               {otherError ? <p class="error">Check quantities on board {otherError.label} before putting the boards together.</p> : null}
             </div> : null}
             {library?.lightburn ? <details open class="import-channels">
