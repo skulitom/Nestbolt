@@ -65,23 +65,23 @@ only parent. Merging `main` into that branch would bring back the full history.
 
 ## Use the Rust crates from a release's source archive
 
-Download [nestbolt-v0.5.0-source.tar.gz](https://github.com/skulitom/Nestbolt/releases/download/v0.5.0/nestbolt-v0.5.0-source.tar.gz)
-(613,150 bytes) to the directory containing your application folder. This
+Download [nestbolt-v0.6.0-source.tar.gz](https://github.com/skulitom/Nestbolt/releases/download/v0.6.0/nestbolt-v0.6.0-source.tar.gz)
+(722,086 bytes) to the directory containing your application folder. This
 archive includes the Cargo workspace, lockfile, crates, examples and test
 datasets. It leaves out the benchmark evidence and Git history. Like the
 other assets, it has a build provenance attestation. GitHub's own tag archives
 also omit `benchmarks/` except for `benchmarks/datasets/B` from v0.3.0 onwards.
 
-Check the SHA-256 against [SHA256SUMS](https://github.com/skulitom/Nestbolt/releases/download/v0.5.0/SHA256SUMS)
-before extracting. The v0.5.0 source archive's digest is
-`e7545b7f251382636009fe6628681622f310310ab8cbb5a0808b0c54ab8c6217`.
-Use `Get-FileHash nestbolt-v0.5.0-source.tar.gz` in PowerShell or
-`sha256sum nestbolt-v0.5.0-source.tar.gz` on Linux. Extract into a new folder
+Check the SHA-256 against [SHA256SUMS](https://github.com/skulitom/Nestbolt/releases/download/v0.6.0/SHA256SUMS)
+before extracting. The v0.6.0 source archive's digest is
+`9db2392012af1980e6cec4b00e96d5c3557e4f4531457a74f3cdcd8fd6f2a8a6`.
+Use `Get-FileHash nestbolt-v0.6.0-source.tar.gz` in PowerShell or
+`sha256sum nestbolt-v0.6.0-source.tar.gz` on Linux. Extract into a new folder
 beside your application.
 
 ```sh
 mkdir nestbolt-src
-tar -xzf nestbolt-v0.5.0-source.tar.gz --strip-components=1 -C nestbolt-src
+tar -xzf nestbolt-v0.6.0-source.tar.gz --strip-components=1 -C nestbolt-src
 ```
 
 Keep the workspace manifest in place. Add the crates you use to your

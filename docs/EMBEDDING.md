@@ -147,7 +147,7 @@ run of 60 seconds took 15 to 50 seconds of real time on the reference PC, so a s
 
 To let Cargo download v0.3.0's or v0.4.0's code without the benchmark history, replace the two
 `nestbolt-*` lines below with the [pinned Git dependencies](../CONTRIBUTING.md#pin-the-rust-crates-in-cargo).
-For local path dependencies as shown, extract the 613,150-byte v0.5.0
+For local path dependencies as shown, extract the 722,086-byte v0.6.0
 [source archive](../CONTRIBUTING.md#use-the-rust-crates-from-a-releases-source-archive)
 into `nestbolt-src` beside your application, or use a
 [sparse checkout](../CONTRIBUTING.md#use-the-rust-crates-from-a-small-checkout).
