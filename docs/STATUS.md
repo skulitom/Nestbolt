@@ -107,7 +107,9 @@ in place.
   sheet outline and no longer creates a mirrored sheet.
 - **[Timed workshop trial](WORKSHOP_TRIAL.md).** Test the first order and
   a revision from a USB drive. The offline checker compares the exported
-  contours with the sample designs and checks the sorting counts. A first
+  contours with the sample designs and checks the sorting counts. The
+  [report viewer](WORKSHOP_TRIAL.md#review-returned-reports) groups first
+  attempts by build and keeps practice and automation separate. A first
   unassisted operator run is still needed to evaluate the five-minute goal.
 - **Workshop controls.** [Open a DXF folder](ORDERS.md#from-a-usb-drive)
   with all its drawings selected. Subfolders are skipped and an order file

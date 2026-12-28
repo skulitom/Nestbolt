@@ -2,7 +2,7 @@
 
 --offline also folds the app into one HTML file that works from disk with no
 network, target/offline-app/nestbolt-app.html.
---workshop adds an offline trial, target/Nestbolt-workshop-trial.zip.
+--workshop adds the offline trial ZIP and a separate HTML report viewer.
 
 Requires Rust with the wasm32-unknown-unknown target, `wasm-bindgen-cli` matching
 the locked wasm-bindgen version, Node.js and the npm packages in `web/`.
@@ -76,7 +76,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--skip-bundle', action='store_true', help='leave out the bundle for the site (web/dist)')
     parser.add_argument('--offline', action='store_true', help='also build the app as one HTML file')
-    parser.add_argument('--workshop', action='store_true', help='also build the offline workshop trial ZIP')
+    parser.add_argument('--workshop', action='store_true', help='also build the offline workshop trial ZIP and report viewer')
     parser.add_argument('--test', action='store_true', help='test the npm package, then both forms of the app in Chromium and Firefox')
     args = parser.parse_args()
     lock = (ROOT/'Cargo.lock').read_text(encoding='utf-8')

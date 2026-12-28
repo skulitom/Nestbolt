@@ -412,6 +412,8 @@ and Firefox.
 For a [timed, offline workshop trial](docs/WORKSHOP_TRIAL.md), run
 `python scripts/build_web.py --workshop`. Extract
 `target/Nestbolt-workshop-trial.zip` and open `START-HERE.html`.
+To [review returned reports](docs/WORKSHOP_TRIAL.md#review-returned-reports)
+offline, open `target/workshop-review/REVIEW-REPORTS.html` separately.
 
 `python scripts/build_web.py --offline` also writes the whole app into one HTML file of about 7.5 MB,
 `target/offline-app/nestbolt-app.html`. Copy it to a computer and open it in the browser there. It imports, nests and saves

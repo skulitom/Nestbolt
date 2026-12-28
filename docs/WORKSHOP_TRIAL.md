@@ -48,6 +48,30 @@ a different ID. Nestbolt records no submitted CAD data, original paths,
 operator ID or absolute clock times. Share only the JSON report if you choose.
 Remove the practice downloads from the workshop queue after the trial.
 
+## Review returned reports
+
+The same build creates `target/workshop-review/REVIEW-REPORTS.html`. Keep
+this single file with the observer. It is separate from the operator ZIP.
+Open it offline and drop in the JSON reports together or use **Choose
+reports**. You can rename files to keep several with the same download name.
+
+- Compare first-time attempts from the same kit. Each build gets its own
+  results. Look for repeated first delays, wrong submissions, help needed
+  and orders entered manually. Expand an individual report to compare the
+  original attempt with a correction. A successful retry still misses the goal.
+- Identical copies count once. If two saves of one trial disagree, both
+  stay out of the counts. Expand them and **Remove** the unwanted version.
+  This leaves the files on disk intact. For older reports without trial IDs
+  only identical copies can be detected. Check edited copies yourself.
+- The viewer checks the sample, counts, timing rules and decision for
+  consistency. It cannot inspect the original ZIP, confirm who ran the
+  trial or verify whether someone helped. Rejected files stay out of the
+  totals. Use the original JSON if a report fails to load.
+- **Save summary** exports counts by build without filenames, trial IDs,
+  individual times or private notes. Printing also hides individual reports.
+  Turn off browser print headers and footers to keep local paths off paper.
+  **Clear all** or close the tab to clear the review.
+
 ## Interpret the result
 
 - The clock starts when the operator chooses **Start and open Nestbolt**.

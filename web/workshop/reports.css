@@ -1,0 +1,75 @@
+.review { margin-top: 38px; overflow-wrap: anywhere; }
+.review h1 { margin-bottom: 10px; }
+.review .lead { max-width: 46em; }
+.review h3, .review h4 { margin: 0; font-size: 16px; }
+.review-pick, .review-actions, .build-title, .file-row, .answers > div {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+}
+.review-pick {
+  margin: 28px 0 12px; border: 1px dashed var(--teal); background: #edf7f3;
+  border-radius: 12px; padding: 26px;
+}
+.review-pick b { font-size: 18px; letter-spacing: -.02em; }
+.review-pick button, .file-row button, .review-actions button { flex: none; }
+.review-actions { margin: 22px 0 12px; font-size: 14px; font-weight: 600; }
+.build { margin-top: 16px; background: white; border: 1px solid var(--line); border-radius: 14px; padding: 24px; }
+.build-title { flex-wrap: wrap; gap: 10px; }
+.rehearsals p { margin: 6px 0 12px; }
+.rehearsals .build-title { border-top: 1px solid var(--line); padding: 8px 0; font-size: 14px; gap: 4px; break-inside: avoid; }
+.scores { margin: 20px 0 25px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.scores dd { font-size: 34px; font-variant-numeric: tabular-nums; }
+.scores div:nth-child(2) { border-color: var(--teal); }
+.scores div:nth-child(2) dd { color: var(--teal); }
+.review-columns, .tasks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+.review-columns { border-top: 1px solid var(--line); padding-top: 20px; gap: 42px; }
+.measures { display: block; margin: 10px 0; }
+.measures > div { padding: 10px 0; }
+.measures dd { font-size: 15px; }
+.answers { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; font-size: 14px; }
+.answers h4 { color: var(--muted); font-size: 14px; font-weight: 450; }
+.answers b { color: var(--teal); }
+.review .save { margin: 12px 0 30px; border: 0; padding: 0; }
+.review .save p { max-width: 48em; }
+.individual h2 { margin-bottom: 6px; }
+.individual { margin-top: 24px; }
+.individual .small { margin-bottom: 12px; }
+.file-row { align-items: baseline; border-top: 1px solid var(--line); padding: 10px 0; }
+.file-row.warning { margin-top: 10px; border: 0; padding: 12px; }
+.file-row details { margin: 0; padding: 0; border: none; flex: 1; min-width: 0; font-size: 15px; }
+.detail { margin: 12px 0; font-size: 14px; }
+.detail > p + p { margin-top: 6px; }
+.tasks { margin: 12px 0; padding: 16px; border-radius: 10px; background: white; }
+.tasks ul { padding-left: 16px; margin: 4px 0; }
+.tasks li { display: list-item; font-size: 14px; }
+.tasks li::after { content: none; }
+.tasks .submission { margin-top: 6px; }
+.tasks .small { margin: 4px 0; }
+.note { white-space: pre-wrap; }
+@media(max-width: 760px) {
+  .review { margin-top: 24px; }
+  .review-pick { padding: 16px; align-items: stretch; flex-direction: column; }
+  .build { padding: 16px; }
+  .build-title .badge { font-size: 12px; }
+  .scores { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .review-columns, .tasks { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .file-row { flex-wrap: wrap; }
+  .file-row details[open] { flex: 0 0 100%; }
+}
+@page { margin: 12mm; }
+@media print {
+  body { background: white; padding: 0; }
+  header { padding: 0 0 8px; }
+  .review h1 { font-size: 24px; }
+  .review .lead { font-size: 14px; }
+  .review-actions { margin: 12px 0; }
+  .review .scores { margin: 12px 0; }
+  .measures > div, .answers { padding: 5px 0; }
+  .review .review-columns { padding-top: 10px; }
+  .measures, .answers { margin: 5px 0; }
+  .answers > div, .measures > div { break-inside: avoid; }
+  .review-pick, .review button, .individual, .review .save, .review .warning, footer, .offline { display: none; }
+  .review { margin-top: 12px; }
+  .build { break-inside: avoid; padding: 12px; }
+  .review-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .scores { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

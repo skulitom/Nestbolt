@@ -88,6 +88,14 @@ test('the offline trial checks real cutting ZIPs after saving, reopening and rev
   });
   expect(result.tasks.first.elapsedMs).toBeGreaterThan(0);
   expect(result.tasks.revision.elapsedMs).toBeGreaterThan(0);
+  await page.goto(new URL('../../target/workshop-review/REVIEW-REPORTS.html', import.meta.url).href);
+  await page.locator('input[type=file]').setInputFiles(await report.path());
+  await expect(page.getByRole('status')).toHaveText('1 included · 0 duplicates · 0 conflicting saves · 0 rejected');
+  await expect(page.locator('.rehearsals')).toContainText('1 automated');
+  await expect(page.locator('.scores')).toHaveCount(0);
+  await page.locator('summary').click();
+  await expect(page.locator('.tasks')).toContainText('50 pieces');
+  await expect(page.locator('.tasks')).toContainText('5 pieces');
   expect(unexpected).toEqual([]);
 });
 

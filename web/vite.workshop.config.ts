@@ -17,7 +17,7 @@ function version() {
 }
 const revision = version();
 
-const trial: Plugin = {
+const trial = (reports: boolean): Plugin => ({
   name: 'workshop-kit',
   generateBundle(_, files) {
     const parts = Object.values(files);
@@ -26,13 +26,16 @@ const trial: Plugin = {
     delete files[script.fileName];
     const add = (fileName: string, source: string) => this.emitFile({ type: 'asset', fileName, source });
     const code = script.code.replace(/<(?=!--|\/?script)/gi, '\\x3C');
-    add('START-HERE.html', `<!doctype html>
+    const licences = read('../LICENSE') + '\n\n' + read('node_modules/preact/LICENSE');
+    add(reports ? 'REVIEW-REPORTS.html' : 'START-HERE.html', `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>Nestbolt · Workshop trial</title>
-<style>${read('workshop/style.css')}</style></head>
-<body><div id="trial" data-build="${revision}"></div><script>${code}</script></body></html>`);
+<title>Nestbolt · ${reports ? 'Workshop reports' : 'Workshop trial'}</title>
+<style>${read('workshop/style.css')}${reports ? read('workshop/reports.css') : ''}</style></head>
+<body><div id="trial" data-build="${revision}"></div><script>${code}</script>
+${reports ? `<!--\n${licences}\n-->` : ''}</body></html>`);
+    if (reports) return;
 
     const app = read('../target/offline-app/nestbolt-app.html');
     const label = 'Workshop preview ' + revision;
@@ -41,16 +44,21 @@ const trial: Plugin = {
     if (!preview.includes(`"version":"${label}"`)) this.error('Build the offline app before making the trial kit');
     add('Nestbolt.html', preview);
     for (const [path, content] of jobFiles()) add(path, content);
-    add('LICENSE.txt', read('../LICENSE') + '\n\n' + read('node_modules/preact/LICENSE'));
+    add('LICENSE.txt', licences);
   },
-};
+});
 
-export default defineConfig({
-  publicDir: false,
-  plugins: [trial],
-  esbuild: { jsx: 'automatic', jsxImportSource: 'preact' },
-  build: {
-    outDir: '../target/workshop', emptyOutDir: true, target: 'es2022', reportCompressedSize: false,
-    lib: { entry: here('workshop/main.tsx'), name: 'NestboltWorkshop', formats: ['iife'] },
-  },
+export default defineConfig(({ mode }) => {
+  // The operator gets the original kit. The reviewer needs only the other HTML file.
+  const reports = mode === 'reports';
+  return {
+    publicDir: false,
+    plugins: [trial(reports)],
+    esbuild: { jsx: 'automatic', jsxImportSource: 'preact' },
+    build: {
+      outDir: reports ? '../target/workshop-review' : '../target/workshop',
+      emptyOutDir: true, target: 'es2022', reportCompressedSize: false,
+      lib: { entry: here(reports ? 'workshop/reports.tsx' : 'workshop/main.tsx'), name: 'NestboltWorkshop', formats: ['iife'] },
+    },
+  };
 });
