@@ -353,7 +353,7 @@ test('sheets that are the same are named, and rows of sheets have no empty space
   const captions = page.locator('.results > .sheets figcaption');
   await expect(captions).toHaveCount(4, { timeout: 60_000 });
   const note = page.locator('.same-sheets');
-  await expect(note).toContainText('different cut files are enough for these 4 sheets');
+  await expect(note).toContainText(/(?:One cut file covers|[23] different cut files cover) these 4 sheets\./);
   await expect(captions.filter({ hasText: 'same as sheet-' }).first()).toBeVisible();
 
   const empty = await page.locator('.results > .sheets figure').first().evaluate((figure) => {

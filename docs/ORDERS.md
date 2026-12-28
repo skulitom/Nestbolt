@@ -83,6 +83,22 @@ exporting.
 On `main`, Escape also stops the shortcuts and cancels a drag in progress.
 Press Enter or Space to select the focused copy again.
 
+## Finding a copy on main
+
+These controls are available in workshop previews built from `main` after v0.6.1.
+
+After nesting, click a name in **Parts** to jump to its first unlocked copy.
+If all copies are locked, this shows the first one.
+For a particular copy, choose **Find part** above the sheet. Search by
+filename, part name, ID or sheet. For example, enter `Bracket.dxf #2` to
+find the second bracket, or `sheet-1` to see what is on that sheet. Click
+a result or press Enter for a single match. Use the arrows beside **Find
+part** to step through copies of that design across sheets.
+
+The list shows only copies placed on the current board. Locked copies and
+finished sheets are marked. Finding a part leaves its position, the order
+quantities and the cutting checks unchanged.
+
 ## What matches
 
 - Supply each design on the Parts list exactly once across the whole project.

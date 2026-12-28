@@ -187,13 +187,14 @@ button.link { display: block; padding: 2px 0; border: none; background: none; co
 }
 .part-tools + .sheets { margin-top: 0; }
 .part-tools .edit-actions { max-width: 100%; }
-.part-tools button { padding: 4px 7px; white-space: nowrap; }
+.part-tools .edit-actions button, .find-part > button { padding: 4px 7px; white-space: nowrap; }
 .part-tools .part-lock { min-width: 4.7em; }
 .part-tools .part-lock[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
-.part-tools button span { font-size: 17px; line-height: .8; vertical-align: -1px; }
+.part-tools .edit-actions button span { font-size: 17px; line-height: .8; vertical-align: -1px; }
 .part-name { flex: 1 1 205px; display: flex; gap: 8px; align-items: center; min-width: 0; }
 .part-name strong { flex: none; color: var(--accent); font-variant-numeric: tabular-nums; }
-.selected-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.selected-name { display: flex; gap: 4px; min-width: 0; white-space: nowrap; }
+.selected-name > span { overflow: hidden; text-overflow: ellipsis; }
 .part-name:has(strong) .selected-name { font-weight: 600; }
 .part-tools select { max-width: 10em; }
 .edit-status { color: var(--muted); font-size: 13px; }

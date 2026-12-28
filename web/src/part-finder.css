@@ -1,0 +1,24 @@
+.find-part { display: flex; gap: 4px; }
+.find-part > button[aria-label] { font-size: 21px; line-height: .85; min-width: 28px; }
+.find-part .shop-dialog { width: min(640px, 96vw); font-size: 15px; text-align: left; }
+.find-query { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 12px 16px; }
+.find-query input { min-width: 0; flex: 1 1 225px; padding: 6px 8px; }
+.find-query span, .find-results small { font-size: 13px; color: var(--muted); }
+.find-results { overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 12px; height: min(55dvh, 390px); }
+.find-results p { padding: 0 6px; }
+button.find-copy {
+  width: 100%; background: none; border: 0; border-radius: 0; border-top: 1px solid var(--line);
+  display: grid; grid-template-columns: 36px 1fr auto max(19%, 74px); gap: 12px;
+  align-items: center; padding: 9px 6px; text-align: left; overflow-wrap: anywhere; font-size: 14px;
+}
+.find-copy:hover, .find-copy[aria-current=true] { background: var(--bg); }
+.find-copy[aria-current=true] { box-shadow: inset 3px 0 var(--accent); }
+.find-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.find-copy small { display: block; }
+.find-copy > strong { color: var(--accent); }
+.find-copy > span:last-child { text-align: right; }
+.parts button.show-part { text-align: left; font: inherit; padding: 0; overflow-wrap: anywhere; }
+.parts tr:has(.show-part[aria-current=true]) { background: var(--bg); box-shadow: inset 3px 0 var(--accent); }
+@media (max-width: 480px) {
+  button.find-copy { gap: 8px; padding-inline: 4px; }
+}

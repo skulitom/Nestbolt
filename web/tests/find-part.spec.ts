@@ -1,0 +1,155 @@
+import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { cutOutlines } from './count.js';
+import { grip } from './grip.js';
+import { nest } from './nest.js';
+import { workshopDrawings } from './usb-job.js';
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const search = (page: Page) => page.getByRole('dialog').getByRole('searchbox');
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Time').fill('3');
+  await page.getByText('Advanced', { exact: true }).click();
+  await page.getByLabel('Workers').fill('1');
+  await page.getByLabel('Repeatable', { exact: true }).check();
+});
+
+async function cuts(page: Page) {
+  const [file] = await Promise.all([page.waitForEvent('download'), button(page, 'DXF').click()]);
+  return cutOutlines(readFileSync(await file.path(), 'utf8'));
+}
+
+test('find a drawing among 24 DXFs and move and turn only its second copy', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.locator('.drop input[type=file]').setInputFiles(workshopDrawings(info.outputPath('drawings')));
+  await page.getByLabel('Quantity of NB-Test-01-1').fill('3');
+  await expect(button(page, 'Find part')).toHaveCount(0);
+  await nest(page);
+  const before = await cuts(page);
+  expect(before).toHaveLength(26);
+  const show = button(page, 'Show CUT (NB-Test-01-1) on sheet');
+  await show.click();
+  await expect(button(page, 'NB-Test-01-1 #1')).toBeFocused();
+  await expect(show).toHaveAttribute('aria-current', 'true');
+  await button(page, 'Find part').click();
+  const dialog = page.getByRole('dialog');
+  await expect(search(page)).toBeFocused();
+  await search(page).fill('unknown.dxf');
+  await expect(dialog).toContainText('No matches');
+  await search(page).fill('nb-TEST-01.DXF');
+  await expect(dialog).toContainText('3 of 26 placed copies');
+  await search(page).fill('nb-test-01.dxf #2');
+  await search(page).press('Enter');
+  const second = button(page, 'NB-Test-01-1 #2');
+  await expect(second).toBeFocused();
+  await expect(second).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(page, 'Undo')).toBeDisabled();
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(24);
+  const from = await grip(second);
+  const box = (await page.locator('.sheet .stock').boundingBox())!;
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.locator('.edit-status')).toHaveText('Edited layout: valid.');
+  await page.keyboard.press('r');
+  await expect(page.locator('.edit-status')).toHaveText('Edited layout: valid.');
+  const after = await cuts(page);
+  expect(after).toHaveLength(26);
+  const changed = (a: typeof before, b: typeof before) => a.filter(p => !b.some(q => JSON.stringify(q) === JSON.stringify(p)));
+  const old = changed(before, after), moved = changed(after, before);
+  expect(old).toHaveLength(1);
+  expect(moved).toHaveLength(1);
+  expect(old[0]).toHaveLength(6);
+  for (let i = 1; i < 6; i++) {
+    expect(moved[0][i][0] - moved[0][0][0]).toBeCloseTo(-(old[0][i][1] - old[0][0][1]), 4);
+    expect(moved[0][i][1] - moved[0][0][1]).toBeCloseTo(old[0][i][0] - old[0][0][0], 4);
+  }
+});
+
+test('find copies across sheets on a phone, including locked and already-cut copies', async ({ page }) => {
+  const stem = 'Déjà #100 [plate]';
+  const piece = (n: number, held = false) => button(page, `${stem}-1 #${n}${held ? ', locked' : ''}`);
+  await page.locator('.drop input[type=file]').setInputFiles({
+    name: stem + '.svg', mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg width="50mm" height="50mm" viewBox="0 0 50 50"><path d="M0 0H50V40L40 50H0Z"/></svg>'),
+  });
+  await page.getByLabel(`Quantity of ${stem}-1`).fill('12');
+  const sheet = page.locator('.sheet-row').first();
+  await sheet.getByLabel('Width').fill('80');
+  await sheet.getByLabel('Height').fill('80');
+  await nest(page);
+  await expect(page.locator('.sheets figure')).toHaveCount(12);
+  await page.locator('figure').filter({ has: piece(1) }).getByRole('checkbox').check();
+  await piece(2).focus();
+  await page.keyboard.press('l');
+  await expect(piece(2, true)).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 760 });
+  await button(page, 'Find part').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Already cut');
+  await expect(dialog).toContainText('Locked');
+  await search(page).fill('sheet-1');
+  await expect(dialog).toContainText('1 of 12 placed copies');
+  await expect(dialog).toContainText('Locked');
+  await search(page).fill(stem + '.svg #1');
+  await expect(dialog).toContainText('1 of 12 placed copies');
+  await expect(dialog).toContainText('Already cut');
+  await search(page).fill((stem.toUpperCase() + '.SVG #12').normalize('NFD'));
+  await expect(dialog).toContainText('1 of 12 placed copies');
+  await dialog.getByRole('button', { name: /#12/ }).click();
+  await expect(piece(12)).toBeFocused();
+  await expect(piece(12)).toBeInViewport();
+  const turn = button(page, 'Rotate left');
+  await expect(turn).toBeInViewport();
+  await expect(turn).toBeEnabled();
+  await button(page, 'Next copy').click();
+  await expect(piece(1, true)).toBeFocused();
+  await expect(piece(1, true)).toBeInViewport();
+  await expect(turn).toBeDisabled();
+  await expect(page.locator('.part-name')).toContainText('Already cut');
+  await button(page, 'Next copy').click();
+  await expect(piece(2, true)).toBeFocused();
+  await expect(turn).toBeDisabled();
+  await expect(page.locator('.part-name')).toContainText('Locked');
+  await button(page, 'Previous copy').click();
+  await expect(piece(1, true)).toBeFocused();
+  await expect(button(page, 'Undo')).toBeDisabled();
+  await button(page, 'New').click();
+  await expect(button(page, 'Find part')).toHaveCount(0);
+});
+
+test('search covers copies beyond the first page and leaves a partial order alone', async ({ page }) => {
+  const shape = (name: string, w: number) => ({
+    name, mimeType: 'image/svg+xml',
+    buffer: Buffer.from(`<svg width="${w}mm" height="12mm" viewBox="0 0 ${w} 12"><rect width="${w}" height="12"/></svg>`),
+  });
+  await page.locator('.drop input[type=file]').setInputFiles([shape('tab.svg', 14), shape('bar.svg', 1300), {
+    name: 'order.csv', mimeType: 'text/csv', buffer: Buffer.from('filename,quantity\ntab.svg,48\nbar.svg,1'),
+  }]);
+  await button(page, 'Apply order').click();
+  await page.getByLabel('Goal').selectOption('fill_area');
+  await page.getByLabel('Count', { exact: true }).fill('1');
+  await nest(page);
+  await expect(page.locator('.summary')).toContainText('48/49');
+  await expect(button(page, 'DXF')).toBeDisabled();
+  await expect(button(page, 'Show bar-1 on sheet')).toHaveCount(0);
+  await button(page, 'Find part').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('48 of 48 placed copies');
+  const last = dialog.getByRole('button', { name: /#48/ });
+  await expect(last).toHaveCount(0);
+  await button(page, 'Show more copies (8 left)').click();
+  await expect(last).toHaveCount(1);
+  await search(page).fill('bar.svg');
+  await expect(dialog).toContainText('No matches');
+  await search(page).fill('tab.svg #48');
+  await last.click();
+  await expect(button(page, 'tab-1 #48')).toBeFocused();
+  await expect(button(page, 'Undo')).toBeDisabled();
+  await expect(button(page, 'DXF')).toBeDisabled();
+  await expect(page.getByLabel('Allow partial cutting files')).not.toBeChecked();
+  await expect(page.getByLabel('Quantity of bar-1')).toHaveValue('1');
+});

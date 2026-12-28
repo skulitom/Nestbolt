@@ -90,6 +90,7 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
       // SVG attribute names are case-sensitive: Firefox ignores `tabIndex` here.
       tabindex: 0,
       role: 'button' as const,
+      'data-copy': key,
       'aria-pressed': edit!.selected === key,
       'aria-label': `${p.part_id} #${p.copy_index + 1}${edit!.locked.has(key) ? ', locked' : ''}`,
       onFocus: () => { if (edit!.selected !== key) edit!.onSelect?.(key); },

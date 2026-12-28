@@ -29,6 +29,7 @@ import { CuttingDialog } from './cutting-dialog';
 import { DrawingPicker } from './drawing-picker';
 import { drawingName, layerOf } from './part-source';
 import { PartTools } from './part-tools';
+import { PartFinder, placedCopies } from './part-finder';
 import type { ListView } from './cutting-dialog';
 import type { OrderLine } from './types';
 import { alsoText, changesText, cutAcrossLayers, cutLayers, earlierIds, fingerprint, freedText, goneText, heldOn, joinBoards, namedSizes, outdated, ownIds, partsFor, restocked, secondRows, splitBoards, stillDrawn, stockId, strayText, withNewer, withSecondRows } from './boards';
@@ -251,7 +252,10 @@ export function App() {
   const [before, setBefore] = useState<Project['before']>();
   const priceChange = quote && changeText(quote.quote);
   const same = useMemo(() => result ? sameSheets(result.layout, cut) : new Map<string, string[]>(), [result, cut]);
+  const uncutSheets = (result?.layout.sheets.length ?? 0) - cut.size;
+  const cutFiles = uncutSheets - [...same.values()].reduce((n, ids) => n + ids.length, 0);
   const [selected, setSelected] = useState<string | null>(null);
+  const sheets = useRef<HTMLDivElement>(null);
   const [undo, setUndo] = useState<Layout[]>([]);
   const [checking, setChecking] = useState(false);
   const [draft, setDraft] = useState<{ key: string; ok: boolean } | null>(null);
@@ -1054,6 +1058,18 @@ export function App() {
     sheets: metrics?.sheets_used ?? result.layout.sheets.length }) : null;
   const bad = useMemo(() => (result && !result.validation.valid ? violating(result.layout, result.validation.violations) : new Set<string>()), [result]);
   const chosen = placed(selected);
+  const copies = useMemo(() => placedCopies(result?.layout.placements ?? []), [result?.layout.placements]);
+  function showCopy(p: Placement) {
+    const key = placementKey(p);
+    const target = sheets.current?.querySelector<SVGGElement>(`.grip[data-copy="${CSS.escape(key)}"]`);
+    // The sheet can take focus once the modal closes. Don't jump to a replacement job.
+    requestAnimationFrame(() => {
+      if (!target?.isConnected) return;
+      setSelected(key);
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'center', inline: 'nearest' });
+    });
+  }
   const issues = useMemo(() => (result && !result.validation.valid ? problems(result.validation.violations, result.layout, label) : []), [result, library]);
   const sheetEdit: SheetEdit | undefined = result ? { selected, locked, bad, draft, onSelect: setSelected,
     onMove: (key, transform) => change(key, () => transform), onDraft: checkDraft, onKey: partKey } : undefined;
@@ -1310,10 +1326,16 @@ export function App() {
               <tbody>
                 {request.parts.map((p, i) => {
                   const lp = part(p.id);
+                  const placed = copies.get(p.id);
+                  const name = label(p.id);
                   return (
                     <tr key={p.id}>
                       <td>{lp ? <PartThumb polygons={partGeometry(lp)} color={colors.get(p.id) ?? '#888'} part={lp} /> : null}</td>
-                      <td title={lp?.source}>{label(p.id)}<small>{lp ? `${sizeText(lp)} · ${areaText(lp.area_mm2, unit)}` : ''}</small>
+                      <td title={lp?.source}>
+                        {placed && !busy ? <button type="button" class="link show-part" aria-current={chosen?.part_id === p.id}
+                          aria-label={`Show ${name} on sheet`} title={`Show ${name} on sheet`}
+                          onClick={() => showCopy(placed.find((q) => !locked.has(placementKey(q))) ?? placed[0])}>{name}</button> : name}
+                        <small>{lp ? `${sizeText(lp)} · ${areaText(lp.area_mm2, unit)}` : ''}</small>
                         {lp && !library?.lightburn && !p.id.endsWith('-mirrored') && !request.parts.some((q) => q.id === mirroredId(p.id))
                           ? <button class="link" disabled={!!busy} aria-label={`Add the mirror image of ${p.id}`}
                               title="Its mirror image becomes another part, such as the right side to a left one" onClick={() => addMirrored(p.id)}>Add mirrored copy</button> : null}
@@ -1793,17 +1815,27 @@ export function App() {
               {curved ? <label class="check sheet-marks"><input type="checkbox" checked={dxfArcs} onChange={(e) => setDxfArcs((e.target as HTMLInputElement).checked)} />
                 <span>Only lines and arcs in the DXF files <small class="hint">within 0.01 mm of the drawing, for software that can’t read splines or ellipses.</small></span></label> : null}
               {showHelp || editNote || (!checking && !result.validation.valid) ? <div class="edit-bar">
-                {showHelp ? <p class="hint" id="edit-help">Click a part to select it, then drag it or use the arrow keys to move it, R to rotate and L to lock. Locked parts stay where they are when you press Nest again. To add parts to this layout, lock all, change the parts list and press Nest. If a sheet is already cut, tick <strong>Already cut</strong> under it: nothing is added to it, and the ZIP leaves it out.</p> : null}
+                {showHelp ? <p class="hint" id="edit-help">Click a name in Parts or select a copy on the sheet.
+                  {result.layout.placements.length > 1 ? <> Use <strong>Find part</strong> to look up a filename, copy number or sheet.</> : null}
+                  {' '}Drag or use the arrow keys to move, R to rotate and L to lock. Escape cancels a drag and clears the selection.
+                  Locked parts stay in place when you press Nest again. To add parts, lock all, change the parts list and press Nest.
+                  Mark finished sheets <strong>Already cut</strong> to keep new parts off them and leave them out of the cutting ZIP.</p> : null}
                 {!checking && !result.validation.valid ? <ul class="violations">
                   {issues.slice(0, 5).map((text) => <li key={text}>{text}</li>)}
                   {issues.length > 5 ? <li>and {issues.length - 5} more</li> : null}
                 </ul> : null}
                 {editNote ? <p class="hint" role="status">{editNote}</p> : null}
               </div> : null}
-              {same.size ? <p class="hint same-sheets">{result.layout.sheets.length - cut.size - [...same.values()].reduce((n, ids) => n + ids.length, 0)} different cut files are enough for these {result.layout.sheets.length - cut.size} sheets: {[...same].slice(0, 6).map(([id, ids]) => `${id} ${ids.length + 1} times`).join(', ')}{same.size > 6 ? ' and others' : ''}.</p> : null}
+              {same.size ? <p class="hint same-sheets">
+                {cutFiles === 1 ? 'One cut file covers' : `${cutFiles} different cut files cover`} these {uncutSheets} sheets.
+                {' '}{[...same].slice(0, 6).map(([id, ids]) => `${id} × ${ids.length + 1}`).join(', ')}{same.size > 6 ? ' and others' : ''}.
+              </p> : null}
               <PartTools chosen={chosen} label={label} parts={request.parts} layout={result.layout} cut={cut} locked={locked}
-                turn={turn} flip={flip} toggleLock={toggleLock} moveToSheet={moveToSheet} canUndo={!!undo.length} undo={undoEdit} />
-              <div class="sheets" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undoEdit(); } }}>
+                turn={turn} flip={flip} toggleLock={toggleLock} moveToSheet={moveToSheet} canUndo={!!undo.length} undo={undoEdit}>
+                {result.layout.placements.length > 1 ? <PartFinder library={library} copies={copies} chosen={chosen} label={label}
+                  locked={locked} cut={cut} show={showCopy} /> : null}
+              </PartTools>
+              <div ref={sheets} class="sheets" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undoEdit(); } }}>
                 {result.layout.sheets.map((s) => (
                   <figure key={s.id}>
                     <SheetPreview library={library} request={request} layout={result.layout} sheet={s.id} unit={unit} leads={result.lead_in ?? undefined} edit={sheetEdit} />

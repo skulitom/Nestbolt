@@ -1,7 +1,9 @@
+import type { ComponentChildren } from 'preact';
 import { nextRotation, placementKey } from './edit';
 import type { Layout, Placement, RequestPart } from './types';
 
 interface Props {
+  children?: ComponentChildren;
   chosen?: Placement;
   label: (id: string) => string;
   parts: RequestPart[];
@@ -20,7 +22,7 @@ const angle = (radians: number) => `${(Math.round(radians * 1800 / Math.PI) % 36
 
 /** Keep room for the same controls before and after selection. If the preview shifts under
  * the pointer on pointerdown, the first part of a drag moves the part by that amount too. */
-export function PartTools({ chosen, label, parts, layout, cut, locked, turn, flip, toggleLock, moveToSheet, canUndo, undo }: Props) {
+export function PartTools({ children, chosen, label, parts, layout, cut, locked, turn, flip, toggleLock, moveToSheet, canUndo, undo }: Props) {
   const key = chosen ? placementKey(chosen) : null;
   const spec = chosen && parts.find((p) => p.id === chosen.part_id);
   const done = !!chosen && cut.has(chosen.sheet_id);
@@ -36,10 +38,12 @@ export function PartTools({ chosen, label, parts, layout, cut, locked, turn, fli
       <span aria-hidden="true">{direction === 1 ? '↶' : '↷'}</span> {direction === 1 ? 'Rotate left' : 'Rotate right'}
     </button>;
   };
-  const name = chosen ? `${label(chosen.part_id)} #${chosen.copy_index + 1}` : 'Select a part to move or rotate';
+  const name = chosen ? label(chosen.part_id) : 'Select a part to move or rotate';
+  const copy = chosen ? ` #${chosen.copy_index + 1}` : '';
   return <div class="part-tools" role="group" aria-label="Edit selected part">
+    {children}
     <div class="part-name" aria-live="polite">
-      <span class="selected-name" title={name}>{name}</span>
+      <span class="selected-name" title={name + copy}><span>{name}</span>{copy}</span>
       {chosen ? <strong>{done ? 'Already cut · ' : held ? 'Locked · ' : fixed ? 'Fixed · ' : ''}{angle(chosen.transform.rotation_radians)}</strong> : null}
     </div>
     <div class="edit-actions">
