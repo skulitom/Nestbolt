@@ -30,27 +30,17 @@ do {
 } until ($dialog -or [DateTime]::UtcNow -gt $end)
 if (!$dialog) { throw 'No Windows Open dialog for this Edge process.' }
 try {
-    # The shell's address bar may be a breadcrumb widget without ValuePattern.
-    # The Open dialog also accepts a folder in its File name edit control.
-    $edits = [Windows.Automation.PropertyCondition]::new(
-        [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Edit)
-    $end = [DateTime]::UtcNow.AddSeconds(6)
-    do {
-        Start-Sleep -Milliseconds 200
-        $fields = $dialog.FindAll([Windows.Automation.TreeScope]::Descendants, $edits)
-        $name = $fields | Where-Object {
-            $_.Current.Name -like 'File name*' -or $_.Current.AutomationId -eq '1148'
-        } | Select-Object -First 1
-    } until ($name -or [DateTime]::UtcNow -gt $end)
-    if (!$name) {
-        $fields | ForEach-Object { Write-Output "Edit control $($_.Current.AutomationId) $($_.Current.Name)" }
-        throw 'No File name edit control in the Open dialog.'
-    }
-    $name.SetFocus()
-    $field = $name.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
-    $field.SetValue($Drawings)
-    if ($field.Current.Value -ne $Drawings) { throw 'The Open dialog did not accept the sample folder.' }
-    Write-Output 'Entered the synthetic DXF folder in the File name field.'
+    # File name can be an owner-drawn combo without an Edit child.
+    # Alt+N activates it on the English Windows runner. Escape SendKeys
+    # metacharacters in paths such as the runner's RUNNER~1 directory.
+    Start-Sleep -Milliseconds 750
+    Write-Output "Native dialog $($dialog.Current.Name)"
+    Send-PickerKeys '%n'
+    Start-Sleep -Milliseconds 300
+    $focused = [Windows.Automation.AutomationElement]::FocusedElement
+    Write-Output "File name focus $($focused.Current.ClassName) $($focused.Current.AutomationId)"
+    Send-PickerKeys '^a'
+    Send-PickerKeys ([regex]::Replace($Drawings, '[+^%~(){}\[\]]', '{$&}'))
     Send-PickerKeys '{ENTER}'
     $condition = [Windows.Automation.PropertyCondition]::new(
         [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
@@ -60,7 +50,11 @@ try {
         $items = @($dialog.FindAll([Windows.Automation.TreeScope]::Descendants, $condition) |
             Where-Object { $_.Current.Name -match '^NB-Test-\d\d(\.dxf)?$' })
     } until ($items.Count -eq 24 -or [DateTime]::UtcNow -gt $end)
-    if ($items.Count -ne 24) { throw "Expected 24 sample drawings in the file list, found $($items.Count)." }
+    if ($items.Count -ne 24) {
+        $focused = [Windows.Automation.AutomationElement]::FocusedElement
+        Write-Output "After navigation $($focused.Current.ClassName) $($focused.Current.AutomationId)"
+        throw "Expected 24 sample drawings in the file list, found $($items.Count)."
+    }
     $items[0].SetFocus()
     Send-PickerKeys '^a'
     Start-Sleep -Milliseconds 300
