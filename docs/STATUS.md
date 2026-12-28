@@ -14,7 +14,7 @@ trial and superseded result up to 2026-11-27 is kept unchanged in the
 | Stable release | [v0.6.1](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.1), 2026-12-28, with [DXF folder import and order checks](ORDERS.md) |
 | MCP Registry | [v0.5.0](https://github.com/skulitom/Nestbolt/actions/runs/51146855602), published separately on 2026-12-22 |
 | Preview release | [v0.2.0-alpha.1](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0-alpha.1), 2026-10-16, superseded by v0.2.0 |
-| `main` | See [the changes in v0.6.1](#in-v061-since-v060). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
+| `main` | See [changes since v0.6.1](#on-main-since-v061). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
 
 Progress counts completed milestone weights only. The published benchmark
 figures belong to the frozen build `75cbb32`; nothing on `main` makes a new
@@ -56,7 +56,26 @@ of cutting distance at 0.2 mm kerf and 13.101% at 1.5 mm. All 234 layouts
 validated, and every job stayed within +1% material of ordinary nesting.
 Common-line mode still reserves holes by default.
 
+## On main since v0.6.1
+
+- **Editing.** Escape cancels a drag and disables edit shortcuts until a
+  copy is selected again. In v0.6.1, [click empty sheet space](ORDERS.md#turning-a-part-on-the-sheet)
+  to finish editing.
+- **DXF names.** A `#` in a filename or layer no longer hides the board
+  choices. Reopening `rail.dxf` leaves `rail.dxf#2.dxf` and its quantities
+  in place.
+
 ## In v0.6.1 since v0.6.0
+
+[Release build](https://github.com/skulitom/Nestbolt/actions/runs/52324793771)
+from [`d670b69f`](https://github.com/skulitom/Nestbolt/commit/d670b69fc381bb6e5d44fa5d053635a00577cbaa).
+All eight downloads have [checksums](https://github.com/skulitom/Nestbolt/releases/download/v0.6.1/SHA256SUMS)
+and GitHub build provenance attestations.
+
+[Edge on Windows](https://github.com/skulitom/Nestbolt/actions/runs/52333884607/job/161859637281)
+opened the released HTML offline. Ctrl+A selected all 24 DXFs in the native
+Open dialog. The test moved one bracket and rotated it 90°. The exported
+DXF kept the other 23 cuts in place.
 
 - **Project safety.** A batch shows its progress and stays in the original
   job while the files load. Nestbolt checks project ZIPs before replacing
