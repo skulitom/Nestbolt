@@ -76,3 +76,18 @@ Use the first point of difficulty to choose the next improvement. Compare
 separate first attempts on the same build. Keep practice and automated runs
 out of the operator results. For a guided walkthrough **after** the trial,
 see [From an order to a cutting list](ORDERS.md).
+
+## Windows file selection check for maintainers
+
+The browser suite normally supplies the file list directly. For a separate
+check of the actual Windows Open dialog, run **Checks** manually in GitHub
+Actions with **Check Ctrl+A** selected. This uses the latest released HTML,
+verifies its checksum, then opens it in Edge with the page offline. The test
+looks for 24 synthetic DXFs in the dialog, presses Ctrl+A, verifies the
+selected count and checks the names that arrive in Parts. No user drawings
+or physical USB drive are involved.
+
+On a dedicated Windows test desktop, the same check accepts a local build
+with `node web/tests/windows-picker.mjs target/offline-app/nestbolt-app.html`
+after `npm --prefix web ci`. Leave the keyboard and mouse alone while the
+test has focus. Operators need only the HTML file.

@@ -5,16 +5,49 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      windows_picker:
+        description: Check Ctrl+A only, in the Windows Open dialog with the latest released HTML
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: checks-${{ github.ref }}
+  group: checks-${{ inputs.windows_picker && 'picker-' || '' }}${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # This needs an interactive desktop. Only exercise the actual Windows
+  # keyboard and file dialog on an explicitly requested, disposable runner.
+  windows-picker:
+    if: github.event_name == 'workflow_dispatch' && inputs.windows_picker
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: web
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.19.0'
+      - name: Install the pinned browser test driver
+        run: npm --prefix web ci --ignore-scripts --no-audit --no-fund
+      - name: Download and verify the release before opening the local file in Edge
+        shell: pwsh
+        run: |
+          $base = 'https://github.com/skulitom/Nestbolt/releases/latest/download/nestbolt-app.html'
+          $app = Join-Path $env:RUNNER_TEMP 'nestbolt-app.html'
+          Invoke-WebRequest $base -OutFile $app
+          Invoke-WebRequest "$base.sha256" -OutFile "$app.sha256"
+          $expected = ((Get-Content "$app.sha256" -Raw) -split '\s+')[0]
+          if ((Get-FileHash $app -Algorithm SHA256).Hash -ne $expected) { throw 'Wrong release checksum' }
+          node web/tests/windows-picker.mjs $app
+
   maker-rebuild:
+    if: ${{ !inputs.windows_picker }}
     strategy:
       fail-fast: false
       matrix:
@@ -50,6 +83,7 @@ jobs:
           python scripts/maker_freeze.py --rebuild
 
   checks:
+    if: ${{ !inputs.windows_picker }}
     strategy:
       fail-fast: false
       matrix:
@@ -76,6 +110,7 @@ jobs:
   # The release tests, WASM builds and schema check of the Windows checks, in a job of
   # their own: together the two parts took up to 42 of one job's 45 minutes.
   checks-windows-builds:
+    if: ${{ !inputs.windows_picker }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -95,6 +130,7 @@ jobs:
         run: python scripts/check.py --part builds
 
   web:
+    if: ${{ !inputs.windows_picker }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -135,6 +171,7 @@ jobs:
           retention-days: 7
 
   benchmark-smoke:
+    if: ${{ !inputs.windows_picker }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
