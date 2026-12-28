@@ -9,6 +9,7 @@ using System.Runtime.InteropServices;
 public static class NativePicker {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr window, uint flags);
+    [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr dialog, int id);
     [DllImport("user32.dll")] private static extern bool IsChild(IntPtr parent, IntPtr child);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr SendMessage(IntPtr window, uint message, int count, System.Text.StringBuilder text);
@@ -59,29 +60,36 @@ function Select-TestFolder($dialog) {
     $entry = $rows[0].GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern)
     $entry.Select()
     Start-Sleep -Milliseconds 250
-    $buttons = [Windows.Automation.PropertyCondition]::new(
-        [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
-    $pick = @($dialog.FindAll($scope, $buttons) | Where-Object {
-        $_.Current.AutomationId -eq '1' -and $_.Current.Name -match '^(Upload|Select Folder|Open)$'
-    })
-    if ($pick.Count -ne 1) { throw 'Missing the folder action in the test picker.' }
-    if (!$entry.Current.IsSelected -or [NativePicker]::GetForegroundWindow() -ne $dialog.Current.NativeWindowHandle) {
+    # Edge sets its own label for the folder action. IDOK (1) belongs to
+    # this native dialog regardless of how that label is exposed to UIA.
+    $window = [IntPtr]$dialog.Current.NativeWindowHandle
+    $ok = [NativePicker]::GetDlgItem($window, 1)
+    if ($ok -eq [IntPtr]::Zero) { throw 'No IDOK control in the Windows folder dialog.' }
+    $pick = [Windows.Automation.AutomationElement]::FromHandle($ok)
+    if ($pick.Current.ClassName -ne 'Button' -or !$pick.Current.IsEnabled) {
+        throw "Unexpected IDOK control in folder dialog: $($pick.Current.ClassName)."
+    }
+    if (!$entry.Current.IsSelected -or [NativePicker]::GetForegroundWindow() -ne $window -or !(Get-TestDialog)) {
         throw 'The sample folder is not selected in the active test picker.'
     }
-    Write-Output "Selected the generated folder in the native $($pick[0].Current.Name) dialog."
-    $pick[0].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Write-Output "Selected the generated folder with the native $($pick.Current.Name) button."
+    $pick.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 
     # Edge can ask a second time. Invoke only the Upload button on the
     # foreground test browser prompt that names this exact sample folder.
+    $buttons = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
     $end = [DateTime]::UtcNow.AddSeconds(10)
+    $foundButton = $false
     do {
         Start-Sleep -Milliseconds 300
         $handle = [NativePicker]::GetForegroundWindow()
         if ($handle -eq [IntPtr]::Zero) { continue }
         $win = [Windows.Automation.AutomationElement]::FromHandle($handle)
         if ($win.Current.ProcessId -ne $BrowserId -or $win.Current.ClassName -notlike 'Chrome_WidgetWin*') { continue }
-        $upload = @($win.FindAll($scope, $buttons) | Where-Object { $_.Current.Name -eq 'Upload' })
+        $upload = @($win.FindAll($scope, $buttons) | Where-Object { $_.Current.Name -match '^Upload( folder)?$' })
         if ($upload.Count -ne 1) { continue }
+        $foundButton = $true
         $named = $win.FindAll($scope, [Windows.Automation.Condition]::TrueCondition) |
             Where-Object { $_.Current.Name -clike "*$name*" }
         if (!$named -or [NativePicker]::GetForegroundWindow() -ne $handle) { continue }
@@ -90,7 +98,7 @@ function Select-TestFolder($dialog) {
         return
     } until ([DateTime]::UtcNow -gt $end)
     # The browser test must still see the exact folder and 24 checked DXFs.
-    Write-Output 'No matching Edge confirmation appeared. Checking the folder in Nestbolt.'
+    Write-Output "No matching Edge prompt. Upload button seen: $foundButton. Checking the folder in Nestbolt."
 }
 $end = [DateTime]::UtcNow.AddSeconds(15)
 do {
