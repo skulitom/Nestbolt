@@ -55,7 +55,8 @@ Bracket.dxf,8
   header, use `filename` or `part_id` and `quantity` or `qty`. Other columns
   such as notes are ignored. Use at most 2 MB and 20,000 order rows.
 - Quantities must be positive whole numbers. Each board can have up to 10,000
-  copies in total. To leave a part out, remove it from Parts and update the
+  copies in total. Keep boards separate if together they would exceed that
+  limit. To leave a part out, remove it from Parts and update the
   order. A part on a locked or already-cut sheet must stay in the order.
   Resolve duplicate, missing and ambiguous rows before applying. The importer
   never adds duplicate rows together.

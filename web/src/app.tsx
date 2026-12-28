@@ -37,6 +37,8 @@ import { areaText, cutLengthText, lengthText, nudgeStep, toMm, unitFromAddress, 
 import type { LengthLimits, Unit } from './units';
 import { unzip } from './zip';
 
+const copyCount = (parts: RequestPart[]) => parts.reduce((sum, p) => sum + p.quantity, 0);
+
 const ROTATIONS: { label: string; value: Rotations }[] = [
   { label: '0/90/180/270°', value: { kind: 'list', degrees: [0, 90, 180, 270] } },
   { label: '0/180° (grain)', value: { kind: 'list', degrees: [0, 180] } },
@@ -1133,7 +1135,11 @@ export function App() {
   const tooLarge = only ? `Larger than the ${sizeOf(only)} sheet` : 'Larger than every sheet';
   const turned = turnedSheets(request.parts, request.sheets);
   const actualWorkers = library ? workersFor(library, request, workers) : workers;
-  const totalCopies = request.parts.reduce((sum, p) => sum + p.quantity, 0);
+  const totalCopies = copyCount(request.parts);
+  // A smaller manual quantity must not let a larger linked order move onto one board.
+  const otherCopies = useMemo(() => boards.reduce((sum, b) =>
+    sum + copyCount(b.request.parts) + copyCount(b.failed?.asked ?? []), 0), [boards]);
+  const tooManyToJoin = Math.max(totalCopies + copyCount(failed.asked) + otherCopies, review?.ordered ?? 0) > MAX_COPIES;
   const forSheets = !only ? `${request.sheets.length} sheet sizes` : only.count === 1 ? `one ${sizeOf(only)} sheet` : `${sizeOf(only)} sheets`;
   const allPresets = [...customPresets, ...PRESETS];
   /** In inch mode, a message from the engine that gives a length in millimetres. */
@@ -1204,7 +1210,8 @@ export function App() {
                   onClick={() => { const next = boards.find((o) => o.label === b.label); if (next) switchBoard(next); }}>
                   {b.label}<small>{n ? `${n} ${n === 1 ? 'sheet' : 'sheets'}` : 'not nested yet'}</small></button>;
               })}
-              <p class="hint">Each board has its own parts, sheets, settings and result. <button type="button" class="link" disabled={!!busy || checking || !!joinError || !!otherError} onClick={join}>Put all parts together again</button>{oneWay ? ' Then they stay one job: a sheet is already cut with parts of several layers.' : ''}</p>
+              <p class="hint">Each board has its own parts, sheets, settings and result. <button type="button" class="link" disabled={!!busy || checking || !!joinError || !!otherError || tooManyToJoin} onClick={join}>Put all parts together again</button>{oneWay ? ' Then they stay one job: a sheet is already cut with parts of several layers.' : ''}</p>
+              {tooManyToJoin ? <p class="hint">Keep the boards separate. Together they exceed the limit of 10,000 copies per board.</p> : null}
               {otherError ? <p class="error">Check quantities on board {otherError.label} before putting the boards together.</p> : null}
             </div> : null}
             {library?.lightburn ? <details open class="import-channels">

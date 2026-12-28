@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { zip as makeZip } from '../src/zip.js';
 import { cutBoxes, expectCounted } from './count.js';
 import { nest } from './nest.js';
 import { zipEntry, zipNames } from './zip-entry.js';
@@ -326,6 +327,44 @@ test('order revisions span boards and protect every board from a difference on a
   await expect(qty(page, 'cover')).toHaveValue('4');
   await button(page, 'Put all parts together again').click();
   await expect(page.locator('.order-start')).toContainText('6 ordered');
+  await expect(button(page, 'Nest')).toBeEnabled();
+});
+
+test('a large order stays portable on separate boards and can be joined at exactly 10,000', async ({ page }) => {
+  await drop(page).setInputFiles([box('plate.dxf', 60, 40, 'Steel'), box('cover.dxf', 50, 12, 'Copper')]);
+  const split = button(page, 'Nest each layer on its own sheets');
+  const join = button(page, 'Put all parts together again');
+  await split.click();
+  await drop(page).setInputFiles(csv('plate,6300\ncover,4000'));
+  await apply(page);
+  await expect(join).toBeDisabled();
+  await expect(page.locator('.boards')).toContainText('Keep the boards separate');
+  const saved = await download(page, 'Project ZIP');
+  await button(page, 'New').click();
+  await page.locator('input[accept=".zip"]').setInputFiles(saved);
+  await expect(page.locator('.order-start')).toContainText('10300 ordered');
+  await page.getByRole('group', { name: 'Boards' }).getByRole('button', { name: /^Steel/ }).click();
+  await qty(page, 'plate').fill('6000');
+  await expect(join).toBeDisabled();
+  await button(page, 'Revise order').click();
+  await apply(page, 'plate,6000\ncover,4000');
+  await join.click();
+  await expect(page.locator('.order-start')).toContainText('10000 ordered');
+  await expect(button(page, 'Nest')).toBeEnabled();
+
+  // Early previews could save a joined job over the limit. Recover it without dropping its order.
+  const joined = JSON.parse(zipEntry(await download(page, 'Project ZIP'), 'project.json'));
+  for (const lines of [joined.order, joined.request.parts]) {
+    lines.find((line: { id: string }) => line.id === 'plate-1').quantity = 6300;
+  }
+  const buffer = Buffer.from(makeZip([{ name: 'project.json', data: JSON.stringify(joined) }]));
+  await button(page, 'New').click();
+  await page.locator('input[accept=".zip"]').setInputFiles({ name: 'large.zip', mimeType: 'application/zip', buffer });
+  await expect(page.locator('.order-errors')).toContainText('Over 10,000');
+  await expect(button(page, 'Restore order quantities')).toHaveCount(0);
+  await expect(button(page, 'Nest')).toBeDisabled();
+  await split.click();
+  await expect(page.locator('.order-start')).toContainText('10300 ordered');
   await expect(button(page, 'Nest')).toBeEnabled();
 });
 

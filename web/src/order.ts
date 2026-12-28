@@ -97,17 +97,13 @@ export function onBoards(order: OrderLine[], boards: OrderBoard[]): OrderLine[] 
   return order.map((line) => names.has(line.id) && !repeated.has(line.id) ? { ...line, board: names.get(line.id) } : line);
 }
 
-/** A saved order must still be a complete reference, even if some drawings now need attention. */
+/** Reject broken references. A job over the combined limit can be reopened and split again. */
 export function validOrder(order: OrderLine[]): boolean {
   if (!Array.isArray(order) || !order.length) return false;
   const seen = new Set<string>();
-  const totals = new Map<string | undefined, number>();
   for (const line of order) {
-    if (!line || typeof line.id !== 'string' || typeof line.file !== 'string' || typeof line.drawing !== 'string'
+    if (!line || typeof line.id !== 'string' || !line.id || typeof line.file !== 'string' || typeof line.drawing !== 'string' || !line.drawing
       || (line.board !== undefined && typeof line.board !== 'string') || quantityIssue(line.quantity)) return false;
-    const total = (totals.get(line.board) ?? 0) + line.quantity;
-    if (total > MAX_COPIES || !line.id || !line.drawing) return false;
-    totals.set(line.board, total);
     const key = orderKey(line.id, line.board);
     if (seen.has(key)) return false;
     seen.add(key);
@@ -266,7 +262,12 @@ export interface CountRow {
 }
 
 export function reviewOrder(designs: Design[], order?: OrderLine[]) {
-  const lines = new Map(order?.map((line) => [orderKey(line.id, line.board), line]));
+  const lines = new Map<string, OrderLine>();
+  const totals = new Map<string | undefined, number>();
+  for (const line of order ?? []) {
+    lines.set(orderKey(line.id, line.board), line);
+    totals.set(line.board, (totals.get(line.board) ?? 0) + line.quantity);
+  }
   let canRestore = !!order;
   const rows: CountRow[] = designs.map((d) => {
     const { id, board, file, cut, planned } = d;
@@ -276,6 +277,7 @@ export function reviewOrder(designs: Design[], order?: OrderLine[]) {
     let problem: string | undefined;
     if (order && !line) problem = 'Missing from order.';
     else if (!d.part || (line && (line.drawing !== drawingOf(d.part) || line.file !== d.file))) problem = 'Drawing changed. Check it again.';
+    else if ((totals.get(board) ?? 0) > MAX_COPIES) problem = 'Over 10,000 copies on this board. Split by layer or revise the order.';
     else if (line && quantityIssue(ordered, Math.max(d.cut, d.held))) problem = 'Check locked and cut copies.';
     if (problem) canRestore = false;
     else if (line && ordered !== d.current) problem = `Entered ${d.current}, ordered ${ordered}.`;
