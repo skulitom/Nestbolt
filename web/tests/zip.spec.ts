@@ -26,6 +26,22 @@ test('empty Blob ZIP remains readable by the project ZIP reader', async () => {
   expect(unzip(bytes).size).toBe(0);
 });
 
+test('project and cutting ZIPs use a valid fixed date in both headers and still read older saves', async () => {
+  const file = { name: 'project.json', data: '{}' };
+  const archive = new ZipBuilder();
+  archive.add(file.name, file.data);
+  const bytes = new Uint8Array(await archive.finish().arrayBuffer());
+  expect(bytes).toEqual(zip([file]));
+  const view = new DataView(bytes.buffer);
+  const directory = view.getUint32(bytes.length - 22 + 16, true);
+  for (const offset of [12, directory + 14]) {
+    const date = view.getUint16(offset, true);
+    expect([1980 + (date >> 9), (date >> 5) & 15, date & 31]).toEqual([1980, 1, 1]);
+    view.setUint16(offset, 0, true); // Older saves left both dates unset.
+  }
+  expect(new TextDecoder().decode(unzip(bytes).get(file.name))).toBe(file.data);
+});
+
 test('a damaged quantity and two versions of a project cannot silently replace the saved job', () => {
   const entry = { name: 'project.json', data: '{"quantity":5}' };
   const bytes = zip([entry]);

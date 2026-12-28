@@ -1,6 +1,10 @@
 // Minimal ZIP (stored, no compression) for project files: enough for a few
 // JSON, SVG and DXF files and readable by every unzip tool.
 
+// First valid DOS date, 1980-01-01. Keep exports reproducible without
+// writing a zero month or day that strict readers cannot represent.
+const zipDate = (1 << 5) | 1;
+
 const table = (() => {
   const t = new Uint32Array(256);
   for (let n = 0; n < 256; n++) {
@@ -30,6 +34,7 @@ export function zip(files: { name: string; data: string | Uint8Array }[]): Uint8
     header.setUint32(0, 0x04034b50, true);
     header.setUint16(4, 20, true);
     header.setUint16(6, 0x0800, true); // UTF-8 names
+    header.setUint16(12, zipDate, true);
     header.setUint32(14, crc, true);
     header.setUint32(18, data.length, true);
     header.setUint32(22, data.length, true);
@@ -40,6 +45,7 @@ export function zip(files: { name: string; data: string | Uint8Array }[]): Uint8
     entry.setUint16(4, 20, true);
     entry.setUint16(6, 20, true);
     entry.setUint16(8, 0x0800, true);
+    entry.setUint16(14, zipDate, true);
     entry.setUint32(16, crc, true);
     entry.setUint32(20, data.length, true);
     entry.setUint32(24, data.length, true);
@@ -86,6 +92,7 @@ export class ZipBuilder {
     header.setUint32(0, 0x04034b50, true);
     header.setUint16(4, 20, true);
     header.setUint16(6, 0x0800, true);
+    header.setUint16(12, zipDate, true);
     header.setUint32(14, crc, true);
     header.setUint32(18, data.length, true);
     header.setUint32(22, data.length, true);
@@ -96,6 +103,7 @@ export class ZipBuilder {
     entry.setUint16(4, 20, true);
     entry.setUint16(6, 20, true);
     entry.setUint16(8, 0x0800, true);
+    entry.setUint16(14, zipDate, true);
     entry.setUint32(16, crc, true);
     entry.setUint32(20, data.length, true);
     entry.setUint32(24, data.length, true);
