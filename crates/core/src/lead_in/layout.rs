@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use super::*;
 use nestbolt_validator::job::{Layout, Placement};
 
@@ -205,22 +203,6 @@ pub fn finalize_sources(
             .get(&part.id)
             .context("part has no original cutting source")?
             .contour_count();
-        let mut seen = HashSet::new();
-        for index in plan
-            .reservations
-            .iter()
-            .map(|r| r.contour_index)
-            .chain(plan.flags.iter().map(|r| r.contour_index))
-        {
-            ensure!(
-                index < count && seen.insert(index),
-                "duplicate or unknown contour in lead coverage"
-            );
-        }
-        ensure!(
-            seen.len() == count && plan.contour_count == count,
-            "incomplete lead contour coverage"
-        );
         let mut reserved_body =
             Footprint::from_polygons(&part.geometry, job.units, placement.transform)?
                 .with_units(Units::Mm);

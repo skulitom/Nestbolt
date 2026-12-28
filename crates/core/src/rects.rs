@@ -305,8 +305,8 @@ pub fn pack(job: &Job, seed: u64, budget: u64) -> Option<(Layout, u64)> {
         (wb * hb).total_cmp(&(wa * ha)).then(a.cmp(&b))
     });
     let limit = stock.count.map_or(n, |c| (c as usize).min(n));
-    let unforced = vec![None; n];
-    let first = packer.pack(&order, &unforced, &vec![height; limit], Rule::BottomLeft)?;
+    let mut forced = vec![None; n];
+    let first = packer.pack(&order, &forced, &vec![height; limit], Rule::BottomLeft)?;
     let mut best = (packer.score(&first), first);
     let lower = ((area / (width * height)).ceil() as usize).max(1);
     let mut reducing = best.0.0 > lower;
@@ -314,7 +314,6 @@ pub fn pack(job: &Job, seed: u64, budget: u64) -> Option<(Layout, u64)> {
     let mut misses = 0;
     let patience = 1000 + 100 * n.min(50);
     let mut rng = Xoshiro256PlusPlus::seed_from_u64(seed);
-    let mut forced = unforced.clone();
     while packer.operations < packer.budget && step >= 0.002 {
         let (sheets, top) = best.0;
         let heights = if reducing {

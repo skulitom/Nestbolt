@@ -25,7 +25,6 @@ pub(super) struct BoundsTree {
     boxes: Vec<Leaf>,
 }
 
-#[derive(Clone, Copy)]
 struct Leaf {
     index: usize,
     bounds: [f64; 4],

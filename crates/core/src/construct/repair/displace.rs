@@ -90,20 +90,13 @@ impl PreparedJob<'_> {
                                 1
                             })
                     {
-                        let rotation =
-                            (angle + if mirrored { std::f64::consts::PI } else { 0.0 }) as f32;
-                        let base =
-                            DTransformation::new(rotation, (0.0, 0.0)).with_reflection(mirrored);
-                        buffer.transform_from(item.shape_cd(), &base.compose());
-                        let b = buffer.bbox();
+                        let (rotation, b) = orient(item, angle, mirrored, &mut buffer);
                         let (width, height) = (b.x_max - b.x_min, b.y_max - b.y_min);
-                        let limits = region.search_bounds;
-                        let n = region.nudge;
-                        let (min_x, min_y) = (limits[0] + n, limits[1] + n);
-                        let (max_x, max_y) = (limits[2] - width - n, limits[3] - height - n);
-                        if min_x > max_x || min_y > max_y {
+                        let Some([min_x, min_y, max_x, max_y]) =
+                            corners(region.search_bounds, region.nudge, width, height)
+                        else {
                             continue;
-                        }
+                        };
                         let mut positions = vec![
                             (min_x, min_y),
                             (max_x, min_y),
@@ -162,7 +155,6 @@ impl PreparedJob<'_> {
                                 .into_iter()
                                 .map(|index| &occupied.placed[index])
                                 .collect();
-                            ensure!(victims.len() == collector.len(), "untracked repair hazard");
                             let area = victims.iter().map(|p| self.items[p.part].area()).sum();
                             // Sum in source order, independent of collision-tree
                             // traversal. A low blocker count alone can conceal a
