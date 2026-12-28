@@ -9,6 +9,16 @@ using System.Runtime.InteropServices;
 public static class NativePicker {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr window, uint flags);
+    [DllImport("user32.dll")] private static extern bool IsChild(IntPtr parent, IntPtr child);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SendMessage(IntPtr window, uint message, int count, System.Text.StringBuilder text);
+    public static string SelectedFiles(IntPtr dialog, IntPtr edit) {
+        if (!IsChild(dialog, edit) || dialog != GetForegroundWindow())
+            throw new InvalidOperationException("The file name field does not belong to the active test dialog.");
+        var names = new System.Text.StringBuilder(4096);
+        SendMessage(edit, 0x000D, names.Capacity, names); // WM_GETTEXT on the File name edit only
+        return names.ToString();
+    }
 }
 '@
 function Get-TestDialog {
@@ -60,7 +70,10 @@ try {
     Send-PickerKeys '%n'
     Start-Sleep -Milliseconds 300
     $focused = [Windows.Automation.AutomationElement]::FocusedElement
-    $names = $focused.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
+    if ($focused.Current.ClassName -ne 'Edit' -or $focused.Current.AutomationId -ne '1148') {
+        throw "Expected the File name edit, got $($focused.Current.ClassName) $($focused.Current.AutomationId)."
+    }
+    $names = [NativePicker]::SelectedFiles($dialog.Current.NativeWindowHandle, $focused.Current.NativeWindowHandle)
     $selected = @([regex]::Matches($names, 'NB-Test-\d\d') | ForEach-Object { $_.Value } | Sort-Object -Unique)
     if ($selected.Count -ne 24) { throw "Ctrl+A selected $($selected.Count) of 24 drawings in File name." }
     Write-Output 'Windows Open dialog confirmed 24 separate DXFs selected with Ctrl+A.'
