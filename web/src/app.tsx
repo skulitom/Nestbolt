@@ -11,7 +11,7 @@ import { describe, isCovered, unengraved, isLeftLayer, leftLayers, missingFrom }
 import { PALETTE, PartThumb, SheetPreview, sheetUsage, stockOf } from './preview';
 import type { SheetEdit } from './preview';
 import { betterResult, missingCopies, replacesShown } from './scoring';
-import { boardStem, fileStem, UNTITLED } from './export-names';
+import { boardStems, fileStem, isNested, UNTITLED } from './export-names';
 import { fillCountBlocker, fillCountLine, fillQuantity, searchNote } from './fill-count';
 import { fitsNoSheet, quarterTurn, turnedSheets, partSize } from './fit';
 import { gapForAll, isLeftOut, leftOutPart, leftOutParts, leftOutText, plainReason } from './import-failures';
@@ -165,11 +165,13 @@ export function App() {
   const [sheetMarks, setSheetMarks] = useState(false);
   const [dxfArcs, setDxfArcs] = useState(false);
   const [dxfInches, setDxfInches] = useState(false);
-  const curved = useMemo(() => !!library && !library.lightburn && hasFreeCurves(library, request), [library, request]);
   const [opened, setOpened] = useState(0);
   /** A job with parts for several boards shows one of them; the others wait here, with what is only in this tab. */
   const [board, setBoard] = useState<{ label: string; at: number } | null>(null);
   const [boards, setBoards] = useState<OtherBoard[]>([]);
+  // The ZIP has the sheets of the other boards too.
+  const curved = useMemo(() => [{ library, request }, ...boards.filter(isNested)]
+    .some((b) => !!b.library && !b.library.lightburn && hasFreeCurves(b.library, b.request)), [library, request, boards]);
   const [importInventory, setImportInventory] = useState<NonNullable<Library['imports']>>([]);
   // A message with lengths is a function of the unit, so the switch changes it too.
   const [sheetMessages, setSheetMessages] = useState<(string | ((unit: Unit) => string))[]>([]);
@@ -257,7 +259,10 @@ export function App() {
   };
 
   /** A download's name, with the project's name in front once it has one. */
-  const named = (file: string) => { const stem = boardStem(name, board?.label); return stem ? `${stem}-${file}` : file; };
+  const named = (file: string) => {
+    const stem = (board && boardStems(name, [board, ...boards].map((b) => b.label)).get(board.label)) ?? fileStem(name, '');
+    return stem ? `${stem}-${file}` : file;
+  };
   /** LightBurn's own names already start with its project file's. */
   const cutName = (sheet: string, format: 'svg' | 'dxf') => {
     const file = exportFilename(library!, result!.layout, sheet, format);
@@ -938,6 +943,21 @@ export function App() {
       && !(board && p.layer !== board.label && library!.imports!.some((i) => i.file === lost.file && i.newer))) }))
     .filter((lost) => lost.parts.length && isListed(lost.file));
   const older = outdated([library, ...boards.map((b) => b.library)]);
+  // "All sheets" are those of every board: beside the button stand the boards that are not in the ZIP, and what only the
+  // tabs of the others say of their sheets.
+  const inOrder = [...boards].sort((a, b) => a.at - b.at);
+  const missing = inOrder.filter((b) => !isNested(b) && (b.request.parts.length || b.failed?.asked.length))
+    .map((b) => `board ${b.label}, ${b.result ? 'whose layout is not valid' : b.request.parts.length ? 'which is not nested yet' : 'whose drawing could not be read'}`);
+  const unread = (waiting?: Failed) => [...new Set((waiting?.parts ?? []).map((p) => p.source.split('#')[0]))].join(', ');
+  const zipNotes = [...(missing.length ? [`Not in the ZIP: ${missing.join('; ')}.`] : []),
+    ...(failed.asked.length && !failures.length ? [`Not in the ZIP: the parts of ${unread(failed)}, which could not be read.`] : []),
+    ...inOrder.filter((b) => isNested(b) && b.result!.layout.sheets.some((s) => !b.cutSheets?.includes(s.id))).flatMap((b) => {
+      const lead = b.result!.lead_in, flagged = lead?.flagged_contours;
+      return [...(b.failed?.asked.length ? [`Board ${b.label} is in the ZIP without the parts of ${unread(b.failed)}, which could not be read.`] : []),
+        ...(lead ? [`Board ${b.label} has lead allowances on the red review layer LEADIN${flagged ? `, and ${flagged} ${flagged === 1 ? 'contour needs' : 'contours need'} manual attention` : ''}: see its tab before cutting.`] : []),
+        ...older.filter((n) => n.board === b.label).map((n) => (b.library!.parts.some((p) => p.source.startsWith(`${n.file}#`))
+          ? `Board ${b.label} is in the ZIP as it was before ${n.file} changed.` : `Board ${b.label} is in the ZIP without its parts of ${n.file}.`))];
+    })];
   const importMessages = (library?.warnings ?? []).filter((w) => !isCovered(w, marks) && !isLeftOut(w, lostParts) && !isLeftLayer(w, leftOut) && !unitSettled.some((file) => isUnitMessage(w, file)));
   function settleUnit(files: string[], mm: number, apply: boolean) {
     const choices = { ...importChoices };
@@ -1499,7 +1519,9 @@ export function App() {
                 <p class="hint">LEADIN is a red review layer. Assign separate cut settings to contours with different angles or shortened lengths before enabling LightBurn’s own leads.</p>
               </div> : null}
               <div class="result-bar">
-                <button disabled={blocked} onClick={guarded(async () => download(named('sheets.zip'), await exportArchive(project(), false), 'application/zip'))}>{cut.size ? 'Download sheets not cut yet (ZIP)' : 'Download all sheets (ZIP)'}</button>
+                <button disabled={blocked} onClick={guarded(async () => download(boards.some(isNested) ? `${fileStem(name, 'boards')}-sheets.zip` : named('sheets.zip'),
+                  await exportArchive(project(), false), 'application/zip'))}>{cut.size || boards.some((b) => isNested(b) && b.cutSheets?.length) ? 'Download sheets not cut yet (ZIP)' : 'Download all sheets (ZIP)'}</button>
+                {zipNotes.map((note) => <p key={note} class="left-out">{note}</p>)}
                 {quote ? <details class="quote-report">
                   <summary>
                     Cut summary &amp; quote — {cutLengthText(quote.quote.net_cut_length_mm, unit)} cut · {quote.quote.total_pierces} pierces

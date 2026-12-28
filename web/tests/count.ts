@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
-import type { Layout, LibraryPart, Placement, Project } from '../src/types.js';
+import { boardStems, fileStem } from '../src/export-names.js';
+import type { LibraryPart, Placement, Project } from '../src/types.js';
 import { partGeometry } from '../src/types.js';
 import { zipEntry, zipNames } from './zip-entry.js';
 
@@ -34,40 +35,47 @@ export function cutBoxes(dxf: string): Box[] {
 }
 
 /** What a finished job has lost, or has twice, between its list of parts, its layout and its files, each of them written
- * apart from the others: empty when copies asked for = copies on sheets already cut + copies in the files to cut. */
+ * apart from the others: empty when copies asked for = copies on sheets already cut + copies in the files to cut. Every
+ * board counts, and one that is not nested has lost all its parts. */
 export async function miscounted(page: Page): Promise<string[]> {
-  const listed = await page.locator('table.parts tbody tr').evaluateAll((rows) => rows.map((row) => {
+  const onScreen = await page.locator('table.parts tbody tr').evaluateAll((rows) => rows.map((row) => {
     const box = row.querySelector<HTMLInputElement>('input[aria-label^="Quantity of "]')!;
     return { id: box.getAttribute('aria-label')!.slice('Quantity of '.length), quantity: Number(box.value) };
   }));
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
   const path = await download.path();
-  const { library, result, cutSheets = [] } = JSON.parse(zipEntry(path, 'project.json')) as Project;
-  if (!library || !result) return ['no finished layout'];
-  const files = zipNames(path).filter((name) => /^sheets\/.*\.dxf$/.test(name));
-  const layout: Layout = result.layout;
+  const project = JSON.parse(zipEntry(path, 'project.json')) as Project;
+  const files = new Set(zipNames(path).filter((name) => /^sheets\/.*\.dxf$/.test(name)));
   const wrong: string[] = [];
-  for (const { id } of library.parts) {
-    if (library.parts.filter((p) => p.id === id).length > 1) wrong.push(`${id}: two parts have this id`);
-    if (!listed.some((p) => p.id === id)) wrong.push(`${id}: imported, but not on the list`);
-  }
-  const left = new Map(listed.map((p) => [p.id, p.quantity]));
-  for (const sheet of layout.sheets) {
-    const copies = layout.placements.filter((p) => p.sheet_id === sheet.id);
-    const file = files.filter((name) => name.endsWith(`${sheet.id}.dxf`));
-    for (const { part_id } of copies) left.set(part_id, (left.get(part_id) ?? 0) - 1);
-    // A second file for a sheet that is cut would be cut again.
-    if (cutSheets.includes(sheet.id)) { if (file.length) wrong.push(`${file}: is cut already`); continue; }
-    if (file.length !== 1) { wrong.push(`${sheet.id}: ${file.length} files`); continue; }
-    const drawn = cutBoxes(zipEntry(path, file[0]));
-    for (const copy of copies) {
-      const at = drawn.findIndex((box) => near(box, boxOnSheet(library.parts.find((p) => p.id === copy.part_id)!, copy)));
-      if (at < 0) wrong.push(`${copy.part_id} #${copy.copy_index + 1}: not in ${file}`);
-      else drawn.splice(at, 1);
+  const stems = boardStems(project.name, project.board === undefined ? [] : [project.board, ...(project.boards ?? []).map((b) => b.label)]);
+  for (const { library, result, cutSheets = [], label, listed } of [{ ...project, label: project.board, listed: onScreen },
+    ...(project.boards ?? []).map((b) => ({ ...b, listed: b.request.parts }))]) {
+    const stem = stems.get(label ?? '') ?? fileStem(project.name, '');
+    const parts = library?.parts ?? [];
+    for (const { id } of parts) {
+      if (parts.filter((p) => p.id === id).length > 1) wrong.push(`${id}: two parts have this id`);
+      if (!listed.some((p) => p.id === id)) wrong.push(`${id}: imported, but not on the list`);
     }
-    if (drawn.length) wrong.push(`${file}: ${drawn.length} outlines too many`);
+    const left = new Map(listed.map((p) => [p.id, p.quantity]));
+    for (const sheet of result?.layout.sheets ?? []) {
+      const copies = result!.layout.placements.filter((p) => p.sheet_id === sheet.id);
+      for (const { part_id } of copies) left.set(part_id, (left.get(part_id) ?? 0) - 1);
+      const file = `sheets/${stem && `${stem}-`}${sheet.id}.dxf`;
+      const has = files.delete(file);
+      // A second file for a sheet that is cut would be cut again.
+      if (has === cutSheets.includes(sheet.id)) wrong.push(`${file}: ${has ? 'is cut already' : 'missing'}`);
+      if (!has) continue;
+      const drawn = cutBoxes(zipEntry(path, file));
+      for (const copy of copies) {
+        const at = drawn.findIndex((box) => near(box, boxOnSheet(parts.find((p) => p.id === copy.part_id)!, copy)));
+        if (at < 0) wrong.push(`${copy.part_id} #${copy.copy_index + 1}: not in ${file}`);
+        else drawn.splice(at, 1);
+      }
+      if (drawn.length) wrong.push(`${file}: ${drawn.length} outlines too many`);
+    }
+    for (const [id, n] of left) if (n) wrong.push(n > 0 ? `${id}: ${n} not placed` : `${id}: ${-n} too many`);
   }
-  for (const [id, n] of left) if (n) wrong.push(n > 0 ? `${id}: ${n} not placed` : `${id}: ${-n} too many`);
+  for (const file of files) wrong.push(`${file}: no sheet of this job`);
   return wrong;
 }
 

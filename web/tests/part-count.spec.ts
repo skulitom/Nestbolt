@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { expectCounted } from './count.js';
 import { nest } from './nest.js';
+import { zipNames } from './zip-entry.js';
 
 // Every test here ends in the same count: copies asked for = copies on sheets already cut + copies in the files to cut.
 const plate = (layer: string, x: number, w: number, h: number) => ['0', 'LWPOLYLINE', '8', layer, '90', '4', '70', '1',
@@ -84,7 +85,6 @@ test('sheets that are cut stay cut when their parts are split into boards', asyn
   await nest(page);
   await expect(placed(page)).toContainText('2/2');
   await locked(page).toEqual(['job-1 #1 (locked)']);
-  await expectCounted(page);
   await show(page, 'PLY6');
   await expect(page.getByLabel('Count').first()).toHaveValue('2');
   await nest(page);
@@ -254,4 +254,80 @@ test('a small part on two boards keeps the copies of both when its drawing canno
   await expect(placed(page)).toContainText('6/6');
   await locked(page).toEqual(['job-2 #1 (locked)', 'knob-1 #4 (locked)']);
   await expectCounted(page);
+});
+
+test('all sheets are those of every board, and a board that is not nested is named', async ({ page }) => {
+  await start(page);
+  // Two layers whose names are one as a file name, and a third.
+  await give(page, { 'job.dxf': dxf(plate('6 mm', 0, 80, 40), plate('6_MM', 200, 60, 50), plate('PLY18', 400, 31, 30)) });
+  await page.getByLabel('Project name').fill('Lund');
+  await split(page);
+  const zip = async () => {
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /^Download .*ZIP/ }).click()]);
+    return [download.suggestedFilename(), ...zipNames(await download.path()).filter((name) => name.endsWith('.dxf'))];
+  };
+  const missing = page.locator('.result-bar .left-out');
+  await nest(page);
+  await expect(missing).toHaveText('Not in the ZIP: board 6_MM, which is not nested yet; board PLY18, which is not nested yet.');
+  expect(await zip()).toEqual(['Lund-6_mm-sheets.zip', 'sheets/Lund-6_mm-sheet-0.dxf']);
+  await show(page, '6_MM');
+  await nest(page);
+  await show(page, 'PLY18');
+  await quantity(page, 'job-3').fill('4');
+  await nest(page);
+  await expect(missing).toHaveCount(0);
+  const all = ['Lund-sheets.zip', 'sheets/Lund-6_MM-2-sheet-0.dxf', 'sheets/Lund-6_mm-sheet-0.dxf', 'sheets/Lund-PLY18-sheet-0.dxf'];
+  expect((await zip()).sort()).toEqual(all);
+  await expectCounted(page);
+  // The same names from another tab, and for a single file.
+  await show(page, '6_MM');
+  expect((await zip()).sort()).toEqual(all);
+  await expectCounted(page);
+  const [one] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'DXF', exact: true }).first().click()]);
+  expect(one.suggestedFilename()).toBe('Lund-6_MM-2-sheet-0.dxf');
+  await show(page, 'PLY18');
+  // Cut on one board, and no layout any more on another.
+  await cut(page);
+  await expect(page.getByRole('button', { name: 'Download sheets not cut yet (ZIP)' })).toBeVisible();
+  await show(page, '6_MM');
+  await quantity(page, 'job-2').fill('2');
+  await show(page, '6 mm');
+  await expect(missing).toHaveText('Not in the ZIP: board 6_MM, which is not nested yet.');
+  expect(await zip()).toEqual(['Lund-sheets.zip', 'sheets/Lund-6_mm-sheet-0.dxf']);
+  // Its drawing cannot be read any more.
+  await show(page, '6_MM');
+  await give(page, { 'job.dxf': Buffer.from('not a drawing') });
+  await show(page, '6 mm');
+  await expect(missing).toHaveText('Not in the ZIP: board 6_MM, whose drawing could not be read.');
+});
+
+test('what the tab of another board says of its sheets is said beside the ZIP that holds them', async ({ page }) => {
+  await start(page);
+  const ellipse = ['0', 'ELLIPSE', '8', 'PLY6', '10', '250', '20', '30', '11', '40', '21', '0', '40', '0.5', '41', '0', '42', '6.283185307179586'];
+  await give(page, { 'job.dxf': dxf(plate('PLY18', 0, 80, 40), ellipse) });
+  await split(page);
+  await nest(page);
+  const arcs = page.getByLabel('Only lines and arcs in the DXF files');
+  await expect(arcs).toHaveCount(0);
+  await show(page, 'PLY6');
+  await page.getByLabel('Lead-in allowances', { exact: true }).check();
+  await page.getByLabel('Lead kerf').fill('0.2');
+  await nest(page);
+  await show(page, 'PLY18');
+  await expect(arcs).toHaveCount(1);
+  const notes = page.locator('.result-bar .left-out');
+  await expect(notes).toHaveText(['Board PLY6 has lead allowances on the red review layer LEADIN: see its tab before cutting.']);
+  await give(page, { 'job.dxf': dxf(plate('PLY18', 0, 80, 40), plate('PLY6', 200, 60, 50)) });
+  await nest(page);
+  await expect(notes).toHaveText([/^Board PLY6 has lead allowances/, 'Board PLY6 is in the ZIP as it was before job.dxf changed.']);
+  // A second drawing cannot be read: its parts are missed on both tabs, but not once every sheet of the board is cut.
+  await give(page, { 'more.dxf': dxf(plate('PLY18', 0, 31, 30)) });
+  await give(page, { 'more.dxf': Buffer.from('not a drawing') });
+  await page.getByRole('button', { name: 'Nest', exact: true }).click();
+  await expect(placed(page)).toContainText('1/1');
+  await show(page, 'PLY6');
+  await expect(notes).toHaveText(['Board PLY18 is in the ZIP without the parts of more.dxf, which could not be read.']);
+  await cut(page);
+  await show(page, 'PLY18');
+  await expect(notes).toHaveText(['Not in the ZIP: the parts of more.dxf, which could not be read.']);
 });
