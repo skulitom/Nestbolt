@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { nest } from './nest.js';
 
 const plate = (layer: string, points: number[][]) => ['0', 'LWPOLYLINE', '8', layer, '90', String(points.length), '70', '1',
   ...points.flatMap(([x, y]) => ['10', String(x), '20', String(y)])];
@@ -16,6 +17,42 @@ const together = (page: Page) => page.getByRole('button', { name: 'Put all parts
 /** Every part on the list with its quantity, such as "60 × 50 mm: 4", in the order of their sizes. */
 const listed = (page: Page) => expect.poll(async () => (await page.locator('table.parts tbody tr').evaluateAll((rows) => rows.map((r) =>
   `${/[\d.]+ × [\d.]+ mm/.exec(r.textContent!)![0]}: ${r.querySelector<HTMLInputElement>('input[aria-label^="Quantity"]')!.value}`))).sort());
+
+test('a skipped contour stays visible beside the layout until the drawing is corrected', async ({ page }) => {
+  await page.goto('/');
+  const frame = plate('CUT', box(0, 80, 60));
+  // A retraced line has no area. It can also be a cutout drawn incorrectly.
+  const retraced = plate('CUT', [[20, 10], [60, 10], [60, 40], [60, 10]]);
+  const order = 'filename,quantity\npanel #1.dxf,2';
+  await give(page, 'panel #1.dxf', dxf(frame, retraced));
+  await expect(page.locator('.warnings')).toContainText('degenerate contour skipped');
+  await page.getByRole('button', { name: 'Import order' }).click();
+  await page.getByLabel('Paste order').fill(order);
+  await page.getByRole('button', { name: 'Apply order', exact: true }).click();
+  await page.getByLabel('Time').fill('2');
+  await nest(page);
+  await expect(page.locator('.order-status')).toContainText('Order matches');
+  const note = page.locator('.results .left-out');
+  await expect(note).toContainText('panel #1.dxf');
+  await expect(note).toContainText('missing cutouts');
+  const [saved] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP', exact: true }).click()]);
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await expect(note).toHaveCount(0);
+  await page.locator('input[accept=".zip"]').setInputFiles((await saved.path())!);
+  await expect(note).toContainText('panel #1.dxf');
+  await expect(page.locator('.order-status')).toContainText('Order matches');
+  await give(page, 'panel #1.dxf', dxf(frame, plate('CUT', [[20, 10], [60, 10], [60, 40], [20, 40]])));
+  await expect(page.locator('.order-errors')).toContainText('Drawing changed');
+  await expect(page.getByRole('button', { name: 'Check this design' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Nest', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Revise order' }).click();
+  await page.getByLabel('Paste order').fill(order);
+  await page.getByLabel('I checked these changes.').check();
+  await page.getByRole('button', { name: 'Apply order', exact: true }).click();
+  await nest(page);
+  await expect(note).toHaveCount(0);
+  await expect(page.locator('.order-status')).toContainText('Order matches');
+});
 
 // The middle part crosses itself in the first drawing, so the import leaves it out and the last part has its number.
 const crossed = dxf(plate('PLY18', box(0, 80, 40)), plate('PLY18', [[100, 3], [120, 3], [117, 0], [117, 20], [100, 20]]), plate('PLY6', box(200, 60, 50)));

@@ -181,7 +181,7 @@ export function OrderDifferences({ review, onRestore, onReview }: {
     <p class="hint">Project ZIP will save the job without cutting files.</p>
     <div class="order-start">
       {review.canRestore ? <button onClick={onRestore}>Restore order quantities</button> : null}
-      <button class="link" onClick={onReview}>Check all {review.rows.length} {review.rows.length === 1 ? 'design' : 'designs'}</button>
+      <button class="link" onClick={onReview}>{review.rows.length === 1 ? 'Check this design' : `Check all ${review.rows.length} designs`}</button>
     </div>
   </section>;
 }

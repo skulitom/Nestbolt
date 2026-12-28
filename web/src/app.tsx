@@ -1197,7 +1197,13 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
       // A part on no board's layer goes to the board that the corrected drawing is opened on.
       && !(board && p.layer !== board.label && library!.imports!.some((i) => i.file === lost.file && i.newer))) }))
     .filter((lost) => lost.parts.length && isListed(lost.file));
-  const older = outdated([library, ...boards.map((b) => b.library)]);
+  const libraries = useMemo(() => [library, ...boards.map((b) => b.library)], [library, boards]);
+  const older = outdated(libraries);
+  // An outline with zero signed area can be a retraced line or a missing cutout.
+  // Part counts cannot tell. The sheets ZIP can include any of the boards.
+  const skippedContours = useMemo(() => [...new Set(libraries.flatMap((l) => (l?.imports ?? [])
+    .filter(({ report }) => report.entries?.some((e) => e.kind === 'degenerate_contour'))
+    .map(({ file }) => file)))].filter(isListed), [libraries, request]);
   // "All sheets" are those of every board: beside the button stand the boards that are not in the ZIP, and what only the
   // tabs of the others say of their sheets.
   const inOrder = [...boards].sort((a, b) => a.at - b.at);
@@ -1801,6 +1807,8 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
               </div> : null}
               {fillLine ? <p class="fill-count-result" role="status">{fillLine}</p> : null}
               {lostParts.length ? <p class="left-out">Not in this layout: {lostParts.map(leftOutText).join(', ')}, left out at import because an outline crosses itself.</p> : null}
+              {skippedContours.length ? <p class="left-out"><strong>Check for missing cutouts.</strong> Nestbolt skipped geometry
+                in {skippedContours.join(', ')}. Compare the cutting files with the original drawings before cutting.</p> : null}
               {older.map((n) => (n.added.length && (!board || n.board === board.label)
                 ? <p class="left-out">Not in this layout: {namedSizes(n.added, unit)}, new in {n.file} as imported last.</p> : null))}
               {result.unsupported ? <p class="hint search-note" role="note">{searchNote(result.unsupported, result.algorithm)}</p> : null}

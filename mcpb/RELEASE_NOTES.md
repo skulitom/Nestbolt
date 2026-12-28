@@ -13,6 +13,8 @@
 3. Use **Find part** to search for a filename or a specific copy such as `Bracket.dxf #2`. Choose **Zoom to part**, drag the copy or use **Rotate left** or **Rotate right**. **Escape** cancels a drag and clears the selection. **Fit sheet** restores the full view. Zoom leaves cutting dimensions unchanged.
 4. Confirm **Order matches**, check the result and open **Cutting list → Show sheet positions**. Select a map for a closer look or print the list. The maps add no marks to the cutting files. For a revision, mark finished sheets **Already cut** before applying the new totals.
 
+**Check for missing cutouts.** An outline that crosses itself in two equal lobes can be skipped at import, even inside a part. The app repeats a warning beside the layout. In the CLI or MCP server, check the import warnings as well as the result. If you see `degenerate contour skipped`, compare the cutting files with your originals and correct any missing cuts before using a machine. A valid layout and matching quantities cannot detect a missing hole.
+
 ### What else changed
 
 - The offline app decodes the engine once and shares the checked bytes with its workers. Large jobs can show a layout while the detailed search is still getting ready. For eligible timed searches on plain stock, the browser can finish on a complete, independently checked layout when a search step runs long.

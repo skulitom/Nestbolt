@@ -58,6 +58,15 @@ disables those actions so a slow USB drive cannot mix two jobs.
    all sheets (ZIP)** for the files and **Project ZIP** to keep the editable job.
    Check the cutting files in your machine software before starting.
 
+**Check for missing cutouts.** A shape that crosses itself like a bow tie
+can have two equal lobes. In v0.6.2 the importer can treat the outline as
+empty and skip it, leaving a solid part. If you see `degenerate contour
+skipped`, compare the exported outlines with the original. Correct any
+missing cuts in the drawing and open it again. **Order matches** counts
+copies and cannot detect a missing hole. If the corrected drawing changes
+the geometry, use **Revise order** and check the changes before nesting
+again, even if the quantities stayed the same.
+
 For example, this order is for 15 pieces. The comma in the last filename is
 part of its name, so the name is quoted.
 

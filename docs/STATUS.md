@@ -87,6 +87,9 @@ Common-line mode still reserves holes by default.
   geometry and quantity check on each nested board. An invalid layout stays
   editable and is left out of the cutting files. A damaged board list that
   could hide drawings on the next save leaves the open job unchanged.
+- **[Skipped outlines](ORDERS.md#a-first-job).** A warning stays beside
+  the layout when import skips a degenerate contour. A self-crossing
+  cutout can be missing even when quantities match.
 - **[Sorting on the shop floor](ORDERS.md#what-goes-to-the-workshop).**
   The cutting list can show and print each design's positions on its sheet.
   Select a small map to see the same copies among the surrounding parts.
