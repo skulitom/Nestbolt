@@ -13,7 +13,11 @@ test.use({ offline: true, launchOptions: { firefoxUserPrefs: { 'security.fileuri
 async function start(page: Page) {
   const context = page.context();
   const unexpected: string[] = [];
-  context.on('request', r => { if (!/^(file|data|blob):/.test(r.url())) unexpected.push(r.url()); });
+  context.on('request', r => {
+    // Watching both tabs also picks up Edge's built-in Downloads panel on Windows.
+    if (/^edge:\/\/(downloads-hub|fileicon|resources)\//.test(r.url())) return;
+    if (!/^(file|data|blob):/.test(r.url())) unexpected.push(r.url());
+  });
   await page.goto(new URL('START-HERE.html', kit).href);
   const [app] = await Promise.all([
     context.waitForEvent('page'), page.getByRole('link', { name: 'Start and open Nestbolt' }).click(),
