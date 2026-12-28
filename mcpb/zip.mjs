@@ -52,9 +52,10 @@ export function readZip(buffer) {
 }
 // Deflated ZIP32 with a fixed timestamp and no host metadata, so the same files always give the same bytes
 // (for one zlib; the build repacks under the pinned runtime where it can).
-export function writeZip(files) {
+export function writeZip(files, { date = new Date(Date.UTC(1980, 0, 1)) } = {}) {
   if (files.size >= 65535) throw new Error('ZIP32 supports fewer than 65,535 entries');
-  const time = 0, day = 1 << 5 | 1; // 1 January 1980, 00:00
+  const time = date.getUTCHours() << 11 | date.getUTCMinutes() << 5 | date.getUTCSeconds() >> 1;
+  const day = Math.max(0, date.getUTCFullYear() - 1980) << 9 | (date.getUTCMonth() + 1) << 5 | date.getUTCDate();
   const local = [], central = [];
   let offset = 0;
   for (const [filename, data] of [...files].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
