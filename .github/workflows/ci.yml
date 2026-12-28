@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       windows_picker:
-        description: Check Ctrl+A, folder import and rotation on Windows using the latest released HTML
+        description: Check Ctrl+A, folder import and rotation in the released HTML and any requested workshop kit
         type: boolean
         default: false
       windows_workshop:
@@ -217,6 +217,12 @@ jobs:
           Get-FileHash -Path target/Nestbolt-workshop-trial.zip, target/workshop-review/REVIEW-REPORTS.html | Format-List Hash, Path
           Expand-Archive -LiteralPath target/Nestbolt-workshop-trial.zip -DestinationPath target/workshop
           npm --prefix web test -- --config=manual/workshop.config.ts
+      - name: Check both native Windows pickers on the same extracted workshop HTML
+        if: github.event_name == 'workflow_dispatch' && inputs.windows_picker
+        shell: pwsh
+        run: |
+          $env:NESTBOLT_PICKER_HTML = (Resolve-Path -LiteralPath target/workshop/Nestbolt.html).Path
+          npm --prefix web test -- --config=manual --workers=1
 
   benchmark-smoke:
     if: ${{ !inputs.windows_picker && !inputs.windows_workshop }}

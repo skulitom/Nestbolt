@@ -124,8 +124,11 @@ run `npm --prefix web ci`, then
 The browser suite normally supplies the file list directly. For a separate
 check of both Windows pickers, run **Checks** manually in GitHub
 Actions with **Check Ctrl+A** selected. This uses the latest released HTML,
-verifies its checksum, then opens it in Edge with the page offline. The test
-checks two ways to open the same job.
+verifies its checksum, then opens it in Edge with the page offline.
+Select **Build a workshop kit** in the same run to repeat both checks
+on the exact `Nestbolt.html` extracted from that kit. The separate Windows
+jobs log the hash of each HTML file. These checks use the native dialogs
+on disposable test desktops and still count as automated rehearsals.
 
 - **Choose files** selects 24 synthetic DXFs with Ctrl+A in the Open
   dialog and checks the selected count against the names in Parts.
