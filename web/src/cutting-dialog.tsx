@@ -1,9 +1,11 @@
+import { Fragment } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import type { CuttingList } from './cutting-list';
+import type { CuttingList, SheetPart } from './cutting-list';
 import { partSize } from './fit';
 import { ShopDialog } from './order-dialog';
 import type { OrderReview } from './order';
 import { PartThumb } from './preview';
+import { PositionDetail, Positions } from './sheet-positions';
 import { partGeometry } from './types';
 import type { Unit } from './units';
 import { lengthText } from './units';
@@ -40,6 +42,10 @@ function usePaperCopy() {
       if (!content.current) return;
       paper = content.current.cloneNode(true) as HTMLElement;
       paper.classList.add('cut-paper');
+      // The source dialog stays mounted, but is hidden in print. Resolve
+      // each map's shapes within the visible copy and keep IDs unique.
+      for (const path of paper.querySelectorAll('.position-map defs path')) path.id += '-paper';
+      for (const use of paper.querySelectorAll('.position-map use')) use.setAttribute('href', use.getAttribute('href') + '-paper');
       document.body.appendChild(paper);
       document.documentElement.classList.add('printing-cuts');
     };
@@ -57,6 +63,10 @@ function usePaperCopy() {
 export function CuttingDialog({ name, linked, unit, list, review, onClose, onCsv, onCounts }: Props) {
   const content = usePaperCopy();
   const [counted, setCounted] = useState(0);
+  const [maps, setMaps] = useState(false);
+  const [detail, setDetail] = useState<SheetPart>();
+  const mapButton = useRef<HTMLButtonElement>(null);
+  const hideMap = () => { setDetail(undefined); mapButton.current?.focus(); };
   const { ordered, planned, cut, unplaced } = review;
   const partial = unplaced > 0;
   return <ShopDialog title="Cutting list" onClose={onClose}>
@@ -71,6 +81,12 @@ export function CuttingDialog({ name, linked, unit, list, review, onClose, onCsv
             : <p>No new sheets to cut.</p>}
           {list.length ? <p class="cut-progress" role="status"><strong>{counted} of {planned} {planned === 1 ? 'piece' : 'pieces'} counted.</strong>{' '}
             Ticks clear when you close this list. Use <strong>Already cut</strong> in Result to record a sheet.</p> : null}
+          {planned ? <div class="position-choice">
+            <label class="check"><input type="checkbox" checked={maps} onChange={e => {
+              setMaps(e.currentTarget.checked); setDetail(undefined);
+            }} /> Show sheet positions</label>
+            <small>{maps ? 'Select a map to see the surrounding parts. Visible maps print with the list.' : 'Find each design on the sheet.'}</small>
+          </div> : null}
         </div>
         {list.map((s, i) => <table class="cut-sheet" aria-label={`${s.board ?? name} ${s.id}`}>
           <thead>
@@ -88,20 +104,34 @@ export function CuttingDialog({ name, linked, unit, list, review, onClose, onCsv
                 {s.leadFlags ? <strong> {s.leadFlags} {s.leadFlags === 1 ? 'flag needs' : 'flags need'} manual attention.</strong> : null}</small> : null}
               {s.common ? <small>Shared cuts can join the outlines of several parts.</small> : null}
             </th></tr>
-            <tr><th>Design</th><th>Part size</th><th>Qty</th><th>Counted</th></tr>
+            <tr><th>{maps ? <span class="position-head">Position</span> : null}Design</th><th>Part size</th><th>Qty</th><th>Counted</th></tr>
           </thead>
-          <tbody>{s.parts.map(({ design: d, count, mirrored }) => <tr>
-            <td><div class="cut-design">
-              <PartThumb polygons={partGeometry(d.part!)} color="currentColor" part={d.part} />
-              <div>{d.file || d.id}<small>{d.id}{d.part?.label ? ` · ${d.part.label}` : ''}</small>
-                {mirrored ? <small>Includes {mirrored} mirrored</small> : null}
-              </div>
-            </div></td>
-            <td>{size(...partSize(d.part!), unit)}</td>
-            <td><strong>{count}</strong></td>
-            <td><input type="checkbox" class="cut-box" aria-label={`Counted ${count} of ${d.id} on ${s.board ? s.board + ' ' : ''}${s.id}`}
-              onChange={(e) => { const delta = e.currentTarget.checked ? count : -count; setCounted((n) => n + delta); }} /></td>
-          </tr>)}</tbody>
+          <tbody>{s.parts.map(row => {
+            const { design: d, count, mirrored } = row;
+            const location = `${count} of ${d.id} on ${s.board ? s.board + ' ' : ''}${s.id}`;
+            return <Fragment key={d.key}>
+              <tr>
+                <td><div class="cut-design">
+                  {maps ? <button type="button" class="position-button" aria-label={`Locate ${location}`}
+                    aria-expanded={detail === row} onClick={e => {
+                      mapButton.current = e.currentTarget;
+                      setDetail(detail === row ? undefined : row);
+                    }}>
+                    <Positions sheet={s} row={row} />
+                  </button> : null}
+                  <PartThumb polygons={partGeometry(d.part!)} color="currentColor" part={d.part} />
+                  <div>{d.file || d.id}<small>{d.id}{d.part?.label ? ` · ${d.part.label}` : ''}</small>
+                    {mirrored ? <small>Includes {mirrored} mirrored</small> : null}
+                  </div>
+                </div></td>
+                <td>{size(...partSize(d.part!), unit)}</td>
+                <td><strong>{count}</strong></td>
+                <td><input type="checkbox" class="cut-box" aria-label={`Counted ${location}`}
+                  onChange={(e) => { const delta = e.currentTarget.checked ? count : -count; setCounted((n) => n + delta); }} /></td>
+              </tr>
+              {detail === row ? <PositionDetail sheet={s} row={row} close={hideMap} /> : null}
+            </Fragment>;
+          })}</tbody>
         </table>)}
         {partial ? <div class="cut-short">
           <h3>Still unplaced · {unplaced}</h3>

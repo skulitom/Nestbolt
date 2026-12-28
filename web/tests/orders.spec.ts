@@ -306,6 +306,9 @@ test('drawings and CSV together, portable project, cut sheets and a revision wit
   await expect(dialog(page).locator('.cut-sheet')).toHaveCount(1);
   await expect(dialog(page)).toContainText('7 ordered · 6 already cut · 1 on 1 new sheet');
   await expect(dialog(page)).not.toContainText('sheet-0');
+  await dialog(page).getByLabel('Show sheet positions').check();
+  await expect(dialog(page).locator('.position-button use')).toHaveCount(1);
+  await expect(button(page, 'Locate 1 of Plate-1 on sheet-1')).toBeVisible();
   const checked = dialog(page).getByRole('checkbox', { name: 'Counted 1 of Plate-1 on sheet-1' });
   await checked.check();
   await expect(dialog(page).getByRole('status')).toContainText('1 of 1 piece counted');
@@ -417,6 +420,12 @@ test('order revisions span boards and protect every board from a difference on a
   await expect(dialog(page).locator('.cut-sheet')).toHaveCount(2);
   await expect(dialog(page).getByRole('table', { name: 'Steel sheet-0' })).toContainText('2 pieces');
   await expect(dialog(page).getByRole('table', { name: 'Copper sheet-0' })).toContainText('4 pieces');
+  await dialog(page).getByLabel('Show sheet positions').check();
+  await button(page, 'Locate 2 of plate-1 on Steel sheet-0').click();
+  await expect(dialog(page).locator('.position-detail use')).toHaveCount(2);
+  await button(page, 'Locate 4 of cover-1 on Copper sheet-0').click();
+  await expect(dialog(page).locator('.position-detail use')).toHaveCount(4);
+  await expect(dialog(page).locator('.position-detail')).toContainText('Copper');
   await page.keyboard.press('Escape');
   await qty(page, 'cover').fill('2');
   await board('Steel').click();
@@ -489,6 +498,14 @@ test('a printable sorting list works for a manual job without changing its ZIP',
   await expect(sheet).toContainText('Job_42-sheet-0.svg or Job_42-sheet-0.dxf');
   const data = readFileSync(await download(page, 'Cutting list CSV'), 'utf8');
   expect(data).toContain('"\u0027@Job, 42",complete,');
+  const maps = dialog(page).getByLabel('Show sheet positions');
+  const counted = dialog(page).getByRole('checkbox', { name: 'Counted 2 of Plate-1 on sheet-0' });
+  await counted.check();
+  await expect(sheet.locator('.position-button')).toHaveCount(0);
+  await maps.check();
+  await button(page, 'Locate 2 of Plate-1 on sheet-0').click();
+  await expect(counted).toBeChecked();
+  await expect(dialog(page).getByRole('status')).toContainText('2 of 3 pieces counted');
   await page.setViewportSize({ width: 360, height: 720 });
   await page.emulateMedia({ colorScheme: 'dark' });
   expect(await dialog(page).locator('.shop-body').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
@@ -496,7 +513,11 @@ test('a printable sorting list works for a manual job without changing its ZIP',
   await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
   await expect(page.locator('.app')).toBeHidden();
   await expect(page.locator('.cut-paper')).toBeVisible();
-  await expect(page.locator('.cut-paper tbody tr')).toHaveCount(2);
+  await expect(page.locator('.cut-paper .cut-design')).toHaveCount(2);
+  await expect(page.locator('.cut-paper .position-button use')).toHaveCount(3);
+  await expect(page.locator('.cut-paper .position-detail .map-chosen use')).toHaveCount(2);
+  expect(await page.locator('.cut-paper use').evaluateAll(uses => uses.every(u =>
+    u.closest('svg')!.getElementById(u.getAttribute('href')!.slice(1))))).toBe(true);
   await expect(page.locator('.cut-paper')).toContainText('Rail, short.dxf');
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
   await expect(page.locator('.cut-paper')).toHaveCount(0);
@@ -506,6 +527,10 @@ test('a printable sorting list works for a manual job without changing its ZIP',
     await expect(page.locator('.cut-paper')).toHaveCount(0);
   }
   await page.emulateMedia({ media: 'screen' });
+  await maps.uncheck();
+  await expect(sheet.locator('.position-map')).toHaveCount(0);
+  await expect(counted).toBeChecked();
+  expect(readFileSync(await download(page, 'Cutting list CSV'), 'utf8')).toBe(data);
   await page.evaluate(() => { window.print = () => document.body.setAttribute('data-print', 'called'); });
   await button(page, 'Print cutting list').click();
   await expect(page.locator('body')).toHaveAttribute('data-print', 'called');

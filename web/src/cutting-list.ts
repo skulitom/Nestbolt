@@ -4,7 +4,7 @@ import { partSize } from './fit.js';
 import { csv } from './order-csv.js';
 import { orderKey } from './order.js';
 import type { Design, OrderReview } from './order.js';
-import type { Project } from './types.js';
+import type { Placement, Project } from './types.js';
 
 /** File names, included boards and cut sheets must agree in the ZIP and the operator's list. */
 export function cuttingFiles(project: Project) {
@@ -28,22 +28,23 @@ export function cuttingFiles(project: Project) {
 
 export interface SheetPart {
   design: Design;
-  count: number;
+  placements: Placement[];
   mirrored: number;
 }
 
 /** One row per design on each physical sheet. A second file format is another way to cut that same sheet. */
 export function cuttingList(batches: ReturnType<typeof cuttingFiles>, review: OrderReview) {
   const designs = new Map(review.rows.flatMap((r) => r.design ? [[r.design.key, r.design] as const] : []));
-  const list = batches.flatMap(({ label, sheets, request, result }) => {
+  const list = batches.flatMap(({ label, sheets, request, result, library }) => {
     const bySheet = new Map(sheets.map((s) => [s.id, new Map<string, SheetPart>()]));
-    for (const { sheet_id, part_id, transform } of result.layout.placements) {
+    for (const placement of result.layout.placements) {
+      const { sheet_id, part_id, transform } = placement;
       const onSheet = bySheet.get(sheet_id);
       if (!onSheet) continue;
       const design = designs.get(orderKey(part_id, label));
       if (!design?.part) throw new Error(`Check ${part_id} on ${sheet_id} before cutting.`);
-      const item = onSheet.get(part_id) ?? { design, count: 0, mirrored: 0 };
-      item.count++;
+      const item: SheetPart = onSheet.get(part_id) ?? { design, placements: [], mirrored: 0 };
+      item.placements.push(placement);
       if (transform.mirrored) item.mirrored++;
       onSheet.set(part_id, item);
     }
@@ -55,9 +56,10 @@ export function cuttingList(batches: ReturnType<typeof cuttingFiles>, review: Or
     return sheets.map(({ id, stock_id, files }) => {
       const stock = stocks.get(stock_id);
       if (!stock) throw new Error(`Check stock for ${id} before cutting.`);
-      const parts = [...bySheet.get(id)!.values()].sort((a, b) => a.design.id.localeCompare(b.design.id, 'en', { numeric: true }));
+      const parts = [...bySheet.get(id)!.values()].map(p => ({ ...p, count: p.placements.length }))
+        .sort((a, b) => a.design.id.localeCompare(b.design.id, 'en', { numeric: true }));
       const editable = request.lead_in ? files.find((f) => f.format === 'lbrn2') : undefined;
-      return { id, board: label, files, stock, stockId: stock_id, parts, count: parts.reduce((sum, p) => sum + p.count, 0),
+      return { id, board: label, files, stock, stockId: stock_id, library, parts, count: parts.reduce((sum, p) => sum + p.count, 0),
         editable, leads: !!request.lead_in, leadFlags: leadFlags.get(id) ?? 0, common: !!request.common_line };
     });
   });

@@ -21,6 +21,22 @@ async function cuts(page: Page) {
   return cutOutlines(readFileSync(await file.path(), 'utf8'));
 }
 
+// Read the actual SVG path and matrix in each position map, independently
+// of the app's transform code. These sample drawings have one straight ring.
+async function mappedCuts(page: Page) {
+  return page.locator('.position-button use').evaluateAll(uses => uses.map(element => {
+    const use = element as SVGUseElement;
+    const svg = use.ownerSVGElement!;
+    const path = svg.getElementById(use.getAttribute('href')!.slice(1))!;
+    const matrix = use.transform.baseVal.getItem(0).matrix;
+    return path.getAttribute('d')!.replace(/ Z$/, '').split(/[ML]/).slice(1).map(point => {
+      const [x, y] = point.trim().split(' ').map(Number);
+      const p = new DOMPoint(x, y).matrixTransform(matrix);
+      return [p.x, svg.viewBox.baseVal.height - p.y];
+    });
+  }));
+}
+
 test('find a drawing among 24 DXFs and move and turn only its second copy', async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.locator('.drop input[type=file]').setInputFiles(workshopDrawings(info.outputPath('drawings')));
@@ -67,6 +83,19 @@ test('find a drawing among 24 DXFs and move and turn only its second copy', asyn
     expect(moved[0][i][0] - moved[0][0][0]).toBeCloseTo(-(old[0][i][1] - old[0][0][1]), 4);
     expect(moved[0][i][1] - moved[0][0][1]).toBeCloseTo(old[0][i][0] - old[0][0][0], 4);
   }
+  await button(page, 'Cutting list').click();
+  await page.getByLabel('Show sheet positions').check();
+  const locate = button(page, 'Locate 3 of NB-Test-01-1 on sheet-0');
+  await locate.click();
+  await expect(page.locator('.position-detail .map-chosen use')).toHaveCount(3);
+  await expect(page.locator('.position-detail .map-other use')).toHaveCount(23);
+  const vertices = (paths: number[][][]) => paths.map(ring => ring.map(([x, y]) =>
+    `${x.toFixed(3)},${y.toFixed(3)}`).sort().join('|')).sort();
+  expect(vertices(await mappedCuts(page))).toEqual(vertices(after));
+  await button(page, 'Hide map').click();
+  await expect(locate).toBeFocused();
+  await page.keyboard.press('Escape');
+  expect(await cuts(page)).toEqual(after);
 });
 
 test('find copies across sheets on a phone, including locked and already-cut copies', async ({ page }) => {

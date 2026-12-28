@@ -170,6 +170,11 @@ even when you have authorised a separate partial cutting download.
 - Tick rows to count pieces as you sort them. Ticks are temporary and clear
   when you close the list. Mark **Already cut** separately to record the sheet
   in the job, then save the project again.
+- In the workshop preview on `main`, turn on **Show sheet positions** in
+  **Cutting list**. The small map beside a design shows every copy of it on
+  that sheet. Select the map to see those copies filled in among the other
+  outlines. **Print cutting list** includes visible maps. These are sorting
+  guides in the same orientation as Result. They add no marks to cutting files.
 - For an imported order, the sheets ZIP includes `cutting-list.csv` for the
   new sheets and `order-check.csv` for every design. Each row in
   `cutting-list.csv` counts a design on one sheet. The mirrored count is

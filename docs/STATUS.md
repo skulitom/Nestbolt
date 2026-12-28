@@ -58,6 +58,9 @@ Common-line mode still reserves holes by default.
 
 ## On main since v0.6.1
 
+- **[Sorting on the shop floor](ORDERS.md#what-goes-to-the-workshop).**
+  The cutting list can show and print each design's positions on its sheet.
+  Select a small map to see the same copies among the surrounding parts.
 - **[Find part](ORDERS.md#finding-a-copy-on-main).** Jump to a placed
   copy by filename, part, sheet or copy number. Step through the same
   design across sheets, including locked and already cut copies.
@@ -75,10 +78,12 @@ from [`d670b69f`](https://github.com/skulitom/Nestbolt/commit/d670b69fc381bb6e5d
 All eight downloads have [checksums](https://github.com/skulitom/Nestbolt/releases/download/v0.6.1/SHA256SUMS)
 and GitHub build provenance attestations.
 
-[Edge on Windows](https://github.com/skulitom/Nestbolt/actions/runs/52333884607/job/161859637281)
+[Edge on Windows](https://github.com/skulitom/Nestbolt/actions/runs/52337201960/job/161871014479)
 opened the released HTML offline. Ctrl+A selected all 24 DXFs in the native
-Open dialog. The test moved one bracket and rotated it 90°. The exported
-DXF kept the other 23 cuts in place.
+Open dialog. The native folder picker also selected all 24, skipped an
+older copy in a backup folder and matched the CSV order. Both tests moved
+one bracket and rotated it 90°. The exported DXFs kept the other 23 cuts
+in place.
 
 - **Project safety.** A batch shows its progress and stays in the original
   job while the files load. Nestbolt checks project ZIPs before replacing
