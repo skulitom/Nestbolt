@@ -14,7 +14,7 @@ trial and superseded result up to 2026-11-27 is kept unchanged in the
 | Stable release | [v0.6.1](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.1), 2026-12-28, with [DXF folder import and order checks](ORDERS.md) |
 | MCP Registry | [v0.5.0](https://github.com/skulitom/Nestbolt/actions/runs/51146855602), published separately on 2026-12-22 |
 | Preview release | [v0.2.0-alpha.1](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0-alpha.1), 2026-10-16, superseded by v0.2.0 |
-| `main` | See [changes since v0.6.1](#on-main-since-v061). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
+| `main` | See [changes since v0.6.2](#on-main-since-v062). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
 
 Progress counts completed milestone weights only. The published benchmark
 figures belong to the frozen build `75cbb32`; nothing on `main` makes a new
@@ -56,7 +56,27 @@ of cutting distance at 0.2 mm kerf and 13.101% at 1.5 mm. All 234 layouts
 validated, and every job stayed within +1% material of ordinary nesting.
 Common-line mode still reserves holes by default.
 
-## On main since v0.6.1
+<a id="on-main-since-v062"></a>
+
+## On main since v0.6.2
+
+- **Parts that are not nested.** The command line and the MCP server name
+  the drawings whose [crossing outlines](IMPORTING.md#structured-diagnostics-for-library-users)
+  the import skipped, in the summary and in `report.json`, and the designs
+  of which a fill mode placed no copy.
+- **An even bow tie** is no longer read as an empty outline. As a cutout
+  it went missing from its plate.
+- **A `#` in a drawing's or a layer's name** no longer hides the size
+  warning of the command line and the MCP server.
+
+<a id="on-main-since-v061"></a>
+
+## In v0.6.2 since v0.6.1
+
+- **[Folder import](ORDERS.md#from-a-usb-drive).** When the job folder
+  contains a single CSV or TSV and there is no pending order, select
+  **Review quantities from** to check it alongside the drawings. The
+  quantities change only when you choose **Apply order**.
 
 - **[Large orders](ORDERS.md#when-a-large-order-runs-out-of-time).** Jobs
   that may fit one sheet and jobs using **Quick initial layout** can now
@@ -83,7 +103,7 @@ Common-line mode still reserves holes by default.
 - **[Sorting on the shop floor](ORDERS.md#what-goes-to-the-workshop).**
   The cutting list can show and print each design's positions on its sheet.
   Select a small map to see the same copies among the surrounding parts.
-- **[Find part](ORDERS.md#finding-a-copy-on-main).** Jump to a placed
+- **[Find part](ORDERS.md#finding-a-copy).** Jump to a placed
   copy by filename, part, sheet or copy number. Step through the same
   design across sheets, including locked and already cut copies. **Zoom
   to part** enlarges a small copy for editing. **Fit sheet** restores
@@ -95,13 +115,12 @@ Common-line mode still reserves holes by default.
   to finish editing.
 - **DXF names.** A `#` in a filename or layer no longer hides the board
   choices. Reopening `rail.dxf` leaves `rail.dxf#2.dxf` and its quantities
-  in place. The command line and the MCP server read such names too: the
-  size warning and the names of parts no longer go missing.
-- **Parts that are not nested.** The command line and the MCP server name
-  the drawings whose [crossing outlines](IMPORTING.md#structured-diagnostics-for-library-users) the import
-  skipped, in the summary and in `report.json`, and the designs of which a
-  fill mode placed no copy. An even bow tie is no longer read as an empty
-  outline, which left it out of a plate as a cutout.
+  in place.
+- **ZIP dates.** Project and cutting ZIPs use a fixed, valid date so
+  that Windows can extract them and repeated saves stay reproducible.
+- **[Workshop trial](WORKSHOP_TRIAL.md).** A separate offline kit lets
+  a first-time user try a sample order. The reviewer can compare reports
+  and print the first attempt alongside the outcome.
 
 ## In v0.6.1 since v0.6.0
 
