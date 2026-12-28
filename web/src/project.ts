@@ -43,6 +43,23 @@ function hasJob(b: Project | Board) {
     && [b.locked, b.cutSheets].every(list => list === undefined || (Array.isArray(list) && list.every(id => typeof id === 'string')));
 }
 
+/** A split job saves its current board at the top level. Its position is the only
+ * one missing from the other boards. Tabs and orders address each board by label. */
+function hasBoardList({ board, boards }: Project): boolean {
+  if (boards === undefined) return board === undefined;
+  if (!Array.isArray(boards)) return false;
+  if (!boards.length) return board === undefined;
+  if (typeof board !== 'string') return false;
+  const names = new Set([board]), positions = new Set<number>();
+  for (const b of boards) {
+    if (typeof b?.label !== 'string' || names.has(b.label) || !hasJob(b)
+      || !Number.isInteger(b.at) || b.at < 0 || b.at > boards.length || positions.has(b.at)) return false;
+    names.add(b.label);
+    positions.add(b.at);
+  }
+  return true;
+}
+
 export function withCheck(result: NestResult, report: CheckReport): NestResult {
   const { common_line = null, lead_in = null, ...validation } = report;
   return { ...result, validation, common_line, lead_in };
@@ -52,11 +69,10 @@ type Check = (library: Library, request: NestRequest, layout: Layout) => Promise
 
 export async function checkedProject(value: unknown, check: Check): Promise<Project> {
   const p = value as Project;
-  if (p?.version !== 1 || typeof p.name !== 'string' || !hasJob(p)
-    || (p.boards !== undefined && (!Array.isArray(p.boards)
-      || !p.boards.every(b => typeof b?.label === 'string' && Number.isInteger(b.at) && hasJob(b))))) {
+  if (p?.version !== 1 || typeof p.name !== 'string' || !hasJob(p)) {
     throw new Error('This is an incomplete or unsupported Nestbolt project. Your current job is unchanged.');
   }
+  if (!hasBoardList(p)) throw new Error('The boards in this project are incomplete or inconsistent. Open an intact copy. Your current job is unchanged.');
   if (p.order !== undefined && !validOrder(p.order)) throw new Error('The saved order is unreadable. Open an intact project copy.');
   // A saved report may predate the layout or the current engine. Check every
   // board before showing counts, including boards outside the current tab.

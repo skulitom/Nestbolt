@@ -196,8 +196,13 @@ Saved projects include the matched design references and quantities. Open a
 linked project in a build with **Order check**. Older versions do not enforce
 the link. See [privacy and storage](PRIVACY.md) before sharing any ZIP.
 
+For a job split across boards, check the board names and the order totals
+after opening it. In v0.6.1, a damaged board list can hide drawings and
+leave them out of the next save. Keep the original and reopen an intact
+copy if any board is missing.
+
 The workshop preview on `main` checks each saved layout again when you
 open a Project ZIP or a job saved in the browser. It recalculates the counts
 and checks the geometry on every board without moving any parts. A layout
-with an overlap opens for repair. If the engine cannot read a layout, the
-current job stays open.
+with an overlap opens for repair. If the board list is inconsistent or
+the engine cannot read a layout, the current job stays open.

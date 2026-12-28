@@ -142,6 +142,42 @@ test('an unreadable or incomplete project cannot replace the current layout or o
   expect(errors).toEqual([]);
 });
 
+test('a damaged board list cannot hide designs or lose them on the next save', async ({ page }) => {
+  await drop(page).setInputFiles([box('A.dxf', 60, 40, 'Steel'), box('B.dxf', 50, 12, 'Copper'),
+    box('C.dxf', 40, 20, 'Wood'), csv('A,2\nB,3\nC,4')]);
+  await apply(page);
+  await button(page, 'Nest each layer on its own sheets').click();
+  const boards = page.getByRole('group', { name: 'Boards', exact: true });
+  await boards.getByRole('button', { name: /^Copper/ }).click();
+  const saved = JSON.parse(zipEntry(await download(page, 'Project ZIP'), 'project.json'));
+  expect(saved.board).toBe('Copper');
+  const [a, b] = saved.boards;
+  const input = page.locator('input[accept=".zip"]');
+  const name = page.getByLabel('Project name');
+  await name.fill('Keep all three');
+  for (const change of [
+    { board: undefined }, { board: a.label }, { boards: undefined }, { boards: [] },
+    { boards: [a, { ...b, label: a.label }] }, { boards: [a, { ...b, at: a.at }] },
+    { boards: [a, { ...b, at: -1 }] }, { boards: [a, { ...b, at: 3 }] },
+  ]) {
+    const buffer = Buffer.from(makeZip([{ name: 'project.json', data: JSON.stringify({ ...saved, ...change }) }]));
+    await input.setInputFiles({ name: 'damaged.zip', mimeType: 'application/zip', buffer });
+    await expect(button(page, 'Project ZIP')).toBeEnabled();
+    await expect(page.getByRole('alert')).toContainText('current job is unchanged');
+    await expect(name).toHaveValue('Keep all three');
+  }
+  const intact = await download(page, 'Project ZIP');
+  const after = JSON.parse(zipEntry(intact, 'project.json'));
+  expect(after.boards).toEqual(saved.boards);
+  expect(after.order).toEqual(saved.order);
+  await button(page, 'New').click();
+  await input.setInputFiles(intact);
+  await expect(boards.getByRole('button', { pressed: true })).toContainText('Copper');
+  await expect(page.locator('.order-start')).toContainText('9 ordered');
+  await boards.getByRole('button', { name: /^Wood/ }).click();
+  await expect(qty(page, 'C')).toHaveValue('4');
+});
+
 test('a reopened project uses the real layout for counts and catches overlap despite a saved pass', async ({ page }) => {
   const name = page.getByLabel('Project name');
   await name.fill('Original');

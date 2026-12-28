@@ -26,7 +26,7 @@ See [changes on `main` since this release](https://github.com/skulitom/Nestbolt/
 ### Fixes
 
 - Batch progress shows how many files have been processed at each stage. Project controls wait for a slow import or project load to finish so drawings cannot spill into a new job.
-- Damaged ZIP entries, duplicate filenames and incomplete projects are rejected before they can replace your open job.
+- Nestbolt checks ZIP entries, duplicate filenames and required project fields before replacing your open job. In v0.6.1, a damaged list of boards can still hide drawings on the next save. Keep the original ZIP and check the board names and counts after reopening a split job.
 - Requesting mirrored parts now preserves the original drawn sheet. The app also avoids redundant searches for a single part with lead-ins on plain stock.
 
 Review the exported files in your cutting software before starting a machine. [LightBurn project nesting](https://github.com/skulitom/Nestbolt/blob/v0.6.1/docs/LBRN2.md) remains a preview. Review [shared cuts](https://github.com/skulitom/Nestbolt/blob/v0.6.1/docs/COMMON_LINES.md) in CAM to avoid duplicate passes. [LEADIN paths](https://github.com/skulitom/Nestbolt/blob/v0.6.1/docs/LEAD_INS.md) are review guides.
