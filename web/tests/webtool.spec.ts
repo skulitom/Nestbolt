@@ -76,6 +76,7 @@ for (const [product, version] of [['LightBurn', '2.3.00'], ['MillMage', '1.0.00'
       await expect(hint).toContainText(`In ${product}, use Send Design to Web Tool`);
       await expect(hint).toContainText('SVG');
       await expect(hint).toContainText("Keep the file's coordinates");
+      await expect(page.getByRole('link', { name: 'Download offline app (HTML)' })).toHaveCount(0);
     } finally { await context.close(); }
   });
 }

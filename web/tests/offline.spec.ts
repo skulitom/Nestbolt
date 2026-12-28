@@ -175,6 +175,7 @@ test('it names its version, carries the licences, and its links lead to full add
   const [, version] = /^version = "([^"]+)"/m.exec(readFileSync(repository('Cargo.toml'), 'utf8'))!;
   await expect(page.locator('.offline')).toContainText(`Nestbolt ${version}`);
   await expect(page.locator('.offline')).toContainText('LightBurn projects is a preview feature');
+  await expect(page.getByRole('link', { name: 'Download offline app (HTML)' })).toHaveCount(0);
   // The line is the window's last, and the app keeps the rest of it.
   await expect(page.locator('.offline a').first()).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
@@ -183,7 +184,9 @@ test('it names its version, carries the licences, and its links lead to full add
   await expect(dialog).toBeHidden();
   await page.getByRole('link', { name: 'third-party notices' }).click();
   await expect(dialog).toBeVisible();
-  for (const text of ['Project ZIP', '## preact', 'jagua-rs', 'FreeSewing', 'Permission is hereby granted']) await expect(dialog).toContainText(text);
+  for (const text of ['Project ZIP', 'Find part', 'Retry check', 'Show sheet positions', '## preact', 'jagua-rs', 'FreeSewing', 'Permission is hereby granted']) {
+    await expect(dialog).toContainText(text);
+  }
   await dialog.getByRole('button', { name: 'Close' }).click();
   await expect(dialog).toBeHidden();
 

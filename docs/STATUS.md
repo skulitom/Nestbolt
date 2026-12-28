@@ -61,6 +61,10 @@ Common-line mode still reserves holes by default.
 - **Offline startup.** The single HTML file decodes the embedded engine
   with the browser’s built-in decoder where available. Older browsers fill
   a single buffer. Both paths check the full engine before opening a job.
+- **Taking work offline.** The next site build links straight to the
+  [latest stable HTML](https://github.com/skulitom/Nestbolt/releases/latest/download/nestbolt-app.html).
+  Take a **Project ZIP** too. Use **Open ZIP** in the downloaded app
+  to continue an existing job.
 - **Reopening projects.** Both browser saves and Project ZIPs get a fresh
   geometry and quantity check on each nested board. An invalid layout stays
   editable and is left out of the cutting files.

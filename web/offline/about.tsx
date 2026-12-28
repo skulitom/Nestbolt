@@ -30,15 +30,19 @@ export function About({ version, files }: { version: string; files: Record<strin
         <p>Use <strong>Choose files</strong> to open several drawings at once. In browsers with a folder picker,
           <strong> Open DXF folder</strong> selects all DXFs directly in the job folder. Check the selection and
           choose an order file if needed. Subfolders are skipped. Files stay on this computer.</p>
-        <p>After nesting, select a part on the sheet. <strong>Rotate left</strong> and <strong>Rotate right</strong>
-          turn that copy through the angles allowed in Parts. Check the new position or press <strong>Undo</strong>.
+        <p>After nesting, select a part on the sheet or use <strong>Find part</strong>. Search for a filename
+          and a copy number, such as <code>Bracket.dxf #2</code>. <strong>Rotate left</strong> and <strong>Rotate right</strong>
+          turn that copy through the angles allowed in Parts. Press Escape to finish editing.
           Locked and already-cut parts stay in place.</p>
+        <p>If a layout check stops, choose <strong>Retry check</strong> or <strong>Undo</strong>.
+          You can save a <strong>Project ZIP</strong> to continue later. Wait for a valid layout before cutting.</p>
         <h3>Orders and cutting lists</h3>
         <p>Drop one CSV with your drawings or choose <strong>Import order</strong> in Parts.
           Paste two columns, filename and total quantity, or download the template for the exact part IDs.
           Review each match before pressing <strong>Apply order</strong>.</p>
-        <p>After nesting, open <strong>Cutting list</strong> to print the new sheets and count their pieces.
-          Mark <strong>Already cut</strong> on each finished sheet and save the project.
+        <p>Open <strong>Cutting list</strong> after nesting. Select <strong>Show sheet positions</strong>
+          to see or print a map for each design. Select a map to see the surrounding pieces.</p>
+        <p>Mark <strong>Already cut</strong> on each finished sheet and save the project.
           In <strong>Revise order</strong>, enter new totals including those already cut.
           Use a version with <strong>Order check</strong> to reopen a linked project.</p>
         <p>Nesting LightBurn projects (.lbrn2 and .lbrn) is a preview feature: check the result in LightBurn before you cut.</p>

@@ -57,3 +57,22 @@ test('the app still fills a wide window, with the text kept below it', async ({ 
   expect((await page.locator('.app header').boundingBox())!.y).toBeLessThan(20);
   expect((await page.locator('.about').boundingBox())!.y).toBeGreaterThanOrEqual(800);
 });
+
+test('the offline download leaves an unsaved job open even if GitHub returns a page', async ({ page, context }) => {
+  const url = 'https://github.com/skulitom/Nestbolt/releases/latest/download/nestbolt-app.html';
+  const requests: string[] = [];
+  await context.route(url, (route) => {
+    requests.push(route.request().headers().referer ?? '');
+    return route.fulfill({ status: 503, contentType: 'text/plain', body: 'Try again later' });
+  });
+  await page.goto('/');
+  await page.getByLabel('Project name').fill('Friday brackets');
+  const link = page.getByRole('link', { name: 'Download offline app (HTML)' });
+  await expect(link).toBeInViewport();
+  await expect(link).toHaveAttribute('href', url);
+  expect(requests).toEqual([]);
+  const [other] = await Promise.all([context.waitForEvent('page'), link.click()]);
+  await expect(other.locator('body')).toContainText('Try again later');
+  expect(requests).toEqual(['']);
+  await expect(page.getByLabel('Project name')).toHaveValue('Friday brackets');
+});

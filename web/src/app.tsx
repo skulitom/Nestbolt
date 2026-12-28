@@ -163,7 +163,7 @@ function Pending(props: { sheet: RequestSheet; label: string; batch?: { current:
   );
 }
 
-export function App() {
+export function App({ offlineUrl }: { offlineUrl?: string }) {
   const [name, setName] = useState(UNTITLED);
   const [library, setLibrary] = useState<Library | null>(null);
   const [request, setRequest] = useState<NestRequest>(() => {
@@ -1224,7 +1224,11 @@ export function App() {
         <button onClick={() => open({ version: 1, name: UNTITLED, library: null, request: emptyRequest(), result: null, savedAt: '' })}>New</button>
         </fieldset>
       </header>
-      <p class="privacy">Free, open-source nesting for laser, CNC and other sheet cutting. Everything runs in this browser; files are never uploaded.</p>
+      <p class="privacy">
+        <span>Free, open-source sheet nesting. Everything runs in this browser. Files are never uploaded.</span>
+        {offlineUrl && !host ? <a href={offlineUrl} target="_blank" rel="noreferrer"
+          title="Open the HTML file in Chrome, Edge or Firefox. To take this job too, save a Project ZIP and use Open ZIP in the offline app.">Download offline app (HTML)</a> : null}
+      </p>
       <main>
         <aside>
           <fieldset class="job-fields" aria-label="Job settings" disabled={!!busy}>

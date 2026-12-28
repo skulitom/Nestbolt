@@ -38,7 +38,8 @@ header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding:
 header h1 { margin: 0 12px 0 0; font-size: 22px; }
 header .name { flex: 1 1 180px; min-width: 0; }
 fieldset.job-fields { display: contents; }
-.privacy { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
+.privacy { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin: 0 0 12px; color: var(--muted); font-size: 13px; }
+.privacy a { color: var(--accent); }
 main { display: grid; grid-template-columns: min(48%, 520px) minmax(0, 1fr); gap: 16px; align-items: start; }
 @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
 aside, .results { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
