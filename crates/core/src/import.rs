@@ -72,7 +72,7 @@ pub struct Options {
     pub live_text: bool,
     /// Part ids (`<file stem>-<n>`) to add a mirror image of, as the part
     /// `<id>-mirrored`: a left side also gives the right one. For a
-    /// [`Library`](crate::project::Library); importing one file ignores it.
+    /// [`Library`](crate::project::Library); importing one file or a sheet ignores it.
     pub mirrored_copies: Option<Vec<String>>,
 }
 
