@@ -1,10 +1,11 @@
 # From an order to a cutting list
 
-**Available in browser and offline builds from `main` after v0.6.0.** The
-[v0.6.0 downloads](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.0)
-use manual quantities. Look for **Import order** under Parts after opening your
-drawings. The hosted app is updated separately. To build the latest one-file
-app, follow the [browser build instructions](../README.md#browser-app).
+**Available from v0.6.1** in the
+[offline HTML](https://github.com/skulitom/Nestbolt/releases/download/v0.6.1/nestbolt-app.html)
+and the [Windows app](https://github.com/skulitom/Nestbolt/releases/download/v0.6.1/nestbolt-app-windows-x64.zip).
+The hosted app is updated separately. Look for **Import order** under Parts
+after opening your drawings. Before updating an older copy, save your job
+with **Project ZIP**. Use **Open ZIP** in the new app to continue.
 
 For an uncoached first attempt with sample drawings, use the
 [offline workshop trial](WORKSHOP_TRIAL.md) before reading this walkthrough.

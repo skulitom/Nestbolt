@@ -11,10 +11,10 @@ trial and superseded result up to 2026-11-27 is kept unchanged in the
 | --- | --- |
 | v1 (fixed-sheet nesting) | **Accepted** on 2026-10-13. Final run: 8.5% less material at the median at 60 s; the 60-second win-rate bar was missed |
 | v1.1 (real shop files) | **75% of milestone weight.** Five of six gates complete; import acceptance (H2) stays open |
-| Stable release | [v0.6.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.0), 2026-12-28, with the Windows app and offline HTML |
+| Stable release | [v0.6.1](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.1), 2026-12-28, with [DXF folder import and order checks](ORDERS.md) |
 | MCP Registry | [v0.5.0](https://github.com/skulitom/Nestbolt/actions/runs/51146855602), published separately on 2026-12-22 |
 | Preview release | [v0.2.0-alpha.1](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0-alpha.1), 2026-10-16, superseded by v0.2.0 |
-| `main` | See [work since v0.6.0](#on-main-after-v060). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
+| `main` | See [the changes in v0.6.1](#in-v061-since-v060). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
 
 Progress counts completed milestone weights only. The published benchmark
 figures belong to the frozen build `75cbb32`; nothing on `main` makes a new
@@ -56,8 +56,13 @@ of cutting distance at 0.2 mm kerf and 13.101% at 1.5 mm. All 234 layouts
 validated, and every job stayed within +1% material of ordinary nesting.
 Common-line mode still reserves holes by default.
 
-## On main after v0.6.0
+## In v0.6.1 since v0.6.0
 
+- **Project safety.** A batch shows its progress and stays in the original
+  job while the files load. Nestbolt checks project ZIPs before replacing
+  the current job and rejects damaged entries and incomplete projects.
+- **Drawn sheets.** Requesting mirrored copies of parts keeps the original
+  sheet outline and no longer creates a mirrored sheet.
 - **[Timed workshop trial](WORKSHOP_TRIAL.md).** Test the first order and
   a revision from a USB drive. The offline checker compares the exported
   contours with the sample designs and checks the sorting counts. A first
@@ -248,7 +253,7 @@ All of this is in v0.2.0.
   ([#13](https://github.com/skulitom/Nestbolt/issues/13)): the crates are not on
   crates.io. `nestbolt-core` depends on Sparrow from Git, which crates.io does
   not accept; `nestbolt-validator` has no such dependency.
-- **Releases:** v0.6.0 is the newest tagged build. The MCP Registry still lists v0.5.0. Releases and registry publication
+- **Releases:** v0.6.1 is the newest tagged build. The MCP Registry still lists v0.5.0. Releases and registry publication
   happen on Artem's instruction; since 2026-12-15 that includes a weekly
   release when `main` is green and has user-facing changes.
 

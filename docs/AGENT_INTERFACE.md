@@ -192,7 +192,7 @@ wait a little longer than the default (raise it for a longer `time_limit_s`).
 
 **Or install the Claude Code plugin.** It registers the server and a `nestbolt` skill that tells
 the agent when and how to nest. It starts `nestbolt-mcp` from your PATH and doesn't install it:
-extract `nestbolt-mcp` from the [v0.6.0 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.0)
+extract `nestbolt-mcp` from the [v0.6.1 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.1)
 archive for your platform into a folder on your PATH first. Then, inside Claude Code, add the marketplace by its file's URL, so Claude Code
 fetches only the `plugin/` folder rather than cloning the repository and its benchmark data:
 

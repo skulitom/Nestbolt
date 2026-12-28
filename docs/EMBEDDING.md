@@ -5,8 +5,8 @@ fixed sheets and offcuts: your program gives it SVG or DXF drawings, quantities 
 that an independent check has passed, with the place of every placed part, and each sheet as SVG or DXF. There are three
 ways to call it: run the [command line](#run-the-command-line) from any language, link the
 [Rust crates](#link-the-rust-crates), or load the WebAssembly build ([from Node](#webassembly-from-node), or
-[in a page or an add-on](#in-a-web-page-or-an-add-on-that-ships-it)). v0.6.0's
-[release](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.0) has all three, the crates as source; none is on
+[in a page or an add-on](#in-a-web-page-or-an-add-on-that-ships-it)). v0.6.1's
+[release](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.1) has all three, the crates as source; none is on
 crates.io or npm. The Rust and WebAssembly functions can change between versions, so pin one.
 
 The original measurements used v0.2.0 (the tag `1c2a354c`, 28 November 2026) on Windows 11 with an AMD Ryzen 9 7950X3D, on
@@ -49,10 +49,10 @@ number can be too low, except in a common-line job, where it counts every part i
 
 ### On a server or in a container
 
-Your own web service, or a job in your own container, can run the same command line. For Linux, v0.6.0's
-[release assets](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.0) include
-`nestbolt-v0.6.0-x86_64-unknown-linux-gnu.tar.gz`, the Linux x64 tools (a glibc build), and
-`nestbolt-v0.6.0-source.tar.gz`, the
+Your own web service, or a job in your own container, can run the same command line. For Linux, v0.6.1's
+[release assets](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.1) include
+`nestbolt-v0.6.1-x86_64-unknown-linux-gnu.tar.gz`, the Linux x64 tools (a glibc build), and
+`nestbolt-v0.6.1-source.tar.gz`, the
 [source archive](../CONTRIBUTING.md#use-the-rust-crates-from-a-releases-source-archive), from which
 `cargo build --release -p nestbolt-cli -p nestbolt-mcp` builds them. The release workflow checks that both tools start on GitHub's Ubuntu
 runner; nothing on this page was measured on Linux or in a container.
@@ -99,7 +99,7 @@ On a small server:
   job. Floating-point libraries may differ between operating systems, so equal layouts across platforms are not
   promised.
 
-If you pinned v0.2.0 and move to v0.3.0, v0.4.0, v0.5.0 or v0.6.0:
+If you pinned v0.2.0 and move to a version from v0.3.0 through v0.6.1:
 
 - `--seconds` (default 60), `--seed`, `--repeatable` and `--time-limit` mean the same across these versions. The repeatable work
   clock is `nestbolt-work-v5` up to v0.4.0, `nestbolt-work-v6` in v0.5.0 and `nestbolt-work-v7` since. New in v0.3.0: `--keep` and `--anchor`;
@@ -129,6 +129,8 @@ If you pinned v0.2.0 and move to v0.3.0, v0.4.0, v0.5.0 or v0.6.0:
   The repeatable work clock is version 7. Orders over 12 sheets and jobs with limited stock can produce
   different layouts. Older releases reject new options such as `cut_sheets`, `dxf_arcs` and `dxf_inches`.
   See the [v0.6.0 upgrade notes](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.0).
+- From v0.6.1, `mirrored_copies` affects parts only. A drawn sheet keeps
+  its original outline even when importing mirrored parts from the same drawing.
 - The JSON schemas gained fields in v0.3.0, and the request schema gained `common_line.tool_paths` in v0.4.0. A
   program that reads the reports should read the [v0.3.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.3.0),
   [v0.4.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.4.0) and

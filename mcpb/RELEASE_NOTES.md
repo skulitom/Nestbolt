@@ -1,71 +1,37 @@
-**Nestbolt now runs on a workshop PC with no internet connection.** Download the app on another computer,
-copy it across, and open it. Your drawings stay on the computer. No installation, terminal or account is needed.
+**Open a folder of DXFs, turn one part on the sheet and check every quantity against your order.** Nestbolt v0.6.1 works offline on the workshop PC. Your drawings and order stay on the computer.
 
-| Choose your app | How to open it |
-| --- | --- |
-| [Windows app for 64-bit Windows 10 and 11](https://github.com/skulitom/Nestbolt/releases/download/v0.6.0/nestbolt-app-windows-x64.zip) | Extract the ZIP and double-click `nestbolt-app.exe`. The ZIP also contains the HTML file. |
-| [One offline HTML file](https://github.com/skulitom/Nestbolt/releases/download/v0.6.0/nestbolt-app.html) | Open `nestbolt-app.html` in Chrome or Edge 109+, or Firefox 115+. Works on Windows, macOS and Linux. |
-| [Browser app](https://skulitom.github.io/Nestbolt/) | Open the site without downloading a release. It is deployed separately from `main`. |
+### Get the app
 
-The Windows app is unsigned, so Windows may show a warning. You can use the HTML file instead. The window uses
-Microsoft WebView2 and falls back to the browser if WebView2 is unavailable. See [where each app saves projects](https://github.com/skulitom/Nestbolt/blob/v0.6.0/docs/PRIVACY.md#what-it-keeps-between-runs).
-Use **Project ZIP** before moving a project to another computer, replacing the HTML file or switching apps.
+- **[Download the single HTML file](https://github.com/skulitom/Nestbolt/releases/download/v0.6.1/nestbolt-app.html)** for Windows, macOS or Linux. Copy `nestbolt-app.html` to the workshop PC by USB and open it in Chrome or Edge 109+ or Firefox 115+. No installation, PowerShell or internet connection is needed there.
+- **[Download the Windows app](https://github.com/skulitom/Nestbolt/releases/download/v0.6.1/nestbolt-app-windows-x64.zip)** for 64-bit Windows 10 or 11. Extract the ZIP and open `nestbolt-app.exe`. The program uses WebView2 and is unsigned, so Windows may show a warning. The same offline HTML is in the ZIP.
+- **Upgrading from v0.6.0?** Wait for imports to finish, then save your job with **Project ZIP** before replacing the app. Use **Open ZIP** in v0.6.1 to continue. See [where saved jobs live](https://github.com/skulitom/Nestbolt/blob/v0.6.1/docs/PRIVACY.md#what-it-keeps-between-runs). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is updated separately.
 
-### Try a job
+### Try one job
 
-1. Drop your SVG or DXF drawings onto the window. A separate DXF for each design works.
-2. Check the sizes, layers and quantities. Each new part starts at one copy. Use the **×** on a row to leave it out.
-3. Choose a sheet size, set the spacing and press **Nest**. Check the result against your order.
-4. Download the sheets as SVG or DXF. If a sheet has already been cut, tick **Already cut** before revising the job.
-   Nestbolt keeps those parts in place and leaves that sheet out of the next download, even if the order
-   shrinks and you cut the last sheet first. Revised quantities include copies already cut or locked.
+1. Under **Parts**, use **Open DXF folder**. All DXFs directly in that folder start selected. Subfolders are skipped so backup drawings stay out. You can also use **Choose files** and press **Ctrl+A** in a folder of drawings.
+2. Enter quantities, choose an order CSV or paste two columns from a spreadsheet. Review names, quantities and differences before choosing **Apply order**. Check drawing units, layers, sheet size and spacing.
+3. Click **Nest**. Select a copy on the sheet to drag it or use **Rotate left** or **Rotate right**. The controls above the sheet show its angle. With the default angles each step is 90°.
+4. Check **Counts by design** and print the **Cutting list** for sorting. For a revision, mark finished sheets **Already cut** before applying the new totals. The order check counts those copies and the cutting ZIP leaves out finished sheets.
 
-### What else changed since v0.5.0
+A difference between the applied order and the job blocks nesting and cutting downloads. A partial layout needs explicit approval to download. The cutting ZIP for an imported order includes a per-sheet list and an order check. See the [workshop guide](https://github.com/skulitom/Nestbolt/blob/v0.6.1/docs/ORDERS.md) for examples.
 
-- **Drawings and boards.** Keep pockets, drill marks and engraving with their parts. Make a mirrored copy for a left/right pair.
-  Separate cut layers into boards with their own stock and settings. The ZIP includes every nested board and the app names
-  boards left out. Reopening a drawing carries over matching parts, locks and import choices. Check the notices for changes.
-- **DXF.** Export in inches or use lines and circular arcs for cutting software that cannot read splines and ellipses.
-  Parts inside holes come before those holes, then the outside contours. Check the cutting order in your CAM software.
-- **Stock and quotes.** Use a leftover first, turn a drawn sheet and see which sheets repeat.
-  Enter prices by sheet size, cutting passes and a speed for scoring or engraving. See what an order change costs.
-- **Command line and agents.** On Windows, `nestbolt nest *.dxf --sheet 1000x600` opens the drawings in a folder.
-  `--quantity plate=4` works for a one-part `plate.dxf`. Naming individual quantities selects just those designs.
-  The summary and `left_out` name unrequested parts. The CLI and MCP can run several searches in parallel.
-  The Windows command-line archive contains `START-HERE.txt`. For a window, choose the **Windows app** above.
+### Fixes
 
-### Check before you upgrade
+- Batch progress shows how many files have been processed at each stage. Project controls wait for a slow import or project load to finish so drawings cannot spill into a new job.
+- Damaged ZIP entries, duplicate filenames and incomplete projects are rejected before they can replace your open job.
+- Requesting mirrored parts now preserves the original drawn sheet. The app also avoids redundant searches for a single part with lead-ins on plain stock.
 
-- The repeatable work clock is `nestbolt-work-v7`. Results can change on orders over 12 sheets and orders with a
-  sheet limit. For reproducible comparisons, keep the build, inputs, seed, work budget and thread count fixed and
-  check `repeatable`. The CLI's `--repeatable` defaults to one search. Specify `threads` in MCP to hold that count
-  fixed across machines. A short wall-clock search may take up to about five seconds for a first layout.
-  See the [search contract](https://github.com/skulitom/Nestbolt/blob/v0.6.0/docs/SEARCH_CONTRACT.md).
-- The [schemas](https://github.com/skulitom/Nestbolt/tree/v0.6.0/schemas) include new request and report fields.
-  Earlier versions reject new options such as `cut_sheets`, `dxf_inches` and `dxf_arcs`. The MCP import reply
-  omits detailed entries available in the saved library. Review [changes for integrations](https://github.com/skulitom/Nestbolt/blob/v0.6.0/docs/EMBEDDING.md).
-- [LightBurn project nesting](https://github.com/skulitom/Nestbolt/blob/v0.6.0/docs/LBRN2.md) remains a preview.
-  Check drawing units and import messages before cutting. [Import acceptance](https://github.com/skulitom/Nestbolt/blob/v0.6.0/docs/STATUS.md#v11--real-shop-files)
-  remains open. Published comparisons still refer to the frozen v1 build.
-- [Common-line cutting](https://github.com/skulitom/Nestbolt/blob/v0.6.0/docs/COMMON_LINES.md) can increase material use.
-  Prepare shared cuts in CAM to avoid duplicate passes. [LEADIN](https://github.com/skulitom/Nestbolt/blob/v0.6.0/docs/LEAD_INS.md)
-  paths are review guides. Generate the actual leads in your cutting software.
+Review the exported files in your cutting software before starting a machine. [LightBurn project nesting](https://github.com/skulitom/Nestbolt/blob/v0.6.1/docs/LBRN2.md) remains a preview. Review [shared cuts](https://github.com/skulitom/Nestbolt/blob/v0.6.1/docs/COMMON_LINES.md) in CAM to avoid duplicate passes. [LEADIN paths](https://github.com/skulitom/Nestbolt/blob/v0.6.1/docs/LEAD_INS.md) are review guides.
 
 ### Other downloads and verification
 
-The platform archives contain `nestbolt` and `nestbolt-mcp` for Windows x64, Linux x64 (glibc 2.28+) and macOS
-Apple silicon. For Claude Desktop on Windows use `nestbolt-windows-x64.mcpb`.
-`nestbolt-v0.6.0-source.tar.gz` contains the Rust workspace, lockfile and test inputs without the benchmark history.
-[Install the WebAssembly package](https://github.com/skulitom/Nestbolt/blob/v0.6.0/npm/README.md) with
-`npm install https://github.com/skulitom/Nestbolt/releases/download/v0.6.0/nestbolt-wasm-0.6.0.tgz`.
+The native archives include `nestbolt` and `nestbolt-mcp` for Windows x64, Linux x64 (glibc 2.28+) and macOS Apple silicon. For Claude Desktop on Windows use `nestbolt-windows-x64.mcpb`. The [small source archive](https://github.com/skulitom/Nestbolt/releases/download/v0.6.1/nestbolt-v0.6.1-source.tar.gz) includes the Rust workspace, lockfile and test inputs. [Install the WebAssembly package](https://github.com/skulitom/Nestbolt/blob/v0.6.1/npm/README.md) with `npm install https://github.com/skulitom/Nestbolt/releases/download/v0.6.1/nestbolt-wasm-0.6.1.tgz`.
 
-Check each file against the matching `.sha256` or [SHA256SUMS](https://github.com/skulitom/Nestbolt/releases/download/v0.6.0/SHA256SUMS).
-For example, after downloading the HTML and its checksum, run
+Check each download against its `.sha256` file or [SHA256SUMS](https://github.com/skulitom/Nestbolt/releases/download/v0.6.1/SHA256SUMS). To verify the HTML file and its provenance with the checksum file beside it, run
 
 ```sh
 sha256sum --check nestbolt-app.html.sha256
 gh attestation verify nestbolt-app.html --repo skulitom/Nestbolt --signer-workflow skulitom/Nestbolt/.github/workflows/release.yml
 ```
 
-On Windows compare `(Get-FileHash nestbolt-app.html -Algorithm SHA256).Hash` with `nestbolt-app.html.sha256`.
-[MCP Registry publication](https://github.com/skulitom/Nestbolt/blob/v0.6.0/mcpb/PUBLISHING.md) is a separate step.
+[MCP Registry publication](https://github.com/skulitom/Nestbolt/blob/v0.6.1/mcpb/PUBLISHING.md) is a separate step.

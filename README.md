@@ -15,8 +15,8 @@ It opens and writes LightBurn projects (a preview feature), and
 `nestbolt lightburn-send` hands an exported file to a local LightBurn's REST listener.
 
 [Open the browser app](https://skulitom.github.io/Nestbolt/) ·
-[Windows app](https://github.com/skulitom/Nestbolt/releases/download/v0.6.0/nestbolt-app-windows-x64.zip) ·
-[Offline HTML](https://github.com/skulitom/Nestbolt/releases/download/v0.6.0/nestbolt-app.html) ·
+[Windows app](https://github.com/skulitom/Nestbolt/releases/download/v0.6.1/nestbolt-app-windows-x64.zip) ·
+[Offline HTML](https://github.com/skulitom/Nestbolt/releases/download/v0.6.1/nestbolt-app.html) ·
 [All downloads](https://github.com/skulitom/Nestbolt/releases/latest) ·
 [Connect an AI agent](docs/AGENT_INTERFACE.md) ·
 [Use it as a nesting library in your own program](docs/EMBEDDING.md)
@@ -33,9 +33,11 @@ validator. Rebuild it with `python scripts/make_showcase.py --nest 120`.
 
 ## Versions
 
-- **On `main` after v0.6.0**, [import an order](docs/ORDERS.md) from a CSV
-  or paste spreadsheet cells. Check ordered, already-cut and remaining copies
-  for each design, then print a cutting list for the new sheets.
+- **[v0.6.1](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.1)** (2026-12-28)
+  opens a whole DXF folder and keeps rotation controls above the sheet.
+  [Import an order](docs/ORDERS.md) from a CSV or paste spreadsheet cells.
+  Check ordered, already-cut and remaining copies for each design, then
+  print a cutting list for the new sheets. A slow import now stays with its job.
 - **[Browser app](https://skulitom.github.io/Nestbolt/):** deployed manually from
   `main`. Nothing is uploaded.
 - **[v0.6.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.0)** (2026-12-28)
@@ -208,12 +210,15 @@ Nestbolt runs unmodified Sparrow for the rest of the budget.
 | To use Nestbolt | What to open |
 | --- | --- |
 | In your browser | [Open the app](https://skulitom.github.io/Nestbolt/) and try an example or drop your drawings onto the page. |
-| On a 64-bit Windows 10 or 11 PC | [Download the Windows app](https://github.com/skulitom/Nestbolt/releases/download/v0.6.0/nestbolt-app-windows-x64.zip), extract the ZIP and open `nestbolt-app.exe`. The program is unsigned. If Windows warns you, the ZIP includes the HTML file too. |
-| On a computer without internet | Copy [nestbolt-app.html](https://github.com/skulitom/Nestbolt/releases/download/v0.6.0/nestbolt-app.html) to it and open the file in Chrome or Edge 109+ or Firefox 115+. |
-| In a terminal or an AI client | [Download the command-line tools](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.0) for Windows x64, Linux x64 or macOS Apple silicon. |
+| On a 64-bit Windows 10 or 11 PC | [Download the Windows app](https://github.com/skulitom/Nestbolt/releases/download/v0.6.1/nestbolt-app-windows-x64.zip), extract the ZIP and open `nestbolt-app.exe`. The program is unsigned. If Windows warns you, the ZIP includes the HTML file too. |
+| On a computer without internet | Copy [nestbolt-app.html](https://github.com/skulitom/Nestbolt/releases/download/v0.6.1/nestbolt-app.html) to it and open the file in Chrome or Edge 109+ or Firefox 115+. |
+| In a terminal or an AI client | [Download the command-line tools](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.1) for Windows x64, Linux x64 or macOS Apple silicon. |
 
-In the app, drop one or several DXFs or SVGs, check each part's size and quantity, choose a
-sheet size and press **Nest**. When the layout passes the check, download the sheets.
+In the app, use **Choose files** for several drawings, or **Open DXF folder**
+for a whole job. Check the sizes and quantities or [import an order](docs/ORDERS.md).
+Choose a sheet size and press **Nest**. Select a part on the sheet to drag it or
+use **Rotate left** and **Rotate right**. Check the layout before downloading the sheets.
+
 To move your work between computers or apps, use **Project ZIP** and **Open ZIP**.
 Read [where saved projects live](docs/PRIVACY.md#what-it-keeps-between-runs) before replacing the HTML file.
 
@@ -436,7 +441,7 @@ Claude Code, Codex and Claude Desktop, the request format and the rules.
 
 In Claude Code you can install the plugin instead. It registers the server and adds the `nestbolt` skill, and starts
 `nestbolt-mcp` from your PATH, so put it there first from the
-[v0.6.0 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.0):
+[v0.6.1 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.1):
 
 ```text
 /plugin marketplace add https://raw.githubusercontent.com/skulitom/Nestbolt/main/.claude-plugin/marketplace.json
@@ -454,7 +459,7 @@ setup notes assume Claude Code; in other agents, register the server as shown he
 or newer, and it reports installs to the skills.sh leaderboard unless `DISABLE_TELEMETRY=1` or `DO_NOT_TRACK=1` is set.
 
 **Kimi Code, OpenCode and DeepSeek Harness.** Extract `nestbolt-mcp` from the
-[v0.6.0 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.0) archive for your platform (check it against
+[v0.6.1 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.1) archive for your platform (check it against
 `SHA256SUMS`) and give its absolute path (`nestbolt-mcp.exe` on Windows, where forward slashes work, for example
 `C:/Tools/nestbolt-mcp.exe`). Set `NESTBOLT_WORKSPACE` to the folder with your cutting files, because clients start
 servers in different folders. A `nest` call can run for up to 300 seconds, or up to 600 when its `time_limit_s` is set. Kimi Code and
