@@ -7,6 +7,14 @@ import { nest } from './nest.js';
 
 const names = Array.from({ length: 24 }, (_, i) => `NB-Test-${String(i + 1).padStart(2, '0')}`);
 
+export function writeWorkshopDxf(path: string, shape: number[][]) {
+  writeFileSync(path, [
+    0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1021', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC',
+    0, 'SECTION', 2, 'ENTITIES', 0, 'LWPOLYLINE', 100, 'AcDbEntity', 8, 'CUT', 100, 'AcDbPolyline',
+    90, shape.length, 70, 1, ...shape.flatMap(([x, y]) => [10, x, 20, y]), 0, 'ENDSEC', 0, 'EOF', '',
+  ].join('\r\n'));
+}
+
 export function workshopDrawings(folder: string) {
   mkdirSync(folder, { recursive: true });
   return names.map((name, i) => {
@@ -14,11 +22,7 @@ export function workshopDrawings(folder: string) {
     const shape = i ? [[0, 0], [w, 0], [w, 12], [0, 12]]
       : [[0, 0], [60, 0], [60, 14], [14, 14], [14, 40], [0, 40]];
     const path = join(folder, name + '.dxf');
-    writeFileSync(path, [
-      0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1021', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC',
-      0, 'SECTION', 2, 'ENTITIES', 0, 'LWPOLYLINE', 100, 'AcDbEntity', 8, 'CUT', 100, 'AcDbPolyline',
-      90, shape.length, 70, 1, ...shape.flatMap(([x, y]) => [10, x, 20, y]), 0, 'ENDSEC', 0, 'EOF', '',
-    ].join('\r\n'));
+    writeWorkshopDxf(path, shape);
     return path;
   });
 }

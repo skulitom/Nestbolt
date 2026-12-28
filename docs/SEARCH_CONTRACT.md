@@ -37,8 +37,9 @@ changing the work, so a slower machine can still finish it and get the same layo
 The opt-in `quick_start` request field (CLI `--quick-start`, browser **Quick
 initial layout**) tries the existing conservative rectangle packer before the
 ordinary constructor. Its rectangle operations and original-geometry validation
-are charged to the same clock. A valid incumbent enters the usual sheet search;
-unsupported or unsuccessful rectangle attempts fall back to construction.
+are charged to the same clock. A valid rectangle layout is offered to the
+progress callback before importing the separation model, then enters the usual
+sheet search. Unsupported or unsuccessful attempts fall back to construction.
 The option is off by default. It changes the search schedule and can change
 material use, so retain it as part of the input when comparing or replaying runs.
 The published v1 benchmark defaults and work coefficients remain unchanged.

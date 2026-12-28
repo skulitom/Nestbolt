@@ -1,7 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { cutBoxes } from './count.js';
 import { nest } from './nest.js';
+import { writeWorkshopDxf } from './usb-job.js';
+import { zipEntry, zipNames } from './zip-entry.js';
 import { zip } from '../src/zip.js';
 
 const kit = new URL('../../target/workshop/', import.meta.url);
@@ -37,6 +41,40 @@ async function check(page: Page, file: string) {
   const [choose] = await Promise.all([page.waitForEvent('filechooser'), button(page, 'Check cutting ZIP').click()]);
   await choose.setFiles(file);
 }
+
+test('taking the first quick layout keeps all 250 cuts from a folder of 100 DXFs', async ({ page }, info) => {
+  const dir = info.outputPath('Strips');
+  mkdirSync(dir, { recursive: true });
+  const designs = Array.from({ length: 100 }, (_, i) => ({
+    name: `Strip #${i + 1}.dxf`, width: i + 14, quantity: 1 + i % 4,
+  }));
+  for (const { name, width } of designs) {
+    writeWorkshopDxf(join(dir, name), [[0, 0], [width, 0], [width, 8], [0, 8]]);
+  }
+  const rows = designs.map(d => `${d.name}\t${d.quantity}`).reverse();
+  writeFileSync(join(dir, 'Order.tsv'), ['filename\tquantity', ...rows, ''].join('\r\n'));
+
+  const { app, unexpected } = await start(page);
+  const [folder] = await Promise.all([app.waitForEvent('filechooser'), button(app, 'Open DXF folder').click()]);
+  await folder.setFiles(dir);
+  await app.getByRole('checkbox', { name: 'Review quantities from Order.tsv' }).check();
+  await button(app, 'Open 100 DXFs').click();
+  await expect(app.getByRole('dialog')).toContainText('250 ordered · 250 to cut', { timeout: 60_000 });
+  await button(app, 'Apply order').click();
+  await app.getByText('Advanced', { exact: true }).click();
+  await app.getByLabel('Quick initial layout', { exact: true }).check();
+  await button(app, 'Nest').click();
+  await button(app, 'Stop and use this layout').click({ timeout: 60_000 });
+  await expect(app.locator('.summary')).toContainText('250/250', { timeout: 30_000 });
+  await expect(app.locator('.order-status')).toContainText('Order matches');
+
+  // Match each exported outline to its design even if the search rotated it.
+  const file = await (await save(app, 'Download all sheets (ZIP)')).path();
+  const widths = zipNames(file).filter(name => name.endsWith('.dxf'))
+    .flatMap(name => cutBoxes(zipEntry(file, name))).map(([x, y, x1, y1]) => Math.round(Math.max(x1 - x, y1 - y)));
+  expect(widths.sort()).toEqual(designs.flatMap(d => Array(d.quantity).fill(d.width)).sort());
+  expect(unexpected).toEqual([]);
+});
 
 test('the offline trial checks real cutting ZIPs after saving, reopening and revising the order', async ({ page }) => {
   const { app, unexpected } = await start(page);

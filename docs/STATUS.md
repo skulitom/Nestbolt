@@ -58,6 +58,10 @@ Common-line mode still reserves holes by default.
 
 ## On main since v0.6.1
 
+- **[Large orders](ORDERS.md#when-a-large-order-runs-out-of-time).** Jobs
+  that may fit one sheet and jobs using **Quick initial layout** can now
+  show a checked layout before the engine prepares the detailed search.
+  Choose **Stop and use this layout** to check the quantities right away.
 - **Offline startup.** The single HTML file decodes the embedded engine
   with the browser’s built-in decoder where available. Older browsers fill
   a single buffer. Both paths check the full engine before opening a job.

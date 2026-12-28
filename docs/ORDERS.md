@@ -68,6 +68,21 @@ Bracket.dxf,8
 "Rail, short.dxf",3
 ```
 
+## When a large order runs out of time
+
+If the search times out before it finds a complete layout, choose **Retry
+with Quick initial layout**. This keeps the order and tries fitting the
+bounding rectangles of the parts first. You can also select **Advanced →
+Quick initial layout** before pressing **Nest**.
+
+On `main`, a successful quick layout appears before the detailed search
+starts. Choose **Stop and use this layout** to check it now, or let the
+search run to see if it can save material.
+
+If the quick attempt also runs out of time, increase **Time** and press
+**Nest** again. Starting the engine and checking the result can add time
+to the search budget. Check **Order matches** and the counts before exporting.
+
 ## Turning a part on the sheet
 
 Select a copy on the nested sheet. Its name, copy number and angle appear

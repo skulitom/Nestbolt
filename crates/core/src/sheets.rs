@@ -957,9 +957,8 @@ fn optimize_job(
         Timing::Wall => budget - 0.25,
         Timing::Work => budget,
     };
-    // The first construction needs no model, and importing the shapes can take as
-    // long as that layout: the warm start asks for the model only after reporting
-    // it. Two routes still ask first: a job Sparrow takes over, and a quick start.
+    // Importing detailed shapes can consume the entire first-layout budget.
+    // Both constructors can report a checked layout before asking for the model.
     let model = std::cell::OnceCell::new();
     let imported = || {
         model.get_or_init(|| {
@@ -987,18 +986,21 @@ fn optimize_job(
                 .iter()
                 .any(|s| Model::new(&single_stock(job, s)).is_ok())
     });
+    // For a hole-free job whose area fits one rectangular stock without defects,
+    // keep the first complete repacking as a fallback and give Sparrow the rest
+    // of the budget. Ask only after the first construction, like `restrictable`.
+    let delegate = std::cell::LazyCell::new(|| {
+        clock.timing() == Timing::Wall && sparrow_shaped(job) && imported().is_ok()
+    });
     let warm_until = || {
-        if imported().is_ok() || *restrictable {
+        if *delegate {
+            0.0
+        } else if imported().is_ok() || *restrictable {
             budget * options.warm_fraction
         } else {
             finish
         }
     };
-    // Sparrow's own problem (hole-free parts whose area fits one sheet, one
-    // rectangular stock without defects): the first complete repacking is kept as
-    // the fallback and unmodified Sparrow gets the rest of the budget, as its
-    // own command-line run would. Its layouts count only when they fit the sheet.
-    let quick = clock.timing() == Timing::Wall && sparrow_shaped(job) && imported().is_ok();
     // A part that fits no sheet fails at once, rather than after the warm start.
     let fit = if job.mode == Mode::All {
         Fit::Require
@@ -1006,35 +1008,22 @@ fn optimize_job(
         Fit::Scan
     };
     let first_by = finish.max(options.first_layout_seconds);
-    let mut warm = if options.quick_start {
+    let rectangle = if options.quick_start {
         rectangle_warm_start(job, options.seed, clock, budget)?
     } else {
         None
     };
-    let rectangle_started = warm.is_some();
-    if warm.is_none() && quick {
-        let first = warm_start_reporting(
-            job,
-            options.seed,
-            clock,
-            &|| 0.0,
-            finish,
-            first_by,
-            options.seconds,
-            material,
-            held,
-            fit,
-            &mut |_, _| {},
-        )?;
-        // With no time left, a second start would stop before its first layout
-        // and hide how many parts this one placed.
-        if first.best.complete && first.validation.valid || clock.now() >= finish {
-            warm = Some(first);
+    let rectangle_started = rectangle.is_some();
+    let warm = match rectangle {
+        Some(start) => {
+            let metrics = start
+                .validation
+                .metrics
+                .as_ref()
+                .expect("valid rectangle start");
+            report_first(clock, &start.best.layout, metrics, &mut progress);
+            start
         }
-    }
-    let delegated = warm.is_some() && !rectangle_started;
-    let warm = match warm {
-        Some(warm) => warm,
         None => warm_start_reporting(
             job,
             options.seed,
@@ -1057,6 +1046,7 @@ fn optimize_job(
         }
         .into());
     }
+    let delegated = !rectangle_started && *delegate;
     let mut warm = warm;
     // Packed bounding rectangles suit near-rectangular parts; keep them if better.
     let operations = (budget * RECT_SHARE * RECT_OPERATIONS_PER_SECOND) as u64;
@@ -1773,6 +1763,38 @@ mod tests {
     }
 
     #[test]
+    fn quick_start_reports_a_complete_layout_before_importing_the_search_model() {
+        let mut job = job(Rotations::Free, false);
+        job.parts[0].quantity = 4;
+        assert!(sparrow_shaped(&job));
+        for timing in [Timing::Wall, Timing::Work] {
+            IMPORTS.set(0);
+            let mut stages = Vec::new();
+            let options = Options {
+                seconds: 1.0,
+                quick_start: true,
+                timing,
+                time_limit: Some(30.0),
+                ..Options::default()
+            };
+            let result = optimize(&job, options, |event, layout| {
+                if stages.is_empty() {
+                    assert_eq!(event.stage, FIRST, "{timing:?}");
+                    assert_eq!(IMPORTS.get(), 0, "{timing:?}");
+                    let layout = layout().expect("the operator can use the first layout");
+                    assert_eq!(layout.placements.len(), 4);
+                    assert!(validate(&job, &layout).unwrap().valid);
+                }
+                stages.push(event.stage);
+            })
+            .unwrap();
+            assert_eq!(stages.iter().filter(|&&stage| stage == FIRST).count(), 1);
+            assert!(IMPORTS.get() > 0, "still runs the search, {timing:?}");
+            assert!(result.validation.valid);
+        }
+    }
+
+    #[test]
     fn quick_start_replays_and_falls_back_for_non_quarter_turns() {
         for degrees in [90.0, 45.0] {
             let mut job = job(
@@ -2273,6 +2295,8 @@ mod tests {
 
     #[test]
     fn the_first_layout_does_not_wait_for_the_separation_model() {
+        let single = job(Rotations::Free, false);
+        assert!(sparrow_shaped(&single));
         let mut open = job(Rotations::Free, false);
         open.parts[0].quantity = 14;
         let mut limited = open.clone();
@@ -2284,6 +2308,7 @@ mod tests {
             ..open.stocks[0].clone()
         });
         for (name, job) in [
+            ("single sheet candidate", single),
             ("open", open),
             ("limited", limited),
             ("two sizes", two_sizes),
