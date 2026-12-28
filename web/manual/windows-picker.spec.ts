@@ -31,6 +31,20 @@ async function trial(browser: Browser, page: Page, info: TestInfo, folder: boole
   page.on('request', r => { if (!/^(file|data|blob):/.test(r.url())) external.push(r.url()); });
   await page.goto(pathToFileURL(app).href);
   await expect(page.locator('.app header h1')).toHaveText('Nestbolt');
+  if (folder) {
+    page.on('pageerror', error => console.error('Folder page error', error.message));
+    page.on('console', message => {
+      if (message.text().startsWith('Folder input:')) console.log(message.text());
+    });
+    await page.evaluate(() => {
+      for (const kind of ['change', 'cancel']) document.addEventListener(kind, event => {
+        const input = event.target;
+        if (input instanceof HTMLInputElement && input.webkitdirectory) {
+          console.log('Folder input:', kind, input.files?.length, 'files.');
+        }
+      }, true);
+    });
+  }
   console.log(`Microsoft Edge ${browser.version()} opened the local HTML offline.`);
   const choose = page.getByRole('button', { name: folder ? 'Open DXF folder' : 'Choose files', exact: true });
   const button = folder || await choose.count() ? choose : page.locator('.drop input[type=file]'); // v0.6.0
@@ -43,7 +57,7 @@ async function trial(browser: Browser, page: Page, info: TestInfo, folder: boole
   console.log(picker.stdout.trim());
   if (folder) {
     const review = page.getByRole('dialog');
-    await expect(review).toContainText(basename(drawings));
+    await expect(review).toContainText(basename(drawings), { timeout: 15_000 });
     await expect(review).toContainText('24 of 24 selected');
     await expect(review).toContainText('Files in subfolders were skipped');
     await expect(review.getByRole('checkbox', { checked: true })).toHaveCount(24);

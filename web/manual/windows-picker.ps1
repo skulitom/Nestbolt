@@ -89,6 +89,8 @@ function Select-TestFolder($dialog) {
     $end = [DateTime]::UtcNow.AddSeconds(10)
     $foundButton = $false
     $foundPrompt = $false
+    $readyAfter = $null
+    $invoked = $false
     do {
         Start-Sleep -Milliseconds 300
         $handle = [NativePicker]::GetForegroundWindow()
@@ -99,10 +101,29 @@ function Select-TestFolder($dialog) {
         if ($upload.Count -eq 1) { $foundButton = $true }
         $named = $win.FindAll($scope, [Windows.Automation.Condition]::TrueCondition) |
             Where-Object { $_.Current.Name -clike "*$name*" }
+        if ($invoked -and !$upload.Count) { return }
         if ($named) { $foundPrompt = $true }
         if (!$named -or $upload.Count -ne 1 -or [NativePicker]::GetForegroundWindow() -ne $handle) { continue }
-        $upload[0].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-        Write-Output 'Edge confirmed folder access for the sample job.'
+        # A new Edge prompt can ignore immediate input. Wait and recheck the
+        # foreground window, exact sample name and enabled action before use.
+        if (!$readyAfter) { $readyAfter = [DateTime]::UtcNow.AddMilliseconds(1200); continue }
+        if ([DateTime]::UtcNow -lt $readyAfter -or !$upload[0].Current.IsEnabled) { continue }
+        if (!$invoked) {
+            $upload[0].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            Write-Output 'Pressed Upload for the sample folder in Edge.'
+            $invoked = $true
+            Start-Sleep -Milliseconds 1200
+            continue
+        }
+        # If this Edge build did not act on Invoke, the exact prompt must
+        # still be visible, with keyboard focus on its Upload button.
+        $upload[0].SetFocus()
+        Start-Sleep -Milliseconds 200
+        if (!$upload[0].Current.HasKeyboardFocus -or [NativePicker]::GetForegroundWindow() -ne $handle) {
+            throw 'Could not focus Upload in the test browser.'
+        }
+        [Windows.Forms.SendKeys]::SendWait(' ')
+        Write-Output 'Activated the focused Upload button by keyboard.'
         return
     } until ([DateTime]::UtcNow -gt $end)
     # The browser test must still see the exact folder and 24 checked DXFs.
