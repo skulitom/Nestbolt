@@ -76,6 +76,18 @@ test('kept layouts hold the chosen placements, their sheets and only what a requ
   expect(usedSheets(all)).toBe(all);
 });
 
+test('later copies stay on their sheets when a smaller order has gaps in the copy numbers', () => {
+  const high = placement('a', 12, 50, 5, 'sheet-3');
+  const other = placement('b', 2, 20, 10, 'sheet-7');
+  const low = placement('a', 0, 100, 20);
+  const last = placement('a', 8, 45, 75);
+  const held = layout(high, other, low, last);
+  const next = fitting(held, { parts: [{ id: 'a', quantity: 3 }, { id: 'b', quantity: 1 }] });
+  expect(next.placements).toEqual([{ ...high, copy_index: 1 }, { ...other, copy_index: 0 }, low, { ...last, copy_index: 2 }]);
+  expect(next.sheets).toEqual(held.sheets);
+  expect(held.placements.map(placementKey)).toEqual(['a#12', 'b#2', 'a#0', 'a#8']);
+});
+
 test('violations name the parts once, in plain words', () => {
   const all = layout(placement('a', 0, 0, 0), placement('a', 1, 5, 0), placement('b', 0, 300, 0));
   const violations = [
@@ -177,6 +189,36 @@ test('locked parts stay where they are when the others are nested again', async 
   await page.getByRole('button', { name: 'Unlock all', exact: true }).click();
   await expect(page.locator('.sheet .mark.locked')).toHaveCount(0);
   await expect(page.locator('.keep-note')).toHaveCount(0);
+});
+
+test('cutting the third copy first, then reducing the order to two, leaves one to cut', async ({ page }) => {
+  await setUp(page, { 'parts-1': 3 }, 100, 80);
+  await nest(page);
+  const original = placed(await project(page), 'parts-1#2');
+  const tick = page.getByLabel(`${original.sheet_id} is already cut`);
+  await tick.check();
+  await expect(page.getByRole('button', { name: 'Remove parts-1' })).toBeDisabled();
+  const quantity = page.getByLabel('Quantity of parts-1');
+  await quantity.fill('2');
+  await nest(page);
+  const revised = await project(page);
+  expect(revised.cutSheets).toEqual([original.sheet_id]);
+  expect(revised.locked).toEqual(['parts-1#0']);
+  expect(placed(revised, 'parts-1#0')).toEqual({ ...original, copy_index: 0 });
+  await expect(tick).toBeChecked();
+  await expect(page.getByRole('button', { name: 'DXF', exact: true })).toHaveCount(1);
+  const [zip] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download sheets not cut yet (ZIP)' }).click()]);
+  const path = await zip.path();
+  expect(() => zipEntry(path, `sheets/${original.sheet_id}.dxf`)).toThrow('not in');
+  expect(zipEntry(path, `sheets/${placed(revised, 'parts-1#1').sheet_id}.dxf`)).toContain('ENTITIES');
+
+  await page.getByRole('button', { name: 'Lock all', exact: true }).click();
+  await quantity.fill('1');
+  await expect(page.getByRole('alert')).toContainText('include the 2 copies locked or already cut');
+  await expect(page.getByRole('button', { name: 'Nest', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Unlock all', exact: true }).click();
+  await expect(tick).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Nest', exact: true })).toBeEnabled();
 });
 
 test('nothing is added to a sheet that is marked as already cut', async ({ page }) => {

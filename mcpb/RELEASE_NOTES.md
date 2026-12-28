@@ -17,7 +17,8 @@ Use **Project ZIP** before moving a project to another computer, replacing the H
 2. Check the sizes, layers and quantities. Each new part starts at one copy. Use the **×** on a row to leave it out.
 3. Choose a sheet size, set the spacing and press **Nest**. Check the result against your order.
 4. Download the sheets as SVG or DXF. If a sheet has already been cut, tick **Already cut** before revising the job.
-   Nestbolt keeps those parts in place and leaves that sheet out of the next download.
+   Nestbolt keeps those parts in place and leaves that sheet out of the next download, even if the order
+   shrinks and you cut the last sheet first. Revised quantities include copies already cut or locked.
 
 ### What else changed since v0.5.0
 

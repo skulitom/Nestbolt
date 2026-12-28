@@ -63,6 +63,29 @@ test('number boxes keep decimals and digits typed key by key', async ({ page }) 
   await expect(page.locator('.summary')).toContainText('valid');
 });
 
+test('quantities never round into a different order when the box loses focus', async ({ page }) => {
+  await oneSmallPart(page);
+  const qty = page.getByLabel('Quantity of parts-3');
+  const run = page.getByRole('button', { name: 'Nest', exact: true });
+  for (const text of ['0', '', '-2', '1.5', '10001']) {
+    await qty.fill(text);
+    await qty.blur();
+    await expect(qty).toHaveValue(text || '0');
+    await expect(qty).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.getByRole('alert')).toContainText('Enter a whole number from 1 to 10,000');
+    await expect(run).toBeDisabled();
+  }
+  await qty.fill('10000');
+  await expect(run).toBeEnabled();
+  await page.getByRole('button', { name: 'Add the mirror image of parts-3' }).click();
+  await expect(page.getByRole('alert')).toContainText('at most 10,000 copies in total');
+  await expect(run).toBeDisabled();
+  await page.getByLabel('Quantity of parts-3', { exact: true }).fill('2');
+  await page.getByLabel('Quantity of parts-3-mirrored').fill('3');
+  await expect(run).toBeEnabled();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 test('a part priority keeps a decimal typed key by key', async ({ page }) => {
   await oneSmallPart(page);
   await page.getByLabel('Goal').selectOption('fill_priority');

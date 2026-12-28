@@ -102,11 +102,22 @@ export function violating(layout: Layout, violations: { placements?: number[] }[
   return keys;
 }
 
-/** The kept placements that the request still asks for: a known part and a copy within its quantity. */
+/** Keep existing copy numbers where possible. A later sheet may have been cut first, so a high copy
+ * number needs a free number in a smaller order. As in the engine, never move that copy on the sheet.
+ * The app checks that the quantities cover all the locks before nesting or joining boards. */
 export function fitting(layout: Layout, request: { parts: { id: string; quantity: number }[] }): Layout {
   const quantity = new Map(request.parts.map((p) => [p.id, p.quantity]));
-  return keptLayout(layout, new Set(layout.placements
-    .filter((p) => p.copy_index < (quantity.get(p.part_id) ?? 0)).map(placementKey)));
+  const taken = new Set(layout.placements.map(placementKey));
+  const next = new Map<string, number>();
+  const placements = layout.placements.flatMap((p) => {
+    const limit = quantity.get(p.part_id) ?? 0;
+    if (p.copy_index < limit) return [p];
+    let index = next.get(p.part_id) ?? 0;
+    while (index < limit && taken.has(placementKey({ ...p, copy_index: index }))) index++;
+    next.set(p.part_id, index + 1);
+    return index < limit ? [{ ...p, copy_index: index }] : [];
+  });
+  return usedSheets({ ...layout, placements });
 }
 
 const WORDS: Record<string, string> = {

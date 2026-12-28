@@ -19,6 +19,7 @@ import type { ImportFailure } from './import-failures';
 import { allAsChosen, amended, applied, asChosen, carriedOver, engraveAlike, hasUnit, outsideNote, withoutCuts, withoutUnit } from './import-choices';
 import { LengthInput } from './length-input';
 import { NumberInput } from './number-input';
+import { copiesByPart, MAX_COPIES, quantityIssue, quantityProblem } from './quantities';
 import { alsoText, changesText, cutAcrossLayers, cutLayers, earlierIds, fingerprint, freedText, goneText, heldOn, joinBoards, namedSizes, outdated, ownIds, partsFor, restocked, secondRows, splitBoards, stillDrawn, stockId, strayText, withNewer, withSecondRows } from './boards';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
 import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
@@ -631,6 +632,8 @@ export function App() {
     // Locked parts stay where they are; the search places the other copies around them.
     const before = fresh ? null : result;
     const base = fresh ? null : before && locked.size ? keptLayout(before.layout, locked) : kept;
+    const problem = quantityProblem(req.parts, copiesByPart(base));
+    if (problem) { setError(problem); return; }
     const keep = base ? fitting(base, req) : null;
     const done = keep?.sheets.filter((s) => cut.has(s.id)).map((s) => s.id) ?? [];
     const asked: NestRequest = keep?.placements.length ? { ...req, keep, ...(done.length ? { cut_sheets: done } : {}) } : req;
@@ -638,6 +641,7 @@ export function App() {
     setEditNote(null);
     setResult(null); setSelected(null); setUndo([]); setDraft(null);
     setKept(asked.keep ?? null);
+    if (keep) setLocked(new Set(keep.placements.map(placementKey)));
     setBusy('Nesting…'); nestingNow.current += 1;
     const started = performance.now();
     let best: number | null = null;
@@ -954,10 +958,14 @@ export function App() {
   const issues = useMemo(() => (result && !result.validation.valid ? problems(result.validation.violations, result.layout, label) : []), [result, library]);
   const sheetEdit: SheetEdit | undefined = result ? { selected, locked, bad, draft, onSelect: setSelected,
     onMove: (key, transform) => change(key, () => transform), onDraft: checkDraft, onKey: partKey } : undefined;
+  const held = useMemo(() => heldOn({ result, locked: [...locked], kept }), [result, locked, kept]);
+  const heldCounts = useMemo(() => copiesByPart(held), [held]);
+  const quantityError = quantityProblem(request.parts, heldCounts);
+  const otherError = useMemo(() => boards.find((b) => quantityProblem(b.request.parts, copiesByPart(heldOn(b)))), [boards]);
   /** Exports wait for a layout that the validator has passed. */
-  const blocked = checking || !result?.validation.valid;
+  const blocked = checking || !result?.validation.valid || !!quantityError;
   /** The sheet sizes of what stays in place. */
-  const inUse = useMemo(() => new Set(heldOn({ result, locked: [...locked], kept })?.sheets.map((s) => s.stock_id)), [result, locked, kept]);
+  const inUse = useMemo(() => new Set(held?.sheets.map((s) => s.stock_id)), [held]);
   const keeping = result ? locked.size : kept?.placements.length ?? 0;
   const fillBlocker = fillCountBlocker(request, keeping > 0);
   /** The count search's request: it never reads Quick initial layout, so the app does not offer it. */
@@ -1035,7 +1043,7 @@ export function App() {
   /** Open the layer choices only when a file needs one: no units in it, or nothing taken from it. */
   const needsChoices = (file: string, report: NonNullable<Library['imports']>[number]['report']) =>
     (!!report.units && !report.units.declared) || !library?.parts.some((p) => p.source.startsWith(`${file}#`));
-  const canRun = !!library && request.parts.length > 0 && request.sheets.length > 0 && !busy && commonValid && leadValid;
+  const canRun = !!library && request.parts.length > 0 && request.sheets.length > 0 && !busy && commonValid && leadValid && !quantityError;
   const only = request.sheets.length === 1 ? request.sheets[0] : null;
   // A remnant from a drawing in pixels has a size like 264.583333 mm.
   const sizeOf = (s: RequestSheet) => { const [w, h] = [s.width_mm, s.height_mm].map((mm) => Math.round(mm * 100) / 100); return `${lengthText(w, unit)} × ${withUnit(h, unit)}`; };
@@ -1101,7 +1109,8 @@ export function App() {
                   onClick={() => { const next = boards.find((o) => o.label === b.label); if (next) switchBoard(next); }}>
                   {b.label}<small>{n ? `${n} ${n === 1 ? 'sheet' : 'sheets'}` : 'not nested yet'}</small></button>;
               })}
-              <p class="hint">Each board has its own parts, sheets, settings and result. <button type="button" class="link" disabled={!!busy || checking} onClick={join}>Put all parts together again</button>{oneWay ? ' Then they stay one job: a sheet is already cut with parts of several layers.' : ''}</p>
+              <p class="hint">Each board has its own parts, sheets, settings and result. <button type="button" class="link" disabled={!!busy || checking || !!quantityError || !!otherError} onClick={join}>Put all parts together again</button>{oneWay ? ' Then they stay one job: a sheet is already cut with parts of several layers.' : ''}</p>
+              {otherError ? <p class="error">Check quantities on board {otherError.label} before putting the boards together.</p> : null}
             </div> : null}
             {library?.lightburn ? <details open class="import-channels">
               <summary>LightBurn layers — preserved</summary>
@@ -1169,8 +1178,9 @@ export function App() {
                           ? <button class="link" disabled={!!busy} aria-label={`Add the mirror image of ${p.id}`}
                               title="Its mirror image becomes another part, such as the right side to a left one" onClick={() => addMirrored(p.id)}>Add mirrored copy</button> : null}
                         {lp && fitsNoSheet(lp, p, request.sheets) ? <small class="too-large">{tooLarge}</small> : null}</td>
-                      <td><NumberInput min={1} max={10000} value={p.quantity} aria-label={`Quantity of ${p.id}`}
-                        toValue={(t) => Math.max(1, Math.round(Number(t)))} onValue={(v) => updatePart(i, { quantity: v })} /></td>
+                      <td><NumberInput min={1} max={MAX_COPIES} value={p.quantity} aria-label={`Quantity of ${p.id}`}
+                        aria-invalid={!!quantityIssue(p.quantity, heldCounts.get(p.id))}
+                        toValue={Number} onValue={(v) => updatePart(i, { quantity: v })} /></td>
                       <td><select aria-label={`Rotations of ${p.id}`} value={rotationLabel(p.rotations)}
                         onChange={(e) => updatePart(i, { rotations: ROTATIONS.find((o) => o.label === (e.target as HTMLSelectElement).value)!.value })}>
                         {ROTATIONS.map((o) => <option key={o.label}>{o.label}</option>)}
@@ -1180,7 +1190,9 @@ export function App() {
                       {request.mode === 'fill_priority' ? <td><NumberInput min={0} value={p.priority} aria-label={`Priority of ${p.id}`}
                         toValue={(t) => Number(t)} onValue={(v) => updatePart(i, { priority: v })} /></td> : null}
                       <td class="row-actions">
-                        <button class="icon" aria-label={`Remove ${p.id}`} onClick={() => update({ parts: request.parts.filter((_, j) => j !== i) })}>×</button></td>
+                        <button class="icon" aria-label={`Remove ${p.id}`} disabled={heldCounts.has(p.id)}
+                          title={heldCounts.has(p.id) ? 'This part is locked or already cut.' : undefined}
+                          onClick={() => update({ parts: request.parts.filter((_, j) => j !== i) })}>×</button></td>
                     </tr>
                   );
                 })}
@@ -1438,11 +1450,12 @@ export function App() {
                 {request.parts.length ? <button type="button" onClick={() => setFailures([])}>Leave {failures.length > 1 ? 'them' : 'it'} out</button> : null}
               </div>
             </div> : null}
+            {quantityError ? <p class="error" role="alert">{quantityError} {heldCounts.size ? 'Check the locks and cut sheets.' : 'Use × to remove a part.'}</p> : null}
             {error ? <div class="error-box" ref={errorBox}>
               <p class="error" role="alert">{error}</p>
               {inMm(error) ? engineNote() : null}
               {!request.quick_start && !countSearch && /allow more time|within \d+/i.test(error) ? (
-                <button type="button" onClick={() => {
+                  <button type="button" disabled={!canRun} onClick={() => {
                   const next = { ...request, quick_start: true };
                   setRequest(next);
                   run(library, next, seconds);
@@ -1506,7 +1519,7 @@ export function App() {
               </div>
             </div>
           ) : null}
-          {!result && !busy && !kept ? (library && request.parts.length ? (
+          {!result && !busy && !kept && !quantityError ? (library && request.parts.length ? (
             <div class="ready">
               <p>{totalCopies.toLocaleString()} part{totalCopies === 1 ? '' : 's'} ready for {forSheets}. Check {request.parts.length === 1 ? 'its size' : 'their sizes'} and the <button type="button" class="link" onClick={() => sheetBox.current?.querySelector<HTMLInputElement>('.sheet-row input')?.focus()}>{only ? 'sheet size' : 'sheet sizes'}</button>, then press <strong>Nest</strong>.</p>
               <ul>
