@@ -210,7 +210,11 @@ fn shared_edges_and_the_rest_of_the_outlines_add_up() {
 /// The length of the straight lines and polylines among a DXF file's entities.
 fn straight_length(dxf: &str) -> f64 {
     let lines: Vec<_> = dxf.lines().map(str::trim).collect();
-    let pairs = lines.chunks_exact(2).map(|pair| (pair[0], pair[1]));
+    let pairs = lines
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&[code, value]| (code, value));
     let entities = pairs.skip_while(|&pair| pair != ("2", "ENTITIES")).skip(1);
     let (mut total, mut points, mut closed) = (0.0, Vec::<[f64; 2]>::new(), false);
     for (code, value) in entities {
