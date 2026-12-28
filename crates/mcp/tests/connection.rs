@@ -1060,7 +1060,7 @@ async fn a_part_skipped_at_import_is_named_in_the_reply_of_nest() {
     let _ = std::fs::remove_dir_all(&workspace);
     std::fs::create_dir_all(&workspace).unwrap();
     // A frame with a window, a plate, and two outlines that cross themselves.
-    let panel = r##"<svg xmlns="http://www.w3.org/2000/svg" width="300mm" height="200mm" viewBox="0 0 300 200"><g fill="none" stroke="#000"><rect width="80" height="60"/><rect x="10" y="10" width="60" height="40"/><rect x="100" width="50" height="30"/><path d="M160 0L200 30V0L160 30Z"/><path d="M210 0L250 30V0L210 34Z"/></g></svg>"##;
+    let panel = r##"<svg xmlns="http://www.w3.org/2000/svg" width="300mm" height="200mm" viewBox="0 0 300 200"><g fill="none" stroke="#000"><rect width="80" height="60"/><rect x="10" y="10" width="60" height="40"/><rect x="100" width="50" height="30"/><path d="M160 0L200 30V0L160 30Z"/><path d="M210 0L250 30V0L210 30Z"/></g></svg>"##;
     let tray = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><rect width="45" height="25" fill="none" stroke="#000"/></svg>"##;
     std::fs::write(workspace.join("panel #1.svg"), panel).unwrap();
     std::fs::write(workspace.join("tray.svg"), tray).unwrap();
@@ -1072,7 +1072,9 @@ async fn a_part_skipped_at_import_is_named_in_the_reply_of_nest() {
             let client = &client;
             async move {
                 let request = CallToolRequestParams::new(name).with_arguments(args(value));
-                client.call_tool(request).await.unwrap().structured_content.unwrap()
+                let reply = client.call_tool(request).await.unwrap();
+                assert_ne!(reply.is_error, Some(true), "{:?}", reply.content);
+                reply.structured_content.unwrap()
             }
         };
         let imported = call("import_parts", json!({"paths": ["panel #1.svg", "tray.svg"]})).await;
@@ -1088,7 +1090,10 @@ async fn a_part_skipped_at_import_is_named_in_the_reply_of_nest() {
             let reply = call("nest", json!({"library_path": library_path, "request": request, "time_budget_s": 1, "time_limit_s": 30})).await;
             let folder = workspace.join(reply["out_dir"].as_str().unwrap());
             let summary = reply["summary"].as_str().unwrap();
-            let request = serde_json::from_value(request).unwrap();
+            // As the server read it, with the margins of every side.
+            let run = std::fs::read_to_string(folder.join("run.json")).unwrap();
+            let run: Value = serde_json::from_str(&run).unwrap();
+            let request = serde_json::from_value(run["request"].clone()).unwrap();
             count::expect_counted(&folder, &library, &request, 5, summary);
             let skipped = json!([{"file": "panel #1.svg", "parts": 2}]);
             let report = std::fs::read_to_string(folder.join("report.json")).unwrap();

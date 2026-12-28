@@ -2581,10 +2581,10 @@ mod tests {
         }
     }
 
-    /// The lobes of an even bow tie cancel out, so its signed area is nothing. It is
-    /// read as the uneven one beside it, and never dropped as an empty outline.
+    /// The lobes of an even bow tie cancel out, so its signed area is nothing. It is no
+    /// empty outline all the same: like an uneven one it is closed, or skipped by name.
     #[test]
-    fn an_even_bow_tie_is_read_as_an_uneven_one() {
+    fn an_even_bow_tie_is_no_empty_outline() {
         let read = |path: &str| {
             let svg = format!(
                 r##"<svg width="200mm" height="100mm" viewBox="0 0 200 100"><g fill="none" stroke="#000"><rect id="plate" width="80" height="60"/><path id="bow" d="{path}"/></g></svg>"##
@@ -2600,12 +2600,12 @@ mod tests {
                 .collect();
             (parts, crossed, entries.filter(empty).count())
         };
-        // Its lobes too large to close: no part, and the message for a crossing outline.
+        // This one cannot be closed: no part, and the message for a crossing outline.
         assert_eq!(
             read("M100 0L140 30V0L100 30Z"),
             (vec![(0, 4800.0)], true, 0)
         );
-        // Lobes that meet in a point are a part, and as a cutout they stay in their plate.
+        // These can: a part, and as a cutout they stay in their plate.
         let part = |right: &str| read(&format!("M120 20L140 30V10L120 20L100 {right}V10Z"));
         assert_eq!(part("30"), (vec![(0, 4800.0), (0, 400.0)], false, 0));
         assert_eq!(part("32"), (vec![(0, 4800.0), (0, 420.0)], false, 0));
