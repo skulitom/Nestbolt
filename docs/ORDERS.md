@@ -54,6 +54,18 @@ Bracket.dxf,8
 "Rail, short.dxf",3
 ```
 
+## Turning a part on the sheet
+
+Select a copy on the nested sheet. Its name, copy number and angle appear
+above the sheet. **Rotate left** (R) and **Rotate right** (Shift+R) step
+through the angles allowed in Parts. With **Free** rotation the buttons
+turn by 15°. Hold Alt with the keyboard shortcut to turn by 1°.
+If the turn causes an overlap or crosses the sheet edge, move the part or
+press **Undo**. Cutting downloads wait for a valid layout.
+
+The controls explain when a copy has a fixed angle, is locked or has
+already been cut. Always leave finished sheets marked **Already cut**.
+
 ## What matches
 
 - Supply each design on the Parts list exactly once across the whole project.

@@ -27,6 +27,7 @@ import { ImportOrder, OrderCheck, OrderDifferences } from './order-dialog';
 import { countsCsv, cuttingCsv, cuttingFiles, cuttingList } from './cutting-list';
 import { CuttingDialog } from './cutting-dialog';
 import { DrawingPicker } from './drawing-picker';
+import { PartTools } from './part-tools';
 import type { ListView } from './cutting-dialog';
 import type { OrderLine } from './types';
 import { alsoText, changesText, cutAcrossLayers, cutLayers, earlierIds, fingerprint, freedText, goneText, heldOn, joinBoards, namedSizes, outdated, ownIds, partsFor, restocked, secondRows, splitBoards, stillDrawn, stockId, strayText, withNewer, withSecondRows } from './boards';
@@ -1583,18 +1584,6 @@ export function App() {
             {result && library ? <div class="edit-actions" role="group" aria-label="Edit layout">
               <button type="button" disabled={locked.size === result.layout.placements.length} onClick={() => setLocked(new Set(result.layout.placements.map(placementKey)))}>Lock all</button>
               <button type="button" disabled={locked.size === keysOn(result.layout, cut).length} onClick={() => setLocked(new Set(keysOn(result.layout, cut)))}>Unlock all</button>
-              <button type="button" disabled={!undo.length} onClick={undoEdit}>Undo</button>
-              {chosen && selected ? <>
-                <span class="selected-name">{label(chosen.part_id)} #{chosen.copy_index + 1}</span>
-                <button type="button" aria-pressed={locked.has(selected)} disabled={isCut(selected)} onClick={() => toggleLock(selected)}>{locked.has(selected) ? 'Unlock' : 'Lock'}</button>
-                <button type="button" disabled={locked.has(selected)} onClick={() => turn(selected, 1)}>Rotate left</button>
-                <button type="button" disabled={locked.has(selected)} onClick={() => turn(selected, -1)}>Rotate right</button>
-                {wanted(chosen.part_id)?.allow_mirror ? <button type="button" disabled={locked.has(selected)} onClick={() => flip(selected)}>Mirror</button> : null}
-                {result.layout.sheets.length > 1 ? <label>Sheet <select aria-label="Sheet of the selected part" disabled={locked.has(selected)} value={chosen.sheet_id}
-                  onChange={(e) => moveToSheet(selected, (e.target as HTMLSelectElement).value)}>
-                  {result.layout.sheets.map((s) => <option key={s.id} value={s.id} disabled={cut.has(s.id)}>{s.id}{cut.has(s.id) ? ' (cut)' : ''}</option>)}
-                </select></label> : null}
-              </> : null}
               <button type="button" aria-expanded={showHelp} aria-controls="edit-help" onClick={() => setShowHelp(!showHelp)}>Help</button>
               <span class={`edit-status${!checking && !result.validation.valid ? ' invalid' : ''}`} role="status">
                 {checking ? 'Checking the edited layout…'
@@ -1767,6 +1756,8 @@ export function App() {
                 {editNote ? <p class="hint" role="status">{editNote}</p> : null}
               </div> : null}
               {same.size ? <p class="hint same-sheets">{result.layout.sheets.length - cut.size - [...same.values()].reduce((n, ids) => n + ids.length, 0)} different cut files are enough for these {result.layout.sheets.length - cut.size} sheets: {[...same].slice(0, 6).map(([id, ids]) => `${id} ${ids.length + 1} times`).join(', ')}{same.size > 6 ? ' and others' : ''}.</p> : null}
+              <PartTools chosen={chosen} label={label} parts={request.parts} layout={result.layout} cut={cut} locked={locked}
+                turn={turn} flip={flip} toggleLock={toggleLock} moveToSheet={moveToSheet} canUndo={!!undo.length} undo={undoEdit} />
               <div class="sheets" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undoEdit(); } }}>
                 {result.layout.sheets.map((s) => (
                   <figure key={s.id}>

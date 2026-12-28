@@ -38,7 +38,7 @@ header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding:
 header h1 { margin: 0 12px 0 0; font-size: 22px; }
 header .name { flex: 1 1 180px; min-width: 0; }
 .privacy { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
-main { display: grid; grid-template-columns: minmax(320px, 520px) 1fr; gap: 16px; align-items: start; }
+main { display: grid; grid-template-columns: min(48%, 520px) minmax(0, 1fr); gap: 16px; align-items: start; }
 @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
 aside, .results { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-width: 0; }
@@ -132,7 +132,7 @@ button.link { background: none; border: none; padding: 0; color: var(--accent); 
 .summary { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0 0 8px; }
 .summary dt { color: var(--muted); font-size: 12px; }
 .summary dd { margin: 0; font-size: 20px; font-weight: 600; }
-.sheets { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin-top: 12px; }
+.sheets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; margin-top: 12px; }
 figure { margin: 0; }
 figcaption { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; font-size: 13px; }
 figcaption button { padding: 1px 8px; }
@@ -178,7 +178,22 @@ button.link { display: block; padding: 2px 0; border: none; background: none; co
 .edit-bar p { margin: 0; }
 .edit-actions { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 13px; }
 .edit-actions button, .edit-actions select { padding: 1px 8px; }
-.edit-actions .selected-name { font-weight: 600; margin-left: 8px; }
+.part-tools {
+  position: sticky; top: 0; z-index: 1; flex: none; display: flex; align-items: center;
+  flex-wrap: wrap; gap: 4px 12px; font-size: 13px; padding: 6px 0; background: var(--panel);
+  border-block: 1px solid var(--line);
+}
+.part-tools + .sheets { margin-top: 0; }
+.part-tools .edit-actions { max-width: 100%; }
+.part-tools button { padding: 4px 7px; white-space: nowrap; }
+.part-tools .part-lock { min-width: 4.7em; }
+.part-tools .part-lock[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+.part-tools button span { font-size: 17px; line-height: .8; vertical-align: -1px; }
+.part-name { flex: 1 1 205px; display: flex; gap: 8px; align-items: center; min-width: 0; }
+.part-name strong { flex: none; color: var(--accent); font-variant-numeric: tabular-nums; }
+.selected-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.part-name:has(strong) .selected-name { font-weight: 600; }
+.part-tools select { max-width: 10em; }
 .edit-status { color: var(--muted); font-size: 13px; }
 .edit-status:empty { display: none; }
 .edit-status.invalid { color: var(--danger); flex: 1 0 100%; }

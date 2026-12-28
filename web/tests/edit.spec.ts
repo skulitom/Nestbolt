@@ -159,6 +159,68 @@ async function grip(part: Locator): Promise<{ x: number; y: number }> {
   return point;
 }
 
+test('a selection stays under the pointer and both turn buttons respect locks and cut sheets', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Time').fill('2');
+  await page.locator('.drop input[type=file]').setInputFiles({
+    name: 'square.svg', mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg width="80mm" height="80mm" viewBox="0 0 80 80"><path d="M0 0H80V60L60 80H0Z"/></svg>'),
+  });
+  await nest(page);
+  const left = page.getByRole('button', { name: 'Rotate left', exact: true });
+  const right = page.getByRole('button', { name: 'Rotate right', exact: true });
+  const piece = part(page, 'square-1', 1);
+  const bar = page.getByRole('group', { name: 'Edit selected part' });
+  await expect(left).toBeDisabled();
+  for (const width of [1024, 861, 390]) {
+    await page.setViewportSize({ width, height: 680 });
+    await page.locator('.results').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await piece.scrollIntoViewIfNeeded();
+    const pos = await piece.boundingBox();
+    await piece.click();
+    await expect(left).toBeEnabled();
+    await expect(left).toBeInViewport();
+    await expect(right).toBeInViewport();
+    const after = await piece.boundingBox();
+    expect(Math.abs(pos!.y - after!.y)).toBeLessThan(1);
+    expect(Math.abs(pos!.x - after!.x)).toBeLessThan(1);
+    await piece.press('Escape');
+    await expect(left).toBeDisabled();
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await piece.click();
+  const initial = placed(await project(page), 'square-1#0').transform;
+  const start = Math.round(initial.rotation_radians * 180 / Math.PI);
+  await left.click();
+  await expect(status(page)).toHaveText('Edited layout: valid.');
+  await expect(bar).toContainText(`${(start + 90) % 360}°`);
+  const rotated = placed(await project(page), 'square-1#0').transform;
+  expect(rotated.rotation_radians).toBeCloseTo(nextRotation({ kind: 'list', degrees: [0, 90, 180, 270] }, initial.rotation_radians));
+  await right.click();
+  await expect(status(page)).toHaveText('Edited layout: valid.');
+  await expect(bar).toContainText(`${start}°`);
+  expect(placed(await project(page), 'square-1#0').transform.rotation_radians).toBeCloseTo(initial.rotation_radians);
+  await bar.getByRole('button', { name: 'Lock', exact: true }).click();
+  await expect(left).toBeDisabled();
+  await expect(bar).toContainText('Locked');
+  await page.getByLabel('sheet-0 is already cut').check();
+  await expect(bar).toContainText('Already cut');
+  await expect(right).toBeDisabled();
+  await expect(bar.getByRole('button', { name: 'Unlock' })).toBeDisabled();
+  await expect(bar.getByRole('button', { name: 'Undo' })).toBeDisabled();
+});
+
+test('a fixed angle is explained and cannot be turned with the pointer or R', async ({ page }) => {
+  await setUp(page, { 'parts-4': 1 }, 200, 150);
+  await page.getByLabel('Rotations of parts-4').selectOption({ label: 'Fixed 0°' });
+  await nest(page);
+  await part(page, 'parts-4', 1).focus();
+  await expect(page.locator('.part-tools')).toContainText('Fixed · 0°');
+  await expect(page.getByRole('button', { name: 'Rotate right' })).toBeDisabled();
+  await page.keyboard.press('r');
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
+});
+
 test('locked parts stay where they are when the others are nested again', async ({ page }) => {
   await setUp(page, { 'parts-3': 3, 'parts-4': 4 }, 220, 160);
   await nest(page);

@@ -30,6 +30,9 @@ export function About({ version, files }: { version: string; files: Record<strin
         <p>Use <strong>Choose files</strong> to open several drawings at once. In browsers with a folder picker,
           <strong> Open DXF folder</strong> selects all DXFs directly in the job folder. Check the selection and
           choose an order file if needed. Subfolders are skipped. Files stay on this computer.</p>
+        <p>After nesting, select a part on the sheet. <strong>Rotate left</strong> and <strong>Rotate right</strong>
+          turn that copy through the angles allowed in Parts. Check the new position or press <strong>Undo</strong>.
+          Locked and already-cut parts stay in place.</p>
         <h3>Orders and cutting lists</h3>
         <p>Drop one CSV with your drawings or choose <strong>Import order</strong> in Parts.
           Paste two columns, filename and total quantity, or download the template for the exact part IDs.
