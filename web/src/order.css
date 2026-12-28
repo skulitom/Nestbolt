@@ -57,7 +57,10 @@
 .order-table .order-change { color: var(--accent); font-weight: 650; }
 .order-table .order-issue { background: var(--ask); }
 .order-table .order-issue strong, .order-table.preview .order-issue td:last-child { color: var(--danger); }
-.order-table button { margin: 8px; }
+.order-table > button { margin: 8px; }
+.order-table td button.link { min-width: 1.5em; text-align: left; }
+.order-verification { padding: 10px; border: 1px solid var(--ask-line); border-radius: 5px; background: var(--ask); overflow-wrap: anywhere; }
+.order-verification ul { padding-left: 18px; margin: 6px 0; max-height: 8rem; overflow: auto; }
 @media screen and (max-width: 680px) {
   .shop-body, .shop-title, .shop-actions { padding: 10px; }
   .shop-actions > div { flex-basis: 100%; }

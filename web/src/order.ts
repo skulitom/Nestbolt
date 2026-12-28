@@ -35,7 +35,7 @@ function drawingName(library: Library, part: LibraryPart): string {
   if (library.lightburn) return library.lightburn.file;
   const source = part.source;
   const first = source.split('#', 1)[0];
-  if (!first || first.length === source.length || source.indexOf('#', first.length + 1) < 0) return first;
+  if (first.length === source.length || source.indexOf('#', first.length + 1) < 0) return first;
   return library.imports?.filter((i) => source.startsWith(i.file + '#')).sort((a, b) => b.file.length - a.file.length)[0]?.file ?? first;
 }
 
@@ -120,6 +120,10 @@ export interface Match {
   name: string;
   design?: Design;
   quantity?: number;
+  entered?: string;
+  previous?: number;
+  changed?: boolean;
+  replaced?: boolean;
   problem?: string;
 }
 export interface Preview {
@@ -128,6 +132,7 @@ export interface Preview {
   order?: OrderLine[];
   total: number;
   changes: number;
+  drawingsToCheck: string[];
 }
 
 /** Each name must identify exactly one listed design. The same drawing can appear on several boards. */
@@ -148,36 +153,41 @@ function matcher(designs: Design[]) {
     add('exact:', d.id, d);
     add('id:', folded(d.id), d);
     add('file:', folded(d.file), d);
-    add('file:', folded(stem(d.file)), d);
-    if (d.part?.label) add('label:', folded(d.part.label), d);
+    add('stem:', folded(stem(d.file)), d);
   }
   // Undo the spreadsheet-safe prefix of a downloaded template.
-  const plain = (s: string) => s.replace(/^'(?=[=+@\-\uFF1D\uFF0B\uFF0D\uFF20'])/, '');
+  const plain = (s: string) => s.replace(/^'(?=\s*[=+@\-\uFF1D\uFF0B\uFF0D\uFF20'])/, '');
   return (field: 'id' | 'file' | 'design', name: string, board?: string) => {
     const wanted = plain(name);
     const get = (key: string) => byName.get(board === undefined ? key : JSON.stringify([plain(board), key]));
     if (field === 'id') return get('exact:' + wanted) ?? get('id:' + folded(wanted));
-    const file = get('file:' + folded(wanted.split(/[\\/]/).pop()!));
+    const basename = folded(wanted.split(/[\\/]/).pop()!);
+    const full = get('file:' + basename);
+    // e.g. lid.dxf and lid.dxf.svg. A complete filename outranks another file's shortened name.
+    const file = full === undefined ? get('stem:' + basename) : full;
     if (field === 'file') return file?.multiple ? null : file;
     const id = get('id:' + folded(wanted));
-    const label = get('label:' + folded(wanted));
-    const found = [file, id, label].filter((d) => d !== undefined);
-    return new Set(found).size > 1 || (file?.multiple && !id && !label) ? null : found[0];
+    // A DXF label may be inferred from nearby text. Only filenames and IDs are reliable order references.
+    if (file === undefined) return id;
+    if (id !== undefined && id !== file) return null;
+    return file?.multiple && !id ? null : file;
   };
 }
 
-export function previewOrder(text: string, designs: Design[]): Preview {
-  const preview: Preview = { matches: [], problems: [], total: 0, changes: 0 };
+export function previewOrder(text: string, designs: Design[], previous?: OrderLine[]): Preview {
+  const preview: Preview = { matches: [], problems: [], total: 0, changes: 0, drawingsToCheck: [] };
   const { matches, problems } = preview;
   let rows;
   try { rows = parseOrder(text); }
   catch (error) { problems.push((error as Error).message); return preview; }
   const find = matcher(designs);
+  const before = new Map(previous?.map((line) => [orderKey(line.id, line.board), line]));
+  const identify = (d: { id: string; board?: string }) => d.board === undefined ? d.id : d.board + ' · ' + d.id;
   const seen = new Map<string, Match>();
   const totals = new Map<string | undefined, number>();
   for (const row of rows) {
     const { name, line, board, field } = row;
-    const m: Match = { name, line, problem: row.problem };
+    const m: Match = { name, line, problem: row.problem, entered: row.quantity };
     matches.push(m);
     if (m.problem) continue;
     if (!name) { m.problem = 'Missing drawing name.'; continue; }
@@ -196,13 +206,21 @@ export function previewOrder(text: string, designs: Design[]): Preview {
     }
     seen.set(d.key, m);
     if (!d.part) { m.problem = 'Reopen this drawing.'; continue; }
+    const old = before.get(d.key);
+    before.delete(d.key);
+    if (old) {
+      m.previous = old.quantity;
+      m.replaced = old.drawing !== drawingOf(d.part) || old.file !== d.file;
+      if (m.replaced) preview.drawingsToCheck.push(`${identify(d)} changed.`);
+    }
     const quantity = /^\d+$/.test(row.quantity) ? Number(row.quantity) : NaN;
     if (Number.isSafeInteger(quantity)) m.quantity = quantity;
     m.problem = quantityIssue(quantity, Math.max(d.held, d.cut));
     if (m.problem) continue;
     totals.set(d.board, (totals.get(d.board) ?? 0) + quantity);
     preview.total += quantity;
-    if (quantity !== d.current) preview.changes++;
+    m.changed = quantity !== d.current || (!!previous && (old?.quantity !== quantity || !!m.replaced));
+    if (m.changed) preview.changes++;
   }
   for (const d of designs) {
     if (!seen.has(d.key)) matches.push({ name: d.file, design: d, problem: 'Missing from order.' });
@@ -211,6 +229,9 @@ export function previewOrder(text: string, designs: Design[]): Preview {
     if (total > MAX_COPIES) problems.push(`${board === undefined ? 'The job' : 'Board ' + board} has ${total.toLocaleString()} copies. The limit is 10,000.`);
   }
   if (!problems.length && !matches.some((m) => m.problem)) {
+    for (const removed of before.values()) {
+      preview.drawingsToCheck.push(`${identify(removed)} will be removed (previously ${removed.quantity}).`);
+    }
     preview.order = matches.map(({ design, quantity }) => {
       const { id, board, file, part } = design!;
       return { id, board, file, drawing: drawingOf(part), quantity: quantity! };

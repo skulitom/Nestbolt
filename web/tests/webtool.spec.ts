@@ -106,14 +106,20 @@ test('paste respects focus and busy imports, keeps file names and gives each raw
   // Examples arrive after the app has mounted its document listener.
   await expect(page.getByRole('button', { name: 'Try an example: two finger-jointed boxes' })).toBeAttached();
   expect(await paste(page, { text: 'ordinary text' }, { file: 'notes.txt', text: 'notes' })).toEqual([false, false]);
+  expect(await paste(page, { text: 'Part ID\tQty\ndesign-1\t2' })).toEqual([true]);
+  await page.getByRole('button', { name: 'Remove order' }).click();
   const width = firstSheet(page).getByLabel('Width');
   await width.focus();
-  expect(await paste(page, { text: design })).toEqual([false]);
+  expect(await paste(page, { text: design }, { text: 'design-1\t2' })).toEqual([false, false]);
   await expect(parts(page)).toHaveCount(0);
   await width.blur();
   expect(await paste(page, { text: design, file: 'design.svg' }, { text: design })).toEqual([true, false]);
   await expect(parts(page)).toHaveCount(4);
   await expect(page.getByLabel('Quantity of design-1')).toBeAttached();
+  expect(await paste(page, { text: 'Part ID\tQty\ndesign-1\t2' })).toEqual([true]);
+  await expect(page.getByRole('dialog')).toContainText('Missing from order');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByLabel('Quantity of design-1')).toHaveValue('1');
   expect(await paste(page, { text: design })).toEqual([true]);
   await expect(parts(page)).toHaveCount(8);
   // Not well-formed: refused before the import, so the previous paste's parts stay.

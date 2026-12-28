@@ -69,6 +69,9 @@ test.describe('with no network', () => {
       await page.getByLabel('Time').fill('4');
       await nest(page);
       const zip = await save(page, revised ? 'Download sheets not cut yet (ZIP)' : 'Download all sheets (ZIP)');
+      expect(zipEntry(zip.path, 'order-check.csv').trim().split('\n')).toHaveLength(21);
+      const list = zipEntry(zip.path, 'cutting-list.csv');
+      for (const d of designs) expect(list.includes(`,${d.name},`)).toBe(!revised || d.added > 0);
       // Count every exported outline by its longest edge, independently of the layout JSON.
       const widths = zipNames(zip.path).filter((name) => name.endsWith('.dxf'))
         .flatMap((name) => cutBoxes(zipEntry(zip.path, name))).map(([x, y, x1, y1]) => Math.round(Math.max(x1 - x, y1 - y)));

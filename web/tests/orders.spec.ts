@@ -34,6 +34,56 @@ test.beforeEach(async ({ page }) => {
   await page.getByLabel('Time').fill('2');
 });
 
+test('an order dropped first waits for drawings, can be discarded and never follows New', async ({ page }) => {
+  await drop(page).setInputFiles(csv(paste));
+  await expect(page.getByRole('status')).toContainText('Add the drawings');
+  await button(page, 'Remove order').click();
+  await expect(page.locator('.order-start')).toHaveCount(0);
+  await drop(page).setInputFiles(csv('Plate.dxf,3'));
+  await button(page, 'New').click();
+  await expect(page.locator('.order-start')).toHaveCount(0);
+  await drop(page).setInputFiles(csv(paste));
+  await drop(page).setInputFiles([plate, rail]);
+  await expect(dialog(page)).toContainText('6 ordered');
+  await expect(qty(page)).toHaveValue('1');
+  await apply(page);
+  await expect(qty(page)).toHaveValue('2');
+});
+
+test('a batch with duplicate filenames or multiple orders leaves the existing job untouched', async ({ page }) => {
+  await drop(page).setInputFiles([plate, csv('Plate,2')]);
+  await apply(page);
+  await nest(page);
+  await drop(page).setInputFiles([plate, box('Plate.dxf', 100), csv('Plate,4')]);
+  await expect(page.getByRole('alert')).toContainText('Two drawings are named Plate.dxf');
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(qty(page)).toHaveValue('2');
+  await expect(page.locator('.summary')).toContainText('2/2');
+  await drop(page).setInputFiles([rail, csv(paste), { ...csv(paste), name: 'order2.csv' }]);
+  await expect(page.getByRole('alert')).toContainText('one order at a time');
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
+  await expect(page.locator('.summary')).toContainText('2/2');
+  await drop(page).setInputFiles({ ...csv(''), name: 'workbook.xlsx' });
+  await expect(page.getByRole('alert')).toContainText('CSV UTF-8');
+  await expect(page.locator('.summary')).toContainText('2/2');
+});
+
+test('a batch of DXFs with no layer table leaves room for distinct warnings and the parts', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await drop(page).focus();
+  const drawings = Array.from({ length: 8 }, (_, i) => box(`Strip ${i + 1}.dxf`));
+  await drop(page).setInputFiles([...drawings, box('Spacer.dxf', 20, 10, 'PLY')]);
+  const summary = page.locator('.warnings').first();
+  await expect(summary.locator('li')).toHaveCount(2);
+  await expect(summary).toContainText('8 drawings use undefined layer "CUT"');
+  await expect(summary.locator('li').first()).toContainText('Spacer.dxf');
+  await expect(qty(page, 'Strip 2')).toBeInViewport();
+  await page.getByText('Show all import messages (9)').click();
+  const all = page.locator('.warnings').last();
+  await expect(all.locator('li')).toHaveCount(9);
+  for (const { name } of drawings) await expect(all).toContainText(name);
+});
+
 test('pasting an order checks every row before applying, then catches a swap that keeps the same total', async ({ page }) => {
   await drop(page).setInputFiles([plate, rail]);
   await button(page, 'Import order').click();
@@ -82,6 +132,38 @@ test('pasting an order checks every row before applying, then catches a swap tha
   await expect(page.locator('.summary')).toContainText('6/6');
 });
 
+test('a row number selects the faulty text, and a revision can show just the changes', async ({ page }) => {
+  await drop(page).setInputFiles([plate, rail, csv(paste)]);
+  await apply(page);
+  await button(page, 'Revise order').click();
+  const editor = dialog(page).getByLabel('Paste order');
+  await editor.fill('filename,quantity\r\n"Rail, short.dxf",4\r\n\r\nPlate.dxf,3.5');
+  await expect(dialog(page).locator('.order-issue')).toContainText('3.5');
+  await button(page, 'Edit row 4').click();
+  await expect(editor).toBeFocused();
+  const selection = await editor.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd));
+  expect(selection).toBe('Plate.dxf,3.5');
+  await page.keyboard.insertText('Plate.dxf,3');
+  await dialog(page).getByLabel('Show only changes (1)').check();
+  await expect(dialog(page).locator('tbody tr')).toHaveCount(1);
+  await expect(dialog(page).locator('tbody')).toContainText('Previously 2');
+  await apply(page);
+  await expect(qty(page)).toHaveValue('3');
+  await expect(qty(page, 'Rail, short')).toHaveValue('4');
+
+  await button(page, 'Remove Plate-1').click();
+  await button(page, 'Revise order').click();
+  await editor.fill('"Rail, short.dxf",4');
+  await expect(dialog(page)).toContainText('Plate-1 will be removed (previously 3)');
+  await expect(button(page, 'Apply order')).toBeDisabled();
+  await dialog(page).getByLabel('I checked these changes.').check();
+  await editor.fill('"Rail, short.dxf",5');
+  await expect(button(page, 'Apply order')).toBeDisabled();
+  await dialog(page).getByLabel('I checked these changes.').check();
+  await apply(page);
+  await expect(page.locator('.order-start')).toContainText('5 ordered');
+});
+
 test('drawings and CSV together, portable project, cut sheets and a revision with only the additions', async ({ page }) => {
   await drop(page).setInputFiles([csv(paste), rail, plate]);
   await apply(page);
@@ -95,6 +177,8 @@ test('drawings and CSV together, portable project, cut sheets and a revision wit
   await expect(button(page, 'Order check')).toHaveCount(0);
   await page.locator('input[accept=".zip"]').setInputFiles(project);
   await expect(page.locator('.order-start')).toContainText('6 ordered · 6 cut · 0 to cut');
+  await expect(page.locator('.order-status')).toContainText('Order complete');
+  await expect(button(page, 'Download sheets not cut yet (ZIP)')).toBeDisabled();
   await button(page, 'Revise order').click();
   await dialog(page).getByLabel('Paste order').fill(paste.replace('Plate\t2', 'Plate\t1'));
   await expect(dialog(page)).toContainText('2 copies locked or already cut');
@@ -146,7 +230,10 @@ test('a saved reference recognises changed geometry even under the same part ID'
   await expect(button(page, 'Nest')).toBeDisabled();
   await expect(button(page, 'Restore order quantities')).toHaveCount(0);
   await button(page, 'Revise order').click();
-  await apply(page, 'Plate.dxf,3');
+  await dialog(page).getByLabel('Paste order').fill('Plate.dxf,3');
+  await expect(button(page, 'Apply order')).toBeDisabled();
+  await dialog(page).getByLabel('I checked these changes.').check();
+  await apply(page);
   await expect(button(page, 'Nest')).toBeEnabled();
   await button(page, 'Order check').click();
   await button(page, 'Unlink order').click();

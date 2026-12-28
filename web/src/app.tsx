@@ -14,12 +14,13 @@ import { betterResult, missingCopies, replacesShown } from './scoring';
 import { boardStems, fileStem, isNested, UNTITLED } from './export-names';
 import { fillCountBlocker, fillCountLine, fillQuantity, searchNote } from './fill-count';
 import { fitsNoSheet, quarterTurn, turnedSheets, partSize } from './fit';
-import { gapForAll, isLeftOut, leftOutPart, leftOutParts, leftOutText, plainReason } from './import-failures';
+import { gapForAll, isLeftOut, leftOutPart, leftOutParts, leftOutText, plainReason, shortMessages } from './import-failures';
 import type { ImportFailure } from './import-failures';
 import { allAsChosen, amended, applied, asChosen, carriedOver, engraveAlike, hasUnit, outsideNote, withoutCuts, withoutUnit } from './import-choices';
 import { LengthInput } from './length-input';
 import { NumberInput } from './number-input';
 import { copiesByPart, MAX_COPIES, quantityIssue, quantityProblem } from './quantities';
+import { ORDER_LIMIT, pastedOrder } from './order-csv';
 import { designsFor, onBoards, projectBoards, quantitiesFor, reviewOrder, validOrder, withOrder } from './order';
 import type { OrderReview } from './order';
 import { ImportOrder, OrderCheck, OrderDifferences } from './order-dialog';
@@ -179,6 +180,7 @@ export function App() {
   const [board, setBoard] = useState<{ label: string; at: number } | null>(null);
   const [boards, setBoards] = useState<OtherBoard[]>([]);
   const [order, setOrder] = useState<OrderLine[]>();
+  const [pendingOrder, setPendingOrder] = useState<File | null>(null);
   const [orderView, setOrderView] = useState<'import' | 'check' | File | null>(null);
   const [partialFor, setPartialFor] = useState<OrderReview | null>(null);
   const [listView, setListView] = useState<ListView | null>(null);
@@ -348,18 +350,33 @@ export function App() {
 
   async function onFiles(list: FileList | File[] | null) {
     if (!list?.length) return;
-    // A dropped spreadsheet opens a preview. In particular, dropping a revision alone leaves a good layout intact.
-    const orders = [...list].filter((f) => /\.(csv|tsv)$/i.test(f.name));
-    if (orders.length) {
-      if (orders.length > 1) { setError('Choose one order at a time.'); return; }
-      const drawings = [...list].filter((f) => f !== orders[0]);
-      if (drawings.length) await onFiles(drawings);
-      else if (!request.parts.length && !boards.some((b) => b.request.parts.length)) {
-        setError('Import the drawings first, or drop them together with one order file.'); return;
-      }
-      setOrderView(orders[0]);
+    const batch = [...list];
+    if (batch.some((f) => /\.(xlsx?|xlsm|ods)$/i.test(f.name))) {
+      setError('Copy the drawing names and quantities from your spreadsheet and paste them here, or save the order as CSV UTF-8.');
       return;
     }
+    const orders = batch.filter((f) => /\.(csv|tsv)$/i.test(f.name));
+    if (orders.length > 1) { setError('Choose one order at a time.'); return; }
+    const sheet = orders[0] ?? pendingOrder;
+    if (sheet && sheet.size > ORDER_LIMIT) { setError('Use an order of at most 2 MB.'); return; }
+    const drawings = batch.filter((f) => f !== sheet);
+    // Two folders may contain a file of the same name. Importing both would reuse the same part ID.
+    const names = new Set<string>();
+    for (const { name } of drawings) {
+      if (names.has(name)) { setError(`Two drawings are named ${name}. Give each a different filename and try again.`); return; }
+      names.add(name);
+    }
+    // A dropped spreadsheet opens a preview. In particular, dropping a revision alone leaves a good layout intact.
+    if (drawings.length) await readDrawings(drawings);
+    if (sheet) {
+      if (!drawings.length && !request.parts.length && !boards.some((b) => b.request.parts.length)) {
+        setPendingOrder(sheet); setError(null); return;
+      }
+      setPendingOrder(null); setOrderView(sheet);
+    }
+  }
+
+  async function readDrawings(list: File[]) {
     setError(null); setBusy('Importing…');
     // A drawing opened again starts with the choices that its parts were imported with, also after a version that failed.
     const choices: Record<string, ImportSelection> = {};
@@ -402,13 +419,18 @@ export function App() {
   useEffect(() => {
     function paste(event: ClipboardEvent) {
       const target = event.target instanceof Element ? event.target : document.activeElement;
-      if (busyNow.current || nestingNow.current > 0 || !event.clipboardData || target?.closest('input, textarea')
+      if (busyNow.current || nestingNow.current > 0 || !event.clipboardData || target?.closest('input:not([type=file]), textarea') || document.querySelector('dialog[open]')
         || (target instanceof HTMLElement && target.isContentEditable)) return;
       const files = pastedDrawings(event.clipboardData);
-      if (!files.length) return;
+      const orders = Array.from(event.clipboardData.files).filter((file) => /\.(csv|tsv)$/i.test(file.name));
+      if (!files.length && !orders.length) {
+        const cells = pastedOrder(event.clipboardData.getData('text/plain'));
+        if (!cells) return;
+        orders.push(cells);
+      }
       event.preventDefault();
-      if (lightburnOpen.current) { setError('Choose New before importing SVG/DXF parts into a separate project.'); return; }
-      void pasteImport.current(files);
+      if (lightburnOpen.current && files.length) { setError('Choose New before importing SVG/DXF parts into a separate project.'); return; }
+      void pasteImport.current([...files, ...orders]);
     }
     document.addEventListener('paste', paste);
     return () => document.removeEventListener('paste', paste);
@@ -418,12 +440,17 @@ export function App() {
   useEffect(() => {
     const holdsFiles = (event: DragEvent) => !!event.dataTransfer?.types.includes('Files')
       && !(event.target instanceof Element && event.target.closest('input[type=file]'));
-    const over = (event: DragEvent) => { if (holdsFiles(event)) { event.preventDefault(); setDropping(true); } };
+    const over = (event: DragEvent) => {
+      if (!holdsFiles(event)) return;
+      event.preventDefault();
+      if (!document.querySelector('dialog[open]')) setDropping(true);
+    };
     const leave = (event: DragEvent) => { if (!event.relatedTarget) setDropping(false); };
     const drop = (event: DragEvent) => {
       setDropping(false);
       if (!holdsFiles(event)) return;
       event.preventDefault();
+      if (document.querySelector('dialog[open]')) return;
       if (busyNow.current || nestingNow.current > 0) { setError('Wait for this to finish, or stop it, before dropping another drawing.'); return; }
       const files = event.dataTransfer!.files;
       if (lightburnOpen.current && ![...files].every((f) => /\.(lbrn2?|csv|tsv)$/i.test(f.name))) {
@@ -757,7 +784,7 @@ export function App() {
       setName(`Example: ${example.title}`);
       setLibrary(lib);
       setRequest(req);
-      forget(); setOrder(undefined); setOrderView(null);
+      forget(); setOrder(undefined); setOrderView(null); setPendingOrder(null);
       setBusy(null);
       setSeconds(example.seconds);
       await run(lib, req, example.seconds, true);
@@ -822,7 +849,7 @@ export function App() {
     if (p.order !== undefined && !validOrder(p.order)) {
       setError('The saved order is unreadable. Open an intact project copy.'); return;
     }
-    setOrder(p.order); setOrderView(null);
+    setOrder(p.order); setOrderView(null); setPendingOrder(null);
     const others = p.boards ?? [];
     setBoards(others);
     setBoard(p.board !== undefined && others.length
@@ -1074,6 +1101,7 @@ export function App() {
           ? `Board ${b.label} is in the ZIP as it was before ${n.file} changed.` : `Board ${b.label} is in the ZIP without its parts of ${n.file}.`))];
     })];
   const importMessages = (library?.warnings ?? []).filter((w) => !isCovered(w, marks) && !isLeftOut(w, lostParts) && !isLeftLayer(w, leftOut) && !unitSettled.some((file) => isUnitMessage(w, file)));
+  const messages = shortMessages(importMessages);
   function settleUnit(files: string[], mm: number, apply: boolean) {
     const choices = { ...importChoices };
     for (const file of files) choices[file] = amended(choices[file], withSvgOrDxfUnit(file, undefined, mm));
@@ -1144,9 +1172,13 @@ export function App() {
               After nesting, use the sheet’s <strong>SVG</strong> button to return it to your open project (enable <strong>Keep the file's coordinates</strong> to keep the sheet positions).</p> : null}
             <label class={`drop${dropping ? ' dropping' : ''}`}>
               <input key={opened} type="file" accept=".svg,.dxf,.lbrn,.lbrn2,.csv,.tsv" multiple onChange={(e) => onFiles((e.target as HTMLInputElement).files)} />
-              <span>Import SVG, DXF or LightBurn, or drop files anywhere</span>
+              <span>Drop SVG, DXF or LightBurn files and an optional order CSV</span>
             </label>
-            {review ? <div class="order-start">
+            {pendingOrder ? <div class="order-start" role="status">
+              <strong>{pendingOrder.name}</strong>
+              <span>Add the drawings to review this order.</span>
+              <button type="button" class="link" onClick={() => setPendingOrder(null)}>Remove order</button>
+            </div> : review ? <div class="order-start">
               <button type="button" disabled={!!busy || checking} onClick={() => setOrderView('check')}>Order check</button>
               <span class={differences ? 'error' : 'hint'}>{differences ? 'Order differs' : `${review.ordered} ordered · ${review.cut} cut · ${review.toCut} to cut`}</span>
               <button type="button" class="link" disabled={!!busy || checking} onClick={() => setOrderView('import')}>Revise order</button>
@@ -1224,9 +1256,9 @@ export function App() {
               {mixed.length ? <small class="hint"> {mixed.join(', ')} {mixed.length === 1 ? 'is' : 'are'} already cut with parts of several layers, so they stay one job.</small> : null}
               {leftOut.length || marks.length ? <small class="hint"> Keep pockets and engraving first.</small> : null}
             </div> : null}
-            {importMessages.length ? <ul class="warnings">{importMessages.slice(0, 5).map((w) => <li>{w}</li>)}</ul> : null}
+            {messages.length ? <ul class="warnings">{messages.slice(0, 5).map((w) => <li>{w}</li>)}</ul> : null}
             {library?.warnings.some((w) => inMm(w)) ? engineNote() : null}
-            {importMessages.length > 5 ? <details><summary>Show all import messages ({importMessages.length})</summary>
+            {importMessages.length > 5 || messages.length !== importMessages.length ? <details><summary>Show all import messages ({importMessages.length})</summary>
               <ul class="warnings">{importMessages.map((w) => <li>{w}</li>)}</ul></details> : null}
             {request.parts.length ? <table class="parts">
               <thead><tr><th></th><th>Part</th><th>Qty</th><th>Rotation</th><th title="Lets the nest turn a part over. Only for parts whose two faces are alike; for a right side to a left one, use Add mirrored copy.">Mirror</th>{request.mode === 'fill_priority' ? <th>Priority</th> : null}<th></th></tr></thead>
@@ -1640,7 +1672,8 @@ export function App() {
                   <strong>Partial order. {review.unplaced} {review.unplaced === 1 ? 'copy needs' : 'copies need'} a sheet.</strong>
                   <label class="check"><input type="checkbox" checked={partialFor === review}
                     onChange={(e) => setPartialFor(e.currentTarget.checked ? review : null)} /> Allow partial cutting files</label>
-                </> : <strong>Order matches · {review.cut} cut · {review.toCut} to cut</strong>}
+                </> : review.toCut === 0 ? <strong>Order complete · All {review.cut} marked cut</strong>
+                  : <strong>Order matches · {review.cut} cut · {review.toCut} to cut</strong>}
                 <button class="link" onClick={() => setOrderView('check')}>Counts by design</button>
               </div> : null}
               {fillLine ? <p class="fill-count-result" role="status">{fillLine}</p> : null}
@@ -1663,7 +1696,7 @@ export function App() {
                 <p class="hint">LEADIN is a red review layer. Assign separate cut settings to contours with different angles or shortened lengths before enabling LightBurn’s own leads.</p>
               </div> : null}
               <div class="result-bar">
-                <button disabled={blocked} onClick={guarded(async () => download(boards.some(isNested) ? `${fileStem(name, 'boards')}-sheets.zip` : named('sheets.zip'),
+                <button disabled={blocked || review?.planned === 0} onClick={guarded(async () => download(boards.some(isNested) ? `${fileStem(name, 'boards')}-sheets.zip` : named('sheets.zip'),
                   await exportArchive(project(), false, !!partial && partialFor === review), 'application/zip'))}>{cut.size || boards.some((b) => isNested(b) && b.cutSheets?.length) ? 'Download sheets not cut yet (ZIP)' : 'Download all sheets (ZIP)'}</button>
                 <button disabled={blocked} onClick={showList}>Cutting list</button>
                 {zipNotes.map((note) => <p key={note} class="left-out">{note}</p>)}
@@ -1774,7 +1807,7 @@ export function App() {
       {orderView === 'check' && review && order ? <OrderCheck review={review} onClose={() => setOrderView(null)} onCounts={() => saveCounts(review)}
         onRestore={() => applyOrder(order)} onRevise={() => setOrderView('import')}
         onUnlink={() => { setOrder(undefined); setOrderView(null); }} /> : null}
-      {orderView && orderView !== 'check' ? <ImportOrder file={orderView === 'import' ? undefined : orderView} revision={!!order}
+      {orderView && orderView !== 'check' ? <ImportOrder file={orderView === 'import' ? undefined : orderView} previous={order}
         designs={designs} onClose={() => setOrderView(null)} onApply={applyOrder}
         template={(text) => saveCsv('order', text)} /> : null}
       <footer>

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { csv, ORDER_LIMIT, parseOrder, readOrderFile } from '../src/order-csv.js';
+import { csv, ORDER_LIMIT, parseOrder, pastedOrder, readOrderFile } from '../src/order-csv.js';
 import { designsFor, onBoards, orderTemplate, previewOrder, projectBoards, reviewOrder, validOrder, withOrder } from '../src/order.js';
 import type { OrderBoard } from '../src/order.js';
 import type { Board, LibraryPart, NestRequest, RequestPart } from '../src/types.js';
@@ -41,6 +41,15 @@ test('order files handle UTF-16 from Excel and refuse broken UTF-8, binary data 
   expect(() => parseOrder('A\0B,3')).toThrow('CSV');
 });
 
+test('spreadsheet cells can start a preview but ordinary clipboard prose cannot', async () => {
+  for (const text of ['plate.dxf\t12', 'Part no.\tRequired qty\nplate\t2', 'Qty\tDXF file\n4\tplate.dxf']) {
+    const file = pastedOrder(text)!;
+    expect(file.name).toMatch(/\.tsv$/);
+    expect(previewOrder(await readOrderFile(file), designs.slice(0, 1)).order).toHaveLength(1);
+  }
+  for (const text of ['A note, with a comma.', 'one\ttwo', '12', '', 'plate,12']) expect(pastedOrder(text)).toBeNull();
+});
+
 test('an order matches by filename, stem, path or exact part ID, independently of drawing order', () => {
   for (const input of [good, 'File\tCopies\nC:\\work\\RAIL, SHORT.DXF\t8\n/parts/plate.dxf\t4',
     '"rail, short",8\nPlate,4', 'Part ID;Qty\nRail, short-1;8\nPlate-1;4']) {
@@ -78,9 +87,18 @@ test('files with several designs and colliding filenames require unambiguous row
   const both = designsFor([job([drawing('a.dxf'), drawing('a.svg', 'a.svg-1')])]);
   expect(previewOrder('a,2', both).matches[0].problem).toContain('Ambiguous');
   expect(previewOrder('a.dxf,2\na.svg,4', both).order).toHaveLength(2);
+  const converted = designsFor([job([drawing('lid.dxf'), drawing('lid.dxf.svg', 'lid.dxf-1')])]);
+  expect(previewOrder(orderTemplate(converted), converted).order).toHaveLength(2);
+  expect(previewOrder('lid.dxf,1\nlid.dxf.svg,2', converted).order?.map((r) => [r.id, r.quantity]))
+    .toEqual([['lid-1', 1], ['lid.dxf-1', 2]]);
   const cases = designsFor([job([drawing('abc.dxf'), drawing('ABC.dxf')])]);
   expect(previewOrder('abc.dxf,1\nABC.dxf,2', cases).order).toBeUndefined();
   expect(previewOrder(orderTemplate(cases), cases).order).toHaveLength(2);
+  const labelled = designsFor([job([{ ...drawing('bracket.dxf'), label: 'nearby text' }])]);
+  expect(previewOrder('nearby text,5', labelled).order).toBeUndefined();
+  const repeated = designsFor([job([drawing('a.dxf', 'base'), drawing('a.dxf', 'cap')])]);
+  expect(previewOrder('filename,qty\na.dxf,2', repeated.slice(0, 1)).matches[0].problem).toContain('Ambiguous');
+  expect(previewOrder('part_id,qty\ncap,2', repeated.slice(1)).order).toHaveLength(1);
 });
 
 test('CSV cells cannot start spreadsheet formulas, and the template still matches its own names', () => {

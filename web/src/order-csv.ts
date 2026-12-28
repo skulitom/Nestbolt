@@ -79,10 +79,10 @@ function records(text: string) {
 
 const column = (name: string) => {
   const key = name.toLowerCase().replace(/[\s_.-]/g, '');
-  if (['filename', 'file', 'drawing', 'drawingname'].includes(key)) return 'file';
+  if (['filename', 'file', 'drawing', 'drawingname', 'drawingfile', 'dxf', 'dxffile'].includes(key)) return 'file';
   if (['id', 'partid'].includes(key)) return 'id';
-  if (['part', 'partname', 'design', 'name'].includes(key)) return 'design';
-  if (['quantity', 'qty', 'copies', 'count', 'ordered'].includes(key)) return 'quantity';
+  if (['part', 'partname', 'partnumber', 'partno', 'design', 'name'].includes(key)) return 'design';
+  if (['quantity', 'qty', 'copies', 'count', 'ordered', 'qtyrequired', 'requiredqty', 'quantityrequired'].includes(key)) return 'quantity';
   if (key === 'board') return 'board';
 };
 
@@ -102,10 +102,21 @@ export function parseOrder(text: string): OrderRow[] {
   const boardAt = header ? columns.indexOf('board') : -1;
   return rows.map(({ line, fields }) => ({
     line, field: header ? names[0] : 'design', name: fields[nameAt] ?? '', quantity: fields[qtyAt] ?? '',
-    ...(boardAt >= 0 ? { board: fields[boardAt] ?? '' } : {}),
+    ...(boardAt >= 0 && fields[boardAt] ? { board: fields[boardAt] } : {}),
     problem: fields.length === (header ? columns.length : 2) ? undefined
       : header ? 'Columns differ from the header.' : 'Use two columns, drawing and quantity.',
   }));
+}
+
+/** Outside the editor, recognise spreadsheet cells, not ordinary prose containing commas. */
+export function pastedOrder(text: string): File | null {
+  if (!text.includes('\t')) return null;
+  const first = text.trimStart().split(/[\r\n]/, 1)[0].split('\t');
+  if (first.length < 2) return null;
+  const header = first.map(column);
+  const labelled = header.includes('quantity') && header.some((h) => h === 'file' || h === 'id' || h === 'design');
+  if (!labelled && (first.length !== 2 || !/^-?\d+(?:[.,]\d+)?$/.test(first[1].trim()))) return null;
+  return new File([text], 'Pasted cells.tsv', { type: 'text/tab-separated-values' });
 }
 
 /** Spreadsheet programs can run formulas even inside quoted CSV cells. Escape text only. */

@@ -8,14 +8,15 @@ app, follow the [browser build instructions](../README.md#browser-app).
 
 ## A first job
 
-1. Drop your drawings and one CSV onto the page together. Or import the drawings
-   first, choose **Import order** and paste two columns from Excel or another
-   spreadsheet. Select the cells before copying. To use an Excel file directly,
-   save it as **CSV UTF-8** first.
+1. Drop your drawings and one CSV onto the page together or in either order.
+   You can also copy two columns in Excel and paste them on the page. If a
+   text field has focus, use **Import order → Paste order** after importing
+   the drawings. For a file from Excel, save it as **CSV UTF-8** first.
 2. Check every name and total in the preview. **Current** is what you have
    entered so far. **Order** is the new total. If you have already cut any
    sheets, **To cut** shows how many you still need. **Show only rows to check**
-   helps find problems. **Apply order** updates the whole job at once.
+   helps find problems. Select a row number to edit that line without changing
+   the original file. **Apply order** updates the whole job at once.
 3. Give the project a name so its files are easy to identify. Confirm the
    imported sizes, units, layers, stock, margin and spacing. Press **Nest**.
    If you have [separate boards](IMPORTING.md#several-boards-in-one-drawing),
@@ -42,8 +43,9 @@ Bracket.dxf,8
 
 - Supply each design on the Parts list exactly once across the whole project.
   File order does not matter. A filename such as `Plate.dxf` also matches
-  `plate` when there is only one possibility. The importer accepts either
-  slash in a path and uses its final filename.
+  `plate` when there is only one possibility. A full filename takes priority
+  over a shortened one. The importer accepts either slash in a path and uses
+  its final filename. Text inferred from a drawing is never used as an ID.
 - **Download CSV template** uses the current quantities. For a file with
   several designs, mirrored copies or conflicting names, it gives each part's
   ID instead. A `part_id` column identifies a design by its ID. Preserve its
@@ -65,7 +67,8 @@ cut** only after it has been cut. Every copy on that sheet stays in place.
 If all 15 pieces above are cut and the customer needs two more brackets, use
 **Revise order** and change the bracket row from 8 to **10**. Leave the other
 rows at 4 and 3. Check for **17 ordered · 15 cut · 2 to cut**, nest again, then
-choose **Download sheets not cut yet (ZIP)**. Only the two additions belong
+choose **Download sheets not cut yet (ZIP)**. Use **Show only changes** in the
+preview to compare a revision with the last order. Only the two additions belong
 in the new cutting files.
 
 | In the count report | What it means |
@@ -85,8 +88,9 @@ just to make the order fit.
 Changing a quantity can leave the overall total the same. Nestbolt checks each
 design separately and stops nesting and cutting downloads when the order
 differs. **Restore order quantities** corrects a quantity-only mismatch. If a
-drawing changed or a part was removed, check the drawing, then restore it or
-revise the order. **Order check → Unlink order** asks for confirmation and
+drawing changed or a part was removed, check the drawing and any earlier cuts.
+Restore the old drawing or confirm the changes in the revised order.
+**Order check → Unlink order** asks for confirmation and
 returns to manual quantities.
 
 **Fill the sheets** or a board that has not yet been nested can leave some

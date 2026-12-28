@@ -15,8 +15,8 @@ Nestbolt is local software: a command-line tool (`nestbolt`), an MCP server for 
 **Orders in builds from `main` after v0.6.0** are matched on your computer.
 The preview reads the CSV or the cells you paste. After **Apply order**, saved
 projects retain the board, filename, part ID, drawing fingerprint and quantity
-for each match. Unused spreadsheet columns and the original spreadsheet are
-discarded when you close the preview. The order reports and cutting lists can
+for each match. Saved projects omit unused spreadsheet columns and the
+original spreadsheet. The order reports and cutting lists can
 reveal design names and quantities to anyone you share a ZIP or printout with.
 The on-screen sorting ticks clear when the list closes.
 

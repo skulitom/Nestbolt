@@ -25,27 +25,36 @@ function Drawing({ id, file, board }: { id: string; file: string; board?: string
   return <>{file || id}<small>{board !== undefined ? board + ' · ' : ''}{id}</small></>;
 }
 
-function Matches({ matches }: { matches: Match[] }) {
+function Matches({ matches, revision, onEdit }: { matches: Match[]; revision: boolean; onEdit: (line: number) => void }) {
   const [limit, setLimit] = useState(200);
   const [issuesOnly, setIssuesOnly] = useState(false);
+  const [changesOnly, setChangesOnly] = useState(false);
   const issues = matches.filter((m) => m.problem);
-  const rows = issuesOnly && issues.length ? issues : matches;
+  const changes = revision ? matches.filter((m) => m.changed) : [];
+  const someChanged = changes.length > 0 && changes.length < matches.length;
+  const rows = issues.length ? (issuesOnly ? issues : matches) : changesOnly && someChanged ? changes : matches;
   return <>
     {issues.length ? <label class="check">
       <input type="checkbox" checked={issuesOnly} onChange={() => setIssuesOnly(!issuesOnly)} />
       Show only rows to check ({issues.length})
+    </label> : someChanged ? <label class="check">
+      <input type="checkbox" checked={changesOnly} onChange={() => setChangesOnly(!changesOnly)} />
+      Show only changes ({changes.length})
     </label> : null}
     <div class="order-table preview" tabIndex={0} role="region" aria-label="Order preview">
       <table><thead><tr><th>Row</th><th>Drawing</th><th>Current</th><th>Order</th><th>Cut</th><th>To cut</th><th>Match</th></tr></thead>
-        <tbody>{rows.slice(0, limit).map(({ line, name, design: d, quantity, problem }) =>
+        <tbody>{rows.slice(0, limit).map(({ line, name, design: d, quantity, problem, previous, changed, replaced, entered }) =>
           <tr class={problem ? 'order-issue' : ''}>
-            <td data-label="Row">{line ?? '–'}</td>
+            <td data-label="Row">{line ? <button type="button" class="link" aria-label={`Edit row ${line}`}
+              onClick={() => onEdit(line)}>{line}</button> : '–'}</td>
             <td>{d ? <Drawing {...d} /> : (name || '–')}</td>
             <td data-label="Current">{d?.current ?? '–'}</td>
-            <td data-label="Order" class={d && d.current !== quantity ? 'order-change' : ''}>{quantity ?? '–'}</td>
+            <td data-label="Order" class={changed ? 'order-change' : ''}>{quantity ?? (entered ? entered.slice(0, 24) : '–')}</td>
             <td data-label="Cut">{d?.cut ?? '–'}</td>
             <td data-label="To cut">{d && quantity !== undefined && quantity >= d.cut ? quantity - d.cut : '–'}</td>
-            <td>{problem || (d && d.held > d.cut ? `${d.held - d.cut} locked to cut` : 'Matched')}</td>
+            <td>{problem || (replaced ? 'Drawing changed' : revision && !previous ? 'Added' : 'Matched')}
+              {!problem && previous && previous !== quantity ? <small>Previously {previous}</small> : null}
+              {d && d.held > d.cut ? <small>{d.held - d.cut} locked to cut</small> : null}</td>
           </tr>)}</tbody>
       </table>
       {limit < rows.length ? <button type="button" onClick={() => setLimit(limit + 200)}>Show more rows ({rows.length - limit} left)</button> : null}
@@ -55,19 +64,32 @@ function Matches({ matches }: { matches: Match[] }) {
 
 interface ImportProps {
   designs: Design[];
-  revision: boolean;
+  previous?: OrderLine[];
   file?: File;
   onClose: () => void;
   onApply: (order: OrderLine[]) => void;
   template: (text: string) => void;
 }
 
-export function ImportOrder({ designs, revision, file, onClose, onApply, template }: ImportProps) {
+export function ImportOrder({ designs, previous, file, onClose, onApply, template }: ImportProps) {
+  const revision = !!previous;
   const [text, setText] = useState('');
   const [failure, setFailure] = useState('');
   const [reading, setReading] = useState(!!file);
+  const [confirmed, setConfirmed] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const editor = useRef<HTMLTextAreaElement>(null);
   const version = useRef(0);
+  function edit(line: number) {
+    const box = editor.current!;
+    const content = box.value;
+    let start = 0;
+    for (let i = 1; i < line; i++) start = content.indexOf('\n', start) + 1;
+    const end = content.indexOf('\n', start);
+    box.focus();
+    box.setSelectionRange(start, end === -1 ? content.length : end);
+    box.scrollTop = (line - 1) * parseFloat(getComputedStyle(box).lineHeight) - box.clientHeight / 3;
+  }
   function read(file: File) {
     const ticket = ++version.current;
     setReading(true); setFailure(''); setText('');
@@ -83,7 +105,9 @@ export function ImportOrder({ designs, revision, file, onClose, onApply, templat
     if (file) read(file);
     return () => { version.current++; };
   }, [file]);
-  const preview = useMemo(() => text.trim() ? previewOrder(text, designs) : null, [text, designs]);
+  const preview = useMemo(() => text.trim() ? previewOrder(text, designs, previous) : null, [text, designs, previous]);
+  useLayoutEffect(() => setConfirmed(false), [preview]);
+  const verify = preview?.order && preview.drawingsToCheck.length > 0;
   const issues = preview?.matches.filter((m) => m.problem).length ?? 0;
   const cut = designs.reduce((s, d) => s + d.cut, 0);
   return <ShopDialog title={revision ? 'Revise order' : 'Import order'} onClose={onClose}>
@@ -91,14 +115,14 @@ export function ImportOrder({ designs, revision, file, onClose, onApply, templat
       <p>Choose a CSV or paste two columns from your spreadsheet. Include every design{designs.some((d) => d.board !== undefined) ? ' across all boards' : ''} once.
         {cut ? <strong> Enter the new totals including the {cut} already cut.</strong> : ' Use whole quantities of at least one.'}</p>
       <div class="order-inputs">
-        <input ref={input} type="file" accept=".csv,.tsv,.txt" aria-label="Order file" onChange={(e) => {
+        <input ref={input} type="file" accept=".csv,.tsv,.txt" aria-label="Order file" onClick={(e) => { e.currentTarget.value = ''; }} onChange={(e) => {
           const picked = e.currentTarget.files?.[0];
           if (picked) read(picked);
         }} />
         <button type="button" class="link" onClick={() => template(orderTemplate(designs))}>Download CSV template</button>
       </div>
       <label class="order-paste">Paste order
-        <textarea rows={4} value={text} spellcheck={false} placeholder={'filename,quantity\nplate.dxf,4\nbracket.dxf,8'}
+        <textarea ref={editor} rows={4} value={text} wrap="off" spellcheck={false} placeholder={'filename,quantity\nplate.dxf,4\nbracket.dxf,8'}
           onInput={(e) => {
             version.current++; setReading(false); setFailure(''); input.current!.value = '';
             const value = e.currentTarget.value;
@@ -106,10 +130,16 @@ export function ImportOrder({ designs, revision, file, onClose, onApply, templat
             else setText(value);
           }} />
       </label>
-      <p class="hint">A file with several designs needs its part IDs. The template includes the current quantities and the exact names to use.</p>
+      <p class="hint">Use the template for part IDs and current quantities. Select a row number to edit that line.</p>
       {failure ? <p class="error" role="alert">{failure}</p> : null}
       {preview?.problems.map((problem) => <p class="error" role="alert">{problem}</p>)}
-      {preview?.matches.length ? <Matches matches={preview.matches} /> : null}
+      {verify ? <div class="order-verification">
+        <strong>Check the drawings and any pieces already cut before replacing this order.</strong>
+        <ul>{preview.drawingsToCheck.map((notice) => <li>{notice}</li>)}</ul>
+        <label class="check"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.currentTarget.checked)} />
+          I checked these changes.</label>
+      </div> : null}
+      {preview?.matches.length ? <Matches matches={preview.matches} revision={revision} onEdit={edit} /> : null}
     </div>
     <div class="shop-actions">
       <div role="status">{reading ? 'Reading order…' : preview?.order
@@ -117,7 +147,7 @@ export function ImportOrder({ designs, revision, file, onClose, onApply, templat
           <small>{preview.order.length} {preview.order.length === 1 ? 'design' : 'designs'} matched · {preview.changes} {preview.changes === 1 ? 'change' : 'changes'}</small></>
         : issues ? `Check ${issues} ${issues === 1 ? 'row' : 'rows'}. No quantities changed.` : 'Review the matches before applying.'}</div>
       <button type="button" onClick={onClose}>Cancel</button>
-      <button type="button" class="primary" disabled={!preview?.order || reading || !!failure}
+      <button type="button" class="primary" disabled={!preview?.order || reading || !!failure || (!!verify && !confirmed)}
         onClick={() => preview?.order && onApply(preview.order)}>Apply order</button>
     </div>
   </ShopDialog>;

@@ -62,3 +62,23 @@ export function plainReason({ file, message }: ImportFailure, unit: Unit): strin
 
 /** The smallest gap limit that would close every gap named, if one limit can. */
 export const gapForAll = (failures: ImportFailure[]) => suggestedGap(failures.map((f) => f.message).join('; '));
+
+/** The browser imports one DXF at a time. Small writers often omit the same layer table in every file.
+ * Keep distinct messages first and the original list available under “Show all import messages”. */
+export function shortMessages(messages: string[]): string[] {
+  if (messages.length < 3) return messages;
+  const layers = new Map<string, Set<string>>();
+  const names = messages.map((message) => {
+    const tuple = /^(.+\.dxf): undefined layer (".*") is referenced by \d+ DXF record\(s\)/i.exec(message);
+    if (!tuple) return;
+    const [, file, layer] = tuple;
+    if (!layers.has(layer)) layers.set(layer, new Set());
+    layers.get(layer)!.add(file);
+    return layer;
+  });
+  const grouped = [...layers].filter(([, files]) => files.size >= 3);
+  if (!grouped.length) return messages;
+  const own = messages.filter((_, i) => !names[i] || layers.get(names[i]!)!.size < 3);
+  return [...own, ...grouped.map(([layer, files]) =>
+    `${files.size} drawings use undefined layer ${layer}. The default colour and visibility apply.`)];
+}
