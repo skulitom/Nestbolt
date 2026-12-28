@@ -2,6 +2,7 @@
 
 --offline also folds the app into one HTML file that works from disk with no
 network, target/offline-app/nestbolt-app.html.
+--workshop adds an offline trial, target/Nestbolt-workshop-trial.zip.
 
 Requires Rust with the wasm32-unknown-unknown target, `wasm-bindgen-cli` matching
 the locked wasm-bindgen version, Node.js and the npm packages in `web/`.
@@ -15,6 +16,7 @@ import re
 import shutil
 import subprocess
 import sys
+import zipfile
 
 import npm_package
 
@@ -58,10 +60,23 @@ def offline_app():
     print(f'{page.relative_to(ROOT).as_posix()}: {page.stat().st_size:,} bytes, engine SHA-256 {hashlib.sha256(held).hexdigest()}', flush=True)
 
 
+def workshop_trial():
+    """A separate operator trial with synthetic drawings. Never package it with the product."""
+    run(['npm', 'run', 'build:workshop'], cwd=ROOT/'web')
+    folder = ROOT/'target/workshop'
+    output = folder.parent/'Nestbolt-workshop-trial.zip'
+    with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as kit:
+        for item in sorted(folder.rglob('*')):
+            if item.is_file():
+                kit.write(item, item.relative_to(folder).as_posix())
+    print(f'{output.relative_to(ROOT)}: {output.stat().st_size:,} bytes', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--skip-bundle', action='store_true', help='leave out the bundle for the site (web/dist)')
     parser.add_argument('--offline', action='store_true', help='also build the app as one HTML file')
+    parser.add_argument('--workshop', action='store_true', help='also build the offline workshop trial ZIP')
     parser.add_argument('--test', action='store_true', help='test the npm package, then both forms of the app in Chromium and Firefox')
     args = parser.parse_args()
     lock = (ROOT/'Cargo.lock').read_text(encoding='utf-8')
@@ -76,13 +91,15 @@ def main():
     run(['wasm-bindgen', '--target', 'web', '--out-dir', str(out),
          str(ROOT/'target/wasm32-unknown-unknown/release/nestbolt_wasm.wasm')])
     npm_package.copy(out)
-    offline = args.offline or args.test
+    offline = args.offline or args.workshop or args.test
     if offline or not args.skip_bundle:
         notices()
     if not args.skip_bundle:
         run(['npm', 'run', 'build'], cwd=ROOT/'web')
     if offline:
         offline_app()
+    if args.workshop or args.test:
+        workshop_trial()
     if args.test:
         npm_package.test()
         run(['npx', 'tsc', '-p', 'tsconfig.tests.json'], cwd=ROOT/'web')

@@ -1,0 +1,113 @@
+import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { nest } from './nest.js';
+
+const kit = new URL('../../target/workshop/', import.meta.url);
+const path = (name: string) => fileURLToPath(new URL(name, kit));
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).first();
+
+test.use({ offline: true, launchOptions: { firefoxUserPrefs: { 'security.fileuri.strict_origin_policy': true } } });
+
+async function start(page: Page) {
+  const context = page.context();
+  const unexpected: string[] = [];
+  context.on('request', r => { if (!/^(file|data|blob):/.test(r.url())) unexpected.push(r.url()); });
+  await page.goto(new URL('START-HERE.html', kit).href);
+  const [app] = await Promise.all([
+    context.waitForEvent('page'), page.getByRole('link', { name: 'Start and open Nestbolt' }).click(),
+  ]);
+  await expect(app.locator('.app header h1')).toHaveText('Nestbolt');
+  await expect(app).toHaveTitle(/Workshop preview/);
+  await expect(button(page, 'Check cutting ZIP')).toBeVisible();
+  return { app, unexpected };
+}
+
+async function save(page: Page, name: string) {
+  const [download] = await Promise.all([page.waitForEvent('download'), button(page, name).click()]);
+  return download;
+}
+
+async function check(page: Page, file: string) {
+  const [choose] = await Promise.all([page.waitForEvent('filechooser'), button(page, 'Check cutting ZIP').click()]);
+  await choose.setFiles(file);
+}
+
+test('the offline trial checks real cutting ZIPs after saving, reopening and revising the order', async ({ page }) => {
+  const { app, unexpected } = await start(page);
+  const [folder] = await Promise.all([app.waitForEvent('filechooser'), button(app, 'Open DXF folder').click()]);
+  await folder.setFiles(path('Job'));
+  await app.getByRole('dialog').getByLabel('Order to review').selectOption('order.csv');
+  await button(app, 'Open 20 DXFs').click();
+  await expect(app.getByRole('dialog')).toContainText('50 ordered · 50 to cut');
+  await button(app, 'Apply order').click();
+  await app.getByLabel('Time').fill('5');
+  await app.getByLabel('Project name').fill('Trial');
+  await nest(app);
+  const first = await (await save(app, 'Download all sheets (ZIP)')).path();
+  await check(page, first);
+  await expect(page.getByText('First order matches')).toBeVisible();
+  await expect(page.getByText(/^50 pieces on/)).toBeVisible();
+  await button(page, 'Continue to revision').click();
+  await button(page, 'Start revision').click();
+
+  const project = await (await save(app, 'Project ZIP')).path();
+  await button(app, 'New').click();
+  await app.locator('input[accept=".zip"]').setInputFiles(project);
+  await expect(app.locator('.order-start')).toContainText('50 ordered');
+  for (const mark of await app.locator('input[aria-label$="is already cut"]').all()) await mark.check();
+  await expect(app.locator('.order-start')).toContainText('50 cut · 0 to cut');
+  await button(app, 'Revise order').click();
+  await app.getByRole('dialog').getByLabel('Order file').setInputFiles(path('Revision/revised-order.csv'));
+  await expect(app.getByRole('dialog')).toContainText('55 ordered · 5 to cut');
+  await button(app, 'Apply order').click();
+  await nest(app);
+  const next = await (await save(app, 'Download sheets not cut yet (ZIP)')).path();
+  await check(page, next);
+  await expect(page.getByText('Additions match')).toBeVisible();
+  await expect(page.getByText(/^5 pieces on/)).toBeVisible();
+  await button(page, 'Record observations').click();
+  await expect(button(page, 'Save trial report')).toBeDisabled();
+  await page.getByLabel('Who ran the trial?').selectOption('automated');
+  await page.getByLabel('Was help needed').selectOption('alone');
+  await page.getByText('Compare counts by design').click();
+  await expect(page.locator('tbody tr')).toHaveCount(20);
+  await expect(page.locator('td.wrong')).toHaveCount(0);
+  const report = await save(page, 'Save trial report');
+  expect(report.suggestedFilename()).toBe('Nestbolt-trial-result.json');
+  const result = JSON.parse(readFileSync(await report.path(), 'utf8'));
+  expect(result).toMatchObject({
+    format: 'nestbolt-workshop-1', session: 'automated', decision: 'Unscored',
+    tasks: {
+      first: { checks: 1, outcome: { differences: 0, pieces: 50, linked: true } },
+      revision: { checks: 1, outcome: { differences: 0, pieces: 5, linked: true } },
+    },
+  });
+  expect(result.tasks.first.elapsedMs).toBeGreaterThan(0);
+  expect(result.tasks.revision.elapsedMs).toBeGreaterThan(0);
+  expect(unexpected).toEqual([]);
+});
+
+test('a failed attempt can be recorded without saving filenames or file contents', async ({ page }) => {
+  const { unexpected } = await start(page);
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'private.zip', mimeType: 'application/zip', buffer: Buffer.from('Confidential contents'),
+  });
+  await expect(page.getByRole('alert')).toBeVisible();
+  await button(page, 'I couldn’t finish').click();
+  await button(page, 'Keep going').click();
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'private.zip', mimeType: 'application/zip', buffer: Buffer.from('Confidential contents'),
+  });
+  await expect(page.getByRole('alert')).toBeVisible();
+  await button(page, 'I couldn’t finish').click();
+  await button(page, 'End attempt').click();
+  await page.getByLabel('Who ran the trial?').selectOption('automated');
+  await page.getByLabel('Was help needed').selectOption('assisted');
+  const result = readFileSync(await (await save(page, 'Save trial report')).path(), 'utf8');
+  expect(result).not.toMatch(/private\.zip|Confidential contents/);
+  expect(JSON.parse(result).tasks.first).toMatchObject({
+    checks: 2, problem: 'unverified file', firstCheck: { problem: 'unverified file' },
+  });
+  expect(unexpected).toEqual([]);
+});

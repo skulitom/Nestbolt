@@ -34,7 +34,7 @@ function delimiter(first: string) {
   return firstSeparator || ',';
 }
 
-function records(text: string) {
+export function csvRecords(text: string) {
   if (text.length > ORDER_LIMIT || new TextEncoder().encode(text).length > ORDER_LIMIT) throw new Error(LIMIT_MESSAGE);
   if (/[\0\ufffd]/.test(text)) throw new Error('Save as CSV UTF-8 or paste the cells from your spreadsheet.');
   const input = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
@@ -87,7 +87,7 @@ const column = (name: string) => {
 };
 
 export function parseOrder(text: string): OrderRow[] {
-  const rows = records(text);
+  const rows = csvRecords(text);
   const columns = rows[0]?.fields.map(column) ?? [];
   const names = columns.filter((c): c is Field => c === 'file' || c === 'id' || c === 'design');
   const header = names.length && columns.includes('quantity');

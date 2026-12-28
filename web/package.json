@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "build:offline": "tsc --noEmit && vite build --config vite.offline.config.ts",
+    "build:workshop": "vite build --config vite.workshop.config.ts",
     "preview": "vite preview --port 4173 --strictPort",
     "test": "playwright test"
   },

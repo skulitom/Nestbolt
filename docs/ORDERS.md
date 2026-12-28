@@ -6,6 +6,9 @@ use manual quantities. Look for **Import order** under Parts after opening your
 drawings. The hosted app is updated separately. To build the latest one-file
 app, follow the [browser build instructions](../README.md#browser-app).
 
+For an uncoached first attempt with sample drawings, use the
+[offline workshop trial](WORKSHOP_TRIAL.md) before reading this walkthrough.
+
 ## From a USB drive
 
 Use **Choose files** to open several drawings together. In a folder of

@@ -58,6 +58,10 @@ Common-line mode still reserves holes by default.
 
 ## On main after v0.6.0
 
+- **[Timed workshop trial](WORKSHOP_TRIAL.md).** Test the first order and
+  a revision from a USB drive. The offline checker compares the exported
+  contours with the sample designs and checks the sorting counts. A first
+  unassisted operator run is still needed to evaluate the five-minute goal.
 - **Workshop controls.** [Open a DXF folder](ORDERS.md#from-a-usb-drive)
   with all its drawings selected. Subfolders are skipped and an order file
   is optional. Select a nested copy to see its angle and turn it above the

@@ -1,0 +1,78 @@
+# Offline workshop trial
+
+Can a workshop operator prepare a correct cutting ZIP from 20 separate DXFs
+and a spreadsheet order in under five minutes, on the first try without help?
+Run this as a dry run on an offline computer. Keep the machine disconnected.
+The drawings are synthetic and the trial does not authorize a cut.
+
+## Prepare the USB drive
+
+Use the [browser build prerequisites](../README.md#browser-app) and run
+`python scripts/build_web.py --workshop` from the repository root. Copy
+`target/Nestbolt-workshop-trial.zip` to a USB drive. The ZIP contains a
+preview of the offline app from this checkout, a separate timer and checker,
+a **Job** folder and a **Revision** folder. It works with no server or install.
+
+Extract the whole ZIP to a fresh folder on the workshop PC. Leave the two
+HTML files side by side. Use a current desktop browser, an empty downloads
+folder if possible and the same mouse and display the operator normally uses.
+Do not open a customer job. If you need to test the setup first, use another
+person and mark that run **Practice**.
+
+## Observe the first attempt
+
+1. Open **START-HERE.html**. Give the operator the mouse and let them read
+   the job card. They can work in the new Nestbolt tab and return to the
+   trial tab when ready. Reloading the trial tab clears the attempt.
+2. Let the operator work without hints. Note the first hesitation or wrong
+   turn. If they ask for help, give it if needed and record that on the
+   results page. Allow them to finish even after five minutes.
+3. Ask for the original cutting ZIP saved by the browser on this PC. Moving
+   it through another device can change its timestamp. If they get stuck,
+   **I couldn’t finish** lets them record that result.
+4. If the first order matches, offer the revision in the same job. It has a
+   separate timer. The original sheets count as cut for this exercise only.
+   After timing, ask the operator to try turning one uncut part and undoing
+   the change. Ask how they would sort the pieces.
+5. Record the answers and choose **Save trial report**. Keep
+   `Nestbolt-trial-result.json` for review. Do not include names, paths or
+   customer details in the note. A repeat attempt is practice.
+
+The app and checker run locally. The trial keeps its state in the current tab.
+The report contains a build label, the supplied sample names, counts, sheet
+numbers, elapsed times, check counts and the answers. A retry preserves the
+first submission’s result. It saves no uploaded CAD data, original paths,
+operator ID or absolute clock times. Sharing the report is a separate choice.
+Remove the practice downloads from the workshop queue after the trial.
+
+## Interpret the result
+
+- The clock starts when the operator chooses **Start and open Nestbolt**.
+  It stops at the original local ZIP’s modification time, excluding the time
+  to return to the trial and find that file. Precision depends on the local
+  filesystem and browser. Earlier or future files and significant clock
+  changes cannot earn a passing time. Use an observer’s stopwatch as a
+  cross-check near the boundary. The trial cannot detect unsubmitted downloads.
+- **Target met** requires the first submitted ZIP to match, elapsed time below
+  300,000 ms and an operator reporting no help on their first run. A wrong
+  submission, retry, assisted run, timeout or unfinished attempt misses the
+  target. Missing reliable timing on an otherwise successful attempt gets
+  **Timing unavailable**. Practice and automated runs are **Unscored**.
+- The checker reads the actual millimetre DXF cut outlines, allowing translation,
+  quarter turns, either traversal direction and any starting corner. It checks
+  the paired SVG’s 600 × 400 mm stock size, at least 6 mm from each edge
+  (5 mm margin plus 1 mm edge spacing), and at least 1 mm between pieces.
+  It checks each design independently and rejects a reused original sheet
+  number in the revision.
+- With a linked order the checker also verifies both CSV reports, including
+  the number already cut and the per-sheet sorting quantities. Manual entry
+  is recorded separately. A correct manual job is useful evidence about the
+  output, but gives no evidence that the operator discovered order import.
+- This checker is specific to the supplied straight-edged drawings and the
+  app’s unmodified ZIP format. It does not validate arbitrary customer files,
+  machine settings, toolpaths or physical cuts.
+
+Use the first point of difficulty to choose the next improvement. Compare
+separate first attempts on the same build. Keep practice and automated runs
+out of the operator results. For a guided walkthrough **after** the trial,
+see [From an order to a cutting list](ORDERS.md).
