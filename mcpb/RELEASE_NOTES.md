@@ -15,6 +15,13 @@
 
 A difference between the applied order and the job blocks nesting and cutting downloads. A partial layout needs explicit approval to download. The cutting ZIP for an imported order includes a per-sheet list and an order check. See the [workshop guide](https://github.com/skulitom/Nestbolt/blob/v0.6.1/docs/ORDERS.md) for examples.
 
+### Two precautions for v0.6.1
+
+- Click empty sheet space when you finish editing a part. Escape clears the highlight but can leave keyboard shortcuts active on the last copy. Use **Undo** if it moves or turns unexpectedly.
+- If you split a DXF by layer, a `#` in the filename or a layer name can hide the board choices. For a new job, use a copy with names that omit `#` and match the filename in your order.
+
+Both issues are fixed on `main` after this release ([editing](https://github.com/skulitom/Nestbolt/commit/17b9a0493b10bbf50206c804fd4b286a4e482304), [filenames and layers](https://github.com/skulitom/Nestbolt/commit/f869cbf568737bb5e7588b93772824a3fecccb8b)).
+
 ### Fixes
 
 - Batch progress shows how many files have been processed at each stage. Project controls wait for a slow import or project load to finish so drawings cannot spill into a new job.
