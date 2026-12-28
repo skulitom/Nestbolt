@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { fitting, keptLayout, nextRotation, placementKey, problems, renamed, reoriented, usedSheets, violating, withTransform } from '../src/edit.js';
 import type { Layout, Library, Placement, Project } from '../src/types.js';
 import { grip } from './grip.js';
-import { zipEntry } from './zip-entry.js';
+import { zipEntry, zipNames } from './zip-entry.js';
 
 // Editing a nested layout in the browser app: lock parts and nest the rest
 // again, move a part by hand with the validator checking as it moves, and add
@@ -228,6 +228,49 @@ test('Escape cancels a drag and edit shortcuts require a selected copy', async (
   const after = await project(page);
   expect(after.locked).toEqual(before.locked);
   expect(after.result!.layout).toEqual(before.result!.layout);
+});
+
+test('a failed edit check keeps the edit for retry and cannot inherit the last cutting approval', async ({ page }) => {
+  await setUp(page, { 'parts-4': 1 }, 200, 150);
+  await nest(page);
+  const before = await project(page);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const check = page.locator('.summary dd').last();
+  await part(page, 'parts-4', 1).focus();
+  // Lose the utility worker on this edit. Retry must reach a new, real validator.
+  await page.evaluate(() => {
+    const send = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message) {
+      if (message.type !== 'validate') return send.call(this, message);
+      Worker.prototype.postMessage = send;
+      this.terminate();
+      this.dispatchEvent(new ErrorEvent('error', { message: 'Interrupted geometry check' }));
+    };
+  });
+  await page.keyboard.press('ArrowUp');
+  await expect(check).toHaveText('not checked');
+  await expect(status(page)).toContainText('Could not check this edit');
+  await expect(page.locator('.violations')).toContainText('Interrupted geometry check');
+  for (const name of ['Cutting list', 'DXF', 'SVG', 'Download all sheets (ZIP)']) await expect(button(name)).toBeDisabled();
+  await expect(page.getByLabel('sheet-0 is already cut')).toBeDisabled();
+
+  const [archive] = await Promise.all([page.waitForEvent('download'), button('Project ZIP').click()]);
+  const path = await archive.path();
+  expect(zipNames(path)).toEqual(['project.json', 'layout.json']);
+  const pending: Project = JSON.parse(zipEntry(path, 'project.json'));
+  expect(pending.result!.validation).toMatchObject({ valid: false, metrics: null });
+  const y = (p: Project) => placed(p, 'parts-4#0').transform.translation[1];
+  expect(y(pending)).toBeCloseTo(y(before) + 1, 9);
+
+  await button('Retry check').click();
+  await expect(check).toHaveText('valid');
+  await expect(page.locator('.violations')).toHaveCount(0);
+  await expect(button('Cutting list')).toBeEnabled();
+  await expect(button('DXF')).toBeEnabled();
+  expect((await project(page)).result!.layout).toEqual(pending.result!.layout);
+  await button('Undo').click();
+  await expect(button('Undo')).toBeDisabled();
+  expect((await project(page)).result!.layout).toEqual(before.result!.layout);
 });
 
 test('a fixed angle is explained and cannot be turned with the pointer or R', async ({ page }) => {

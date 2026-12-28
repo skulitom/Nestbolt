@@ -63,22 +63,34 @@ test('cached paths retain every component and hole vertex without added rounding
 
 test('actual sheet previews keep references unique and render rotated mirrored multipart copies', async ({ page }) => {
   const lib = library();
+  // Reopening a rigid unit rechecks the original LightBurn paths. Keep those
+  // paths and the full-precision display polygons on the same vertices.
+  const contour = ([start, ...points]: Point[]) => ({ start, segments: [...points, start].map(to => ({ kind: 'line', to })) });
+  const design = { ...lib.parts[0], outer: contour(frame.outer), holes: frame.holes.map(contour) };
+  lib.parts = [design];
+  const vertices = [frame.outer, ...frame.holes, island.outer].flat().map(([x, y]) => `V${x} ${y}`).join('');
+  lib.lightburn = { file: 'frame.lbrn2', unit_ids: [design.id], fixed_top_level: 0, mirror_x: false, mirror_y: false,
+    layers: [{ index: 0, image: false, name: 'CUT', mode: 'Cut', output: true, hidden: false, cuts: true, kerf_mm: 0 }],
+    xml: `<LightBurnProject FormatVersion="1" MirrorX="False" MirrorY="False">
+      <CutSetting type="Cut"><index Value="0"/><name Value="CUT"/></CutSetting>
+      <Shape Type="Path" CutIndex="0"><XForm>1 0 0 1 0 0</XForm><VertList>${vertices}</VertList>
+      <PrimList>L0 1L1 2L2 3L3 0L4 5L5 6L6 7L7 4L8 9L9 10L10 8</PrimList></Shape>
+    </LightBurnProject>` };
   const layout: Layout = { version: 1, units: 'mm', sheets: [{ id: 'sheet-0', stock_id: 'sheet-type-1' }, { id: 'sheet-1', stock_id: 'sheet-type-1' }],
     placements: [0, 1, 2, 3].map(i => ({ part_id: 'frame', copy_index: i, sheet_id: `sheet-${Math.floor(i / 2)}`,
       transform: { rotation_radians: [0, Math.PI / 2, 0.371, -0.621][i], mirrored: !!(i % 2), translation: i % 2 ? [220, 220] : [80, 80] } })) };
-  // An authored saved display fixture; solver validity is tested in the actual
-  // nesting/export feature tests, rather than inferred from this fixture.
+  // The saved report has no counts. Opening this fixture must compute them.
   const project: Project = { version: 1, name: 'Preview transforms', savedAt: '2026-10-15T00:00:00Z', library: lib,
     request: { parts: [{ id: 'frame', quantity: 4, rotations: { kind: 'free' }, allow_mirror: true, priority: 1 }],
       sheets: [{ width_mm: 300, height_mm: 300, count: null, margins_mm: { left: 5, right: 5, top: 5, bottom: 5 }, defects_mm: [] }],
       spacing_mm: 1, edge_spacing_mm: 1, mode: 'all' },
     result: { layout, seed: 0, seconds: 0, repeatable: false, parts_in_holes: 0,
-      validation: { valid: true, violation_count: 0, violations: [], metrics: { sheets_used: 2, placed_parts: 4, requested_parts: 4,
-        normalized_material: 2, utilization: 0.0045, material_area: 180000, placed_area: 812.93827156, placed_priority: 4 } } } };
+      validation: { valid: false, violation_count: 0, violations: [], metrics: null } } };
   await page.goto('/');
   await page.locator('input[type=file][accept=".zip"]').setInputFiles({ name: 'preview.zip', mimeType: 'application/zip',
     buffer: Buffer.from(zip([{ name: 'project.json', data: JSON.stringify(project) }])) });
-  await expect(page.locator('.summary')).toContainText('4/4');
+  await expect(page.locator('.summary, [role=alert]').first()).toContainText('4/4');
+  await expect(page.locator('.summary dd').last()).toHaveText('valid');
   await expect(page.locator('svg.sheet use.part')).toHaveCount(4);
   const rendered = await page.locator('svg.sheet').evaluateAll(sheets => sheets.map(svg => ({
     definitions: Array.from(svg.querySelectorAll('defs path')).map(p => ({ id: p.id, path: p.getAttribute('d') })),

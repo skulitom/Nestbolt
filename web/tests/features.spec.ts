@@ -1,7 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { zip } from '../src/zip.js';
 import type { Project } from '../src/types.js';
 import { nest } from './nest.js';
 import { zipEntry } from './zip-entry.js';
@@ -216,16 +215,27 @@ test('a rejected archive reports the validation error and releases its worker', 
   await setUp(page, [example('parts.svg')], { 'parts-3': 1 }, 300, 150, 1);
   await page.getByLabel('Quick initial layout', { exact: true }).check();
   await nest(page);
-  const saved = await project(page) as unknown as Project;
-  saved.result!.layout.placements[0].transform.translation = [-1000, -1000];
-  await page.locator('input[type=file][accept=".zip"]').setInputFiles({ name: 'invalid-layout.zip', mimeType: 'application/zip',
-    buffer: Buffer.from(zip([{ name: 'project.json', data: JSON.stringify(saved) }])) });
+  // Reopening now checks a saved layout before it can reach the archive worker.
+  // Change only the worker's copy so we still exercise its independent check.
+  await page.evaluate(() => {
+    const send = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message) {
+      if (!message.includeProject) return send.call(this, message);
+      Worker.prototype.postMessage = send;
+      const copy = structuredClone(message);
+      copy.project.result.layout.placements[0].transform.translation = [-1000, -1000];
+      send.call(this, copy);
+    };
+  });
   let downloads = 0;
   page.on('download', () => downloads++);
   await page.getByRole('button', { name: 'Project ZIP', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('layout failed independent validation');
   await expect.poll(() => page.workers().length).toBe(1);
   expect(downloads).toBe(0);
+  expect((await project(page)).result.validation.valid).toBe(true);
+  await expect.poll(() => page.workers().length).toBe(1);
+  expect(downloads).toBe(1);
 });
 
 test('DXF and SVG import; exports keep arcs and curves', async ({ page }) => {

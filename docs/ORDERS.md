@@ -83,6 +83,16 @@ exporting.
 On `main`, Escape also stops the shortcuts and cancels a drag in progress.
 Press Enter or Space to select the focused copy again.
 
+If the app reports an error while checking an edit in v0.6.1, stop even
+if the last check still says **valid**. Reopen the app and load a copy
+you saved before the edit. Check the layout again before cutting.
+
+On `main`, an interrupted check shows **not checked**. **Retry check**
+checks the same positions again. You can also undo the edit or save a
+**Project ZIP** for repair. The affected board stays out of cutting files
+and the cutting list until its layout passes. You cannot mark new sheets
+on that board **Already cut** while the check is unresolved.
+
 ## Finding a copy on main
 
 These controls are available in workshop previews built from `main` after v0.6.1.

@@ -27,23 +27,24 @@ class EngineWorker {
         else p.reject(new Error(event.data.message));
       }
     };
-    this.worker.onerror = (event) => {
-      for (const p of this.pending.values()) p.reject(new Error(event.message || 'engine worker failed'));
-      this.pending.clear();
-    };
+    this.worker.onerror = (event) => this.terminate(event.message || 'engine worker failed');
+    this.worker.onmessageerror = () => this.terminate('The engine could not return its result.');
   }
 
   call(type: string, args: unknown, progress?: Progress): Promise<string> {
     const id = this.next++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject, progress });
-      this.worker.postMessage({ id, type, args });
+      try { this.worker.postMessage({ id, type, args }); }
+      catch (e) { this.pending.delete(id); reject(e); }
     });
   }
 
-  terminate() {
+  terminate(reason = 'cancelled') {
+    // An interrupted check must be able to retry on a fresh engine.
+    if (utility === this) utility = null;
     this.worker.terminate();
-    for (const p of this.pending.values()) p.reject(new Error('cancelled'));
+    for (const p of this.pending.values()) p.reject(new Error(reason));
     this.pending.clear();
   }
 }

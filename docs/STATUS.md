@@ -67,7 +67,9 @@ Common-line mode still reserves holes by default.
 - **[Find part](ORDERS.md#finding-a-copy-on-main).** Jump to a placed
   copy by filename, part, sheet or copy number. Step through the same
   design across sheets, including locked and already cut copies.
-- **Editing.** Escape cancels a drag and disables edit shortcuts until a
+- **Editing.** An interrupted check keeps the edit for **Retry check** or
+  **Undo**. Cutting files and new cut marks wait for a successful check.
+  Escape cancels a drag and disables edit shortcuts until a
   copy is selected again. In v0.6.1, [click empty sheet space](ORDERS.md#turning-a-part-on-the-sheet)
   to finish editing.
 - **DXF names.** A `#` in a filename or layer no longer hides the board

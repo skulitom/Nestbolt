@@ -31,7 +31,7 @@ import { drawingName, layerOf } from './part-source';
 import { PartTools } from './part-tools';
 import { PartFinder, placedCopies } from './part-finder';
 import type { ListView } from './cutting-dialog';
-import type { OrderLine } from './types';
+import type { CheckReport, OrderLine } from './types';
 import { alsoText, changesText, cutAcrossLayers, cutLayers, earlierIds, fingerprint, freedText, goneText, heldOn, joinBoards, namedSizes, outdated, ownIds, partsFor, restocked, secondRows, splitBoards, stillDrawn, stockId, strayText, withNewer, withSecondRows } from './boards';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
 import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
@@ -261,8 +261,8 @@ export function App() {
   const [draft, setDraft] = useState<{ key: string; ok: boolean } | null>(null);
   const [editNote, setEditNote] = useState<string | null>(null);
   const [showHelp, setShowHelp] = useState(false);
-  /** The edited layout whose check is awaited; later edits supersede it. */
-  const awaited = useRef<Layout | null>(null);
+  /** Undo can return to the very same layout object while an earlier check is in flight. */
+  const checkNumber = useRef(0);
   /** Live checks of a dragged part run one at a time, always on its latest position. */
   const drafting = useRef<{ busy: boolean; next: { key: string; transform: Transform } | null; round: number }>({ busy: false, next: null, round: 0 });
 
@@ -914,22 +914,23 @@ export function App() {
     setOrder(lines); setOrderView(null); setError(null);
   }
 
-  /** Check an edited layout with the validator; the newest edit wins. */
-  function check(layout: Layout) {
-    if (!library) return;
-    awaited.current = layout;
+  /** An edit cannot inherit approval, metrics or lead paths from the previous layout. */
+  async function check(layout: Layout) {
+    if (!library || !result) return;
+    const attempt = ++checkNumber.current;
     setChecking(true);
-    validate(library, request, layout).then((report) => {
-      if (awaited.current !== layout) return;
-      awaited.current = null;
-      setChecking(false);
-      setResult((r) => (r && r.layout === layout ? { ...withCheck(r, report), placement_anchor: null } : r));
-    }).catch((e) => {
-      if (awaited.current !== layout) return;
-      awaited.current = null;
-      setChecking(false);
-      setError(messageOf(e));
-    });
+    const edited = { ...result, layout, placement_anchor: null };
+    setResult(withCheck(edited, { valid: false, metrics: null, violation_count: 0, violations: [] }));
+    let report: CheckReport;
+    try {
+      report = await validate(library, request, layout);
+    } catch (e) {
+      report = { valid: false, metrics: null, violation_count: 1,
+        violations: [{ code: 'check_failed', message: messageOf(e) || 'The layout check did not finish.' }] };
+    }
+    if (attempt !== checkNumber.current) return;
+    setChecking(false);
+    setResult((r) => r?.layout === layout ? withCheck(r, report) : r);
   }
 
   /** Replace the layout by an edited one, remembering the old one for Undo. */
@@ -940,16 +941,14 @@ export function App() {
     setDraft(null);
     setEditNote(null);
     setUndo((u) => [...u.slice(-49), result.layout]);
-    setResult({ ...result, layout });
-    check(layout);
+    void check(layout);
   }
 
   function undoEdit() {
     const last = undo[undo.length - 1];
     if (!last || !result) return;
     setUndo(undo.slice(0, -1));
-    setResult({ ...result, layout: last });
-    check(last);
+    void check(last);
   }
 
   const placed = (key: string | null) => result?.layout.placements.find((p) => placementKey(p) === key);
@@ -1051,6 +1050,7 @@ export function App() {
   const guarded = (work: () => Promise<void>) => () => { work().catch((e) => setError(messageOf(e))); };
 
   const metrics = result?.validation.metrics;
+  const checkFailed = result?.validation.violations[0]?.code === 'check_failed';
   // Not while an edited layout is being checked: the line speaks for a checked layout only.
   const fillLine = result && !checking ? fillCountLine({ algorithm: result.algorithm, valid: result.validation.valid,
     placed: result.layout.placements.length, requested: metrics?.requested_parts ?? Infinity,
@@ -1177,7 +1177,7 @@ export function App() {
   /** Open the layer choices only when a file needs one: no units in it, or nothing taken from it. */
   const needsChoices = (file: string, report: NonNullable<Library['imports']>[number]['report']) =>
     (!!report.units && !report.units.declared) || !library?.parts.some((p) => drawingName(p) === file);
-  const canRun = !!library && request.parts.length > 0 && request.sheets.length > 0 && !busy && commonValid && leadValid && !quantityError && !differences;
+  const canRun = !!library && request.parts.length > 0 && request.sheets.length > 0 && !busy && !checking && commonValid && leadValid && !quantityError && !differences;
   const only = request.sheets.length === 1 ? request.sheets[0] : null;
   // A remnant from a drawing in pixels has a size like 264.583333 mm.
   const sizeOf = (s: RequestSheet) => { const [w, h] = [s.width_mm, s.height_mm].map((mm) => Math.round(mm * 100) / 100); return `${lengthText(w, unit)} × ${withUnit(h, unit)}`; };
@@ -1653,6 +1653,8 @@ export function App() {
               <button type="button" aria-expanded={showHelp} aria-controls="edit-help" onClick={() => setShowHelp(!showHelp)}>Help</button>
               <span class={`edit-status${!checking && !result.validation.valid ? ' invalid' : ''}`} role="status">
                 {checking ? 'Checking the edited layout…'
+                  : checkFailed ? <>Could not check this edit. Cutting downloads are disabled.{' '}
+                    <button type="button" onClick={() => void check(result.layout)}>Retry check</button></>
                   : !result.validation.valid ? `This layout has ${issues.length} problem${issues.length === 1 ? '' : 's'}. Move the marked parts or press Undo; downloads wait for a valid layout.`
                   : undo.length ? 'Edited layout: valid.'
                   : locked.size ? `${locked.size} of ${result.layout.placements.length} parts locked.` : ''}
@@ -1719,7 +1721,7 @@ export function App() {
                 <div title="Material used, in whole sheets: 1.25 is one sheet and a quarter of another"><dt>Material</dt><dd>{metrics ? metrics.normalized_material.toFixed(3) : '–'}</dd></div>
                 <div><dt>Utilisation</dt><dd>{metrics ? `${(metrics.utilization * 100).toFixed(1)}%` : '–'}</dd></div>
                 <div><dt>Placed</dt><dd>{metrics ? `${metrics.placed_parts}/${metrics.requested_parts}` : result.layout.placements.length}</dd></div>
-                <div><dt>Check</dt><dd>{checking ? 'checking…' : result.validation.valid ? 'valid' : 'invalid'}</dd></div>
+                <div><dt>Check</dt><dd>{checking ? 'checking…' : checkFailed ? 'not checked' : result.validation.valid ? 'valid' : 'invalid'}</dd></div>
                 {result.parts_in_holes ? <div><dt>In holes</dt><dd>{result.parts_in_holes}</dd></div> : null}
               </dl>
               {review && !differences && !checking && result.validation.valid ? <div class={partial ? 'order-difference' : 'order-status'}>
