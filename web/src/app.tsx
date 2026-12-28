@@ -16,6 +16,7 @@ import { fillCountBlocker, fillCountLine, fillQuantity, searchNote } from './fil
 import { fitsNoSheet, quarterTurn, turnedSheets, partSize } from './fit';
 import { gapForAll, isLeftOut, leftOutPart, leftOutParts, leftOutText, plainReason } from './import-failures';
 import type { ImportFailure } from './import-failures';
+import { allAsChosen, amended, applied, asChosen, carriedOver, engraveAlike, hasUnit, outsideNote, withoutCuts, withoutUnit } from './import-choices';
 import { LengthInput } from './length-input';
 import { NumberInput } from './number-input';
 import { alsoText, changesText, cutAcrossLayers, cutLayers, earlierIds, fingerprint, freedText, goneText, heldOn, joinBoards, namedSizes, outdated, ownIds, partsFor, restocked, secondRows, splitBoards, stillDrawn, stockId, strayText, withNewer, withSecondRows } from './boards';
@@ -76,7 +77,7 @@ const blankSheet = (w = 600, h = 400, m = 5): RequestSheet => ({
 const emptyRequest = (sheet = blankSheet()): NestRequest => ({ parts: [], sheets: [sheet], spacing_mm: 1, edge_spacing_mm: 1, mode: 'all' });
 
 /** A board that is not on screen, with what a saved project does not keep. */
-type OtherBoard = Board & { choices?: Record<string, ImportSelection>; inventory?: NonNullable<Library['imports']> };
+type OtherBoard = Board & { inventory?: NonNullable<Library['imports']> };
 const NONE: Failed = { parts: [], asked: [] };
 
 function download(name: string, data: string | Uint8Array | Blob, type: string) {
@@ -336,7 +337,12 @@ export function App() {
   async function onFiles(list: FileList | File[] | null) {
     if (!list?.length) return;
     setError(null); setBusy('Importing…');
-    setAside(); setLastFiles([]); setImportChoices({}); setImportInventory([]);
+    // A drawing opened again starts with the choices that its parts were imported with, also after a version that failed.
+    const choices: Record<string, ImportSelection> = {};
+    for (const { file, options, chosen = options } of library?.imports ?? []) if (chosen) choices[file] = chosen;
+    for (const [file, choice] of Object.entries(importChoices)) if (failed.parts.some((p) => p.source.startsWith(`${file}#`))) choices[file] = asChosen(choice);
+    const notes: string[] = [];
+    setAside(); setLastFiles([]); setImportChoices({ ...choices }); setImportInventory([]);
     try {
       const files: { name: string; text: string }[] = [];
       const unread: ImportFailure[] = [];
@@ -346,10 +352,17 @@ export function App() {
       setLastFiles(files);
       if (!files.some(f => /\.lbrn2?$/i.test(f.name))) {
         // A file that cannot be listed cannot be imported either, which says why.
-        const listed = await Promise.all(files.map((f) => inspectFiles([f]).catch(() => [])));
-        setImportInventory(listed.flat());
+        const listed = (await Promise.all(files.map((f) => inspectFiles([f]).catch(() => [])))).flat();
+        setImportInventory(listed);
+        for (const { file, report } of listed) {
+          if (!choices[file]) continue;
+          const next = carriedOver(file, choices[file], report, library?.imports?.find((i) => i.file === file)?.report);
+          choices[file] = next.choice;
+          notes.push(...next.notes);
+        }
+        setImportChoices({ ...choices });
       }
-      await importDrawings(files, {}, undefined, unread);
+      await importDrawings(files, choices, undefined, unread, notes);
     } catch (e) {
       discardFailedImport([...list]);
       setError(`${messageOf(e)}. No parts from this import were kept.`); setBusy(null);
@@ -407,7 +420,9 @@ export function App() {
 
   async function importDrawings(files: { name: string; text: string }[], choices = importChoices, gaps = closeGaps ? gapLimit : undefined,
     // Files that could not even be read stay listed when the others are imported again.
-    unread = failures.filter((f) => !files.some((g) => g.name === f.file))) {
+    unread = failures.filter((f) => !files.some((g) => g.name === f.file)),
+    // For drawings that are opened, not for options that are applied: what is said of the choices carried over to them.
+    notes?: string[]) {
     setError(null); setFailures([]);
     setAside();
     setBusy('Importing…');
@@ -446,7 +461,7 @@ export function App() {
       for (const file of files) {
         const others = present.filter((p) => !isOf([file.name])(p));
         try {
-          const next = ownIds(await importFiles([file], 0, gaps, choices[file.name]), others);
+          const next = ownIds(notes ? await importCarried(file, gaps, choices, [...known, ...boards.flatMap((b) => [...b.library?.parts ?? [], ...b.failed?.parts ?? []])], notes) : await importFiles([file], 0, gaps, choices[file.name]), others);
           imported.push(next); present = [...others, ...next.parts];
         } catch (e) { refused.push({ file: file.name, message: messageOf(e) }); }
       }
@@ -457,7 +472,11 @@ export function App() {
       const merged: Library = { version: 1, tolerance: imported[0].tolerance,
         sheet_outlines: imported.flatMap((r) => r.sheet_outlines ?? []),
         parts: imported.flatMap((r) => r.parts), warnings: imported.flatMap((r) => r.warnings), imports: imported.flatMap((r) => r.imports ?? [])
-          .map((i) => ({ ...i, drawing: fingerprint(files.find((f) => f.name === i.file)!.text, choices[i.file]), options: choices[i.file] })) };
+          .map((i) => ({ ...i, drawing: fingerprint(files.find((f) => f.name === i.file)!.text, choices[i.file]), ...applied(choices[i.file]) })) };
+      if (notes) {
+        merged.warnings.unshift(...notes.filter((n) => merged.imports!.some(({ file }) => n.startsWith(`${file}: `))));
+        setImportChoices({ ...choices });
+      }
       // The layers of a file that failed stay listed, since leaving one out may be the repair.
       setImportInventory((current) => files.flatMap((f) => merged.imports!.find((r) => r.file === f.name) ?? current.find((r) => r.file === f.name) ?? []));
       const retained = (library?.parts ?? []).filter((p) => !isNamed(p));
@@ -476,7 +495,9 @@ export function App() {
           const there = b.library?.imports?.find((i) => i.file === file.name);
           if (!there || there.drawing === fingerprint(file.text, choices[file.name])) return here;
           const chosen = choices[file.name] ?? {};
-          const options = { ...there.options, dxfUnitMm: chosen.dxfUnitMm ?? there.options?.dxfUnitMm, svgUnitMm: chosen.svgUnitMm ?? there.options?.svgUnitMm };
+          // An answer about the size that this version did not confirm here holds for no board.
+          const unconfirmed = !hasUnit(chosen) && hasUnit(library?.imports?.find((i) => i.file === file.name)?.options);
+          const options = { ...there.options, dxfUnitMm: chosen.dxfUnitMm ?? (unconfirmed ? undefined : there.options?.dxfUnitMm), svgUnitMm: chosen.svgUnitMm ?? (unconfirmed ? undefined : there.options?.svgUnitMm) };
           const closed = there.report.close_gaps_mm ?? gaps;
           const key = (o: ImportSelection) => JSON.stringify([o.layers, o.colors, o.dxfUnitMm, o.svgUnitMm, o.sheetLayers, o.engraveLayers]);
           return closed === gaps && key(options) === key(chosen) ? here : importFiles([file], 0, closed, options).then((l) => ownIds(l, present.filter((p) => !isOf([file.name])(p))).parts, () => here);
@@ -485,9 +506,13 @@ export function App() {
         merged.parts = shares.flatMap((s) => s.taken);
       }
       const earlier = known.filter((p) => isNamed(p) && !waiting.includes(p));
+      const engravedAlike = (file: string) => {
+        const last = library?.imports?.find((i) => i.file === file);
+        return !!last?.drawing && engraveAlike(last.chosen ?? last.options, choices[file] && asChosen(choices[file]));
+      };
       const drawn = earlier.filter((p) => !p.id.endsWith('-mirrored'));
       const rows = secondRows(drawn);
-      const was = earlierIds(merged.parts, drawn.filter((p) => !rows.has(p.id)));
+      const was = earlierIds(merged.parts, drawn.filter((p) => !rows.has(p.id)), engravedAlike);
       merged.parts = withSecondRows(merged.parts, rows, was, retained);
       const found = new Set([...was.values()].flatMap((id) => [id, mirroredId(id)]));
       for (const { file } of merged.imports!) {
@@ -507,7 +532,7 @@ export function App() {
       const parts = [...retained, ...merged.parts];
       // Locks, cut sheets and the order they were cut for name parts by their ids too.
       const others = [...retained, ...waiting];
-      const now = stillDrawn([...others, ...merged.parts], known, new Map([...others.map((p) => [p.id, p.id] as const), ...was]));
+      const now = stillDrawn([...others, ...merged.parts], known, new Map([...others.map((p) => [p.id, p.id] as const), ...was]), engravedAlike);
       if (held) merged.warnings.unshift(...freedText(known, held, now, cut));
       const retainedIds = new Set(retained.map((p) => p.id));
       const next: Library = { version: 1, tolerance: merged.tolerance, parts,
@@ -524,6 +549,31 @@ export function App() {
     } finally {
       setBusy(null);
     }
+  }
+
+  /** Import a drawing with the choices carried over to it, and without those that it does not bear out: they are taken out of `choices`. */
+  async function importCarried(file: { name: string; text: string }, gaps: number | undefined, choices: Record<string, ImportSelection>, known: LibraryPart[], notes: string[]) {
+    const read = () => importFiles([file], 0, gaps, choices[file.name]);
+    const carried = choices[file.name];
+    if (!carried) return read();
+    let next = await read().catch(async (e) => {
+      const less = /no cutting geometry/.test(messageOf(e)) ? withoutCuts(file.name, carried) : null;
+      if (!less) throw e;
+      choices[file.name] = less.choice;
+      const found = await read().catch(() => { choices[file.name] = carried; throw e; });
+      // Nothing that is new was left out then.
+      notes.splice(0, notes.length, ...notes.filter((n) => !(n.startsWith(`${file.name}: `) && / is new in the drawing and is not cut/.test(n))), less.note);
+      return found;
+    });
+    // An answer about the size holds while a part has the size that it gave.
+    const isSize = (p: LibraryPart, q: LibraryPart) => q.source.startsWith(`${file.name}#`) && partSize(p).every((mm, i) => Math.abs(mm - partSize(q)[i]) < 0.01);
+    if (hasUnit(choices[file.name]) && !next.parts.some((p) => known.some((q) => isSize(p, q)))) {
+      choices[file.name] = withoutUnit(choices[file.name]);
+      next = await read();
+    }
+    const outside = outsideNote(file.name, choices[file.name], next.imports![0].report, library?.imports?.find((i) => i.file === file.name)?.report);
+    if (outside) notes.push(outside);
+    return next;
   }
 
   /** Locks and cut sheets of parts that were imported again go with the parts. */
@@ -690,10 +740,10 @@ export function App() {
     }
   }
 
-  const project = (): Project => ({ lightburnOutline, version: 1, name, library, request, result, ...(!result && kept ? { kept } : {}), ...(failed.parts.length ? { failed } : {}),
+  const project = (): Project => ({ lightburnOutline, version: 1, name, library, request, result, ...(!result && kept ? { kept } : {}), ...(failed.parts.length ? { failed, choices: allAsChosen(importChoices) } : {}),
     ...((result || kept) && locked.size ? { locked: [...locked] } : {}),
     ...((result || kept) && cut.size ? { cutSheets: [...cut], ...(before ? { before } : {}) } : {}), savedAt: new Date().toISOString(), ...(sheetMarks ? { sheetMarks } : {}), ...(dxfArcs ? { dxfArcs } : {}), ...(dxfInches ? { dxfInches } : {}),
-    ...(board ? { board: board.label, boards: boards.map(({ choices: _, inventory: _i, ...b }) => b) } : {}) });
+    ...(board ? { board: board.label, boards: boards.map(({ choices, inventory: _, ...b }) => (b.failed?.parts.length ? { ...b, choices: allAsChosen(choices ?? {}) } : b)) } : {}) });
 
   /** The board on screen, to put it with the others. */
   const thisBoard = (): OtherBoard => ({ ...board!, library, request, result, locked: [...locked], cutSheets: [...cut], before,
@@ -733,7 +783,9 @@ export function App() {
   function join() {
     const all = joinBoards(thisBoard(), boards);
     // A drawing that failed on another board is opened again with the choices made there.
-    setImportChoices(Object.assign({}, ...boards.map((b) => b.choices), importChoices));
+    const choices: Record<string, ImportSelection> = Object.assign({}, ...boards.map((b) => b.choices), importChoices);
+    for (const { file, options } of all.library.imports ?? []) if (options) choices[file] = options; else delete choices[file];
+    setImportChoices(choices);
     setBoard(null); setBoards([]); setLibrary(all.library); setRequest(all.request); restore(all);
   }
 
@@ -746,7 +798,7 @@ export function App() {
     setOpened((n) => n + 1);
     setLightburnOutline(p.lightburnOutline ?? true); setSheetMarks(p.sheetMarks ?? false); setDxfArcs(p.dxfArcs ?? false); setDxfInches(p.dxfInches ?? false);
     setLastFiles([]); setFailures([]);
-    setImportChoices({}); setImportInventory([]);
+    setImportChoices(p.choices ?? {}); setImportInventory([]);
     setSheetMessages([]);
     setCloseGaps(false);
     setGapLimit(0.05);
@@ -961,22 +1013,21 @@ export function App() {
   const importMessages = (library?.warnings ?? []).filter((w) => !isCovered(w, marks) && !isLeftOut(w, lostParts) && !isLeftLayer(w, leftOut) && !unitSettled.some((file) => isUnitMessage(w, file)));
   function settleUnit(files: string[], mm: number, apply: boolean) {
     const choices = { ...importChoices };
-    for (const file of files) choices[file] = withSvgOrDxfUnit(file, choices[file], mm);
+    for (const file of files) choices[file] = amended(choices[file], withSvgOrDxfUnit(file, undefined, mm));
     setImportChoices(choices);
     if (apply) void importDrawings(lastFiles, choices);
   }
   /** Keep layers that are not cut, such as pockets and drilling, on their parts. */
   function keepLayers(file: string, names: string[]) {
-    const choices = { ...importChoices, [file]: { ...importChoices[file],
-      engraveLayers: [...new Set([...(importChoices[file]?.engraveLayers ?? []), ...names])] } };
+    const choices = { ...importChoices, [file]: amended(importChoices[file], { engraveLayers: [...new Set([...(importChoices[file]?.engraveLayers ?? []), ...names])] }) };
     setImportChoices(choices);
     void importDrawings(lastFiles, choices);
   }
   function engraveMarks() {
     const choices = { ...importChoices };
     for (const { file, texts, lines } of marks) {
-      choices[file] = { ...choices[file], engraveLayers: [...new Set([...(choices[file]?.engraveLayers ?? []),
-        ...(texts ? ['text'] : []), ...(lines ? ['open'] : [])])] };
+      choices[file] = amended(choices[file], { engraveLayers: [...new Set([...(choices[file]?.engraveLayers ?? []),
+        ...(texts ? ['text'] : []), ...(lines ? ['open'] : [])])] });
     }
     setImportChoices(choices);
     void importDrawings(lastFiles, choices);
@@ -1151,11 +1202,11 @@ export function App() {
                   ? ` (${report.layers?.length ?? 0} layer${report.layers?.length === 1 ? '' : 's'}, ${report.colors?.length ?? 0} colour${report.colors?.length === 1 ? '' : 's'})` : ''}</summary>
                 {report.units && !report.units.declared && /\.svg$/i.test(file) ? <label>SVG units per inch — {file}
                   <select value={importChoices[file]?.svgUnitMm ?? PIXEL_MM} disabled={!!busy}
-                    onChange={(e) => setImportChoices((current) => ({ ...current, [file]: { ...current[file], svgUnitMm: num(e) } }))}>
+                    onChange={(e) => setImportChoices((current) => ({ ...current, [file]: amended(current[file], { svgUnitMm: num(e) }) }))}>
                     <option value={PIXEL_MM}>96 (most programs)</option><option value={ILLUSTRATOR_MM}>72 (Adobe Illustrator)</option><option value={1}>25.4 (1 unit = 1 mm)</option>
                   </select></label> : report.units && !report.units.declared ? <label>DXF units when missing — {file}
                   <select value={importChoices[file]?.dxfUnitMm ?? 1} disabled={!!busy}
-                    onChange={(e) => setImportChoices((current) => ({ ...current, [file]: { ...current[file], dxfUnitMm: num(e) } }))}>
+                    onChange={(e) => setImportChoices((current) => ({ ...current, [file]: amended(current[file], { dxfUnitMm: num(e) }) }))}>
                     <option value={1}>Millimetres</option><option value={25.4}>Inches</option><option value={10}>Centimetres</option>
                   </select></label> : report.units ? <p class="hint">File units: {report.units.mm_per_unit} mm per drawing unit.</p> : null}
                 {report.cleanup ? <p class="hint">Cleanup: {report.cleanup.duplicate_segments_removed} duplicate segments removed; {report.cleanup.zero_length_segments_removed} zero-length segments removed; {report.cleanup.overlapping_segments_merged} collinear overlaps merged.</p> : null}
@@ -1171,7 +1222,7 @@ export function App() {
                         const values = checked ? [...new Set([...before, entry.name])] : before.filter((v) => v !== entry.name);
                         const engraveLayers = checked
                           ? importChoices[file]?.engraveLayers?.filter((v) => v !== entry.name) : importChoices[file]?.engraveLayers;
-                        setImportChoices((current) => ({ ...current, [file]: { ...current[file], [kind]: values, engraveLayers } }));
+                        setImportChoices((current) => ({ ...current, [file]: amended(current[file], { [kind]: values, engraveLayers }) }));
                       }} /> {entry.name} <small>{entry.entities} entities · {entry.selected_entities} selected outlines/paths</small>
                   </label>)}
                 </fieldset>)}
@@ -1183,7 +1234,7 @@ export function App() {
                       onChange={(e) => {
                         const before = importChoices[file]?.sheetLayers ?? (report.layers ?? []).filter((l) => l.name.toUpperCase() === 'SHEET').map((l) => l.name);
                         const values = (e.target as HTMLInputElement).checked ? [...new Set([...before, entry.name])] : before.filter((v) => v !== entry.name);
-                        setImportChoices((current) => ({ ...current, [file]: { ...current[file], sheetLayers: values, engraveLayers: current[file]?.engraveLayers?.filter((v) => !values.includes(v)) } }));
+                        setImportChoices((current) => ({ ...current, [file]: amended(current[file], { sheetLayers: values, engraveLayers: current[file]?.engraveLayers?.filter((v) => !values.includes(v)) }) }));
                       }} /> {entry.name}
                   </label>)}
                 </fieldset>
@@ -1198,10 +1249,10 @@ export function App() {
                         setImportChoices((current) => {
                           const choice = current[file];
                           const others = (list?: string[]) => list?.filter((v) => v !== name);
-                          return { ...current, [file]: { ...choice,
+                          return { ...current, [file]: amended(choice, {
                             engraveLayers: checked ? [...(others(choice?.engraveLayers) ?? []), name] : others(choice?.engraveLayers),
                             // One layer has one use.
-                            ...(checked ? { layers: others(choice?.layers)?.length ? others(choice?.layers) : undefined, colors: others(choice?.colors)?.length ? others(choice?.colors) : undefined, sheetLayers: others(choice?.sheetLayers) } : {}) } };
+                            ...(checked ? { layers: others(choice?.layers)?.length ? others(choice?.layers) : undefined, colors: others(choice?.colors)?.length ? others(choice?.colors) : undefined, sheetLayers: others(choice?.sheetLayers) } : {}) }) };
                         });
                       }} /> {kind === 'text' ? 'All text' : kind === 'open' ? 'Open lines on parts' : name}
                   </label>)}

@@ -39,9 +39,20 @@ out, and why, until you repair it or choose **Leave it out**.
 its quantity and settings, its locked places and its place on sheets already cut, wherever it is drawn now and whatever
 its number. A part with another outline, or another name in a DXF, is not the one that was cut or locked: the import
 messages name it, and its copies are nested as new ones. The same holds after a version that could not be imported, unless
-you nest in between: that forgets its locks. Parts with one outline, such as name tags, are told apart by their place in
-the drawing, by their ids in an SVG and by text that is not engraved. When that is not enough, a part that moved loses its
-place, and is named. A new engraving on a part in the same place is not noticed: take its **Already cut** mark back.
+you nest in between: that forgets its locks. Parts with one outline, such as name tags, are told apart by their text and
+engraving too, so a tag that is cut does not stand for one with another name in the same place. Text cannot be compared
+with the lines that engrave it: when you choose engraving, or take it back, for a drawing that is open, a part counts as
+the same one in its place in the drawing, or as the only one with its outline. The first text or engraving on a blank part
+is not noticed after a version that could not be imported, or in an older saved project: take its **Already cut** mark back.
+
+*Newer than v0.5.0.* A drawing opened again also keeps the choices that its parts were imported with: engraving, cut
+layers and colours, and sheet layers. A kept pocket stays a pocket. The answer about its size holds while a part of the new
+version has the size that it gives; otherwise the app asks again. With several boards, each has its own choices, and a
+saved project keeps them; put together again, the boards engrave what any of them did, and cut layers that they chose
+differently are chosen automatically. A chosen layer or colour that a version does not have is left out until one has it
+again. The import messages name it, as well as a layer or colour that is new beside the cut layers or colours that you
+chose, since nothing on it is cut, and shapes outside every part when a layer is engraved, since they are in no file.
+**Use automatic selection** clears the choices of a file.
 
 *Newer than v0.5.0.* Two drawings that differ only in their ending, such as `plate.svg` and `plate.dxf`, can be open
 together in the browser: the parts of the second are called `plate.dxf-1` and so on. The command line and MCP refuse such a pair; rename one file.

@@ -7,8 +7,11 @@ import { nest } from './nest.js';
 type Box = [x: number, y: number, w: number, h: number];
 const drawing = (...entities: string[][]) => Buffer.from(['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC',
   '0', 'SECTION', '2', 'ENTITIES', ...entities.flat(), '0', 'ENDSEC', '0', 'EOF', ''].join('\n'));
-const plate = (...[x, y, w, h]: Box) => ['0', 'LWPOLYLINE', '8', 'CUT', '90', '4', '70', '1',
+const on = (layer: string, ...[x, y, w, h]: Box) => ['0', 'LWPOLYLINE', '8', layer, '90', '4', '70', '1',
   ...[[x, y], [x + w, y], [x + w, y + h], [x, y + h]].flatMap(([px, py]) => ['10', String(px), '20', String(py)])];
+const plate = (...box: Box) => on('CUT', ...box);
+/** An open outline, which cannot be imported. */
+const broken = (layer: string) => drawing([...on(layer, 0, 0, 80, 40).slice(0, 7), '0', ...on(layer, 0, 0, 80, 40).slice(8)]);
 const dxf = (...boxes: Box[]) => drawing(...boxes.map((box) => plate(...box)));
 const give = async (page: Page, name: string, buffer: Buffer) => {
   await page.locator('.drop input[type=file]').setInputFiles({ name, mimeType: 'image/vnd.dxf', buffer });
@@ -36,6 +39,18 @@ async function cutOut(page: Page): Promise<string[]> {
     return [Math.max(...x) - x0, Math.max(...y) - y0, x0, y0].map((v) => v.toFixed(3)).join(' ');
   }).sort();
 }
+const apply = async (page: Page) => {
+  await page.getByRole('button', { name: 'Apply import options' }).click();
+  await page.waitForTimeout(50);
+  await page.waitForFunction(() => !/Importing…/.test(document.body.innerText));
+};
+const choices = (page: Page, file: string) => page.locator('.import-channels').filter({ hasText: `Layers and colours — ${file}` });
+/** Open the layer choices of a file. The app closes them itself when an import turns out to need none. */
+const openChoices = (page: Page, file: string) => expect(async () => {
+  if (await choices(page, file).getAttribute('open') === null) await choices(page, file).locator('summary').click();
+  await page.waitForTimeout(100);
+  expect(await choices(page, file).getAttribute('open')).not.toBeNull();
+}).toPass();
 /** What an import says about parts that are no longer in the drawing. */
 const changes = (page: Page) => page.locator('.warnings li').filter({ hasText: /any more|changed or gone/ });
 const start = async (page: Page) => {
@@ -114,7 +129,7 @@ test('name tags of one outline are not taken for each other', async ({ page }) =
   await expect(page.locator('title').filter({ hasText: '(locked)' })).toHaveCount(0);
 });
 
-test('a cut sheet stays cut when its text is engraved, and when the drawing is opened again without that choice', async ({ page }) => {
+test('a cut sheet stays cut when its text is engraved, when the drawing is opened again, and when that choice is taken back', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('Time').fill('1');
   const tag = (x: number) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="300mm" height="100mm" viewBox="0 0 300 100"><rect x="${x}" width="60" height="25" fill="none" stroke="red"/><text x="${x + 5}" y="16" font-size="9" fill="blue">ALICE</text></svg>`);
@@ -125,6 +140,14 @@ test('a cut sheet stays cut when its text is engraved, and when the drawing is o
   await page.waitForFunction(() => !/Importing…/.test(document.body.innerText));
   await expect(page.locator('.kept figcaption')).toContainText('already cut');
   await give(page, 'tag.svg', tag(100));
+  await expect(page.locator('.thumb .engraving path')).toHaveCount(1);
+  await expect(page.locator('.kept figcaption')).toContainText('already cut');
+  await expect(changes(page)).toHaveCount(0);
+  // Lines and text cannot be compared, but it is the same drawing.
+  await openChoices(page, 'tag.svg');
+  await page.getByRole('button', { name: 'Use automatic selection for tag.svg' }).click();
+  await apply(page);
+  await expect(page.locator('.thumb .engraving path')).toHaveCount(0);
   await expect(page.locator('.kept figcaption')).toContainText('already cut');
   await expect(changes(page)).toHaveCount(0);
 });
@@ -158,7 +181,7 @@ test('SVG name tags without ids are told apart by their place, engraved or not',
   }
 });
 
-test('an engraved tag that moved is known by its id in the drawing, or gives its place back', async ({ page }) => {
+test('an engraved tag that is gone gives its place back, with ids in the drawing or without', async ({ page }) => {
   const tags = (...names: [string, string, number][]) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="300mm" height="100mm" viewBox="0 0 300 100">${names.map(([name, id, x]) =>
     `<rect ${id && `id="${id}"`} x="${x}" width="60" height="25" fill="none" stroke="red"/><text x="${x + 5}" y="16" font-size="9" fill="blue">${name}</text>`).join('')}</svg>`);
   for (const ids of [['rect10', 'rect20', 'rect30'], ['', '', '']]) {
@@ -178,7 +201,6 @@ test('an engraved tag that moved is known by its id in the drawing, or gives its
     // ALICE is cut and gone, BOB has moved up, and CAROL is new: neither of them is cut.
     await give(page, 'tags.svg', tags(['BOB', ids[1], 10], ['CAROL', ids[2], 100]));
     await expect(changes(page).filter({ hasText: 'sheets already cut' })).toHaveCount(1);
-    await engrave();
     await nest(page);
     await expect(page.locator('.summary')).toContainText('2/2');
     await expect(page.locator('title').filter({ hasText: '(locked)' })).toHaveCount(0);
@@ -259,4 +281,359 @@ test('two drawings that differ only in their ending are both listed and nested',
   await listed(page).toEqual(['25 × 25 mm: 1', '41 × 30 mm: 2', '90 × 20 mm: 3']);
   await expect(page.getByLabel('Quantity of plate-1')).toHaveValue('2');
   await expect(changes(page)).toHaveCount(0);
+});
+
+test('a pocket stays kept when its corrected drawing is opened, after a failed version and a saved project too', async ({ page }) => {
+  await page.goto('/');
+  // No layer has a name for cutting, so the pocket is a hole until it is kept.
+  const box = (w: number, ...more: string[][]) => drawing(on('PLATE', 0, 0, w, 40), on('POCKET', 10, 10, 10, 10), ...more);
+  const row = page.locator('table.parts tbody tr');
+  const pocket = page.getByLabel('Engraving layer POCKET in box.dxf', { exact: true });
+  await give(page, 'box.dxf', box(80));
+  await expect(row).toContainText('31.0 cm²');
+  await openChoices(page, 'box.dxf');
+  await pocket.check();
+  await apply(page);
+  await expect(row).toContainText('32.0 cm²');
+  await give(page, 'box.dxf', box(81));
+  await expect(row).toContainText('32.4 cm²');
+  await expect(pocket).toBeChecked();
+  // An open outline, another drawing in between, and a version whose pocket is missing as well.
+  await give(page, 'box.dxf', broken('PLATE'));
+  await expect(page.getByRole('alert')).toBeVisible();
+  await give(page, 'other.dxf', drawing(on('PLATE', 0, 0, 30, 10), on('POCKET', 5, 2, 5, 5)));
+  // A new drawing starts without choices.
+  await expect(row).toContainText('2.8 cm²');
+  await give(page, 'box.dxf', box(82));
+  await expect(row.filter({ hasText: 'box-1' })).toContainText('32.8 cm²');
+  await expect(row.filter({ hasText: 'other-1' })).toContainText('2.8 cm²');
+  await page.getByLabel('Project name').fill('Pocket');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await expect(row).toHaveCount(0);
+  await page.locator('header select').first().selectOption('Pocket');
+  await expect(row).toHaveCount(2);
+  await give(page, 'box.dxf', box(83));
+  await expect(row.filter({ hasText: 'box-1' })).toContainText('33.2 cm²');
+  await expect(page.locator('.warnings li').filter({ hasText: /any more|is new/ })).toHaveCount(0);
+});
+
+test('a drawing opened again without a chosen layer or colour is imported, and the message names what is gone', async ({ page }) => {
+  await page.goto('/');
+  const said = page.locator('.warnings').first().locator('li').filter({ hasText: /any more|is new/ });
+  const row = page.locator('table.parts tbody tr');
+  // The pocket has another name now, so it is cut out as a hole.
+  await give(page, 'box.dxf', drawing(on('PLATE', 0, 0, 80, 40), on('POCKET', 10, 10, 10, 10)));
+  await openChoices(page, 'box.dxf');
+  await page.getByLabel('Engraving layer POCKET in box.dxf', { exact: true }).check();
+  await apply(page);
+  await give(page, 'box.dxf', drawing(on('PLATE', 0, 0, 80, 40), on('POCKETS', 10, 10, 10, 10)));
+  await expect(row).toContainText('31.0 cm²');
+  await expect(said).toHaveText(['box.dxf: nothing is drawn any more on the engraving layer POCKET. If it is called something else now, choose that under Engraving: closed shapes that are not engraved can be cut out as holes']);
+  // One of two chosen cut layers is gone, and the other stays the only one: a new layer is named.
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  const [a, b, c] = [on('A', 0, 0, 80, 40), on('B', 100, 0, 60, 50), on('C', 200, 0, 30, 30)];
+  await give(page, 'cut.dxf', drawing(a, b, c));
+  await openChoices(page, 'cut.dxf');
+  await page.getByLabel('Layer C in cut.dxf', { exact: true }).uncheck();
+  await apply(page);
+  await listed(page).toEqual(['60 × 50 mm: 1', '80 × 40 mm: 1']);
+  await give(page, 'cut.dxf', drawing(a, c, on('D', 300, 0, 20, 20)));
+  await listed(page).toEqual(['80 × 40 mm: 1']);
+  await expect(said.filter({ hasText: /chosen/ })).toHaveText(['cut.dxf: no outline is drawn any more on the chosen cut layer B',
+    'cut.dxf: layer D is new in the drawing and is not cut, since other cut layers were chosen for it']);
+  await expect(page.getByLabel('Layer A in cut.dxf', { exact: true })).toBeChecked();
+  // The other is gone too.
+  await give(page, 'cut.dxf', drawing(c, on('D', 300, 0, 20, 20)));
+  await listed(page).toEqual(['20 × 20 mm: 1', '30 × 30 mm: 1']);
+  await expect(said.filter({ hasText: /chosen/ })).toHaveText(['cut.dxf: no outline is drawn any more on the chosen cut layers A, B, so the cut layers are chosen automatically again']);
+});
+
+test('a chosen cut colour or sheet layer that a new version lacks is named, and the rest of the choice stays', async ({ page }) => {
+  await page.goto('/');
+  const said = page.locator('.warnings').first().locator('li').filter({ hasText: /any more|is new/ });
+  const svg = (...shapes: [string, string, number, number][]) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="300mm" height="100mm" viewBox="0 0 300 100">${shapes.map(([id, stroke, x, w]) =>
+    `<rect id="${id}" fill="none" stroke="${stroke}" x="${x}" width="${w}" height="30"/>`).join('')}</svg>`);
+  await give(page, 'colours.svg', svg(['one', '#ff0000', 0, 40], ['two', '#0000ff', 100, 50]));
+  await openChoices(page, 'colours.svg');
+  await page.getByLabel('Colour #0000ff in colours.svg', { exact: true }).uncheck();
+  await apply(page);
+  await listed(page).toEqual(['40 × 30 mm: 1']);
+  await give(page, 'colours.svg', svg(['one', '#ff0000', 0, 41], ['two', '#0000ff', 100, 50], ['three', '#00ff00', 200, 60]));
+  await listed(page).toEqual(['41 × 30 mm: 1']);
+  await expect(said).toHaveText(['colours.svg: colour #00ff00 is new in the drawing and is not cut, since other cut colours were chosen for it']);
+  await give(page, 'colours.svg', svg(['one', '#aa0000', 0, 42], ['two', '#0000ff', 100, 50]));
+  await listed(page).toEqual(['42 × 30 mm: 1', '50 × 30 mm: 1']);
+  await expect(said.filter({ hasText: 'chosen' })).toHaveText(['colours.svg: no outline is drawn any more in the chosen cut colour #ff0000, so the cut colours are chosen automatically again']);
+  // A sheet drawn on a layer of its own name.
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  const stock = (layer: string) => drawing(on(layer, 0, 0, 200, 100), on('CUT', 10, 10, 40, 30));
+  await give(page, 'stock.dxf', stock('MATERIAL'));
+  await openChoices(page, 'stock.dxf');
+  await page.getByLabel('Sheet layer MATERIAL in stock.dxf', { exact: true }).check();
+  await apply(page);
+  const outlines = page.getByLabel('Imported sheet outline for sheet size 1');
+  await expect(outlines).toHaveCount(1);
+  await give(page, 'stock.dxf', stock('MATERIAL'));
+  await expect(outlines).toHaveCount(1);
+  await give(page, 'stock.dxf', stock('STOCK'));
+  await expect(outlines).toHaveCount(0);
+  await expect(said.filter({ hasText: 'sheet layer' })).toHaveText(['stock.dxf: no outline is drawn any more on the chosen sheet layer MATERIAL, so the sheet outline is taken from layer SHEET again']);
+});
+
+test('an engraved tag that is cut does not stand for another text in its place, and stays cut when only its place in the drawing changes', async ({ page }) => {
+  const tags = (dxf: boolean, name: string, x: number) => (dxf
+    ? drawing([...plate(x, 0, 60, 25), '0', 'LINE', '8', 'MARK', '10', String(x + 5), '20', '4', '11', String(x + (name === 'VAL' ? 30 : 40)), '21', '4'])
+    : Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="300mm" height="100mm" viewBox="0 0 300 100"><rect x="${x}" width="60" height="25" fill="none" stroke="red"/>${name
+      && `<text x="${x + 5}" y="16" font-size="9" fill="blue">${name}</text>`}</svg>`));
+  // LAV has the lines of VAL in another order: only their places tell the two apart.
+  for (const [file, first, second] of [['tag.svg', 'ALICE', 'CAROL'], ['tag.svg', 'VAL', 'LAV'], ['tag.dxf', 'VAL', 'LAV'], ['tag.svg', 'ALICE', '']]) {
+    const draw = (name: string, x: number) => tags(file.endsWith('dxf'), name, x);
+    for (const changed of [false, true]) {
+      await page.goto('/');
+      await page.getByLabel('Time').fill('1');
+      await give(page, file, draw(first, 0));
+      await page.getByRole('button', { name: file.endsWith('dxf') ? 'Keep MARK' : /^Engrave/ }).first().click();
+      await page.waitForTimeout(50);
+      await page.waitForFunction(() => !/Importing…/.test(document.body.innerText));
+      await nest(page);
+      await page.getByLabel('Already cut').first().check();
+      await give(page, file, changed ? draw(second, 0) : draw(first, 131.2345));
+      if (!changed) {
+        await expect(page.locator('.kept figcaption')).toContainText('already cut');
+        await expect(changes(page)).toHaveCount(0);
+        continue;
+      }
+      await expect(changes(page)).toContainText([`${file}: these parts on sheets already cut are changed or gone in the drawing, so nothing on the list counts as cut for them: tag-1 (60 × 25 mm)`]);
+      await nest(page);
+      await expect(page.locator('.summary')).toContainText('1/1');
+      await expect(page.locator('title').filter({ hasText: '(locked)' })).toHaveCount(0);
+    }
+  }
+});
+
+test('each board opens a drawing again with its own choices', async ({ page }) => {
+  await page.goto('/');
+  const job = (w: number) => drawing(on('PLY18', 0, 0, w, 40), on('PLY6', 200, 0, 60, 50), on('POCKET', 210, 10, 10, 10));
+  const pocket = page.getByLabel('Engraving layer POCKET in job.dxf', { exact: true });
+  const show = (label: string) => page.getByRole('group', { name: 'Boards', exact: true }).getByRole('button', { name: new RegExp(`^${label}`) }).click();
+  await give(page, 'job.dxf', job(80));
+  await page.getByRole('button', { name: 'Nest each layer on its own sheets' }).click();
+  await show('PLY6');
+  await openChoices(page, 'job.dxf');
+  await pocket.check();
+  await apply(page);
+  await expect(page.locator('table.parts tbody tr')).toContainText('30.0 cm²');
+  await show('PLY18');
+  await give(page, 'job.dxf', job(81));
+  await openChoices(page, 'job.dxf');
+  await expect(pocket).not.toBeChecked();
+  await show('PLY6');
+  await give(page, 'job.dxf', job(81));
+  await listed(page).toEqual(['60 × 50 mm: 1']);
+  await expect(page.locator('table.parts tbody tr')).toContainText('30.0 cm²');
+  await expect(pocket).toBeChecked();
+});
+
+const ownBoards = (page: Page) => page.getByRole('button', { name: 'Nest each layer on its own sheets' }).click();
+const showBoard = (page: Page, label: string) => page.getByRole('group', { name: 'Boards', exact: true }).getByRole('button', { name: new RegExp(`^${label}`) }).click();
+const engrave = async (page: Page, file: string, layer: string) => {
+  await openChoices(page, file);
+  await page.getByLabel(`Engraving layer ${layer} in ${file}`, { exact: true }).check();
+  await apply(page);
+};
+
+for (const split of [false, true]) {
+  test(`a project saved while a drawing waits for a readable version keeps its choices${split ? ', on the other board' : ''}`, async ({ page }) => {
+    await page.goto('/');
+    const job = (w: number) => drawing(on('PLY18', 200, 0, 60, 50), on('PLY6', 0, 0, w, 40), on('POCKET', 10, 10, 10, 10));
+    await give(page, 'job.dxf', job(80));
+    if (split) { await ownBoards(page); await showBoard(page, 'PLY6'); }
+    await engrave(page, 'job.dxf', 'POCKET');
+    // This version has no pocket either.
+    await give(page, 'job.dxf', broken('PLY6'));
+    await expect(page.getByRole('alert')).toBeVisible();
+    if (split) await showBoard(page, 'PLY18');
+    await page.getByLabel('Project name').fill('Waiting');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByRole('button', { name: 'New', exact: true }).click();
+    await page.locator('header select').first().selectOption('Waiting');
+    await expect(page.getByLabel('Project name')).toHaveValue('Waiting');
+    if (split) await showBoard(page, 'PLY6');
+    await give(page, 'job.dxf', job(82));
+    await expect(page.locator('table.parts tbody tr').filter({ hasText: 'PLY6' })).toContainText('32.8 cm²');
+  });
+}
+
+test('an answer about the size holds only while a part of the next version has that size', async ({ page }) => {
+  await page.goto('/');
+  const file = (width: number, height: number, unit = '') => Buffer.from(['0', 'SECTION', '2', 'HEADER', ...(unit ? ['9', '$INSUNITS', '70', unit] : []), '0', 'ENDSEC',
+    '0', 'SECTION', '2', 'ENTITIES', ...plate(0, 0, width, height), '0', 'ENDSEC', '0', 'EOF', ''].join('\n'));
+  await give(page, 'p.dxf', file(4, 2));
+  await page.getByRole('group', { name: 'Size of p.dxf' }).getByRole('button', { name: '101.6 mm' }).click();
+  await listed(page).toEqual(['101.6 × 50.8 mm: 1']);
+  // Drawn in mm now, and still without its units.
+  await give(page, 'p.dxf', file(101.6, 50.8));
+  await listed(page).toEqual(['101.6 × 50.8 mm: 1']);
+  await openChoices(page, 'p.dxf');
+  await expect(page.getByLabel('DXF units when missing — p.dxf')).toHaveValue('1');
+
+  const svg = (attributes: string, w: number, h: number) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" ${attributes}><rect id="front" width="${w}" height="${h}"/></svg>`);
+  const size = page.getByRole('group', { name: 'Size of q.svg' });
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await give(page, 'q.svg', svg('viewBox="0 0 600 400"', 288, 144));
+  await size.getByRole('button', { name: '101.6 mm' }).click();
+  await listed(page).toEqual(['101.6 × 50.8 mm: 1']);
+  await give(page, 'q.svg', svg('viewBox="0 0 600 400"', 384, 192));
+  await listed(page).toEqual(['101.6 × 50.8 mm: 1']);
+  await size.getByRole('button', { name: '135.5 mm' }).click();
+  await listed(page).toEqual(['135.5 × 67.7 mm: 1']);
+  // A version with a size of its own needs no answer, and the one after it is asked about again.
+  await give(page, 'q.svg', svg('width="300mm" height="200mm" viewBox="0 0 300 200"', 135.4666667, 67.7333333));
+  await listed(page).toEqual(['135.5 × 67.7 mm: 1']);
+  await give(page, 'q.svg', svg('viewBox="0 0 600 400"', 384, 192));
+  await listed(page).toEqual(['101.6 × 50.8 mm: 1']);
+  await expect(size).toBeVisible();
+});
+
+test('a part drawn on a layer that is engraved is named, since no file has it', async ({ page }) => {
+  await page.goto('/');
+  const box = (...more: string[][]) => drawing(on('PLATE', 0, 0, 80, 40), on('POCKET', 10, 10, 10, 10), ...more);
+  const outside = page.locator('.warnings').first().locator('li').filter({ hasText: 'outside every part' }).filter({ hasText: 'If one is a new part' });
+  await give(page, 'box.dxf', box());
+  await engrave(page, 'box.dxf', 'POCKET');
+  await give(page, 'box.dxf', box());
+  await expect(outside).toHaveCount(0);
+  await give(page, 'box.dxf', box(on('POCKET', 200, 0, 30, 30)));
+  await listed(page).toEqual(['80 × 40 mm: 1']);
+  await expect(outside).toHaveText(['box.dxf: 1 drawn element lies outside every part, so it is not cut and in no file. If one is a new part on POCKET, which is engraved, draw it on a layer that is cut, or take that layer out of Engraving']);
+});
+
+test('boards put together open their drawing again with the engraving of each, and with every cut layer', async ({ page }) => {
+  await page.goto('/');
+  const job = (w: number) => drawing(on('PLY18', 0, 0, w, 40), on('PLY6', 200, 0, 60, 50), on('POCKET', 10, 10, 10, 10));
+  await give(page, 'job.dxf', job(80));
+  await ownBoards(page);
+  await engrave(page, 'job.dxf', 'POCKET');
+  await showBoard(page, 'PLY6');
+  await openChoices(page, 'job.dxf');
+  for (const layer of ['PLY18', 'POCKET']) await page.getByLabel(`Layer ${layer} in job.dxf`, { exact: true }).uncheck();
+  await apply(page);
+  await page.getByRole('button', { name: 'Put all parts together again' }).click();
+  await listed(page).toEqual(['60 × 50 mm: 1', '80 × 40 mm: 1']);
+  await give(page, 'job.dxf', job(81));
+  await listed(page).toEqual(['60 × 50 mm: 1', '81 × 40 mm: 1']);
+  await expect(page.locator('table.parts tbody tr').filter({ hasText: 'PLY18' })).toContainText('32.4 cm²');
+});
+
+test('a sheet that one board has cut stays cut when another board chose to engrave its marks and the two are put together', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Time').fill('1');
+  const job = drawing(on('PLY18_CUT', 0, 0, 80, 40), on('PLY6_CUT', 200, 0, 60, 50), ['0', 'LINE', '8', 'MARK', '10', '210', '20', '10', '11', '240', '21', '10']);
+  await give(page, 'job.dxf', job);
+  await ownBoards(page);
+  await engrave(page, 'job.dxf', 'MARK');
+  await showBoard(page, 'PLY6');
+  await nest(page);
+  await page.getByLabel('Already cut').first().check();
+  await page.getByRole('button', { name: 'Put all parts together again' }).click();
+  await give(page, 'job.dxf', job);
+  await expect(page.locator('.thumb .engraving path')).toHaveCount(1);
+  await expect(page.locator('.kept figcaption')).toContainText('already cut');
+  await expect(changes(page)).toHaveCount(0);
+});
+
+test('a layer that is back in the drawing has the choice it had, in capitals or not', async ({ page }) => {
+  await page.goto('/');
+  const box = (w: number, ...more: string[][]) => drawing(on('PLATE', 0, 0, w, 40), ...more);
+  await give(page, 'box.dxf', box(80, on('POCKET', 10, 10, 10, 10)));
+  await engrave(page, 'box.dxf', 'POCKET');
+  await give(page, 'box.dxf', box(81));
+  await give(page, 'box.dxf', box(82, on('Pocket', 10, 10, 10, 10)));
+  await expect(page.locator('table.parts tbody tr')).toContainText('32.8 cm²');
+  await openChoices(page, 'box.dxf');
+  await expect(page.getByLabel('Engraving layer Pocket in box.dxf', { exact: true })).toBeChecked();
+});
+
+test('a drawing with nothing on the chosen layer in the chosen colour is imported without that choice, and says so', async ({ page }) => {
+  await page.goto('/');
+  const coloured = (layer: string, colour: number, ...box: Box) => { const e = on(layer, ...box); e.splice(4, 0, '62', String(colour)); return e; };
+  await give(page, 'c.dxf', drawing(coloured('A', 1, 0, 0, 80, 40), coloured('A', 5, 100, 0, 30, 30), coloured('B', 1, 200, 0, 20, 20)));
+  await openChoices(page, 'c.dxf');
+  await page.getByLabel('Layer B in c.dxf', { exact: true }).uncheck();
+  await page.getByLabel('Colour aci:5 in c.dxf', { exact: true }).uncheck();
+  await apply(page);
+  await listed(page).toEqual(['80 × 40 mm: 1']);
+  await give(page, 'c.dxf', drawing(coloured('A', 5, 0, 0, 80, 40), coloured('B', 1, 200, 0, 20, 20)));
+  await listed(page).toEqual(['20 × 20 mm: 1', '80 × 40 mm: 1']);
+  await expect(page.locator('.warnings').first()).toContainText('c.dxf: nothing in the drawing is both on the chosen cut layer A and in the cut colour aci:1 any more, so what is cut is chosen automatically again');
+  // An open outline is not the choice's doing.
+  await give(page, 'c.dxf', broken('A'));
+  await expect(page.getByRole('alert')).toContainText('An outline is not closed');
+});
+
+for (const how of ['the boards are put together', 'it is opened on the other board first'] as const) {
+  test(`a pocket kept on a board that waits for a readable version stays kept when ${how}`, async ({ page }) => {
+    await page.goto('/');
+    const job = drawing(on('PLY18', 0, 0, 80, 40), on('PLY6', 200, 0, 60, 50), on('POCKET', 210, 10, 10, 10));
+    await give(page, 'job.dxf', job);
+    await ownBoards(page);
+    await showBoard(page, 'PLY6');
+    await engrave(page, 'job.dxf', 'POCKET');
+    await give(page, 'job.dxf', broken('PLY18'));
+    await expect(page.getByRole('alert')).toBeVisible();
+    if (how === 'the boards are put together') {
+      await page.getByRole('button', { name: 'Put all parts together again' }).click();
+      await give(page, 'job.dxf', job);
+    } else {
+      await showBoard(page, 'PLY18');
+      await give(page, 'job.dxf', job);
+      await showBoard(page, 'PLY6');
+      await give(page, 'job.dxf', job);
+    }
+    await expect(page.locator('table.parts tbody tr').filter({ hasText: 'PLY6' })).toContainText('30.0 cm²');
+  });
+}
+
+for (const by of ['button', 'box'] as const) {
+  test(`a choice that a version cannot follow outlives another one made by ${by}`, async ({ page }) => {
+    await page.goto('/');
+    const text = ['0', 'TEXT', '8', 'NAMES', '10', '40', '20', '8', '40', '5', '1', 'A'];
+    const job = (pocket: boolean) => drawing(plate(0, 0, 80, 40), text, ...(pocket ? [on('POCKET', 10, 10, 10, 10)] : []));
+    const row = page.locator('table.parts tbody tr');
+    await give(page, 'job.dxf', job(true));
+    await openChoices(page, 'job.dxf');
+    // Only the cut layer is cut by itself here, so both are chosen by hand.
+    await page.getByLabel('Layer POCKET in job.dxf', { exact: true }).check();
+    await apply(page);
+    await expect(row).toContainText('31.0 cm²');
+    await engrave(page, 'job.dxf', 'POCKET');
+    await expect(row).toContainText('32.0 cm²');
+    await give(page, 'job.dxf', job(false));
+    await expect(page.locator('.warnings')).toContainText('nothing is drawn any more on the engraving layer POCKET');
+    if (by === 'box') {
+      await openChoices(page, 'job.dxf');
+      await page.getByLabel('Engrave all text in job.dxf', { exact: true }).check();
+      await apply(page);
+    } else {
+      await page.getByRole('button', { name: /^Engrave it/ }).click();
+      await page.waitForTimeout(50);
+      await page.waitForFunction(() => !/Importing…/.test(document.body.innerText));
+    }
+    await give(page, 'job.dxf', job(true));
+    await openChoices(page, 'job.dxf');
+    await expect(page.getByLabel('Engraving layer POCKET in job.dxf', { exact: true })).toBeChecked();
+  });
+}
+
+test('an answer about the size is confirmed by a part of another board, and by one that only moved', async ({ page }) => {
+  await page.goto('/');
+  const file = (width: number, by: number) => Buffer.from(['0', 'SECTION', '2', 'ENTITIES', ...on('PLY18', 0, 0, width, 3), ...on('PLY6', 20 + by, by, 5.1234, 2.4321), '0', 'ENDSEC', '0', 'EOF', ''].join('\n'));
+  await give(page, 'p.dxf', file(9, 0));
+  await page.getByRole('group', { name: 'Size of p.dxf' }).getByRole('button').nth(1).click();
+  await listed(page).toEqual(['130.1 × 61.8 mm: 1', '228.6 × 76.2 mm: 1']);
+  await ownBoards(page);
+  // This board's part is corrected; the other's was moved by a distance with more decimals than the file holds.
+  await give(page, 'p.dxf', Buffer.from(file(8, 1.23456789).toString().replace(/\d+\.\d{5,}/g, (n) => Number(n).toFixed(4))));
+  await listed(page).toEqual(['203.2 × 76.2 mm: 1']);
 });
