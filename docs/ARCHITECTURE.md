@@ -69,15 +69,18 @@ rounding) is ruled out, and the middle of each fitting range found is used.
 Parts that fit at a grid angle of the job keep exactly the grid, and so their
 layouts and work counts; the sheet search's single-size warm starts use the grid
 only, since a part that fits another size at a grid angle must not get the scan.
-A part that fits at no allowed angle cannot be placed by any budget.
-`PreparedJob::ensure_parts_fit` names it, a free part only when the scan rules out
-every angle: a fit closer than f32 can tell is left to the search. For all-parts
-jobs the sheet search fails with that message before its warm start, and `nestbolt
-construct` and `nestbolt improve` after their passes, instead of asking for more
-time. Fill modes leave such parts out. The test uses the constructor's search
-bounds, so a part needs the edge gap, not the part gap, from the usable sheet
-edges. It ignores defects and remnant outlines inside a region's bounds, so a
-part that passes may still not fit.
+`PreparedJob::ensure_parts_fit` names a part whose collision outline cannot fit
+at any allowed angle. For free rotation the scan must rule out every angle.
+It leaves fits closer than f32 can resolve to the search. The test includes
+the edge gap and the rounding guard, and ignores defects and remnant outlines
+inside a region's bounds. A part that passes may still fail around a defect.
+Conversely, a part that fails the guarded test can fit the actual sheet.
+
+For all-parts jobs, `sheets::optimize` checks this before the first pass.
+On a guarded rejection it can still try a [rectangle layout](SEARCH_CONTRACT.md#two-timings)
+on the original geometry. The lower-level `nestbolt construct` and `nestbolt
+improve` commands report the guard's rejection after their passes. Fill modes
+leave unplaced parts out.
 
 Constructor v2 anchors candidates to actual inset sheet/margin bounds, not the
 square quadtree root. It compensates jagua's 0.1-radian inscribed offset joins by

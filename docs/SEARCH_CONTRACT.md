@@ -53,6 +53,17 @@ checks as other layouts. If that placement fails, the ordinary search
 still runs. Fill modes, parts grouped in holes, other angles and repeatable
 runs follow the existing search schedule.
 
+On `main` after v0.6.3, if the constructor's rounded collision outline
+cannot fit any sheet, both timings try the rectangle packer before
+returning the named part error, unless they already tried it. This needs
+one clear rectangular stock size and an allowed quarter turn for each
+requested part. A box that just spans the usable sheet can use the full
+distance between the requested edges. The inter-part gap stays unchanged.
+Only a complete layout that passes the independent check can start the
+sheet search. A short wall-clock search can use its remaining first-layout
+allowance for this attempt. The operation budget and work charges are the
+same as for `quick_start`. See the [example and release workaround](EMBEDDING.md#when-a-part-almost-spans-the-sheet).
+
 While a browser search runs, one worker can show a checked layout before
 trying to fit smaller parts in holes. This preview has a tenth of the
 wall-clock budget. The worker prepares a checked rectangle fallback and

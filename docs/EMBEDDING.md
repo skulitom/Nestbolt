@@ -251,6 +251,12 @@ permitted multiple of 90° for each part. It can change the layout, so
 save the option with the job for [replay](SEARCH_CONTRACT.md#two-timings).
 Keep the actual margins and clearances in the job.
 
+On `main` after v0.6.3, `sheets::optimize` tries this layout automatically
+when the collision guard rejects a part. The example also works without
+`--quick-start`, including with `--repeatable`. Call `sheets::optimize`
+directly. A separate `PreparedJob::ensure_parts_fit` pre-check tests only
+the conservative collision outlines and can reject a valid job early.
+
 ## WebAssembly from Node
 
 `nestbolt-wasm` is described in its `Cargo.toml` as "WebAssembly entry points for the Nestbolt browser app". The calls

@@ -239,32 +239,13 @@ fn better(a: (usize, f64), b: (usize, f64)) -> bool {
     a.0 < b.0 || (a.0 == b.0 && a.1 < b.1 - 1e-9)
 }
 
-/// The best rectangle layout found within `budget` operations, and the
-/// operations used. Single-stock, all-parts jobs on full rectangles only; `None`
-/// when the job is outside this model, a part fits no sheet, stock runs out, or
-/// the budget cannot finish even the first layout.
-pub fn pack(job: &Job, seed: u64, budget: u64) -> Option<(Layout, u64)> {
-    if job.mode != Mode::All || job.stocks.len() != 1 {
-        return None;
-    }
-    let stock = &job.stocks[0];
-    if !stock.outline.is_empty() || !stock.defects.is_empty() {
-        return None;
-    }
-    let m = stock.margins;
-    let scale = stock.width.max(stock.height);
-    let gap = job.clearance + 1e-7 * scale;
-    let edge = job.edge_clearance + 1e-7 * scale;
-    let (x0, y0) = (m.left + edge, m.bottom + edge);
-    let (width, height) = (
-        stock.width - m.right - edge - x0,
-        stock.height - m.top - edge - y0,
-    );
+/// Copies with at least one permitted box inside the given usable frame.
+fn fitting_items(job: &Job, width: f64, height: f64) -> Option<Vec<Item<'_>>> {
     if width <= 0.0 || height <= 0.0 {
         return None;
     }
     let mut items = vec![];
-    for part in &job.parts {
+    for part in job.parts.iter().filter(|p| p.quantity > 0) {
         let outers: Vec<_> = part.geometry.iter().map(|g| &g.outer).collect();
         let mut orientations: Vec<(f64, [f64; 4])> = vec![];
         for a in quarter_turns(&part.rotations) {
@@ -273,7 +254,8 @@ pub fn pack(job: &Job, seed: u64, budget: u64) -> Option<(Layout, u64)> {
             let same = |o: &(f64, [f64; 4])| {
                 ((o.1[2] - o.1[0]) - w).abs() < 1e-9 && ((o.1[3] - o.1[1]) - h).abs() < 1e-9
             };
-            if w <= width && h <= height && !orientations.iter().any(same) {
+            // Match Packer::pack's tolerance for quarter-turn roundoff.
+            if w <= width + 1e-9 && h <= height + 1e-9 && !orientations.iter().any(same) {
                 orientations.push((a, b));
             }
         }
@@ -289,6 +271,36 @@ pub fn pack(job: &Job, seed: u64, budget: u64) -> Option<(Layout, u64)> {
             });
         }
     }
+    Some(items)
+}
+
+/// The best rectangle layout found within `budget` operations, and the
+/// operations used. Single-stock, all-parts jobs on full rectangles only; `None`
+/// when the job is outside this model, a part fits no sheet, stock runs out, or
+/// the budget cannot finish even the first layout.
+pub fn pack(job: &Job, seed: u64, budget: u64) -> Option<(Layout, u64)> {
+    if job.mode != Mode::All || job.stocks.len() != 1 {
+        return None;
+    }
+    let stock = &job.stocks[0];
+    if !stock.outline.is_empty() || !stock.defects.is_empty() {
+        return None;
+    }
+    let m = stock.margins;
+    let scale = stock.width.max(stock.height);
+    let gap = job.clearance + 1e-7 * scale;
+    let frame = |edge: f64| {
+        let (x0, y0) = (m.left + edge, m.bottom + edge);
+        let width = stock.width - m.right - edge - x0;
+        let height = stock.height - m.top - edge - y0;
+        let items = fitting_items(job, width, height)?;
+        Some((x0, y0, width, height, items))
+    };
+    // Keep the usual rounding reserve whenever every part has a fitting
+    // orientation. An exact fit may need all the width inside the requested
+    // edges. Decide this before packing, without changing the inter-part gap.
+    let (x0, y0, width, height, items) =
+        frame(job.edge_clearance + 1e-7 * scale).or_else(|| frame(job.edge_clearance))?;
     let n = items.len();
     let area: f64 = items.iter().map(|i| i.size(0).0 * i.size(0).1).sum();
     let mut packer = Packer {
@@ -468,6 +480,19 @@ mod tests {
             serde_json::to_value(&layout).unwrap()
         );
         assert!(used <= 50_000_000 + 1_000_000);
+    }
+
+    #[test]
+    fn exact_fit_at_the_requested_edges_retains_the_gap_between_copies() {
+        // 300 - 2 * (5 + 0.8) = 288.4. Only the quarter turn fits.
+        let mut job = job(
+            vec![rectangle("panel", 60.0, 288.4, 2, quarters())],
+            Some(1),
+        );
+        let (layout, _) = pack(&job, 0, 100_000).unwrap();
+        assert!(validate(&job, &layout).unwrap().valid);
+        job.edge_clearance += 0.001;
+        assert!(pack(&job, 0, 100_000).is_none());
     }
 
     #[test]
