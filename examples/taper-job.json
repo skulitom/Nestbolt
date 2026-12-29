@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "name": "Panel with opposing tapers and rails",
+  "units": "mm",
+  "parts": [
+    {
+      "id": "panel",
+      "quantity": 1,
+      "geometry": [{
+        "outer": [[0, 0], [189.99, 0], [189.99, 230], [0, 230]],
+        "holes": []
+      }],
+      "rotations": {"kind": "list", "degrees": [0, 180]},
+      "allow_mirror": false,
+      "priority": 1
+    },
+    {
+      "id": "taper",
+      "quantity": 4,
+      "geometry": [{
+        "outer": [[100, -30], [225, -30], [225, 50], [116, 170], [116, 200], [100, 200]],
+        "holes": []
+      }],
+      "rotations": {"kind": "list", "degrees": [0, 180]},
+      "allow_mirror": false,
+      "priority": 1
+    },
+    {
+      "id": "rail",
+      "quantity": 2,
+      "geometry": [{
+        "outer": [[0, 0], [35, 0], [35, 215], [0, 215]],
+        "holes": []
+      }],
+      "rotations": {"kind": "list", "degrees": [0, 180]},
+      "allow_mirror": false,
+      "priority": 1
+    }
+  ],
+  "stocks": [{
+    "id": "stock",
+    "width": 200,
+    "height": 300,
+    "count": null,
+    "margins": {"left": 5, "right": 5, "bottom": 5, "top": 5},
+    "outline": [],
+    "defects": []
+  }],
+  "clearance": 0.8,
+  "edge_clearance": 0.005,
+  "mode": "all"
+}

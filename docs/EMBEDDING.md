@@ -275,6 +275,36 @@ edge clearance. `nestbolt sheets` and JavaScript's `nestJob` include the
 same detail. Measurements use the job's units. They give an upper bound
 on available space for a remnant or a sheet with defects.
 
+### When two tapers can share a sheet
+
+**On `main` after v0.6.4.** A tapered part can leave a strip of usable
+space beside its narrow end. If a second copy may turn 180°, the two
+can share that space without mirroring either part. The wall-clock
+search tries this automatically after finding a complete layout.
+It needs one clear rectangular stock size, `mode: "all"` and quarter-turn
+orientations that fit. The long parts must span more than half the usable
+length and be too long to fit across the sheet. For smaller pieces the
+packer checks the gaps on every sheet to preserve reusable end strips.
+
+![The same seven pieces on five sheets in v0.6.4 and three on main. Each pair of opposing tapers fits beside a rail.](images/opposing-tapers.svg)
+
+Both layouts above passed the v0.6.4 validator. The second layout
+uses the allowed half-turn on two copies and keeps every part face up.
+
+From a checkout of `main`, build the CLI and try the
+[seven-piece order](../examples/taper-job.json).
+
+```sh
+cargo build --locked --release -p nestbolt-cli --bin nestbolt
+target/release/nestbolt sheets --job examples/taper-job.json --output tapers.json --seconds 3 --seed 0
+target/release/nestbolt validate --job examples/taper-job.json --layout tapers.json
+```
+
+Look for three sheets. The wide panel takes one. Each remaining sheet
+holds two tapers and a rail. The first preview may still show five
+sheets. Wait for the final layout and check all seven placements.
+The `--repeatable` schedule skips this extra attempt.
+
 ## WebAssembly from Node
 
 `nestbolt-wasm` is described in its `Cargo.toml` as "WebAssembly entry points for the Nestbolt browser app". The calls
