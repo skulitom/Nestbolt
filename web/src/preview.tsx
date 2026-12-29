@@ -177,7 +177,8 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
         if (g.moved && drag?.key === key) edit!.onMove?.(key, drag.transform);
         setDrag(null);
       },
-      onPointerCancel: cancelDrag,
+      onPointerCancel: (event: PointerEvent) => { if (grip.current?.pointer === event.pointerId) cancelDrag(); },
+      onLostPointerCapture: (event: PointerEvent) => { if (grip.current?.pointer === event.pointerId) cancelDrag(); },
     };
   };
   const marks = (p: Placement) => {

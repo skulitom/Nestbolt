@@ -126,10 +126,13 @@ test('inspect a sheet at the pointer and pan over a part without editing the job
   expect(await error()).toBeLessThan(2);
   await pan.click();
   await expect(pan).toHaveAttribute('aria-pressed', 'true');
+  // Bringing the toolbar into view can scroll the page. Start this second
+  // gesture inside the part at its current screen position.
+  const from = await grip(panel);
   const start = (await panel.boundingBox())!;
-  await page.mouse.move(point.x, point.y);
+  await page.mouse.move(from.x, from.y);
   await page.mouse.down();
-  await page.mouse.move(point.x + 32, point.y + 18, { steps: 4 });
+  await page.mouse.move(from.x + 32, from.y + 18, { steps: 4 });
   await page.mouse.up();
   await expect.poll(async () => (await panel.boundingBox())!.x - start.x).toBeCloseTo(32, 0);
   expect((await panel.boundingBox())!.y - start.y).toBeCloseTo(18, 0);
@@ -258,6 +261,19 @@ test('find copies across sheets on a phone, including locked and already-cut cop
   await expect(page.locator('.part-name')).toContainText('Locked');
   await button(page, 'Previous copy').click();
   await expect(piece(1, true)).toBeFocused();
+  await button(page, 'Find part').click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
+  await expect(page.locator('.sheet-window.zoomed').filter({ has: piece(1, true) })).toHaveCount(1);
+  // Inspect a different sheet without selecting a part on it. Keep only
+  // that sheet enlarged and leave no edit controls targeting a hidden copy.
+  const other = page.locator('.sheets figure').filter({ has: piece(12) });
+  await other.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await expect(other.locator('.sheet-window.zoomed')).toHaveCount(1);
+  await expect(page.locator('.sheet-window.zoomed')).toHaveCount(1);
+  await expect(piece(1, true)).toHaveAttribute('aria-pressed', 'false');
+  await expect(button(page, 'Zoom to part')).toBeDisabled();
   await expect(button(page, 'Undo')).toBeDisabled();
   await button(page, 'New').click();
   await expect(button(page, 'Find part')).toHaveCount(0);

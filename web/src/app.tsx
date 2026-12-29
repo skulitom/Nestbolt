@@ -1124,7 +1124,8 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
   useEffect(() => {
     if (!zoom) return;
     const fit = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented && !(e.target as Element).closest('dialog, input, select, textarea')) setZoom(null);
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('dialog[open]')) return;
+      if (!(e.target instanceof Element && e.target.closest('input, select, textarea'))) setZoom(null);
     };
     document.addEventListener('keydown', fit);
     return () => document.removeEventListener('keydown', fit);
@@ -1787,7 +1788,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
                   </li> : null;
                 })}
               </ul>
-              {request.parts.length > 24 ? <p class="hint">and {request.parts.length - 24} more designs</p> : null}
+              {request.parts.length > 24 ? <p class="hint">and {request.parts.length - 24} more {request.parts.length === 25 ? 'design' : 'designs'}</p> : null}
             </div>
           ) : <p class="hint">Drop SVG, DXF or LightBurn files anywhere on this page, choose your sheet size and press Nest.</p>) : null}
           {!result && !busy && kept && library ? (
