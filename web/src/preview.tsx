@@ -192,8 +192,10 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
       const frame = svg.parentElement!;
       if (event.button !== 0 && !(event.button === 1 && isZoomed(frame))) return;
       const clears = event.button === 0 && !(event.target as Element).closest('.grip');
-      // A drag of the view leaves the selected part its focus and its keys; only a click takes them.
       if (clears) event.preventDefault();
+      // A press here ends typing elsewhere: an arrow key left in the Width field would drop the layout.
+      // A selected part keeps its focus and its keys while the view is dragged; only a click takes them.
+      if (!frame.contains(document.activeElement)) frame.focus({ preventScroll: true });
       svg.setPointerCapture?.(event.pointerId);
       const at: Point = [event.clientX, event.clientY];
       pan.current = { pointer: event.pointerId, at, last: at, width: svg.getBoundingClientRect().width, scroll: [frame.scrollLeft, frame.scrollTop], clears, moved: false };

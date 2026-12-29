@@ -268,6 +268,26 @@ test('dragging the view leaves a selected part its keys, and Escape ends both', 
   await expect(button(page, 'Undo')).toBeDisabled();
 });
 
+test('dragging the view ends typing in a field, so no key changes the job', async ({ page }) => {
+  await plate(page);
+  const width = page.locator('.sheet-row').first().getByLabel('Width');
+  const at = await middle(button(page, 'plate-1 #1'));
+  await page.mouse.move(at.x, at.y);
+  for (let n = 0; n < 3; n++) await page.mouse.wheel(0, -100);
+  await expect(button(page, 'Fit sheet')).toBeEnabled();
+  for (const middleButton of [false, true]) {
+    await width.click();
+    await expect(width).toBeFocused();
+    if (middleButton) await drag(page, at, 30, 20, { button: 'middle' });
+    else await drag(page, await bare(page), -30, 20);
+    await expect(frame(page)).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect(width).toHaveValue('3000');
+    await expect(page.locator('.summary')).toContainText('valid');
+  }
+  await expect(button(page, 'Undo')).toBeDisabled();
+});
+
 test('slow and wavering gestures zoom, and the wheel turned during a drag of the view does not make it jump', async ({ page }) => {
   await plate(page);
   const fit = (await page.locator('svg.sheet').first().evaluate((s) => (s as SVGSVGElement).getScreenCTM()!.a));
