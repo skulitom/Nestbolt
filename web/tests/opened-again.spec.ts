@@ -700,6 +700,31 @@ test('of two alike plates, the one that is still drawn has its own quantity agai
   await expect(changes(page)).toContainText('off the list: job-3 (60 × 50 mm), 9 copies');
 });
 
+test('two alike plates on two layers keep each its own quantity, in whatever order their layers go and come back', async ({ page }) => {
+  await start(page);
+  await give(page, 'job.dxf', drawing(on('RED', 0, 0, 60, 50), on('BLUE', 100, 0, 60, 50), on('TABS', 200, 0, 20, 21)));
+  await page.getByLabel('Quantity of job-1').fill('5');
+  await page.getByLabel('Quantity of job-2').fill('2');
+  const all = ['60 × 50 mm: 2', '60 × 50 mm: 5'];
+  const layerOf = async () => (await page.locator('table.parts tbody tr').evaluateAll((rows) => rows.map((r) =>
+    `${/RED|BLUE/.exec(r.textContent!)?.[0]} ${r.querySelector<HTMLInputElement>('input[aria-label^="Quantity"]')!.value}`))).sort();
+  for (const [first, second] of [['RED', 'BLUE'], ['BLUE', 'RED']]) {
+    for (const [layer, checked] of [[first, false], [second, false], [first, true]] as const) {
+      await openChoices(page, 'job.dxf');
+      await page.getByLabel(`Layer ${layer} in job.dxf`, { exact: true }).setChecked(checked);
+      await apply(page);
+    }
+    await expect(changes(page)).toHaveCount(1);
+    await expect.poll(layerOf).toEqual([first === 'RED' ? 'RED 5' : 'BLUE 2', 'undefined 1'].sort());
+    await openChoices(page, 'job.dxf');
+    await page.getByLabel(`Layer ${second} in job.dxf`, { exact: true }).check();
+    await apply(page);
+    await listed(page).toEqual(['20 × 21 mm: 1', ...all]);
+    await expect.poll(layerOf).toEqual(['BLUE 2', 'RED 5', 'undefined 1']);
+    await expect(changes(page)).toHaveCount(0);
+  }
+});
+
 test('a drawing of the same name from elsewhere is said to take the place of the one that was open', async ({ page }) => {
   await start(page);
   await give(page, 'plate.dxf', dxf([0, 0, 80, 40], [100, 0, 12, 12]));

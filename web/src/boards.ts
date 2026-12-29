@@ -314,21 +314,21 @@ export function changedSaid(file: string, parts: LibraryPart[], pairs: NonNullab
     changed.length > 8 ? `; and ${changed.length - 8} more` : ''}` } : null;
 }
 
-/** What still holds of `said` for the parts of the same version imported again. A part that is back on the list, as after a
- * layer is chosen once more, gets in `back` what was asked for it. */
-export function saidAgain(said: Said, parts: LibraryPart[], was: ReadonlyMap<string, string>, back: Map<string, RequestPart>): Said | null {
-  if (said.changed) return changedSaid(said.file, parts, said.changed.flatMap(({ id, then }) => parts.filter((p) => was.get(p.id) === id).map((p) => ({ id: p.id, then }))));
-  if (!said.gone) return said;
-  const free = new Map(parts.filter((p) => !was.has(p.id) && !back.has(p.id)).map((p) => [p.id, p]));
-  const gone = new Map(said.gone.filter(({ part }) => !isMirrored(part.id)).map((g) => [g.part.id, g]));
-  const again = new Set([...earlierIds([...free.values()], [...gone.values()].map(({ part }) => part))].flatMap(([id, old]) => {
-    const { part, asked } = gone.get(old)!;
-    if (!samePart(part, free.get(id)!)) return [];
-    back.set(id, asked);
-    return [part];
-  }));
-  return goneSaid(said.file, said.gone.filter(({ part }) => !again.has(part)));
+/** Of the parts that went off the list, those that are off it still, once the same version of the drawing is imported again.
+ * One that is in its place in the drawing again, as after a layer is chosen once more, gets in `back` what was asked for it. */
+export function stillGone(gone: NonNullable<Said['gone']>, parts: LibraryPart[], was: ReadonlyMap<string, string>, back: Map<string, RequestPart>): NonNullable<Said['gone']> {
+  const free = parts.filter((p) => !was.has(p.id));
+  return gone.filter(({ part, asked }) => {
+    // Its place, and not its outline alone: of two alike parts, each has its own quantity.
+    const again = isMirrored(part.id) ? undefined
+      : free.find((p) => !back.has(p.id) && near(place(part), place(p)) && samePart(part, p) && sameMarks(part, p, () => false) !== false);
+    if (again) back.set(again.id, asked);
+    return !again;
+  });
 }
+/** The pairs of `changedSaid` with the ids that their parts have now. */
+export const stillChanged = (changed: NonNullable<Said['changed']>, parts: LibraryPart[], was: ReadonlyMap<string, string>): NonNullable<Said['changed']> =>
+  changed.flatMap(({ id, then }) => parts.filter((p) => was.get(p.id) === id).map((p) => ({ id: p.id, then })));
 
 const onLayer = (board: Board, file: string, layer: string) =>
   !!board.library?.parts.some((p) => isFrom(p, file) && layerOf(p) === layer);

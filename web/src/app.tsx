@@ -39,7 +39,7 @@ import { PartTools } from './part-tools';
 import { PartFinder, placedCopies } from './part-finder';
 import type { ListView } from './cutting-dialog';
 import type { CheckReport, OrderLine } from './types';
-import { alsoText, awaited, changedParts, changedSaid, changesText, cutAcrossLayers, cutLayers, earlierIds, fingerprint, freedText, goneSaid, heldOn, joinBoards, namedSizes, outdated, ownIds, partsFor, restocked, saidAgain, secondRows, splitBoards, stillDrawn, stockId, strayText, withNewer, withoutAwaited, withSecondRows } from './boards';
+import { alsoText, awaited, changedParts, changedSaid, changesText, cutAcrossLayers, cutLayers, earlierIds, fingerprint, freedText, goneSaid, heldOn, joinBoards, namedSizes, outdated, ownIds, partsFor, restocked, secondRows, splitBoards, stillChanged, stillDrawn, stillGone, stockId, strayText, withNewer, withoutAwaited, withSecondRows } from './boards';
 import type { Said } from './boards';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
 import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
@@ -662,15 +662,15 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       const found = new Set([...was.values()].flatMap((id) => [id, mirroredId(id)]));
       // An answer or an option imports the same version again: what was said of it holds, but for the parts that are back.
       const back = new Map<string, RequestPart>();
-      // The newest is first on the list, and what went last comes back first.
-      (notes ? [] : (library?.warnings ?? []).filter((w) => saidOf(w, merged.imports!.map(({ file }) => file))))
-        .map((w) => saidAgain(said.current.get(w)!, merged.parts, was, back)).reverse().forEach(say);
       for (const { file } of merged.imports!) {
+        const last = notes ? [] : (library?.warnings ?? []).filter((w) => saidOf(w, [file])).map((w) => said.current.get(w)!);
         // Also once a repair lets in the version that the parts of the one before waited for.
         if (notes || failed.parts.some((p) => drawingName(p) === file)) say(changedSaid(file, merged.parts, changedParts(merged.parts, drawn, was)));
+        else say(changedSaid(file, merged.parts, stillChanged(last.flatMap(({ changed }) => changed ?? []), merged.parts, was)));
         const gone = earlier.filter((p) => drawingName(p) === file && !found.has(p.id))
           .flatMap((p) => asked.filter((q) => q.id === p.id).map((q) => ({ part: p, quantity: q.quantity, asked: q })));
-        say(goneSaid(file, gone));
+        say(goneSaid(file, [...gone, ...stillGone(last.flatMap((s) => s.gone ?? []), merged.parts, was, back)]));
+        last.filter((s) => !s.gone && !s.changed).reverse().forEach(say);
       }
       // Mirror images were added in the app, so the drawing does not bring them back.
       for (const original of [...merged.parts]) {
@@ -879,7 +879,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       } else setResult(r);
       onStep?.('nest_finished');
       // What an import freed has its place in this layout. Its message goes with the next import, as it could be cut by then.
-      for (const [text, { gone, changed }] of said.current) if (!gone && !changed) said.current.delete(text);
+      for (const text of lib.warnings) if (said.current.has(text) && !said.current.get(text)!.gone && !said.current.get(text)!.changed) said.current.delete(text);
       setKept(null);
       setLocked(new Set((asked.keep?.placements ?? []).map(placementKey)));
       setCut(new Set(done));
@@ -1221,10 +1221,10 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   const held = useMemo(() => heldOn({ result, locked: [...locked], kept }), [result, locked, kept]);
   const heldCounts = useMemo(() => copiesByPart(held), [held]);
   const waits = useMemo(() => awaited({ result, locked: [...locked], kept, failed }), [result, locked, kept, failed]);
-  const waitsAnywhere = useMemo(() => [waits, ...boards.map(awaited)].filter(({ copies }) => copies), [boards, waits]);
+  const waitsAnywhere = useMemo(() => [{ ...waits, on: board?.label }, ...boards.map((b) => ({ ...awaited(b), on: b.label }))].filter(({ copies }) => copies), [board, boards, waits]);
   // Nest waits for these too when no message names them any more: another import failed since, or a version before v0.6.3 saved the project.
-  const unnamed = [...new Set(waitsAnywhere.flatMap(({ files }) => files))].filter((file) => !unopened.includes(file));
-  const notOpened: ImportFailure[] = [...failures, ...unnamed.map((file) => ({ file, message: '' }))];
+  const notOpened: (ImportFailure & { on?: string })[] = [...failures, ...waitsAnywhere.flatMap(({ files, on }) =>
+    files.filter((file) => !unopened.includes(file)).map((file) => ({ file, message: '', on })))];
   const quantityError = quantityProblem(request.parts, heldCounts, waits);
   // Joining carries the quantities of temporarily unreadable drawings too. Nest can use only the listed parts.
   const joinError = board && quantityProblem([...request.parts, ...failed.asked], heldCounts);
@@ -1764,17 +1764,17 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
           ) : null}
           </fieldset>
           <div class="run-bar">
-            {notOpened.length ? <div class="error-box" role="alert" ref={failureBox}>
-              {notOpened.map((f) => <div key={f.file} class="error"><strong>{f.file} was not opened.</strong> {f.message ? <>
+            {notOpened.length ? <div class="error-box" role={error && !failures.length ? undefined : 'alert'} ref={failureBox}>
+              {notOpened.map((f) => <div key={`${f.file} ${f.on}`} class="error"><strong>{f.file} was not opened{f.on ? ` on board ${f.on}` : ''}.</strong> {f.message ? <>
                 {plainReason(f, unit)} <details><summary>Details</summary>{f.message}{inMm(f.message) ? engineNote() : null}</details>
-              </> : 'Use Choose files to open it again and see what needs fixing.'}</div>)}
-              {waitsAnywhere.length && request.parts.length ? <p class="hint">{leaveOutText(waitsAnywhere)}</p> : null}
+              </> : `Use Choose files to open it again${f.on ? ' there' : ''} and see what needs fixing.`}</div>)}
+              {waitsAnywhere.length ? <p class="hint">{leaveOutText(waitsAnywhere)}</p> : null}
               <div class="choices">
                 {repairGap ? <button type="button" disabled={!!busy} onClick={() => {
                   setCloseGaps(true); setGapLimit(repairGap);
                   void importDrawings(lastFiles, importChoices, repairGap);
                 }}>Close gaps up to {withUnit(repairGap, unit)} and import again</button> : null}
-                {request.parts.length ? <button type="button" onClick={leaveOut}>Leave {notOpened.length > 1 ? 'them' : 'it'} out</button> : null}
+                {request.parts.length || waitsAnywhere.length ? <button type="button" onClick={leaveOut}>Leave {notOpened.length > 1 ? 'them' : 'it'} out</button> : null}
               </div>
             </div> : null}
             {differences ? <div class="order-difference">
