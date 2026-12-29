@@ -30,6 +30,13 @@
 .shop-body { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; min-height: 0; overflow-y: auto; }
 .shop-body > * { flex-shrink: 0; }
 .shop-body p { margin: 0; }
+.zip-check { font-size: 14px; overflow-wrap: anywhere; }
+.zip-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px; border: 1px dashed var(--muted); border-radius: 6px; }
+.zip-match, .zip-differences { padding: 12px; border: 1px solid var(--accent); border-radius: 6px; }
+.zip-differences { border-color: var(--ask-line); background: var(--ask); }
+.zip-differences section { margin-top: 10px; }
+.zip-differences ul { padding-left: 20px; margin: 4px 0; }
+.zip-differences summary { cursor: pointer; }
 .order-inputs { flex-wrap: wrap; font-size: 14px; }
 .order-inputs input { padding: 6px 8px; min-width: 0; }
 .order-paste { display: grid; gap: 5px; font-weight: 600; font-size: 14px; }

@@ -269,3 +269,29 @@ open a Project ZIP or a job saved in the browser. It recalculates the counts
 and checks the geometry on every board without moving any parts. A layout
 with an overlap opens for repair. If the board list is inconsistent or
 the engine cannot read a layout, the current job stays open.
+
+## Check a sheets ZIP
+
+On `main`, use **Check sheets ZIP** to catch a stale copy on a USB drive.
+This also works with manual quantities and with the standalone HTML offline.
+
+1. Open the job you intend to cut. On another computer, open the matching
+   **Project ZIP** with the same version of Nestbolt. Keep the sheets ZIP
+   from the download intact.
+2. Check the quantities, the marks for sheets **Already cut** and any
+   drawing warnings. For a partial order, review the unplaced copies before
+   allowing partial cutting files.
+3. Choose **Check sheets ZIP** beside **Cutting list**. Choose or drop the
+   sheets ZIP from the drive. A renamed copy works. Use the original
+   download before extracting, editing or repacking it.
+4. Nestbolt regenerates the files from the open job and compares every
+   filename and byte of content, including CSVs and any drawing note.
+   A mismatch names missing, extra or changed files. For example, a DXF
+   from the previous batch can appear as an extra file. Check the job and
+   revision before downloading a replacement.
+
+The check leaves both the file and the open job unchanged. It covers the
+current export only. Repeat it after any edit, settings change, revision or
+cut mark. Matching files can share an import error or an incorrect order.
+Compare the cut paths and dimensions with the source drawings in the machine
+software before cutting.

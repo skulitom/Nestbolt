@@ -3,7 +3,7 @@ import { drawingAdvice, type DrawingChecks } from './drawing-checks.js';
 import { boardStems, exportFilename, fileStem, isNested } from './export-names.js';
 import { partSize } from './fit.js';
 import { csv } from './order-csv.js';
-import { orderKey } from './order.js';
+import { orderKey, projectBoards } from './order.js';
 import type { Design, OrderReview } from './order.js';
 import type { Placement, Project } from './types.js';
 
@@ -12,7 +12,8 @@ export function cuttingFiles(project: Project) {
   const { name, boards = [] } = project;
   const labels = project.board === undefined ? [] : [project.board, ...boards.map((b) => b.label)];
   const stems = boardStems(name, labels);
-  return [{ ...project, label: project.board }, ...boards].flatMap(({ library, request, result, cutSheets, label }) => {
+  // The same CSV and warning note must compare equal from every board tab.
+  return projectBoards(project).flatMap(({ library, request, result, cutSheets, label }) => {
     if (!library || !result || !isNested({ result })) return [];
     const formats: ('svg' | 'dxf' | 'lbrn2')[] = library.lightburn
       ? (request.lead_in ? ['lbrn2', 'svg', 'dxf'] : ['lbrn2']) : ['svg', 'dxf'];

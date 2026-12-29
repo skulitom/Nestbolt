@@ -4,16 +4,16 @@ import { countsCsv, cuttingCsv, cuttingFiles, cuttingList, drawingNote } from '.
 import { drawingChecks } from './drawing-checks';
 import type { Project } from './types';
 import { ZipBuilder } from './zip';
+import { CheckArchive } from './check-archive';
 import { designsFor, projectBoards, reviewOrder } from './order';
 
-// Generate checked cutting files, encode them and assemble the download here.
-// Only the immutable finished Blob crosses back to the main thread. Each text
+// Regenerate the same cutting files for downloads and comparisons. Each text
 // export can be collected after add(), instead of retaining all exports at once.
-self.onmessage = async (event: MessageEvent<{ project: Project; includeProject: boolean; allowPartial: boolean }>) => {
+self.onmessage = async (event: MessageEvent<{ project: Project; includeProject: boolean; allowPartial: boolean; compare?: File }>) => {
   try {
-    const { project, includeProject } = event.data;
+    const { project, includeProject, compare } = event.data;
     const { result } = project;
-    const archive = new ZipBuilder();
+    const archive = compare ? new CheckArchive(new Uint8Array(await compare.arrayBuffer())) : new ZipBuilder();
     if (includeProject) {
       archive.add('project.json', JSON.stringify(project, null, 1));
       if (result) archive.add('layout.json', JSON.stringify(result.layout, null, 1));

@@ -60,6 +60,9 @@ Common-line mode still reserves holes by default.
 
 ## On main since v0.6.2
 
+- **[Check a sheets ZIP](ORDERS.md#check-a-sheets-zip).** Compare the files
+  on a USB drive with the open job offline. Nestbolt names missing, changed
+  and extra files, including sheets that have since been marked cut.
 - **[Drawing warnings at the machine](ORDERS.md#what-goes-to-the-workshop).**
   The browser marks affected designs on the printed cutting list and in
   CSVs. When an import needs review, the ZIP names the drawings and sheet

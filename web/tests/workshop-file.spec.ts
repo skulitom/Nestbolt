@@ -113,6 +113,12 @@ test('the offline trial checks real cutting ZIPs after saving, reopening and rev
   await button(app, 'New').click();
   await app.locator('input[accept=".zip"]').setInputFiles(project);
   await expect(app.locator('.order-start')).toContainText('50 ordered');
+  const picker = app.getByRole('dialog').getByLabel('Sheets ZIP', { exact: true });
+  const matches = app.getByRole('dialog').getByRole('status');
+  await button(app, 'Check sheets ZIP').click();
+  await picker.setInputFiles(first);
+  await expect(matches).toContainText('files match the current export', { timeout: 20_000 });
+  await button(app, 'Done').click();
   for (const mark of await app.locator('input[aria-label$="is already cut"]').all()) await mark.check();
   await expect(app.locator('.order-start')).toContainText('50 cut · 0 to cut');
   await button(app, 'Revise order').click();
@@ -121,6 +127,14 @@ test('the offline trial checks real cutting ZIPs after saving, reopening and rev
   await button(app, 'Apply order').click();
   await nest(app);
   const next = await (await save(app, 'Download sheets not cut yet (ZIP)')).path();
+  await button(app, 'Check sheets ZIP').click();
+  await picker.setInputFiles(first);
+  const mismatch = app.getByRole('dialog').getByRole('alert');
+  await expect(mismatch).toContainText('Extra in this ZIP', { timeout: 20_000 });
+  await expect(mismatch).toContainText('Trial-sheet-0.dxf');
+  await picker.setInputFiles(next);
+  await expect(matches).toContainText('files match the current export', { timeout: 20_000 });
+  await button(app, 'Done').click();
   await check(page, next);
   await expect(page.getByText('Additions match')).toBeVisible();
   await expect(page.getByText(/^5 pieces on/)).toBeVisible();

@@ -1,5 +1,25 @@
 import { expect, test } from '@playwright/test';
 import { unzip, zip, ZipBuilder } from '../src/zip.js';
+import { CheckArchive } from '../src/check-archive.js';
+
+test('the sheets ZIP check compares bytes by name and rejects damaged or ambiguous originals', () => {
+  const dxf = { name: 'sheets/café.dxf', data: 'a' };
+  const svg = { name: 'sheets/café.svg', data: 'β' };
+  const archive = new CheckArchive(zip([svg, dxf, { name: 'other.csv', data: '' }]));
+  archive.add(dxf.name, 'b');
+  archive.add(svg.name, 'β');
+  archive.add('order-check.csv', '');
+  expect(archive.finish()).toEqual({ matched: 1, changed: [dxf.name], missing: ['order-check.csv'], extra: ['other.csv'] });
+  expect(() => new CheckArchive(zip([dxf, dxf]))).toThrow('two entries');
+  expect(() => new CheckArchive(zip([{ name: 'project.json', data: '{}' }]))).toThrow('Project ZIP');
+  for (const offset of [6, 8, 14, 18, 22, 31, 30 + new TextEncoder().encode(dxf.name).length]) {
+    const copy = zip([dxf]);
+    copy[offset] ^= 1;
+    expect(() => new CheckArchive(copy)).toThrow();
+  }
+  const trailing = Uint8Array.from([...zip([dxf]), 0]);
+  expect(() => new CheckArchive(trailing)).toThrow();
+});
 
 test('incremental Blob ZIP preserves stored-format bytes, Unicode and byte views', async () => {
   const backing = new Uint8Array([91, 0, 1, 255, 92]);

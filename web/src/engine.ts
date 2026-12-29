@@ -1,5 +1,6 @@
 import type { CheckReport, ImportSelection, Layout, Library, LibraryPart, NestRequest, NestResult, OffcutOptions, OffcutReport, Pricing, Project, QuoteResult, Remnant, SheetImport } from './types';
 import { betterResult } from './scoring';
+import type { ArchiveReport } from './check-archive';
 
 type Progress = (t: number, material: number, layout?: Layout) => void;
 type Pending = { resolve: (v: string) => void; reject: (e: Error) => void; progress?: Progress };
@@ -148,19 +149,37 @@ export class Portfolio {
   }
 }
 
-/** One short-lived worker owns export text/ZIP buffers and releases its engine
- * after returning the finished Blob. No large strings/buffers cross the UI. */
-export function exportArchive(project: Project, includeProject: boolean, allowPartial = false): Promise<Blob> {
+/** One short-lived worker owns all the export text and ZIP buffers. The UI
+ * receives either a Blob to download or the result of checking a local file. */
+function archiveWorker<T extends Blob | ArchiveReport>(request: { project: Project; includeProject: boolean; allowPartial: boolean; compare?: File },
+  accepts: (value: Blob | ArchiveReport) => value is T, signal?: AbortSignal): Promise<T> {
   const worker = new Worker(new URL('./archive-worker.ts', import.meta.url), { type: 'module' });
-  return new Promise<Blob>((resolve, reject) => {
+  let abort: () => void;
+  return new Promise<T>((resolve, reject) => {
+    abort = () => reject(new DOMException('Cancelled', 'AbortError'));
+    if (signal?.aborted) return abort();
+    signal?.addEventListener('abort', abort, { once: true });
     worker.onmessage = event => {
-      if (event.data.type === 'done' && event.data.value instanceof Blob) resolve(event.data.value);
-      else reject(new Error(event.data.message || 'archive worker returned no download'));
+      if (event.data.type === 'done' && accepts(event.data.value)) resolve(event.data.value);
+      else reject(new Error(event.data.message?.replace(/^Error: /, '') || 'The archive worker returned no result.'));
     };
     worker.onerror = event => reject(new Error(event.message || 'archive worker failed'));
-    worker.onmessageerror = () => reject(new Error('archive worker could not return the download'));
-    worker.postMessage({ project, includeProject, allowPartial });
-  }).finally(() => worker.terminate());
+    worker.onmessageerror = () => reject(new Error('The archive worker could not return its result.'));
+    worker.postMessage(request);
+  }).finally(() => {
+    signal?.removeEventListener('abort', abort);
+    worker.terminate();
+  });
+}
+
+export function exportArchive(project: Project, includeProject: boolean, allowPartial = false): Promise<Blob> {
+  return archiveWorker({ project, includeProject, allowPartial }, (v): v is Blob => v instanceof Blob);
+}
+
+export function checkArchive(project: Project, compare: File, allowPartial: boolean, signal: AbortSignal): Promise<ArchiveReport> {
+  return archiveWorker({ project, includeProject: false, allowPartial, compare }, (v): v is ArchiveReport =>
+    !(v instanceof Blob) && Number.isSafeInteger(v?.matched) && v.matched >= 0
+      && [v.missing, v.changed, v.extra].every(Array.isArray), signal);
 }
 
 export { exportFilename } from './export-names';

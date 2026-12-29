@@ -28,6 +28,7 @@ import type { OrderReview } from './order';
 import { ImportOrder, OrderCheck, OrderDifferences } from './order-dialog';
 import { countsCsv, cuttingCsv, cuttingFiles, cuttingList } from './cutting-list';
 import { CuttingDialog, DrawingWarnings } from './cutting-dialog';
+import { CheckDialog } from './check-dialog';
 import { drawingChecks } from './drawing-checks';
 import { DrawingPicker } from './drawing-picker';
 import { drawingName, layerOf } from './part-source';
@@ -230,6 +231,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
   const [board, setBoard] = useState<{ label: string; at: number } | null>(null);
   const [boards, setBoards] = useState<OtherBoard[]>([]);
   const [order, setOrder] = useState<OrderLine[]>();
+  const [checkJob, setCheckJob] = useState<Project>();
   const [pendingOrder, setPendingOrder] = useState<File | null>(null);
   const [orderView, setOrderView] = useState<'import' | 'check' | File | null>(null);
   const [partialFor, setPartialFor] = useState<OrderReview | null>(null);
@@ -1830,6 +1832,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
                 <button disabled={blocked || review?.planned === 0} onClick={guarded(async () => download(boards.some(isNested) ? `${fileStem(name, 'boards')}-sheets.zip` : named('sheets.zip'),
                   await exportArchive(project(), false, !!partial && partialFor === review), 'application/zip'))}>{cut.size || boards.some((b) => isNested(b) && b.cutSheets?.length) ? 'Download sheets not cut yet (ZIP)' : 'Download all sheets (ZIP)'}</button>
                 <button disabled={blocked} onClick={showList}>Cutting list</button>
+                <button disabled={blocked || review?.planned === 0} onClick={() => setCheckJob(project())}>Check sheets ZIP</button>
                 {zipNotes.map((note) => <p key={note} class="left-out">{note}</p>)}
                 {quote ? <details class="quote-report">
                   <summary>
@@ -1946,6 +1949,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
           ) : null}
         </section>
       </main>
+      {checkJob ? <CheckDialog job={checkJob} allowPartial={!!partial && partialFor === review} onClose={() => setCheckJob(undefined)} /> : null}
       {listView ? <CuttingDialog {...listView} checks={checks} name={name} linked={!!order} unit={unit} onClose={() => setListView(null)}
         onCounts={() => saveCounts(listView.review)}
         onCsv={() => saveCsv('cutting-list', cuttingCsv(name, listView.list, listView.review.unplaced > 0, checks))} /> : null}

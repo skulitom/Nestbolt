@@ -126,8 +126,10 @@ export class ZipBuilder {
   }
 }
 
-/** Read the stored (uncompressed) entries of a ZIP written by `zip`. */
-export function unzip(bytes: Uint8Array): Map<string, Uint8Array> {
+/** Read the stored entries of a ZIP written by `zip`. When checking a USB copy
+ * of an original download, also reject gaps, hidden entries and conflicting
+ * local headers. Project recovery can still read the older stored format. */
+export function unzip(bytes: Uint8Array, original = false): Map<string, Uint8Array> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let end = bytes.length - 22;
   while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--;
@@ -136,7 +138,11 @@ export function unzip(bytes: Uint8Array): Map<string, Uint8Array> {
   let at = view.getUint32(end + 16, true);
   const directory = at;
   if (directory + view.getUint32(end + 12, true) !== end || count * 46 > end - directory) throw new Error('damaged ZIP directory');
-  const decoder = new TextDecoder();
+  const invalid = 'Choose an original Nestbolt ZIP. This copy has been repacked or damaged.';
+  if (original && (end !== bytes.length - 22 || view.getUint32(end + 4, true) !== 0
+    || view.getUint16(end + 8, true) !== count || view.getUint16(end + 20, true) !== 0)) throw new Error(invalid);
+  const decoder = new TextDecoder('utf-8', { fatal: original, ignoreBOM: original });
+  let next = 0;
   const files = new Map<string, Uint8Array>();
   for (let i = 0; i < count; i++) {
     if (at + 46 > end || view.getUint32(at, true) !== 0x02014b50) throw new Error('damaged ZIP directory');
@@ -153,6 +159,11 @@ export function unzip(bytes: Uint8Array): Map<string, Uint8Array> {
     const localName = view.getUint16(offset + 26, true);
     const localExtra = view.getUint16(offset + 28, true);
     const start = offset + 30 + localName + localExtra;
+    if (original && (offset !== next || extra || localExtra || comment || localName !== nameLength
+      || view.getUint16(at + 8, true) !== 0x0800 || view.getUint16(offset + 6, true) !== 0x0800
+      || view.getUint16(offset + 8, true) !== method || view.getUint32(offset + 14, true) !== view.getUint32(at + 16, true)
+      || view.getUint32(offset + 18, true) !== size || view.getUint32(offset + 22, true) !== size)) throw new Error(invalid);
+    next = start + size;
     // A changed digit in a quantity can still parse as JSON. Check the stored bytes first.
     const data = bytes.subarray(start, start + size);
     if (start + size > directory || view.getUint32(at + 24, true) !== size
@@ -161,6 +172,6 @@ export function unzip(bytes: Uint8Array): Map<string, Uint8Array> {
     files.set(name, data);
     at += 46 + nameLength + extra + comment;
   }
-  if (at !== end) throw new Error('damaged ZIP directory');
+  if (at !== end || (original && next !== directory)) throw new Error('damaged ZIP directory');
   return files;
 }

@@ -83,6 +83,11 @@ test('a matching order carries skipped drawing details to the machine and the pa
   expect(message).toContain('LWPOLYLINE');
   expect(message).toContain('sheet-0.dxf');
   expect(message).not.toContain('Plate.dxf');
+  await button(page, 'Check sheets ZIP').click();
+  await dialog(page).getByLabel('Sheets ZIP', { exact: true }).setInputFiles(zip);
+  await expect(dialog(page).getByRole('status')).toContainText('All 5 files match');
+  await expect(dialog(page).getByRole('group', { name: 'Drawings to check' })).toContainText('BOLT HOLES');
+  await button(page, 'Done').click();
   for (const name of ['cutting-list.csv', 'order-check.csv']) {
     const rows = zipEntry(zip, name).split('\r\n');
     expect(rows[0]).toContain('check_drawing');
@@ -147,6 +152,48 @@ test('an unreadable drawing from a mixed batch is remembered by name until corre
   await expect(page.getByRole('alert')).toHaveCount(0);
   await nest(page);
   expect(zipNames(await download(page, 'Download all sheets (ZIP)'))).not.toContain(report);
+});
+
+test('check a sheets ZIP from disk without replacing the job or keeping a pass after edits', async ({ page }) => {
+  await drop(page).setInputFiles([plate, csv('plate,2')]);
+  await apply(page);
+  await nest(page);
+  const saved = await download(page, 'Project ZIP');
+  const original = await download(page, 'Download all sheets (ZIP)');
+  const check = button(page, 'Check sheets ZIP');
+  const input = dialog(page).getByLabel('Sheets ZIP', { exact: true });
+  const status = dialog(page).getByRole('status');
+  const error = dialog(page).getByRole('alert');
+  await check.click();
+  await input.setInputFiles({ name: 'USB copy.zip', mimeType: 'application/zip', buffer: readFileSync(original) });
+  await expect(status).toContainText('All 4 files match');
+  await input.setInputFiles(saved);
+  await expect(error).toContainText('Project ZIP');
+  await expect(status).toHaveCount(0);
+  // A valid ZIP that lost one format, changed one quantity and gained an extra sheet.
+  const files = zipNames(original).filter(n => !n.endsWith('.svg')).map(name =>
+    ({ name, data: name === 'order-check.csv' ? zipEntry(original, name).replace(',2,2,', ',3,2,') : zipEntry(original, name) }));
+  const buffer = Buffer.from(makeZip([...files, { name: 'sheets/old.dxf', data: zipEntry(original, /\.dxf$/) }]));
+  await input.setInputFiles({ name: 'Wrong job.zip', mimeType: 'application/zip', buffer });
+  await expect(error).toContainText('Missing from this ZIP (1)');
+  await expect(error).toContainText('sheets/sheet-0.svg');
+  await expect(error).toContainText('Different contents (1)');
+  await expect(error).toContainText('order-check.csv');
+  await expect(error).toContainText('Extra in this ZIP (1)');
+  await expect(error).toContainText('sheets/old.dxf');
+  await input.setInputFiles(original);
+  await expect(status).toContainText('All 4 files match');
+  await page.keyboard.press('Escape');
+  await expect(qty(page)).toHaveValue('2');
+  await expect(page.locator('.summary')).toContainText('2/2');
+  await page.getByLabel('Draw the sheet').check();
+  await check.click();
+  await expect(status).toHaveCount(0);
+  await input.setInputFiles(original);
+  await expect(error).toContainText('Different contents (2)');
+  await expect(error).toContainText('sheets/sheet-0.dxf');
+  await expect(error).toContainText('sheets/sheet-0.svg');
+  await button(page, 'Done').click();
 });
 
 test('a slow drawing batch shows file progress and cannot spill into a new project', async ({ page }) => {
@@ -529,6 +576,7 @@ test('limited stock needs an explicit partial export and cannot carry consent ac
   const files = button(page, 'Download all sheets (ZIP)');
   const consent = page.getByLabel('Allow partial cutting files');
   await expect(files).toBeDisabled();
+  await expect(button(page, 'Check sheets ZIP')).toBeDisabled();
   await expect(button(page, 'DXF')).toBeDisabled();
   await expect(button(page, 'Cutting list')).toBeDisabled();
   await consent.check();
@@ -536,6 +584,11 @@ test('limited stock needs an explicit partial export and cannot carry consent ac
   const zip = await download(page, 'Download all sheets (ZIP)');
   expect(cutBoxes(zipEntry(zip, /\.dxf$/))).toHaveLength(1);
   expect(zipEntry(zip, 'cutting-list.csv')).toContain(',partial,,sheet-0,');
+  await button(page, 'Check sheets ZIP').click();
+  await dialog(page).getByLabel('Sheets ZIP', { exact: true }).setInputFiles(zip);
+  await expect(dialog(page).getByRole('status')).toContainText('All 4 files match');
+  await expect(dialog(page)).toContainText('Partial job. 2 unplaced.');
+  await button(page, 'Done').click();
   await button(page, 'Cutting list').click();
   await expect(dialog(page)).toContainText('Partial job. 2 unplaced.');
   await expect(dialog(page).locator('.cut-short')).toContainText('Plate.dxf (Plate-1) × 2');
@@ -580,6 +633,13 @@ test('order revisions span boards and protect every board from a difference on a
   const files = zipNames(all).filter((n) => n.startsWith('sheets/'));
   expect(files).toHaveLength(4);
   for (const name of files) expect(zipEntry(all, 'cutting-list.csv')).toContain(name.slice(7));
+  // Switching boards cannot turn an intact copy into a false mismatch.
+  await board('Steel').click();
+  await button(page, 'Check sheets ZIP').click();
+  await dialog(page).getByLabel('Sheets ZIP', { exact: true }).setInputFiles(all);
+  await expect(dialog(page).getByRole('status')).toContainText('All 6 files match');
+  await page.keyboard.press('Escape');
+  await board('Copper').click();
   await button(page, 'Cutting list').click();
   await expect(dialog(page).locator('.cut-sheet')).toHaveCount(2);
   await expect(dialog(page).getByRole('table', { name: 'Steel sheet-0' })).toContainText('2 pieces');
