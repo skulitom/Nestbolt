@@ -33,6 +33,12 @@ validator. Rebuild it with `python scripts/make_showcase.py --nest 120`.
 
 ## Versions
 
+- **On `main`**, a [1479.95 mm panel and a small part](docs/EMBEDDING.md#when-a-part-almost-spans-the-sheet)
+  now fit together on 1500 mm stock with 10 mm margins. The search checks
+  the original outlines at the requested clearances. On a slower computer,
+  [allow more time for the same search](docs/ORDERS.md#repeating-a-search-on-a-slow-computer).
+  Zooming or panning takes focus out of number fields, and a small slip
+  when selecting a part leaves the cut in place.
 - **[v0.6.3](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.3)** (2026-12-29)
   lets you [zoom in on any detail](docs/ORDERS.md#zoom-anywhere-on-the-sheet)
   with the wheel or the + and − buttons. Turn on **Pan** to look around without

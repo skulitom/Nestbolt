@@ -33,7 +33,7 @@ stops at a cooperative checkpoint. It returns the best checked layout with
 `repeatable: false` if one is available. Without a complete layout it can fail.
 The CLI's `--time-limit`, MCP's `time_limit_s` and the Rust option `time_limit`
 allow more time without changing the work. The limit must be at least the
-budget. On `main` after v0.6.3, the same choice is available in the JavaScript
+budget. From v0.6.4, the same choice is available in the JavaScript
 package (`timeLimitSeconds`) and browser app (**Advanced → Repeatable → Wait up to**).
 The app still takes the best checked layout across workers. The winner can
 change if any worker stops early, so replay requires all of them to finish.
@@ -57,7 +57,7 @@ checks as other layouts. If that placement fails, the ordinary search
 still runs. Fill modes, parts grouped in holes, other angles and repeatable
 runs follow the existing search schedule.
 
-On `main` after v0.6.3, if the constructor's rounded collision outline
+From v0.6.4, if the constructor's rounded collision outline
 cannot fit any sheet, both timings try the rectangle packer before
 returning the named part error, unless they already tried it. This needs
 one clear rectangular stock size and an allowed quarter turn for each

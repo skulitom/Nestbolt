@@ -234,36 +234,38 @@ nesting search sit behind the `search` feature.
 The [two-part example](../examples/edge-fit-job.json) has a 1479.95 mm panel
 on 1500 mm stock with 10 mm margins. Centring it leaves 0.025 mm inside
 each margin. The job requires 0.005 mm there and 4.01 mm between parts.
-The search can reject this panel because it adds a rounding guard to the
-collision shapes.
+The collision outlines include an extra rounding guard. From v0.6.4,
+when that guard rejects the panel, `sheets::optimize` tries a layout
+using the original bounding rectangles. It accepts a complete layout
+only after checking the original polygons and requested spacing.
 
-With v0.6.1 through v0.6.3, set `quick_start: true` in `sheets::Options`
-to try packing bounding rectangles first. These commands place both parts
-on one sheet and check the original polygons with the requested spacing.
+From the repository or extracted source archive, run
 
 ```sh
-nestbolt sheets --job examples/edge-fit-job.json --output layout.json --seconds 1 --quick-start
+nestbolt sheets --job examples/edge-fit-job.json --output layout.json --seconds 1
 nestbolt validate --job examples/edge-fit-job.json --layout layout.json
 ```
 
-This option needs one clear rectangular stock size, `mode: "all"` and a
-permitted multiple of 90° for each part. It can change the layout, so
-save the option with the job for [replay](SEARCH_CONTRACT.md#two-timings).
+Expect two parts on one sheet and a valid layout. This also works with
+`--repeatable`. Here the width limit is 1479.990 mm after allowing for
+both edges. The search accepts that exact width and rejects 1479.991 mm.
 Keep the actual margins and clearances in the job.
 
-On `main` after v0.6.3, `sheets::optimize` tries this layout automatically
-when the collision guard rejects a part. The example also works without
-`--quick-start`, including with `--repeatable`. Here the width limit is
-1479.99 mm after allowing for both edges. The new search accepts that exact
-width and rejects 1479.991 mm. The v0.6.3 quick start can still reject the
-exact fit because it reserves a little extra space. Call `sheets::optimize`
+The rectangle layout needs one clear rectangular stock size, `mode: "all"`
+and a permitted multiple of 90° for each part. Call `sheets::optimize`
 directly. A separate `PreparedJob::ensure_parts_fit` pre-check tests only
 the conservative collision outlines and can reject a valid job early.
 
+**With v0.6.1 through v0.6.3**, add `--quick-start` to the first command
+or set `quick_start: true` in `sheets::Options`. This places the example
+on one sheet but can still reject the exact 1479.990 mm fit. It can
+change the layout, so save the option with the job for
+[replay](SEARCH_CONTRACT.md#two-timings).
+
 When a part is too wide, keep the original part id in the message you
 show the operator. Rust callers of `sheets::optimize` can read it from
-`error.downcast_ref::<nestbolt_core::construct::Unfit>()`. On `main` after
-v0.6.3, `format!("{error:#}")` also shows the part size before rotation,
+`error.downcast_ref::<nestbolt_core::construct::Unfit>()`. From v0.6.4,
+`format!("{error:#}")` also shows the part size before rotation,
 the largest available sheet inside its margins and the space left after
 edge clearance. `nestbolt sheets` and JavaScript's `nestJob` include the
 same detail. Measurements use the job's units. They give an upper bound
@@ -353,7 +355,7 @@ go on improving its layout, which can save material but is not promised; an easy
 - By default it is real time. The app starts at 30. Loading the engine and importing drawings are not part of it.
 - With `repeatable: true` it sets a fixed amount of work, half of `seconds` on the reference PC
   ([search contract](SEARCH_CONTRACT.md#two-timings)). By default the real-time limit is `seconds`.
-  If the limit comes first, a returned layout has `repeatable: false`. On `main` after v0.6.3, both
+  If the limit comes first, a returned layout has `repeatable: false`. From v0.6.4, both
   `nest` and `nestJob` accept `{ seconds: 1, seed: 1, repeatable: true, timeLimitSeconds: 30 }` to
   allow up to 30 real seconds for the same work. Keep `seconds` and `seed` fixed when retrying.
   The optional limit ranges from `seconds` to 3600. With the raw WebAssembly bindings, it is the

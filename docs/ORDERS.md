@@ -110,7 +110,7 @@ to the search budget. Check **Order matches** and the counts before exporting.
 
 ### Repeating a search on a slow computer
 
-On `main` after v0.6.3, turn on **Advanced → Repeatable**. Keep the files,
+From v0.6.4, turn on **Advanced → Repeatable**. Keep the files,
 settings, **Time**, **Seed** and **Workers** the same. If the search stops
 early, increase **Wait up to** and run it again. For example, keep **Time**
 at 5 and set **Wait up to** to 30 to allow up to 30 seconds for the same work.
@@ -166,6 +166,10 @@ the sheet. **100%** shows the whole sheet. To look around, drag empty space
 or hold the middle mouse button and drag. On a crowded sheet, switch on
 **Pan** and drag anywhere, even over parts. Switch **Pan** off to move a
 part. Choose **Fit sheet** or press Escape to return to the whole sheet.
+
+From v0.6.4, wheel zoom and panning take the keyboard out of number
+fields. A click that slips a few pixels selects a part without moving
+it. Drag at least four screen pixels to start moving a part.
 
 **In the v0.6.3 download**, click **+** or **Pan** after using a number
 field. If **Width** still has focus, an arrow key can change the sheet size
