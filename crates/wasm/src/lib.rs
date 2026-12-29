@@ -130,6 +130,8 @@ fn import_with_options(
 /// result do not start that interval, so the better one after them is shown.
 /// `first_look` shows a quick layout before
 /// parts are fitted into holes, at a small cost in search time.
+/// For repeatable searches, `time_limit_s` allows up to 3600 real seconds
+/// to finish the same work. It defaults to `seconds` and cannot be shorter.
 #[wasm_bindgen]
 #[allow(clippy::too_many_arguments)]
 pub fn nest(
@@ -141,6 +143,7 @@ pub fn nest(
     live_interval_s: f64,
     progress: &js_sys::Function,
     first_look: Option<bool>,
+    time_limit_s: Option<f64>,
 ) -> Result<String, JsValue> {
     let library: Library = parse(library_json, "library")?;
     let request: Request = parse(request_json, "request")?;
@@ -159,6 +162,7 @@ pub fn nest(
                     nestbolt_core::clock::Timing::Wall
                 },
                 first_look: first_look.unwrap_or(false),
+                time_limit: time_limit_s,
                 ..Default::default()
             },
             |p, layout| {
@@ -220,6 +224,7 @@ fn nest_reply(
 /// Benchmark entry: the same search as `nestbolt sheets` on a polygon job
 /// (validator job JSON), with default search options. Returns the full sheet
 /// result, so browser and native runs are scored identically.
+/// As in `nest`, the optional real-time limit affects repeatable searches only.
 #[wasm_bindgen]
 pub fn nest_job(
     job_json: &str,
@@ -227,6 +232,7 @@ pub fn nest_job(
     seed: u32,
     repeatable: bool,
     progress: &js_sys::Function,
+    time_limit_s: Option<f64>,
 ) -> Result<String, JsValue> {
     let job: nestbolt_validator::job::Job = parse(job_json, "job")?;
     let result = nestbolt_core::sheets::optimize(
@@ -234,6 +240,7 @@ pub fn nest_job(
         nestbolt_core::sheets::Options {
             seconds,
             seed: u64::from(seed),
+            time_limit: time_limit_s,
             timing: if repeatable {
                 nestbolt_core::clock::Timing::Work
             } else {

@@ -99,8 +99,8 @@ Use JavaScript objects for search and export options. Decoded and exported drawi
 | `decodeDrawing` | `name, bytes` | drawing text |
 | `inspectJob` | `job, units` | `JobInspection` |
 | `estimateSheets` | `library, request` | `SheetEstimate` |
-| `nest` | `library, request, { seconds, seed?, repeatable?, liveIntervalSeconds?, onProgress? }` | `NestResult` |
-| `nestJob` | `job, { seconds, seed?, repeatable?, onProgress? }` | `NestJobResult` |
+| `nest` | `library, request, { seconds, seed?, repeatable?, timeLimitSeconds?, liveIntervalSeconds?, onProgress? }` | `NestResult` |
+| `nestJob` | `job, { seconds, seed?, repeatable?, timeLimitSeconds?, onProgress? }` | `NestJobResult` |
 | `validate` | `library, request, layout` | `ValidationReport` |
 | `exportSheet` | `library, request, layout, sheetId, { format?, sheetOutline? }?` | drawing text |
 | `exportSheets` | `library, request, layout, [{ sheetId, format?, sheetOutline? }, ...]` | drawing texts in the requested order |
@@ -117,6 +117,13 @@ report details have no stable package contract.
 
 Both searches require a finite positive budget in seconds. The engine refuses more than 300 with an `engine` error.
 The default seed is 0, repeatable defaults to false, and the preview interval defaults to 0.
+
+With `repeatable: true`, `seconds` sets the work budget and, by default, the real-time limit.
+If a slow machine returns `repeatable: false`, keep the same seed and work budget and raise
+`timeLimitSeconds`. For example, `{ seconds: 1, seed: 1, repeatable: true, timeLimitSeconds: 30 }`
+allows up to 30 seconds for the same work. The limit must be between `seconds` and 3600.
+Check `result.repeatable` before relying on a replay. Always check `result.validation.valid`.
+
 `onProgress({ elapsedSeconds, material, layout? })` reports search-clock seconds and material in
 sheet equivalents. A positive `liveIntervalSeconds` lets `nest` include a checked preview when the
 engine supplies one, at most once per interval; the first quick layouts do not start that interval, so the

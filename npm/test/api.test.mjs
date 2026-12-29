@@ -89,6 +89,25 @@ test('repeatable nest places each copy, reports previews and replays the same la
   else t.diagnostic(`replay not compared: repeatable ${result.repeatable} and ${replay.repeatable} on this computer`);
 });
 
+test('more real time preserves the work budget and the checked layout for both searches', async () => {
+  const job = await example('edge-fit-job.json');
+  for (const solve of [
+    options => nest(library, { ...request, quick_start: true }, options),
+    options => nestJob(job, options),
+  ]) {
+    const run = timeLimitSeconds => solve({ seconds: 0.1, seed: 1, repeatable: true, timeLimitSeconds });
+    const first = run(30);
+    const second = run(60);
+    for (const result of [first, second]) {
+      assert.equal(result.validation.valid, true);
+      assert.equal(result.layout.placements.length, 2);
+      assert.equal(result.repeatable, true);
+      assert.equal(result.seconds, 0.1);
+    }
+    assert.deepEqual(first.layout, second.layout);
+  }
+});
+
 test('keep leaves chosen placements where they are and nests the other copies around them', () => {
   const kept = { ...layout, placements: layout.placements.slice(0, 1) };
   const more = { ...request, parts: request.parts.map(part => ({ ...part, quantity: 2 })), keep: kept };

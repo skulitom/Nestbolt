@@ -162,12 +162,18 @@ export const inspectJob = operation((job, units) =>
 export const estimateSheets = operation((library, request) =>
   JSON.parse(engine.estimate_sheets(document(library, 'library'), document(request, 'request'))));
 
-function search({ seconds, seed = 0, repeatable = false, onProgress }, solve) {
+function search({ seconds, seed = 0, repeatable = false, timeLimitSeconds, onProgress }, solve) {
   if (!Number.isFinite(seconds) || seconds <= 0) throw invalid('seconds', 'a finite number greater than zero');
   if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff) {
     throw invalid('seed', 'a safe integer in 0..4294967295');
   }
   boolean(repeatable, 'repeatable');
+  if (timeLimitSeconds !== undefined) {
+    if (!repeatable) throw invalid('timeLimitSeconds', 'used with repeatable: true');
+    if (!Number.isFinite(timeLimitSeconds) || timeLimitSeconds < seconds || timeLimitSeconds > 3600) {
+      throw invalid('timeLimitSeconds', 'a finite number between seconds and 3600');
+    }
+  }
   if (onProgress !== undefined && typeof onProgress !== 'function') throw invalid('onProgress', 'a function');
   let callbackError;
   function progress(elapsedSeconds, material, layout) {
@@ -181,7 +187,7 @@ function search({ seconds, seed = 0, repeatable = false, onProgress }, solve) {
       callbackError = new NestboltError('callback', 'onProgress threw during the search', 'onProgress', { cause });
     }
   }
-  const result = solve(seconds, seed, repeatable, progress);
+  const result = solve(seconds, seed, repeatable, progress, timeLimitSeconds);
   if (callbackError) throw callbackError;
   return JSON.parse(result);
 }
@@ -192,12 +198,13 @@ export const nest = operation((library, request, options) => {
   if (!Number.isFinite(liveIntervalSeconds) || liveIntervalSeconds < 0) {
     throw invalid('liveIntervalSeconds', 'a finite nonnegative number');
   }
-  return search(settings, (seconds, seed, repeatable, progress) => engine.nest(
-    document(library, 'library'), document(request, 'request'), seconds, seed, repeatable, liveIntervalSeconds, progress));
+  return search(settings, (seconds, seed, repeatable, progress, timeLimit) => engine.nest(
+    document(library, 'library'), document(request, 'request'), seconds, seed, repeatable, liveIntervalSeconds,
+    progress, undefined, timeLimit));
 });
 
-export const nestJob = operation((job, options) => search(optionsObject(options), (seconds, seed, repeatable, progress) =>
-  engine.nest_job(document(job, 'job'), seconds, seed, repeatable, progress)));
+export const nestJob = operation((job, options) => search(optionsObject(options), (seconds, seed, repeatable, progress, timeLimit) =>
+  engine.nest_job(document(job, 'job'), seconds, seed, repeatable, progress, timeLimit)));
 
 function layoutDocuments(library, request, layout) {
   return [document(library, 'library'), document(request, 'request'), document(layout, 'layout')];

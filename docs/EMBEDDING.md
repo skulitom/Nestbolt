@@ -253,7 +253,10 @@ Keep the actual margins and clearances in the job.
 
 On `main` after v0.6.3, `sheets::optimize` tries this layout automatically
 when the collision guard rejects a part. The example also works without
-`--quick-start`, including with `--repeatable`. Call `sheets::optimize`
+`--quick-start`, including with `--repeatable`. Here the width limit is
+1479.99 mm after allowing for both edges. The new search accepts that exact
+width and rejects 1479.991 mm. The v0.6.3 quick start can still reject the
+exact fit because it reserves a little extra space. Call `sheets::optimize`
 directly. A separate `PreparedJob::ensure_parts_fit` pre-check tests only
 the conservative collision outlines and can reject a valid job early.
 
@@ -340,10 +343,14 @@ go on improving its layout, which can save material but is not promised; an easy
 
 - By default it is real time. The app starts at 30. Loading the engine and importing drawings are not part of it.
 - With `repeatable: true` it sets a fixed amount of work, half of `seconds` on the reference PC
-  ([search contract](SEARCH_CONTRACT.md#two-timings)), and the whole of `seconds` stays the real-time limit. If the
-  limit comes first, the result says `repeatable: false`; the package has no counterpart to the command line's
-  `--time-limit`. WebAssembly is slower than the native tools, so allow several seconds, more on a slower or busy
-  computer, and check `repeatable`. On one job (42 small copies on two sheets, `main` on 22 December 2026, Chromium 156,
+  ([search contract](SEARCH_CONTRACT.md#two-timings)). By default the real-time limit is `seconds`.
+  If the limit comes first, a returned layout has `repeatable: false`. On `main` after v0.6.3, both
+  `nest` and `nestJob` accept `{ seconds: 1, seed: 1, repeatable: true, timeLimitSeconds: 30 }` to
+  allow up to 30 real seconds for the same work. Keep `seconds` and `seed` fixed when retrying.
+  The optional limit ranges from `seconds` to 3600. With the raw WebAssembly bindings, it is the
+  last argument after `first_look` in `nest` and after `progress` in `nest_job`.
+  Versions through v0.6.3 have no separate limit in JavaScript. Check `repeatable` on every run.
+  On one job (42 small copies on two sheets, `main` on 22 December 2026, Chromium 156,
   that PC), 1 second was never enough, 2 not always and 6 were: the work took about 4.4 seconds, against 2.9 with the
   native command line.
 - If no complete layout is found in time, `nest` throws an `engine` error. From v0.6.0, a search in real time

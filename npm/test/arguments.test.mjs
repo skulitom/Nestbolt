@@ -96,6 +96,10 @@ test('both search functions reject invalid seeds, budgets, flags and progress ha
     }
     rejected('seconds', () => run());
     rejected('repeatable', () => run({ ...search, repeatable: 'true' }));
+    for (const timeLimitSeconds of [0.9, 3601, NaN, Infinity, '5', null]) {
+      rejected('timeLimitSeconds', () => run({ seconds: 1, repeatable: true, timeLimitSeconds }));
+    }
+    rejected('timeLimitSeconds', () => run({ seconds: 1, timeLimitSeconds: 5 }));
     for (const onProgress of [17, 'x', {}, null]) rejected('onProgress', () => run({ ...search, onProgress }));
   }
   for (const liveIntervalSeconds of [-1, NaN, Infinity, '1']) {
