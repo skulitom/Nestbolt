@@ -102,3 +102,38 @@ test('dragging the view ends typing in a field, so an arrow key cannot drop the 
   await drag(page, middle, -20, 0);
   await expect(tab).toBeFocused();
 });
+
+test('wheel zoom leaves the width field before an arrow key can clear an edited layout', async ({ page }) => {
+  const width = page.locator('.sheet-row').first().getByLabel('Width');
+  const frame = page.locator('.sheet-window');
+  const tab = button(page, 'tab-1 #1');
+  await tab.focus();
+  await page.keyboard.press('Shift+ArrowUp');
+  await expect(button(page, 'Undo')).toBeEnabled();
+  const edited = await cuts(page);
+
+  await width.focus();
+  // Scrolling down from fit and browser zoom leave the field alone.
+  await frame.dispatchEvent('wheel', { deltaY: 100 });
+  await frame.dispatchEvent('wheel', { deltaY: -100, ctrlKey: true });
+  await expect(frame).not.toHaveClass(/zoomed/);
+  await expect(width).toBeFocused();
+
+  await frame.hover();
+  await page.mouse.wheel(0, -100);
+  await expect(frame).toHaveClass(/zoomed/);
+  await expect(width).not.toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(width).toHaveValue('2500');
+  await expect(button(page, 'Undo')).toBeEnabled();
+  expect(await cuts(page)).toEqual(edited);
+
+  // The part itself should still receive keyboard edits after zooming.
+  await tab.focus();
+  const scale = page.locator('.sheet-tools .scale');
+  const previous = await scale.innerText();
+  await frame.hover();
+  await page.mouse.wheel(0, -100);
+  await expect(scale).not.toHaveText(previous);
+  await expect(tab).toBeFocused();
+});
