@@ -315,13 +315,14 @@ export function changedSaid(file: string, parts: LibraryPart[], pairs: NonNullab
 }
 
 /** Of the parts that went off the list, those that are off it still, once the same version of the drawing is imported again.
- * One that is in its place in the drawing again, as after a layer is chosen once more, gets in `back` what was asked for it. */
-export function stillGone(gone: NonNullable<Said['gone']>, parts: LibraryPart[], was: ReadonlyMap<string, string>, back: Map<string, RequestPart>): NonNullable<Said['gone']> {
+ * One that is in its place in the drawing again, as after a layer is chosen once more, gets in `back` what was asked for it.
+ * A mirror image comes back in the app only: then it is among the parts that were open `before` this import. */
+export function stillGone(gone: NonNullable<Said['gone']>, parts: LibraryPart[], before: LibraryPart[], was: ReadonlyMap<string, string>, back: Map<string, RequestPart>): NonNullable<Said['gone']> {
   const free = parts.filter((p) => !was.has(p.id));
   return gone.filter(({ part, asked }) => {
+    if (isMirrored(part.id)) return !before.some((p) => p.id === part.id);
     // Its place, and not its outline alone: of two alike parts, each has its own quantity.
-    const again = isMirrored(part.id) ? undefined
-      : free.find((p) => !back.has(p.id) && near(place(part), place(p)) && samePart(part, p) && sameMarks(part, p, () => false) !== false);
+    const again = free.find((p) => !back.has(p.id) && near(place(part), place(p)) && samePart(part, p) && sameMarks(part, p, () => false) !== false);
     if (again) back.set(again.id, asked);
     return !again;
   });

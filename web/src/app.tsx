@@ -669,7 +669,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
         else say(changedSaid(file, merged.parts, stillChanged(last.flatMap(({ changed }) => changed ?? []), merged.parts, was)));
         const gone = earlier.filter((p) => drawingName(p) === file && !found.has(p.id))
           .flatMap((p) => asked.filter((q) => q.id === p.id).map((q) => ({ part: p, quantity: q.quantity, asked: q })));
-        say(goneSaid(file, [...gone, ...stillGone(last.flatMap((s) => s.gone ?? []), merged.parts, was, back)]));
+        say(goneSaid(file, [...gone, ...stillGone(last.flatMap((s) => s.gone ?? []), merged.parts, earlier, was, back)]));
         last.filter((s) => !s.gone && !s.changed).reverse().forEach(say);
       }
       // Mirror images were added in the app, so the drawing does not bring them back.
