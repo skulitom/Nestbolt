@@ -42,6 +42,7 @@ def main():
         [sys.executable, "scripts/notices.py", "--desktop", "--check"],
         ["node", "--test", "mcpb/mcpb.test.mjs"],
         [sys.executable, "scripts/test_install.py"],
+        [sys.executable, "scripts/test_rust_snapshot.py"],
         [sys.executable, "scripts/smoke.py", "--verify-only"],
         [sys.executable, "scripts/test_m0.py"],
         [sys.executable, "scripts/schemas.py", "--check"],
