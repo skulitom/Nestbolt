@@ -101,7 +101,7 @@ const emptyRequest = (sheet = blankSheet()): NestRequest => ({ parts: [], sheets
 type OtherBoard = Board & { inventory?: NonNullable<Library['imports']> };
 const NONE: Failed = { parts: [], asked: [] };
 
-function download(name: string, data: string | Uint8Array | Blob, type: string) {
+function saveFile(name: string, data: string | Uint8Array | Blob, type: string) {
   const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data as BlobPart], { type }));
   const a = document.createElement('a');
   a.href = url;
@@ -181,7 +181,11 @@ function Pending(props: { sheet: RequestSheet; label: ComponentChildren; batch?:
   );
 }
 
-export function App({ offlineUrl }: { offlineUrl?: string }) {
+export type Step = 'drawing_opened' | 'example_opened' | 'nest_finished' | 'file_downloaded';
+
+/** `onStep` hears that a step happened, never what was in it. Only the hosted app passes one (docs/PRIVACY.md). */
+export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (step: Step) => void }) {
+  const download = (...file: Parameters<typeof saveFile>) => { saveFile(...file); onStep?.('file_downloaded'); };
   const [name, setName] = useState(UNTITLED);
   const [library, setLibrary] = useState<Library | null>(null);
   const [request, setRequest] = useState<NestRequest>(() => {
@@ -558,6 +562,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
         setBoard(null); setBoards([]);
         setLibrary(next); setImportInventory([]); setCloseGaps(false); setLightburnOutline(true);
         setName(files[0].name.replace(/\.lbrn2?$/i, ''));
+        if (notes) onStep?.('drawing_opened');
         update({ parts: typed(next.parts, was) });
         follow(held, now); setFailed(NONE);
         return;
@@ -658,6 +663,8 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
         warnings: [...(library?.warnings ?? []).filter((w) => !named.some((f) => w.startsWith(`${f}:`))), ...merged.warnings],
         imports: [...(library?.imports ?? []).filter((r) => !attempted.has(r.file)), ...(merged.imports ?? [])] };
       setLibrary(next);
+      // Changing the options of a drawing that is already open does not open it again. A repair that lets one in does.
+      if (notes || merged.imports!.some(({ file }) => !known.some((p) => drawingName(p) === file))) onStep?.('drawing_opened');
       update({ parts: [...request.parts.filter((p) => retainedIds.has(p.id)), ...typed(merged.parts, was)] });
       follow(held, now);
       setFailed({ parts: waiting, asked: asked.filter((q) => waiting.some((p) => p.id === q.id)) });
@@ -840,6 +847,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
         setEditNote('The search found no better layout around the locked parts, so the layout is unchanged.'
           + (r.unsupported ? ` ${searchNote(r.unsupported, r.algorithm)}` : ''));
       } else setResult(r);
+      onStep?.('nest_finished');
       setKept(null);
       setLocked(new Set((asked.keep?.placements ?? []).map(placementKey)));
       setCut(new Set(done));
@@ -887,6 +895,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
       };
       setName(`Example: ${example.title}`);
       setLibrary(lib);
+      onStep?.('example_opened');
       setRequest(req);
       forget(); setOrder(undefined); setOrderView(null); setPendingOrder(null);
       setBusy(null);

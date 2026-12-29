@@ -39,6 +39,11 @@ jobs:
         env:
           CI: 'true'
         run: python scripts/build_web.py --test
+      # Anonymous visit counts (docs/PRIVACY.md), only on the published page: the site root serves /stats.js.
+      - name: Add the visit counter to the published page
+        run: |
+          sed -i 's#</head>#<script defer src="/stats.js"></script></head>#' web/dist/index.html
+          grep -q '<script defer src="/stats.js"></script></head>' web/dist/index.html
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
