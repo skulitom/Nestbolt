@@ -267,15 +267,16 @@ button.link { display: block; padding: 2px 0; border: none; background: none; co
     flex: 0 1 auto; max-height: 32%; min-height: 0; overflow-y: auto;
   }
   .results > .sheets, .results > .live, .results > .kept, .results > .pending { flex: 1 1 0; min-height: 0; }
-  /* Room for the drawing above a caption that wraps to two lines; the panel scrolls below that. */
-  .results > .sheets { min-height: 14rem; }
+  /* Keep the drawing and two caption lines even when a lead report takes
+     up space. The editable sheets also have a row of zoom controls. */
+  .results > .sheets { --view-tools: 34px; min-height: calc(14rem + var(--view-tools)); }
   .live, .kept, .pending { display: flex; flex-direction: column; }
   .live > .sheets, .kept > .sheets { flex: 1 1 0; min-height: 0; margin-top: 0; }
   /* A row is as high as its drawings, and at most as high as the area. */
   .results .sheets { overflow-y: auto; grid-auto-rows: max-content; container-type: size; }
   .results figure { min-height: 0; display: flex; flex-direction: column; }
   .results figure > svg.sheet { flex: none; max-height: max(8rem, calc(100cqh - 62px)); }
-  .results figure > .sheet-size { max-height: max(8rem, calc(100cqh - 96px)); }
+  .results figure > .sheet-size { max-height: max(8rem, calc(100cqh - 62px - var(--view-tools))); }
   .results figure > .live-sheet { flex: none; align-self: center; max-height: 100%; }
   .pending .frame { flex: 1 1 0; min-height: 0; container-type: size; --fit-h: 100cqh; }
   .pending .sheet-skeleton { margin-top: 0; }

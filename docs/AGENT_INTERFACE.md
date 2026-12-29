@@ -192,7 +192,7 @@ wait a little longer than the default (raise it for a longer `time_limit_s`).
 
 **Or install the Claude Code plugin.** It registers the server and a `nestbolt` skill that tells
 the agent when and how to nest. It starts `nestbolt-mcp` from your PATH and doesn't install it:
-extract `nestbolt-mcp` from the [v0.6.2 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.2)
+extract `nestbolt-mcp` from the [v0.6.3 release](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.3)
 archive for your platform into a folder on your PATH first. Then, inside Claude Code, add the marketplace by its file's URL, so Claude Code
 fetches only the `plugin/` folder rather than cloning the repository and its benchmark data:
 
@@ -241,7 +241,7 @@ warning then gives the largest part at both scales; if nothing in the job settle
 sets 72. It applies to every file of the call, but never to a file with a real size. `hole_sizes_mm` of each part helps to
 tell: a bolt hole or a cutout has a known size. `nest` says again, in `summary` and `guessed_sizes`, when a size is a guess.
 From v0.6.0, `summary` and `left_out` also name the parts of the library that the request does not: no copy of them is nested.
-On `main` after v0.6.2, `summary` and `skipped_at_import` count the parts that `import_parts` skipped in each drawing because an
+From v0.6.3, `summary` and `skipped_at_import` count the parts that `import_parts` skipped in each drawing because an
 outline crosses or touches itself. They are in no library: tell the user, whose drawing needs the correction. In a fill mode `summary` names the
 parts without a copy.
 

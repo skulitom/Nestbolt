@@ -2,11 +2,13 @@ import { useId, useRef, useState } from 'preact/hooks';
 import { placementKey } from './edit';
 import { engravedPaths } from './engraving';
 import { layoutBounds, previewParts, svgMatrix } from './preview-geometry';
-import { SheetView, type SheetZoom } from './sheet-view';
+import { SheetView, type SheetViews } from './sheet-view';
 import type { Layout, LeadReport, Library, LibraryPart, NestRequest, Placement, Point, Polygon, Transform } from './types';
 import { lengthText, withUnit } from './units';
 import type { Unit } from './units';
 
+/** A press that moves less than this many CSS pixels is a click, on any sheet and at any zoom. */
+const DRAG_PX = 4;
 const PALETTE = ['#4e79a7', '#f28e2b', '#59a14f', '#e15759', '#76b7b2', '#edc948', '#b07aa1', '#ff9da7', '#9c755f', '#bab0ac'];
 
 function apply(t: Transform, [x, y]: Point): Point {
@@ -54,8 +56,8 @@ export function sheetUsage(library: Library, request: NestRequest, layout: Layou
  */
 export interface SheetEdit {
   selected: string | null;
-  zoom?: SheetZoom | null;
-  onZoom?: (zoom: SheetZoom | null) => void;
+  views?: SheetViews;
+  onZoom?: (sheet: string, scale: number) => void;
   locked: ReadonlySet<string>;
   /** Placements the validator names in a violation. */
   bad: ReadonlySet<string>;
@@ -69,48 +71,13 @@ export interface SheetEdit {
   onKey?: (key: string, event: KeyboardEvent) => void;
 }
 
-/** Magnification relative to fit. Leave neighbours visible even for tiny parts. */
-export function partScale(copy: SVGGElement): number {
-  const svg = copy.ownerSVGElement!;
-  const frame = svg.parentElement!.getBoundingClientRect();
-  const sheet = svg.viewBox.baseVal;
-  const box = copy.getBBox();
-  const fit = Math.min(frame.width / sheet.width, frame.height / sheet.height);
-  const detail = 0.65 * Math.min(frame.width / box.width, frame.height / box.height);
-  return Math.min(12, Math.max(2, detail / fit));
-}
-
-/** Firefox can scroll to the root SVG instead of the selected group. Pan
- * inside the close-up in screen pixels, then reveal the window itself. */
-export function revealCopy(copy: SVGGElement, align: 'center' | 'nearest') {
-  const frame = copy.ownerSVGElement!.parentElement!;
-  if (!frame.classList.contains('zoomed')) {
-    copy.scrollIntoView({ block: align, inline: align });
-    return;
-  }
-  const view = frame.getBoundingClientRect();
-  const box = copy.getBoundingClientRect();
-  const pan = (start: number, size: number, space: number) => {
-    if (align === 'center') return start + (size - space) / 2;
-    // Leave room for the outline. If the part covers the whole window,
-    // neither edge needs to move. Otherwise use the nearer edge.
-    const near = start - 8, far = start + size + 8 - space;
-    if (near < 0 && far < 0) return Math.max(near, far);
-    if (near > 0 && far > 0) return Math.min(near, far);
-    return 0;
-  };
-  frame.scrollBy(pan(box.left - view.left - frame.clientLeft, box.width, frame.clientWidth),
-    pan(box.top - view.top - frame.clientTop, box.height, frame.clientHeight));
-  frame.scrollIntoView({ block: align, inline: 'nearest' });
-}
-
 /** Geometry stays in millimetres; `unit` (default mm) is only for the tooltips. */
 export function SheetPreview(props: { library: Library; request: NestRequest; layout: Layout; sheet: string; leads?: LeadReport; edit?: SheetEdit; unit?: Unit }) {
   const id = useId();
   const { library, request, layout, sheet, leads, edit, unit = 'mm' } = props;
   // A drag lives here until it ends, so only this sheet redraws while it moves.
   const [drag, setDrag] = useState<{ key: string; transform: Transform } | null>(null);
-  const grip = useRef<{ key: string; pointer: number; from: Point; origin: Point; moved: boolean } | null>(null);
+  const grip = useRef<{ key: string; pointer: number; at: Point; from: Point; origin: Point; moved: boolean } | null>(null);
   const editable = !!edit?.onMove;
   const toSheet = (event: PointerEvent): Point | null => {
     const svg = (event.currentTarget as SVGGElement).ownerSVGElement;
@@ -155,16 +122,17 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
         const from = toSheet(event);
         if (!from || edit!.locked.has(key)) return;
         (event.currentTarget as Element).setPointerCapture?.(event.pointerId);
-        grip.current = { key, pointer: event.pointerId, from, origin: p.transform.translation, moved: false };
+        grip.current = { key, pointer: event.pointerId, at: [event.clientX, event.clientY], from, origin: p.transform.translation, moved: false };
       },
       onPointerMove: (event: PointerEvent) => {
         const g = grip.current;
         const at = g && g.pointer === event.pointerId ? toSheet(event) : null;
         if (!g || !at) return;
+        // Pixels, not millimetres: a hand that slips while clicking must not move a part on a large sheet.
+        if (!g.moved && Math.hypot(event.clientX - g.at[0], event.clientY - g.at[1]) < DRAG_PX) return;
+        g.moved = true;
         // Sheet Y grows upward; the drawing's Y grows downward.
         const [dx, dy] = [at[0] - g.from[0], g.from[1] - at[1]];
-        if (!g.moved && Math.hypot(dx, dy) < 0.2) return;
-        g.moved = true;
         const transform = { ...p.transform, translation: [g.origin[0] + dx, g.origin[1] + dy] as Point };
         setDrag({ key, transform });
         edit!.onDraft?.(key, transform);
@@ -177,7 +145,8 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
         if (g.moved && drag?.key === key) edit!.onMove?.(key, drag.transform);
         setDrag(null);
       },
-      onPointerCancel: cancelDrag,
+      onPointerCancel: (event: PointerEvent) => { if (grip.current?.pointer === event.pointerId) cancelDrag(); },
+      onLostPointerCapture: (event: PointerEvent) => { if (grip.current?.pointer === event.pointerId) cancelDrag(); },
     };
   };
   const marks = (p: Placement) => {
@@ -260,9 +229,9 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
       ) : null}
     </svg>
   );
-  if (!editable || !edit?.onZoom) return drawing;
+  if (!editable || !edit?.views || !edit.onZoom) return drawing;
   return <SheetView sheet={sheet} aspect={(width + 2) / (height + 2)}
-    zoom={edit.zoom?.sheet === sheet ? edit.zoom : null} onZoom={edit.onZoom}>
+    views={edit.views} onZoom={edit.onZoom}>
     {drawing}
   </SheetView>;
 }

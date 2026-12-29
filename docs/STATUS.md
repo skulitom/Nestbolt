@@ -60,6 +60,10 @@ Common-line mode still reserves holes by default.
 
 ## On main since v0.6.2
 
+- **[Zoom anywhere on the sheet](ORDERS.md#finding-a-copy).** Point at
+  a detail and turn the wheel, or use the + and − buttons. Switch on **Pan**
+  to drag across parts without moving them. **Fit sheet** restores the whole
+  layout. Thanks to drdjeggers-cmyk for the [workshop example](https://github.com/skulitom/Nestbolt/issues/115#issuecomment-8175805595).
 - **One part on a clear sheet.** A single curved part with a lead-in could
   time out on a busy PC. When the allowed angles are all multiples of 90°
   on one size of plain rectangular stock, Nestbolt can now

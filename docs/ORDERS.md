@@ -2,7 +2,9 @@
 
 Use the [offline HTML](https://github.com/skulitom/Nestbolt/releases/latest/download/nestbolt-app.html)
 or the [Windows app](https://github.com/skulitom/Nestbolt/releases/latest/download/nestbolt-app-windows-x64.zip).
-Order import arrived in v0.6.1. Finding a copy, zoom and sorting maps require v0.6.2 or later.
+Order import arrived in v0.6.1. Finding a copy, zooming to it and printing sorting maps
+require v0.6.2 or later. Wheel zoom, **Pan** and **Check sheet files** arrived
+in v0.6.3.
 The hosted app is updated separately. Look for **Import order** under Parts
 after opening your drawings. Before updating an older copy, save your job
 with **Project ZIP**. Use **Open ZIP** in the new app to continue.
@@ -60,8 +62,9 @@ disables those actions so a slow USB drive cannot mix two jobs.
 
 **Check for missing cutouts.** A shape that crosses itself like a bow tie
 can have two equal lobes. In v0.6.2 the importer can treat the outline as
-empty and skip it, leaving a solid part. If you see `degenerate contour
-skipped`, compare the exported outlines with the original. Correct any
+empty and skip it, leaving a solid part. From v0.6.3, the importer
+recognises the crossing. If the app flags a drawing or an older job reports
+`degenerate contour skipped`, compare the exported outlines with the original. Correct any
 missing cuts in the drawing and open it again. **Order matches** counts
 copies and cannot detect a missing hole. If the corrected drawing changes
 the geometry, use **Revise order** and check the changes before nesting
@@ -80,7 +83,7 @@ Bracket.dxf,8
 ## When a large order runs out of time
 
 With **Use first** on a small leftover, the first search can run out of
-time before Nestbolt reaches the full sheets. On `main` the first pass can
+time before Nestbolt reaches the full sheets. From v0.6.3 the first pass can
 use more of the [time reserved for leftovers](SEARCH_CONTRACT.md#two-timings).
 If it still times out, increase **Time** or try one worker under **Advanced**
 on a busy computer.
@@ -149,6 +152,10 @@ the sheet. **100%** shows the whole sheet. To look around, drag empty space
 or hold the middle mouse button and drag. On a crowded sheet, switch on
 **Pan** and drag anywhere, even over parts. Switch **Pan** off to move a
 part. Choose **Fit sheet** or press Escape to return to the whole sheet.
+
+If you resize the window while zoomed in, Nestbolt keeps the same area
+in view. When you nudge a selected part with the arrow keys, the view
+follows it as the layout check and cut summary update.
 
 To centre a particular copy, select it and choose **Zoom to part**. You can
 drag, turn or nudge it here. The arrows beside **Find part** bring the next
@@ -226,7 +233,7 @@ even when you have authorised a separate partial cutting download.
 
 ## What goes to the workshop
 
-On `main`, a drawing can need attention even when **Order matches
+From v0.6.3, a drawing can need attention even when **Order matches
 (quantities only)** appears. Expand **Check for missing cuts** in Result or open the
 cutting list. Compare the indicated drawings with the machine preview.
 Open corrected drawings with **Choose files**, review any changed designs
@@ -279,7 +286,7 @@ From v0.6.2, Nestbolt checks each saved layout again when you
 open a Project ZIP or a job saved in the browser. It recalculates the counts
 and checks the geometry on every board without moving any parts. A layout
 with an overlap opens for repair. If the board list is inconsistent or
-the engine cannot read a layout, the current job stays open. On `main` this
+the engine cannot read a layout, the current job stays open. From v0.6.3 this
 also applies to damaged drawing warnings, invalid export switches and a
 sheet marked cut that is missing from the saved layout.
 
@@ -287,7 +294,7 @@ sheet marked cut that is missing from the saved layout.
 
 ## Check sheet files
 
-On `main`, use **Check sheet files** to catch a stale copy on a USB drive.
+From v0.6.3, use **Check sheet files** to catch a stale copy on a USB drive.
 This also works with manual quantities and with the standalone HTML offline.
 
 When preparing a **Project ZIP** or a sheets ZIP, Nestbolt shows the filename

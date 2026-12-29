@@ -33,9 +33,12 @@ validator. Rebuild it with `python scripts/make_showcase.py --nest 120`.
 
 ## Versions
 
-- **On `main`** you can [check a sheets ZIP or DXF folder on a USB drive](docs/ORDERS.md#check-sheet-files)
-  against the open job, even offline. [Drawing warnings](docs/ORDERS.md#what-goes-to-the-workshop)
-  now travel with the cutting files and printed list.
+- **On `main`** you can [zoom in on any detail](docs/ORDERS.md#finding-a-copy)
+  with the wheel or the + and − buttons. Turn on **Pan** to look around without
+  moving parts. [Check sheet files](docs/ORDERS.md#check-sheet-files) compares
+  a USB copy of a sheets ZIP or DXF folder with the open job offline.
+  [Drawing warnings](docs/ORDERS.md#what-goes-to-the-workshop) travel with
+  the cutting files and printed list.
 - **[v0.6.2](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.2)** (2026-12-29)
   adds [Find part and Zoom to part](docs/ORDERS.md#finding-a-copy).
   Review quantities from a spreadsheet in the same folder as the drawings,
