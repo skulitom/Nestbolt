@@ -60,6 +60,62 @@ async function checkBusy(page: Page) {
   for (const label of ['Project name', 'Open saved project', 'Time']) await expect(page.getByLabel(label)).toBeDisabled();
 }
 
+test('a matching order carries skipped drawing details to the machine and the paper list', async ({ page }) => {
+  const source = box('Panel #1.dxf');
+  const extra = ['0', 'INSERT', '8', 'DRILL', '2', 'BOLT HOLES', '10', '20', '20', '10',
+    '0', 'LWPOLYLINE', '8', 'CUT', '90', '4', '70', '1',
+    ...[[10, 10], [30, 10], [30, 20], [30, 10]].flatMap(([x, y]) => ['10', x, '20', y])];
+  const incomplete = { ...source, buffer: Buffer.from(source.buffer.toString().replace(
+    '0\nENDSEC\n0\nEOF', [...extra, '0', 'ENDSEC', '0', 'EOF'].join('\n'))) };
+  const order = 'filename,quantity\nPanel #1.dxf,2\nPlate.dxf,1';
+  await drop(page).setInputFiles([incomplete, plate, csv(order)]);
+  await apply(page);
+  await nest(page);
+  await expect(page.locator('.order-status')).toContainText('Order matches');
+  await expect(page.locator('.warnings').last()).toContainText('unknown block');
+  const zip = await download(page, 'Download all sheets (ZIP)');
+  const note = 'CHECK-BEFORE-CUTTING.txt';
+  expect(zipNames(zip)).toContain(note);
+  const message = zipEntry(zip, note);
+  expect(message).toContain('Panel #1.dxf');
+  expect(message).toContain('BOLT HOLES');
+  expect(message).toContain('DRILL');
+  expect(message).toContain('LWPOLYLINE');
+  expect(message).toContain('sheet-0.dxf');
+  expect(message).not.toContain('Plate.dxf');
+  for (const name of ['cutting-list.csv', 'order-check.csv']) {
+    const rows = zipEntry(zip, name).split('\r\n');
+    expect(rows[0]).toContain('check_drawing');
+    expect(rows.find(s => s.includes('Panel #1.dxf'))).toContain('BOLT HOLES');
+    expect(rows.find(s => s.includes('Plate.dxf'))).toMatch(/,$/);
+  }
+  await button(page, 'Cutting list').click();
+  await expect(dialog(page)).toContainText('BOLT HOLES');
+  expect(readFileSync(await download(page, 'Cutting list CSV'), 'utf8')).toBe(zipEntry(zip, 'cutting-list.csv'));
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+  await expect(page.locator('.cut-paper')).toContainText('BOLT HOLES');
+  await expect(page.locator('.cut-paper .cut-sheet')).toContainText('Check drawing');
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await page.keyboard.press('Escape');
+  await button(page, 'Counts by design').click();
+  expect(readFileSync(await download(page, 'Counts CSV'), 'utf8')).toBe(zipEntry(zip, 'order-check.csv'));
+  await page.keyboard.press('Escape');
+  const project = await download(page, 'Project ZIP');
+  expect(zipEntry(project, note)).toBe(message);
+  await button(page, 'New').click();
+  await page.locator('input[accept=".zip"]').setInputFiles(project);
+  await expect(page.locator('.results')).toContainText('BOLT HOLES');
+
+  // The omitted geometry never contributed to the surviving part. Reopening the
+  // clean drawing clears the warning even though the part itself hasn't changed.
+  await drop(page).setInputFiles(source);
+  await nest(page);
+  const clean = await download(page, 'Download all sheets (ZIP)');
+  expect(zipNames(clean)).not.toContain(note);
+  expect(zipEntry(clean, 'cutting-list.csv')).not.toContain('check_drawing');
+  expect(zipEntry(clean, 'order-check.csv')).not.toContain('check_drawing');
+});
+
 test('a slow drawing batch shows file progress and cannot spill into a new project', async ({ page }) => {
   const name = page.getByLabel('Project name');
   await name.fill('Earlier job');

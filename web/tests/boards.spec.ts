@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { nest } from './nest.js';
+import { zipEntry, zipNames } from './zip-entry.js';
 
 const plate = (layer: string, points: number[][]) => ['0', 'LWPOLYLINE', '8', layer, '90', String(points.length), '70', '1',
   ...points.flatMap(([x, y]) => ['10', String(x), '20', String(y)])];
@@ -57,6 +58,35 @@ test('a skipped contour stays visible beside the layout until the drawing is cor
 // The middle part crosses itself in the first drawing, so the import leaves it out and the last part has its number.
 const crossed = dxf(plate('PLY18', box(0, 80, 40)), plate('PLY18', [[100, 3], [120, 3], [117, 0], [117, 20], [100, 20]]), plate('PLY6', box(200, 60, 50)));
 const corrected = dxf(plate('PLY18', box(0, 80, 40)), plate('PLY18', box(100, 17, 20)), plate('PLY6', box(200, 60, 50)));
+
+test('a manual job reports a skipped part once, even from another board, and excludes cut sheets', async ({ page }) => {
+  await page.goto('/');
+  await give(page, 'boards.dxf', crossed);
+  await page.getByLabel('Time').fill('2');
+  await page.getByRole('button', { name: 'Nest each layer on its own sheets' }).click();
+  await show(page, 'PLY18');
+  await nest(page);
+  await show(page, 'PLY6');
+  await nest(page);
+  const warning = page.locator('.results').getByRole('group', { name: 'Drawings to check' });
+  await expect(warning).toContainText('PLY18');
+  await expect(warning).toContainText('117.0, 3.0 mm');
+  const download = async () => {
+    const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /^Download .*ZIP/ }).click()]);
+    const zip = await file.path();
+    expect(zipNames(zip)).not.toContain('cutting-list.csv');
+    return zipEntry(zip, 'CHECK-BEFORE-CUTTING.txt');
+  };
+  const both = await download();
+  expect(both.match(/crosses or touches/g)).toHaveLength(1);
+  expect(both).toContain('PLY6-sheet-0.dxf');
+  expect(both).toContain('PLY18-sheet-0.dxf');
+  await page.getByLabel('Already cut').check();
+  await show(page, 'PLY18');
+  const remaining = await download();
+  expect(remaining).toContain('PLY18-sheet-0.dxf');
+  expect(remaining).not.toContain('PLY6-sheet-0.dxf');
+});
 
 test('a # in the filename or layer keeps the board, quantity and drawing name on reimport', async ({ page }) => {
   await page.goto('/');

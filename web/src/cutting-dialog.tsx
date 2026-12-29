@@ -1,6 +1,7 @@
 import { Fragment } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { CuttingList, SheetPart } from './cutting-list';
+import { drawingAdvice, type DrawingChecks } from './drawing-checks';
 import { partSize } from './fit';
 import { ShopDialog } from './order-dialog';
 import type { OrderReview } from './order';
@@ -18,6 +19,7 @@ export interface ListView {
 
 interface Props extends ListView {
   name: string;
+  checks: DrawingChecks;
   linked: boolean;
   unit: Unit;
   onClose: () => void;
@@ -42,6 +44,7 @@ function usePaperCopy() {
       if (!content.current) return;
       paper = content.current.cloneNode(true) as HTMLElement;
       paper.classList.add('cut-paper');
+      for (const more of paper.querySelectorAll<HTMLDetailsElement>('.drawing-checks details')) more.open = true;
       // The source dialog stays mounted, but is hidden in print. Resolve
       // each map's shapes within the visible copy and keep IDs unique.
       for (const path of paper.querySelectorAll('.position-map defs path')) path.id += '-paper';
@@ -60,7 +63,18 @@ function usePaperCopy() {
   return content;
 }
 
-export function CuttingDialog({ name, linked, unit, list, review, onClose, onCsv, onCounts }: Props) {
+export function DrawingWarnings({ checks, summary }: { checks: DrawingChecks; summary?: string }) {
+  if (!checks.size) return null;
+  const entries = [...checks].map(([file, reason]) => <li key={file}><strong>{file}</strong> — {reason}</li>);
+  return <div class="left-out drawing-checks" role="group" aria-label="Drawings to check">
+    <p><strong>Check {checks.size === 1 ? 'one drawing' : `${checks.size} drawings`} before cutting.</strong> {summary}</p>
+    <ul>{entries.slice(0, 4)}</ul>
+    {entries.length > 4 ? <details><summary>Show {entries.length - 4} more</summary><ul>{entries.slice(4)}</ul></details> : null}
+    <p>{drawingAdvice}</p>
+  </div>;
+}
+
+export function CuttingDialog({ name, checks, linked, unit, list, review, onClose, onCsv, onCounts }: Props) {
   const content = usePaperCopy();
   const [counted, setCounted] = useState(0);
   const [maps, setMaps] = useState(false);
@@ -88,6 +102,7 @@ export function CuttingDialog({ name, linked, unit, list, review, onClose, onCsv
             <small>{maps ? 'Select a map to see the surrounding parts. Visible maps print with the list.' : 'Find each design on the sheet.'}</small>
           </div> : null}
         </div>
+        <DrawingWarnings checks={checks} />
         {list.map((s, i) => <table class="cut-sheet" aria-label={`${s.board ?? name} ${s.id}`}>
           <thead>
             <tr><th colSpan={4}>
@@ -121,6 +136,7 @@ export function CuttingDialog({ name, linked, unit, list, review, onClose, onCsv
                   </button> : null}
                   <PartThumb polygons={partGeometry(d.part!)} color="currentColor" part={d.part} />
                   <div>{d.file || d.id}<small>{d.id}{d.part?.label ? ` · ${d.part.label}` : ''}</small>
+                    {checks.has(d.file) ? <strong class="cut-alert">Check drawing</strong> : null}
                     {mirrored ? <small>Includes {mirrored} mirrored</small> : null}
                   </div>
                 </div></td>

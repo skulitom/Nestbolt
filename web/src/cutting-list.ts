@@ -1,4 +1,5 @@
 import { stockId } from './boards.js';
+import { drawingAdvice, type DrawingChecks } from './drawing-checks.js';
 import { boardStems, exportFilename, fileStem, isNested } from './export-names.js';
 import { partSize } from './fit.js';
 import { csv } from './order-csv.js';
@@ -69,23 +70,43 @@ export function cuttingList(batches: ReturnType<typeof cuttingFiles>, review: Or
 
 export type CuttingList = ReturnType<typeof cuttingList>;
 
-export function cuttingCsv(name: string, list: CuttingList, partial: boolean): string {
+/** One note per drawing, including ones missing entirely. Each listed file
+ * contains a surviving design from that drawing, not necessarily the defect. */
+export function drawingNote(checks: DrawingChecks, list: CuttingList): string {
+  const files = new Map<string, Set<string>>();
+  for (const sheet of list) for (const { design } of sheet.parts) {
+    if (!checks.has(design.file)) continue;
+    if (!files.has(design.file)) files.set(design.file, new Set());
+    for (const f of sheet.files) if (f !== sheet.editable) files.get(design.file)!.add(f.name);
+  }
+  return ['Check drawings before cutting', drawingAdvice,
+    'Counts cover imported parts only. Use one cutting format per sheet.',
+    ...[...checks].flatMap(([file, reason]) => ['', file, reason, files.has(file)
+      ? `Files using this drawing — ${[...files.get(file)!].join(', ')}`
+      : 'No new sheet uses this drawing.']), ''].join('\r\n');
+}
+
+// Preserve the existing CSV format for a job without any drawing warnings.
+const checkColumn = (checks: DrawingChecks, file?: string) =>
+  checks.size ? [file === undefined ? 'check_drawing' : checks.get(file) ?? ''] : [];
+
+export function cuttingCsv(name: string, list: CuttingList, partial: boolean, checks: DrawingChecks): string {
   return csv([['project', 'batch', 'board', 'sheet', 'stock', 'width_mm', 'height_mm', 'dxf', 'svg', 'lightburn',
     'filename', 'part_id', 'part_width_mm', 'part_height_mm', 'on_sheet', 'of_which_mirrored',
-    'lightburn_role', 'review_leadin', 'lead_flags_on_sheet', 'common_line', 'stock_source'],
+    'lightburn_role', 'review_leadin', 'lead_flags_on_sheet', 'common_line', 'stock_source', ...checkColumn(checks)],
     ...list.flatMap((s) => {
       const file = (type: string) => s.files.find((f) => f.format === type)?.name ?? '';
       return s.parts.map(({ design, count, mirrored }) => [
         name, partial ? 'partial' : 'complete', s.board ?? '', s.id, s.stockId, s.stock.width_mm, s.stock.height_mm,
         file('dxf'), file('svg'), file('lbrn2'), design.file, design.id, ...partSize(design.part!), count, mirrored,
         s.editable ? 'editing only' : file('lbrn2') ? 'cutting' : '', s.leads ? 'yes' : 'no', s.leadFlags,
-        s.common ? 'yes' : 'no', s.stock.from_import ?? '',
+        s.common ? 'yes' : 'no', s.stock.from_import ?? '', ...checkColumn(checks, design.file),
       ]);
     })]);
 }
 
-export function countsCsv(name: string, review: OrderReview): string {
-  return csv([['project', 'board', 'filename', 'part_id', 'ordered', 'entered', 'cut', 'to_cut', 'on_new_sheets', 'unplaced', 'issue'],
+export function countsCsv(name: string, review: OrderReview, checks: DrawingChecks): string {
+  return csv([['project', 'board', 'filename', 'part_id', 'ordered', 'entered', 'cut', 'to_cut', 'on_new_sheets', 'unplaced', 'issue', ...checkColumn(checks)],
     ...review.rows.map((r) => [name, r.board ?? '', r.file, r.id, r.ordered, r.design?.current ?? '', r.cut,
-      r.toCut, r.planned, r.unplaced, r.problem ?? ''])]);
+      r.toCut, r.planned, r.unplaced, r.problem ?? '', ...checkColumn(checks, r.file)])]);
 }

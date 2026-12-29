@@ -215,6 +215,24 @@ even when you have authorised a separate partial cutting download.
 
 ## What goes to the workshop
 
+On `main`, a drawing can need attention even when **Order matches
+(quantities only)** appears. Check **Drawings to check** in Result or the
+cutting list. Compare the indicated drawings with the machine preview.
+Open corrected drawings with **Choose files**, review any changed designs
+and nest again. The warning clears when the import no longer reports the
+problem.
+
+The app flags skipped crossing outlines, contours with no area, unreadable
+splines, unsupported shapes, missing blocks or SVG references, and boards
+using a previous revision. It also flags previously listed parts whose
+drawing failed to reopen. If any of these need review, archives containing
+cutting files include **CHECK-BEFORE-CUTTING.txt**. It lists the affected
+drawings and files that use them, excluding sheets already marked cut.
+The cutting list marks affected rows on paper, and the CSVs add a
+`check_drawing` column. A warning applies to the drawing as a whole. It
+cannot say which surviving part needed a missing cutout. Always check the
+machine preview, including layers excluded by choice.
+
 - **Cutting list** has one group per physical sheet with filenames, dimensions,
   outlines and quantities. Use one cutting format per sheet. With LightBurn
   lead-ins, use the cutting SVG or DXF for the new starts. Keep the editable

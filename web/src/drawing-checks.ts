@@ -1,0 +1,81 @@
+import { outdated } from './boards.js';
+import { placeText } from './import-failures.js';
+import { drawingName } from './part-source.js';
+import type { ImportEntry, ImportSource, Project } from './types.js';
+
+/** A quantity check counts only the parts that made it into the job. Keep
+ * omissions alongside the files that go to a second person or computer. */
+export type DrawingChecks = ReadonlyMap<string, string>;
+
+// Keep names on one line in the text note and limit what is repeated on
+// every affected row of a large job.
+function label(value: string) {
+  const text = value.replace(/[\r\n\t]+/g, ' ');
+  return text.length > 120 ? text.slice(0, 119) + '…' : text;
+}
+const source = ({ entity, layer, id }: ImportSource) =>
+  `${label(id || entity)}${layer ? ` on layer ${label(layer)}` : ''}`;
+
+// Use the structured report, not warning text. A layer deliberately switched
+// off, an annotation, a successful repair or a missing colour is not a failed cut.
+function omission(file: string, e: ImportEntry): string | undefined {
+  switch (e.kind) {
+    case 'degenerate_contour':
+      return `Check for missing cutouts. Skipped a contour with no area (${source(e.source)}).`;
+    case 'outline_crosses': {
+      const near = e.at_mm ? `, near ${placeText(file, e.at_mm, 'mm')}` : '';
+      return `A part was skipped because its outline crosses or touches itself (${source(e.source)}${near}).`;
+    }
+    case 'unknown_block':
+      return `Missing block “${label(e.block)}” (${source(e.source)}). Its shapes were skipped.`;
+    case 'unresolved_use':
+      // External references can contain paths or whole data URLs.
+      return `Missing SVG reference${e.href.startsWith('#') ? ` ${label(e.href)}` : ''} (${source(e.source)}).`;
+    case 'skipped':
+      if (e.reason === 'invalid_spline' || e.reason === 'rational_spline')
+        return `A spline could not be read (${source(e.source)}).`;
+      if (e.reason === 'unsupported') return `Unsupported shape skipped (${source(e.source)}).`;
+  }
+}
+
+type Job = Pick<Project, 'library' | 'request' | 'board' | 'boards' | 'failed'>;
+
+export function drawingChecks(job: Job): DrawingChecks {
+  const jobs = [{ ...job, label: job.board }, ...job.boards ?? []];
+  const listed = new Set<string>();
+  const messages = new Map<string, Set<string>>();
+  function add(file: string, reason: string) {
+    if (!messages.has(file)) messages.set(file, new Set());
+    messages.get(file)!.add(reason);
+  }
+  for (const { library, request, failed, label } of jobs) {
+    const ids = new Set(request.parts.map(p => p.id));
+    for (const part of library?.parts ?? []) if (ids.has(part.id)) listed.add(drawingName(part, library));
+    const missing = new Set(failed?.asked.map(p => p.id));
+    for (const part of failed?.parts ?? []) if (missing.has(part.id))
+      add(drawingName(part), `The drawing could not be read. Its parts are missing${label ? ` from board ${label}` : ''}.`);
+  }
+  // Splitting a job copies the import report to every board. Report a problem
+  // once, even if the board in view contains none of this drawing's parts.
+  for (const { library, label } of jobs) for (const { file, report, newer, options } of library?.imports ?? []) {
+    if (!listed.has(file)) continue;
+    const layers = options?.layers && new Set(options.layers.map(l => l.toLowerCase()));
+    for (const e of report.entries ?? []) {
+      if ('source' in e && ((newer && e.source.layer !== label) || (layers && !layers.has(e.source.layer.toLowerCase())))) continue;
+      const reason = omission(file, e);
+      if (reason) add(file, reason);
+    }
+  }
+  for (const change of outdated(jobs.map(b => b.library)))
+    add(change.file, `Board ${change.board} differs from the latest drawing. Check the revision.`);
+  // Stable order when the same ZIP is downloaded from a different board.
+  const checks = new Map<string, string>();
+  for (const file of [...messages.keys()].sort()) {
+    const reasons = [...messages.get(file)!].sort();
+    const more = reasons.length > 4 ? ` See the drawing for ${reasons.length - 4} more warnings.` : '';
+    checks.set(file, reasons.slice(0, 4).join(' ') + more);
+  }
+  return checks;
+}
+
+export const drawingAdvice = 'Compare the cutting files with the originals. Correct any missing cuts and reopen the drawings before cutting.';

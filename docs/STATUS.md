@@ -60,6 +60,10 @@ Common-line mode still reserves holes by default.
 
 ## On main since v0.6.2
 
+- **[Drawing warnings at the machine](ORDERS.md#what-goes-to-the-workshop).**
+  The browser marks affected designs on the printed cutting list and in
+  CSVs. When an import needs review, the ZIP names the drawings and sheet
+  files to compare in `CHECK-BEFORE-CUTTING.txt`.
 - **Parts that are not nested.** The command line and the MCP server name
   the drawings whose [crossing outlines](IMPORTING.md#structured-diagnostics-for-library-users)
   the import skipped, in the summary and in `report.json`, and the designs

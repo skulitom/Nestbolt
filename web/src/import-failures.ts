@@ -1,11 +1,11 @@
-import { suggestedGap } from './fit';
-import { lengthText, withUnit } from './units';
-import type { Unit } from './units';
-import type { ImportReport, Point } from './types';
+import { suggestedGap } from './fit.js';
+import { lengthText, withUnit } from './units.js';
+import type { Unit } from './units.js';
+import type { ImportReport, Point } from './types.js';
 
 const isSvg = (file: string) => /\.svg$/i.test(file);
 // The engine counts up; an SVG page counts down from its top.
-const placeText = (file: string, [x, y]: Point, unit: Unit) =>
+export const placeText = (file: string, [x, y]: Point, unit: Unit) =>
   `${lengthText(x, unit, 1)}, ${withUnit(isSvg(file) ? 0 - y : y, unit, 1)}`;
 
 /** The parts of a drawing that were left out because their outlines cross themselves. */

@@ -1,6 +1,7 @@
 import init, { export_sheet } from './pkg/nestbolt_wasm.js';
 import { forFiles } from './curves';
-import { countsCsv, cuttingCsv, cuttingFiles, cuttingList } from './cutting-list';
+import { countsCsv, cuttingCsv, cuttingFiles, cuttingList, drawingNote } from './cutting-list';
+import { drawingChecks } from './drawing-checks';
 import type { Project } from './types';
 import { ZipBuilder } from './zip';
 import { designsFor, projectBoards, reviewOrder } from './order';
@@ -18,17 +19,19 @@ self.onmessage = async (event: MessageEvent<{ project: Project; includeProject: 
       if (result) archive.add('layout.json', JSON.stringify(result.layout, null, 1));
     }
     const nested = cuttingFiles(project);
-    if (project.order) {
+    const checks = drawingChecks(project);
+    if (project.order || checks.size) {
       const review = reviewOrder(designsFor(projectBoards(project)), project.order);
-      archive.add('order-check.csv', countsCsv(project.name, review));
-      if (review.issues.length || (review.unplaced && !event.data.allowPartial)) {
+      if (project.order) archive.add('order-check.csv', countsCsv(project.name, review, checks));
+      if (project.order && (review.issues.length || (review.unplaced && !event.data.allowPartial))) {
         if (!includeProject) throw new Error('Check the order before downloading cutting files.');
         // A project in progress is always portable, including while a drawing is missing.
         self.postMessage({ type: 'done', value: archive.finish() });
         return;
       }
       const list = cuttingList(nested, review);
-      if (list.length) archive.add('cutting-list.csv', cuttingCsv(project.name, list, review.unplaced > 0));
+      if (list.length && checks.size) archive.add('CHECK-BEFORE-CUTTING.txt', drawingNote(checks, list));
+      if (list.length && project.order) archive.add('cutting-list.csv', cuttingCsv(project.name, list, review.unplaced > 0, checks));
     }
     if (!nested.length && !includeProject) throw new Error('No completed layout to export.');
     if (nested.length) await init();

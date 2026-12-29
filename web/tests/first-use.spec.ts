@@ -60,7 +60,10 @@ test('parts left out for a crossing outline are named with the place, and the re
   await expect(page.locator('.warnings')).toHaveCount(0);
   await page.getByRole('button', { name: 'Nest', exact: true }).click();
   await expect(page.locator('.summary')).toContainText('1/1', { timeout: 60_000 });
-  await expect(page.locator('.results .left-out')).toHaveText('Not in this layout: 2 parts of box.svg, left out at import because an outline crosses itself.');
+  const warning = page.locator('.results .left-out');
+  await expect(warning).toContainText('Not in this layout: 2 parts of box.svg.');
+  await expect(warning).toContainText('outline crosses or touches itself');
+  await expect(warning).toContainText('57.0, 3.0 mm');
   // The corrected drawing brings them back.
   await give(page, 'box.svg', drawing('<rect x="150" width="20" height="20" fill="none" stroke="#000"/><rect id="end1" width="17" height="20" fill="none" stroke="#000"/>'));
   await expect(page.locator('table.parts tbody tr')).toHaveCount(2);

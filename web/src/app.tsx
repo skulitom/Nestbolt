@@ -27,7 +27,8 @@ import { designsFor, onBoards, projectBoards, quantitiesFor, reviewOrder, withOr
 import type { OrderReview } from './order';
 import { ImportOrder, OrderCheck, OrderDifferences } from './order-dialog';
 import { countsCsv, cuttingCsv, cuttingFiles, cuttingList } from './cutting-list';
-import { CuttingDialog } from './cutting-dialog';
+import { CuttingDialog, DrawingWarnings } from './cutting-dialog';
+import { drawingChecks } from './drawing-checks';
 import { DrawingPicker } from './drawing-picker';
 import { drawingName, layerOf } from './part-source';
 import { PartTools } from './part-tools';
@@ -1153,7 +1154,9 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
   /** A valid layout can still leave part of an order unplaced, for example when filling limited stock. */
   const blocked = checking || !result?.validation.valid || !!quantityError || !!differences || (!!partial && partialFor !== review);
   const saveCsv = (suffix: string, csv: string) => download(`${fileStem(name, 'nestbolt')}-${suffix}.csv`, csv, 'text/csv;charset=utf-8');
-  const saveCounts = (r: OrderReview) => saveCsv('order-check', countsCsv(name, r));
+  const checks = useMemo(() => drawingChecks({ library, request, board: board?.label, boards, failed }),
+    [library, request, board, boards, failed]);
+  const saveCounts = (r: OrderReview) => saveCsv('order-check', countsCsv(name, r, checks));
   function showList() {
     const job = project();
     const counts = review ?? reviewOrder(designsFor(projectBoards(job)));
@@ -1200,11 +1203,6 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
     .filter((lost) => lost.parts.length && isListed(lost.file));
   const libraries = useMemo(() => [library, ...boards.map((b) => b.library)], [library, boards]);
   const older = outdated(libraries);
-  // An outline with zero signed area can be a retraced line or a missing cutout.
-  // Part counts cannot tell. The sheets ZIP can include any of the boards.
-  const skippedContours = useMemo(() => [...new Set(libraries.flatMap((l) => (l?.imports ?? [])
-    .filter(({ report }) => report.entries?.some((e) => e.kind === 'degenerate_contour'))
-    .map(({ file }) => file)))].filter(isListed), [libraries, request]);
   // "All sheets" are those of every board: beside the button stand the boards that are not in the ZIP, and what only the
   // tabs of the others say of their sheets.
   const inOrder = [...boards].sort((a, b) => a.at - b.at);
@@ -1803,13 +1801,11 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
                   <label class="check"><input type="checkbox" checked={partialFor === review}
                     onChange={(e) => setPartialFor(e.currentTarget.checked ? review : null)} /> Allow partial cutting files</label>
                 </> : review.toCut === 0 ? <strong>Order complete · All {review.cut} marked cut</strong>
-                  : <strong>Order matches · {review.cut} cut · {review.toCut} to cut</strong>}
+                  : <strong>Order matches{checks.size ? ' (quantities only)' : ''} · {review.cut} cut · {review.toCut} to cut</strong>}
                 <button class="link" onClick={() => setOrderView('check')}>Counts by design</button>
               </div> : null}
               {fillLine ? <p class="fill-count-result" role="status">{fillLine}</p> : null}
-              {lostParts.length ? <p class="left-out">Not in this layout: {lostParts.map(leftOutText).join(', ')}, left out at import because an outline crosses itself.</p> : null}
-              {skippedContours.length ? <p class="left-out"><strong>Check for missing cutouts.</strong> Nestbolt skipped geometry
-                in {skippedContours.join(', ')}. Compare the cutting files with the original drawings before cutting.</p> : null}
+              <DrawingWarnings checks={checks} summary={lostParts.length ? `Not in this layout: ${lostParts.map(leftOutText).join(', ')}.` : undefined} />
               {older.map((n) => (n.added.length && (!board || n.board === board.label)
                 ? <p class="left-out">Not in this layout: {namedSizes(n.added, unit)}, new in {n.file} as imported last.</p> : null))}
               {result.unsupported ? <p class="hint search-note" role="note">{searchNote(result.unsupported, result.algorithm)}</p> : null}
@@ -1947,9 +1943,9 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
           ) : null}
         </section>
       </main>
-      {listView ? <CuttingDialog {...listView} name={name} linked={!!order} unit={unit} onClose={() => setListView(null)}
+      {listView ? <CuttingDialog {...listView} checks={checks} name={name} linked={!!order} unit={unit} onClose={() => setListView(null)}
         onCounts={() => saveCounts(listView.review)}
-        onCsv={() => saveCsv('cutting-list', cuttingCsv(name, listView.list, listView.review.unplaced > 0))} /> : null}
+        onCsv={() => saveCsv('cutting-list', cuttingCsv(name, listView.list, listView.review.unplaced > 0, checks))} /> : null}
       {orderView === 'check' && review && order ? <OrderCheck review={review} onClose={() => setOrderView(null)} onCounts={() => saveCounts(review)}
         onRestore={() => applyOrder(order)} onRevise={() => setOrderView('import')}
         onUnlink={() => { setOrder(undefined); setOrderView(null); }} /> : null}

@@ -4,6 +4,10 @@
 .cut-heading > span { color: var(--muted); font-size: 13px; }
 .cut-heading p { grid-column: 1 / -1; margin: 0; }
 .cut-alert { font-weight: 600; color: var(--danger); }
+.drawing-checks { overflow-wrap: anywhere; font-size: 14px; }
+.drawing-checks li { margin-block: 4px; }
+.drawing-checks p:last-child { margin: 6px 0 0; }
+.drawing-checks summary { cursor: pointer; }
 .cut-sheet { width: 100%; border-spacing: 0; margin-top: 18px; }
 .cut-sheet td, .cut-sheet th { padding: 6px 10px; text-align: left; border-bottom: 1px solid var(--line); }
 .cut-sheet th { background: var(--bg); }
@@ -74,6 +78,9 @@
   .cut-paper tr:has(.position-button[aria-expanded=true]) { break-after: avoid; }
   .cut-paper .cut-box { color-scheme: light; width: 10pt; height: 10pt; accent-color: black; }
   .cut-paper .cut-heading { break-after: avoid; }
+  .cut-paper .drawing-checks { font-size: 9pt; }
+  .cut-paper .drawing-checks li { break-inside: avoid; }
+  .cut-paper .drawing-checks summary { display: none; }
   .cut-paper .cut-sheet { margin-top: 10pt; }
   .cut-paper .cut-sheet + .cut-sheet { break-before: page; }
   .cut-paper thead { display: table-header-group; break-inside: avoid; }
