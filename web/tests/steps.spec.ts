@@ -11,7 +11,8 @@ const listen = (page: Page) => page.addInitScript(() => {
   w.heard = [];
   w.countStep = (...said) => { w.heard.push(said); };
   w.faults = [];
-  addEventListener('error', (e) => { w.faults.push(`${e.error?.name} ${/([\w-]+)-[\w-]+\.js/.exec(e.error?.stack ?? '')?.[1]}`); });
+  // A built file's name ends in 8 characters of its own, which can contain a dash.
+  addEventListener('error', (e) => { w.faults.push(`${e.error?.name} ${/([\w-]+)-[\w-]{8}\.js/.exec(e.error?.stack ?? '')?.[1]}`); });
 });
 const faults = (page: Page) => page.evaluate(() => (window as unknown as Counted).faults);
 const heard = (page: Page) => page.evaluate(() => (window as unknown as Counted).heard);
