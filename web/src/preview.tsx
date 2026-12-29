@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'preact/hooks';
 import { placementKey } from './edit';
 import { engravedPaths } from './engraving';
 import { layoutBounds, previewParts, svgMatrix } from './preview-geometry';
+import { SheetView, type SheetZoom } from './sheet-view';
 import type { Layout, LeadReport, Library, LibraryPart, NestRequest, Placement, Point, Polygon, Transform } from './types';
 import { lengthText, withUnit } from './units';
 import type { Unit } from './units';
@@ -53,7 +54,8 @@ export function sheetUsage(library: Library, request: NestRequest, layout: Layou
  */
 export interface SheetEdit {
   selected: string | null;
-  zoom?: { sheet: string; width: number } | null;
+  zoom?: SheetZoom | null;
+  onZoom?: (zoom: SheetZoom | null) => void;
   locked: ReadonlySet<string>;
   /** Placements the validator names in a violation. */
   bad: ReadonlySet<string>;
@@ -67,16 +69,15 @@ export interface SheetEdit {
   onKey?: (key: string, event: KeyboardEvent) => void;
 }
 
-/** Size the existing drawing in CSS pixels. Keep the viewBox in millimetres
- * for editing. Leave neighbours visible and bound the scale for tiny details. */
-export function zoomWidth(copy: SVGGElement): number {
+/** Magnification relative to fit. Leave neighbours visible even for tiny parts. */
+export function partScale(copy: SVGGElement): number {
   const svg = copy.ownerSVGElement!;
   const frame = svg.parentElement!.getBoundingClientRect();
   const sheet = svg.viewBox.baseVal;
   const box = copy.getBBox();
   const fit = Math.min(frame.width / sheet.width, frame.height / sheet.height);
   const detail = 0.65 * Math.min(frame.width / box.width, frame.height / box.height);
-  return sheet.width * Math.min(12 * fit, Math.max(2 * fit, detail));
+  return Math.min(12, Math.max(2, detail / fit));
 }
 
 /** Firefox can scroll to the root SVG instead of the selected group. Pan
@@ -143,7 +144,7 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
         }
       },
       onPointerDown: (event: PointerEvent) => {
-        if (event.button !== 0) return;
+        if (event.button !== 0 || !event.isPrimary || grip.current) return;
         // No text selection or native drag while a part is moved; focus is set by hand.
         event.preventDefault();
         event.stopPropagation();
@@ -259,12 +260,11 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
       ) : null}
     </svg>
   );
-  if (!editable) return drawing;
-  const zoom = edit?.zoom?.sheet === sheet ? edit.zoom : null;
-  return <div class={zoom ? 'sheet-window zoomed' : 'sheet-window'}
-    style={{ aspectRatio: `${width + 2} / ${height + 2}`, '--detail-width': zoom ? `${zoom.width}px` : undefined }}>
+  if (!editable || !edit?.onZoom) return drawing;
+  return <SheetView sheet={sheet} aspect={(width + 2) / (height + 2)}
+    zoom={edit.zoom?.sheet === sheet ? edit.zoom : null} onZoom={edit.onZoom}>
     {drawing}
-  </div>;
+  </SheetView>;
 }
 
 export function PartThumb(props: { polygons: Polygon[]; color: string; part?: LibraryPart }) {
