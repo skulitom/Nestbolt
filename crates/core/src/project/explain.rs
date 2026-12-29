@@ -15,6 +15,17 @@ fn area([w, h]: [f64; 2]) -> f64 {
     w * h
 }
 
+/// Keep the validator's precision on a close fit. Rounding everything to
+/// tenths can show a rejected part and the usable sheet as the same size.
+fn dimension(mm: f64) -> String {
+    let value = (mm * 1e6).round() / 1e6;
+    if value.fract() == 0.0 {
+        format!("{value:.1}")
+    } else {
+        value.to_string()
+    }
+}
+
 /// The least area a copy covers. Components of a LightBurn unit may lie on each
 /// other, so only the largest one is certain.
 fn least_area(part: &Part) -> f64 {
@@ -44,13 +55,24 @@ pub(super) fn failure(job: &Job, error: anyhow::Error) -> anyhow::Error {
             .flat_map(|g| g.outer.iter().copied())
             .collect();
         let b = crate::curves::bounds(&points);
+        let edge = job.edge_clearance;
+        let allowance = if edge > 0.0 {
+            format!(
+                ". With {} mm reserved at each edge, at most {} × {} mm remain on that sheet",
+                dimension(edge),
+                dimension((largest[0] - 2.0 * edge).max(0.0)),
+                dimension((largest[1] - 2.0 * edge).max(0.0))
+            )
+        } else {
+            String::new()
+        };
         return anyhow::anyhow!(
-            "{error:#}. {} is {:.1} × {:.1} mm; the largest sheet has {:.1} × {:.1} mm inside its margins",
+            "{error:#}. {} is {} × {} mm; the largest sheet has {} × {} mm inside its margins{allowance}",
             part.id,
-            b[2] - b[0],
-            b[3] - b[1],
-            largest[0],
-            largest[1]
+            dimension(b[2] - b[0]),
+            dimension(b[3] - b[1]),
+            dimension(largest[0]),
+            dimension(largest[1])
         );
     }
     let needed: f64 = job
@@ -94,4 +116,35 @@ pub(super) fn failure(job: &Job, error: anyhow::Error) -> anyhow::Error {
         );
     }
     error
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_near_miss_shows_the_actual_width_and_the_allowance_at_both_edges() {
+        let mut job: Job =
+            serde_json::from_str(include_str!("../../../../examples/edge-fit-job.json")).unwrap();
+        job.parts[0].geometry = vec![nestbolt_validator::job::rectangle(
+            0.0, 0.0, 1479.991, 1720.0,
+        )];
+        let error = crate::construct::Unfit {
+            part: "panel".into(),
+        };
+        let message = failure(&job, error.into()).to_string();
+        assert!(
+            message.contains("panel is 1479.991 × 1720.0 mm"),
+            "{message}"
+        );
+        assert!(
+            message.contains("1480.0 × 2980.0 mm inside its margins"),
+            "{message}"
+        );
+        assert!(
+            message.contains("0.005 mm reserved at each edge"),
+            "{message}"
+        );
+        assert!(message.contains("1479.99 × 2979.99 mm"), "{message}");
+    }
 }

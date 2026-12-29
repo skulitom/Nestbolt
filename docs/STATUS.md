@@ -64,6 +64,11 @@ Common-line mode still reserves holes by default.
   takes keyboard focus out of form fields so the next arrow key cannot
   resize the sheet by accident. A selected part keeps its keyboard controls.
   See the [v0.6.3 workaround](ORDERS.md#zoom-anywhere-on-the-sheet).
+- The sheet search now tries a checked rectangle layout if its collision
+  guard rejects a near full-width panel. The [two-part example](EMBEDDING.md#when-a-part-almost-spans-the-sheet)
+  fits a 1479.95 mm panel on 1500 mm stock with 10 mm margins in both
+  wall-clock and repeatable searches. If the panel is too wide, the project
+  error shows the width left after reserving clearance at both edges.
 
 <a id="on-main-since-v062"></a>
 
