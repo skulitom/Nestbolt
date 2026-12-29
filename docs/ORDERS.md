@@ -224,8 +224,11 @@ problem.
 
 The app flags skipped crossing outlines, contours with no area, unreadable
 splines, unsupported shapes, missing blocks or SVG references, and boards
-using a previous revision. It also flags previously listed parts whose
-drawing failed to reopen. If any of these need review, archives containing
+using a previous revision. A drawing that failed to open in a batch stays
+listed through later imports and project saves. Open a corrected copy with
+the same filename or use **Leave it out** if you meant to omit it. If the
+drawing previously supplied parts, the warning about those missing parts
+remains. If any drawings need review, archives containing
 cutting files include **CHECK-BEFORE-CUTTING.txt**. It lists the affected
 drawings and files that use them, excluding sheets already marked cut.
 The cutting list marks affected rows on paper, and the CSVs add a

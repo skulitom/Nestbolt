@@ -20,7 +20,9 @@ original spreadsheet. The order reports and cutting lists can
 reveal design names and quantities to anyone you share a ZIP or printout with.
 Printed sheet maps also reveal the positions and shapes of parts. The
 on-screen sorting ticks clear when the list closes.
-On `main`, when a drawing needs review, even a manual job's cutting ZIP can
+On `main`, saved projects keep the names of unopened files awaiting a
+decision, without the failed files' contents or error messages.
+When a drawing needs review, even a manual job's cutting ZIP can
 name drawings, layers, blocks and positions in `CHECK-BEFORE-CUTTING.txt`.
 The printed list and CSVs can also include these details. Check them before
 sharing a job.

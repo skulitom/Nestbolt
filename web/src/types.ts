@@ -172,6 +172,8 @@ export interface Project { lightburnOutline?: boolean;
   version: 1;
   name: string;
   order?: OrderLine[];
+  /** Names from failed imports still awaiting a decision. No source data or error text. */
+  unopened?: string[];
   library: Library | null;
   request: NestRequest;
   result: NestResult | null;

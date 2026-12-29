@@ -69,7 +69,8 @@ type Check = (library: Library, request: NestRequest, layout: Layout) => Promise
 
 export async function checkedProject(value: unknown, check: Check): Promise<Project> {
   const p = value as Project;
-  if (p?.version !== 1 || typeof p.name !== 'string' || !hasJob(p)) {
+  if (p?.version !== 1 || typeof p.name !== 'string' || !hasJob(p)
+    || (p.unopened !== undefined && (!Array.isArray(p.unopened) || !p.unopened.every(f => typeof f === 'string' && f.length)))) {
     throw new Error('This is an incomplete or unsupported Nestbolt project. Your current job is unchanged.');
   }
   if (!hasBoardList(p)) throw new Error('The boards in this project are incomplete or inconsistent. Open an intact copy. Your current job is unchanged.');

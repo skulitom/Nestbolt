@@ -38,7 +38,7 @@ function omission(file: string, e: ImportEntry): string | undefined {
   }
 }
 
-type Job = Pick<Project, 'library' | 'request' | 'board' | 'boards' | 'failed'>;
+type Job = Pick<Project, 'library' | 'request' | 'board' | 'boards' | 'failed' | 'unopened'>;
 
 export function drawingChecks(job: Job): DrawingChecks {
   const jobs = [{ ...job, label: job.board }, ...job.boards ?? []];
@@ -68,6 +68,8 @@ export function drawingChecks(job: Job): DrawingChecks {
   }
   for (const change of outdated(jobs.map(b => b.library)))
     add(change.file, `Board ${change.board} differs from the latest drawing. Check the revision.`);
+  for (const file of job.unopened ?? []) if (!messages.has(file))
+    add(file, 'The drawing could not be opened. Check whether its parts are needed.');
   // Stable order when the same ZIP is downloaded from a different board.
   const checks = new Map<string, string>();
   for (const file of [...messages.keys()].sort()) {

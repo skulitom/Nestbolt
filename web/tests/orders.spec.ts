@@ -116,6 +116,39 @@ test('a matching order carries skipped drawing details to the machine and the pa
   expect(zipEntry(clean, 'order-check.csv')).not.toContain('check_drawing');
 });
 
+test('an unreadable drawing from a mixed batch is remembered by name until corrected or deliberately left out', async ({ page }) => {
+  const name = 'Latch #4.dxf';
+  const damaged = { ...plate, name, buffer: Buffer.from('Private contents of an unreadable drawing') };
+  const report = 'CHECK-BEFORE-CUTTING.txt';
+  await drop(page).setInputFiles([plate, damaged]);
+  await expect(page.getByRole('alert')).toContainText(`${name} was not opened`);
+  await drop(page).setInputFiles(rail);
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(2);
+  await button(page, 'Nest').click();
+  await expect(page.locator('.summary')).toContainText('2/2', { timeout: 60_000 });
+  await expect(page.locator('.results .drawing-checks')).toContainText(name);
+  const saved = await download(page, 'Project ZIP');
+  const project = zipEntry(saved, 'project.json');
+  expect(JSON.parse(project).unopened).toEqual([name]);
+  expect(project).not.toContain('Private contents');
+  expect(zipEntry(saved, report)).toContain('No new sheet uses this drawing.');
+  await button(page, 'New').click();
+  const open = page.locator('input[accept=".zip"]');
+  await open.setInputFiles(saved);
+  await expect(page.getByRole('alert')).toContainText(name);
+  expect(zipEntry(await download(page, 'Download all sheets (ZIP)'), report)).toContain(name);
+  await button(page, 'Leave it out').click();
+  await expect(page.locator('.drawing-checks')).toHaveCount(0);
+  expect(zipNames(await download(page, 'Download all sheets (ZIP)'))).not.toContain(report);
+  await open.setInputFiles(saved);
+  await expect(page.getByRole('alert')).toContainText(name);
+  await drop(page).setInputFiles(box(name, 20, 15));
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(3);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await nest(page);
+  expect(zipNames(await download(page, 'Download all sheets (ZIP)'))).not.toContain(report);
+});
+
 test('a slow drawing batch shows file progress and cannot spill into a new project', async ({ page }) => {
   const name = page.getByLabel('Project name');
   await name.fill('Earlier job');
@@ -178,6 +211,7 @@ test('an unreadable or incomplete project cannot replace the current layout or o
   for (const [data, reason] of [
     ['{}', 'current job is unchanged'],
     [JSON.stringify({ ...original, request: { ...original.request, sheets: [] } }), 'current job is unchanged'],
+    [JSON.stringify({ ...original, unopened: [5] }), 'current job is unchanged'],
     [JSON.stringify({ ...original, boards: [{ label: 'Incomplete', at: 0 }] }), 'current job is unchanged'],
     [JSON.stringify({ ...original, result: { validation: original.result.validation } }), 'current job is unchanged'],
     [JSON.stringify({ ...original, order: [{}] }), 'saved order is unreadable'],
