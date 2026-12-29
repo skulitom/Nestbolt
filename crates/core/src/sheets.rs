@@ -1118,12 +1118,12 @@ fn optimize_job(
             warm.validation = report;
         }
     }
-    // Keep the checked start unless a complete layout with opposing tapers
+    // Keep the checked start unless staggering long parts or pairing tapers
     // saves a sheet. Work-mode replay keeps its existing schedule.
     if !delegated && clock.timing() == Timing::Wall && clock.now() < finish {
         let sheets = warm.best.layout.sheets.len();
         let until = finish.min(clock.now() + budget * RECT_SHARE);
-        if let Some(layout) = crate::rects::pack_pairs(
+        if let Some(layout) = crate::rects::pack_long(
             job,
             options.seed,
             sheets.saturating_sub(1),

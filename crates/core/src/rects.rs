@@ -3,8 +3,8 @@
 //! constructors and local separation reach slowly. MaxRects places copies in a
 //! deterministic first layout, then random orders, rules and orientations try
 //! one sheet fewer, then ever shorter last sheets, until a deterministic budget
-//! of operations is spent. The wall-clock sheet search can also use a single
-//! box for two opposing tapers. Callers independently check the individual
+//! of operations is spent. The wall-clock sheet search can also stagger long
+//! L sections or pair opposing tapers. Callers independently check the individual
 //! outlines before using a layout.
 use nestbolt_validator::{
     RigidTransform,
@@ -12,8 +12,13 @@ use nestbolt_validator::{
 };
 use rand::{RngExt, SeedableRng, rngs::Xoshiro256PlusPlus, seq::SliceRandom};
 
+mod angles;
 mod pairs;
-pub(crate) use pairs::pack_pairs;
+
+/// Work with the short sheet axis first, regardless of stock orientation.
+fn axes([x, y]: [f64; 2], swap: bool) -> [f64; 2] {
+    if swap { [y, x] } else { [x, y] }
+}
 
 /// Quarter turns allowed by a part's rotation rule.
 pub(crate) fn quarter_turns(rotations: &Rotations) -> Vec<f64> {
@@ -55,6 +60,13 @@ struct Item<'a> {
 }
 
 impl Item<'_> {
+    /// Reverse a permitted orientation, keeping the original drawing origin.
+    fn half_turn(&mut self) {
+        let (angle, b) = &mut self.orientations[0];
+        *angle = (*angle + 180.0) % 360.0;
+        *b = [-b[2], -b[3], -b[0], -b[1]];
+    }
+
     fn size(&self, o: usize) -> (f64, f64) {
         let b = self.orientations[o].1;
         (b[2] - b[0], b[3] - b[1])
@@ -118,7 +130,7 @@ impl Packer<'_> {
         heights: &[f64],
         rule: Rule<'_>,
     ) -> Option<Packing> {
-        let mut free: Vec<Vec<Rect>> = heights
+        let free = heights
             .iter()
             .map(|&h| {
                 vec![Rect {
@@ -129,6 +141,19 @@ impl Packer<'_> {
                 }]
             })
             .collect();
+        self.fill(order, forced, heights, rule, free)
+    }
+
+    /// Fill the given free rectangles, including their top and right gap.
+    /// Only the slots named by `order` are populated.
+    fn fill(
+        &mut self,
+        order: &[usize],
+        forced: &[Option<usize>],
+        heights: &[f64],
+        rule: Rule<'_>,
+        mut free: Vec<Vec<Rect>>,
+    ) -> Option<Packing> {
         let mut placed = vec![(0, 0, 0.0, 0.0); self.items.len()];
         let mut ends = match rule {
             Rule::KeepEnd { .. } => vec![0.0_f64; heights.len()],
@@ -417,6 +442,25 @@ pub fn pack(job: &Job, seed: u64, budget: u64) -> Option<(Layout, u64)> {
     ))
 }
 
+/// Only this additional wall-clock candidate can overlap the boxes of long
+/// parts. Spend a single budget on the two ways they can fit together.
+pub(crate) fn pack_long(
+    job: &Job,
+    seed: u64,
+    limit: usize,
+    budget: u64,
+    expired: impl Fn() -> bool,
+) -> Option<Layout> {
+    if limit == 0 || expired() || !job.parts.iter().any(|p| p.quantity >= 2) {
+        return None;
+    }
+    let (mut packer, origin, height) = prepare(job, budget)?;
+    if let Some(packed) = angles::pack(job, &mut packer, height, limit, &expired) {
+        return Some(layout(job, origin, &packer.items, &packed));
+    }
+    pairs::pack(job, packer, origin, height, seed, limit, expired)
+}
+
 fn layout(job: &Job, [x0, y0]: [f64; 2], items: &[Item<'_>], packing: &Packing) -> Layout {
     let count = packing.iter().map(|p| p.0 + 1).max().unwrap_or(0);
     Layout {
@@ -548,7 +592,7 @@ mod tests {
     fn seven_piece_order_needs_two_fewer_sheets_with_opposing_tapers() {
         let job = taper_example();
         assert_eq!(pack(&job, 0, 100_000).unwrap().0.sheets.len(), 5);
-        let paired = pack_pairs(&job, 0, 4, 100_000, || false).unwrap();
+        let paired = pack_long(&job, 0, 4, 100_000, || false).unwrap();
         assert_eq!(paired.sheets.len(), 3);
         assert_eq!(paired.placements.len(), 7);
         let report = validate(&job, &paired).unwrap();
@@ -565,7 +609,7 @@ mod tests {
             // leave too little space for the bar.
             job.parts.push(rectangle("bar", 35.0, 215.0, 1, quarters()));
             assert_eq!(pack(&job, 0, 10_000).unwrap().0.sheets.len(), 2);
-            let paired = pack_pairs(&job, 0, 1, 10_000, || false).unwrap();
+            let paired = pack_long(&job, 0, 1, 10_000, || false).unwrap();
             assert_eq!(paired.sheets.len(), 1);
             assert_eq!(paired.placements.len(), 3);
             assert!(paired.placements.iter().all(|p| !p.transform.mirrored));
@@ -577,21 +621,21 @@ mod tests {
     #[test]
     fn pairing_keeps_odd_copies_and_respects_stock_rotation_and_budget() {
         let mut job = tapered_order(3);
-        let paired = pack_pairs(&job, 0, 2, 10_000, || false).unwrap();
+        let paired = pack_long(&job, 0, 2, 10_000, || false).unwrap();
         assert_eq!(paired.sheets.len(), 2);
         assert!(validate(&job, &paired).unwrap().valid);
-        assert!(pack_pairs(&job, 0, 2, 1, || false).is_none());
-        assert!(pack_pairs(&job, 0, 2, 10_000, || true).is_none());
+        assert!(pack_long(&job, 0, 2, 1, || false).is_none());
+        assert!(pack_long(&job, 0, 2, 10_000, || true).is_none());
         job.stocks[0].count = Some(1);
-        assert!(pack_pairs(&job, 0, 2, 10_000, || false).is_none());
+        assert!(pack_long(&job, 0, 2, 10_000, || false).is_none());
         job.parts[0].quantity = 2;
         job.parts[0].rotations = Rotations::List {
             degrees: vec![90.0],
         };
-        assert!(pack_pairs(&job, 0, 1, 10_000, || false).is_none());
+        assert!(pack_long(&job, 0, 1, 10_000, || false).is_none());
         job.parts[0].rotations = quarters();
         job.clearance = 40.0;
-        assert!(pack_pairs(&job, 0, 1, 10_000, || false).is_none());
+        assert!(pack_long(&job, 0, 1, 10_000, || false).is_none());
     }
 
     #[test]
@@ -607,13 +651,13 @@ mod tests {
             holes: vec![],
         });
         // The second component closes off the space near the tapered tip.
-        assert!(pack_pairs(&job, 0, 1, 10_000, || false).is_none());
+        assert!(pack_long(&job, 0, 1, 10_000, || false).is_none());
         job.parts[0].geometry.pop();
-        assert!(pack_pairs(&job, 0, 1, 10_000, || false).is_some());
+        assert!(pack_long(&job, 0, 1, 10_000, || false).is_some());
         job.stocks[0]
             .defects
             .push(nestbolt_validator::job::rectangle(50.0, 50.0, 10.0, 10.0));
-        assert!(pack_pairs(&job, 0, 1, 10_000, || false).is_none());
+        assert!(pack_long(&job, 0, 1, 10_000, || false).is_none());
     }
 
     /// Box panels whose best layout stands some panels upright: shelves and a

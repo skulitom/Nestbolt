@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "name": "Staggered angles and mounting tabs",
+  "units": "mm",
+  "parts": [
+    {
+      "id": "left",
+      "quantity": 12,
+      "geometry": [{
+        "outer": [[0, 0], [36, 0], [36, 5], [7, 5], [5, 7], [5, 218], [0, 218]],
+        "holes": []
+      }],
+      "rotations": {"kind": "list", "degrees": [0, 90, 180, 270]},
+      "allow_mirror": false,
+      "priority": 1
+    },
+    {
+      "id": "right",
+      "quantity": 6,
+      "geometry": [{
+        "outer": [[48, 208], [43, 208], [43, -3], [41, -5], [12, -5], [12, -10], [48, -10]],
+        "holes": []
+      }],
+      "rotations": {"kind": "list", "degrees": [0, 90, 180, 270]},
+      "allow_mirror": false,
+      "priority": 1
+    },
+    {
+      "id": "tab",
+      "quantity": 12,
+      "geometry": [{
+        "outer": [[0, 0], [11, 0], [11, 28], [0, 28]],
+        "holes": []
+      }],
+      "rotations": {"kind": "list", "degrees": [0, 90, 180, 270]},
+      "allow_mirror": false,
+      "priority": 1
+    }
+  ],
+  "stocks": [{
+    "id": "stock",
+    "width": 200,
+    "height": 300,
+    "count": null,
+    "margins": {"left": 5, "right": 5, "bottom": 5, "top": 5},
+    "outline": [],
+    "defects": []
+  }],
+  "clearance": 1,
+  "edge_clearance": 0.2,
+  "mode": "all"
+}

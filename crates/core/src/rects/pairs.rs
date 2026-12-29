@@ -1,6 +1,6 @@
 //! Two long tapered parts can share a narrower box when one faces the other.
 //! Pack that box with MaxRects, then restore both copies for validation.
-use super::{Item, Rule, layout, prepare, quarter_turns};
+use super::{Item, Packer, Rule, axes, layout, quarter_turns};
 use nestbolt_validator::job::{Job, Layout, Part};
 use rand::{RngExt, SeedableRng, rngs::Xoshiro256PlusPlus};
 
@@ -9,10 +9,6 @@ struct Pair {
     size: [f64; 2],
     // Bottom left of the second box relative to the first in sheet axes.
     step: [f64; 2],
-}
-
-fn axes([x, y]: [f64; 2], swap: bool) -> [f64; 2] {
-    if swap { [y, x] } else { [x, y] }
 }
 
 fn facing(
@@ -93,19 +89,15 @@ fn facing(
     best
 }
 
-/// Try to remove a sheet. Only the extra wall-clock candidate can overlap
-/// bounding boxes. The ordinary rectangle packer stays available unchanged.
-pub(crate) fn pack_pairs(
+pub(super) fn pack(
     job: &Job,
+    mut packer: Packer<'_>,
+    origin: [f64; 2],
+    height: f64,
     seed: u64,
     mut limit: usize,
-    budget: u64,
     expired: impl Fn() -> bool,
 ) -> Option<Layout> {
-    if limit == 0 || expired() || !job.parts.iter().any(|p| p.quantity >= 2) {
-        return None;
-    }
-    let (mut packer, origin, height) = prepare(job, budget)?;
     let sheet = [packer.width, height];
     let swap = sheet[0] > height;
     let mut pairs = Vec::new();
@@ -141,10 +133,7 @@ pub(crate) fn pack_pairs(
                 orientations: vec![(0.0, [0.0, 0.0, w, h])],
             });
             steps.push(Some(pair.step));
-            // Retain the second copy's real angle and rotated source origin.
-            let (angle, b) = &mut source[i + 1].orientations[0];
-            *angle = (*angle + 180.0) % 360.0;
-            *b = [-b[2], -b[3], -b[0], -b[1]];
+            source[i + 1].half_turn();
             i += 2;
         } else {
             packer.items.push(source[i].clone());
@@ -168,7 +157,7 @@ pub(crate) fn pack_pairs(
     // First lay the long pieces side by side. Vary their order to fill narrow
     // gaps, keeping shorter parts for the space above each row.
     for attempt in 0..32 {
-        if limit == 0 || packer.operations >= budget || expired() {
+        if limit == 0 || packer.operations >= packer.budget || expired() {
             break;
         }
         let mut order = (0..n).collect::<Vec<_>>();
