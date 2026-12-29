@@ -1,6 +1,7 @@
 import type { CheckReport, ImportSelection, Layout, Library, LibraryPart, NestRequest, NestResult, OffcutOptions, OffcutReport, Pricing, Project, QuoteResult, Remnant, SheetImport } from './types';
 import { bestCheckedResult } from './scoring';
 import type { ArchiveReport, CheckSource } from './check-archive';
+import { reportFault, unloaded } from './fault';
 
 type Progress = (t: number, material: number, layout?: Layout) => void;
 type Pending = { resolve: (v: string) => void; reject: (e: Error) => void; progress?: Progress };
@@ -25,10 +26,16 @@ class EngineWorker {
         this.pending.delete(id);
         this.memory = event.data.memory ?? this.memory;
         if (type === 'done') p.resolve(event.data.value);
-        else p.reject(new Error(event.data.message));
+        else {
+          reportFault(event.data.fault);
+          p.reject(new Error(event.data.message));
+        }
       }
     };
-    this.worker.onerror = (event) => this.terminate(event.message || 'engine worker failed');
+    this.worker.onerror = (event) => {
+      if (!event.message) reportFault(unloaded());
+      this.terminate(event.message || 'engine worker failed');
+    };
     this.worker.onmessageerror = () => this.terminate('The engine could not return its result.');
   }
 
@@ -165,9 +172,15 @@ function archiveWorker<T extends Blob | ArchiveReport>(request: { project: Proje
         return;
       }
       if (event.data.type === 'done' && accepts(event.data.value)) resolve(event.data.value);
-      else reject(new Error(event.data.message?.replace(/^Error: /, '') || 'The archive worker returned no result.'));
+      else {
+        reportFault(event.data.fault);
+        reject(new Error(event.data.message?.replace(/^Error: /, '') || 'The archive worker returned no result.'));
+      }
     };
-    worker.onerror = event => reject(new Error(event.message || 'archive worker failed'));
+    worker.onerror = event => {
+      if (!event.message) reportFault(unloaded());
+      reject(new Error(event.message || 'archive worker failed'));
+    };
     worker.onmessageerror = () => reject(new Error('The archive worker could not return its result.'));
     worker.postMessage(request);
   }).finally(() => {

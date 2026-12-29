@@ -3,13 +3,17 @@ import type { Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { nest } from './nest.js';
 
-// What the hosted app tells its visit counter (docs/PRIVACY.md): that a step happened, and nothing about it.
-type Counted = Window & { heard: unknown[][]; countStep?: (...said: unknown[]) => void };
+// What the hosted app tells its visit counter (docs/PRIVACY.md): that a step happened, and nothing about it but the file
+// type of a drawing that did not open. A fault that the app caught reaches the page like one that nobody caught.
+type Counted = Window & { heard: unknown[][]; faults: string[]; countStep?: (...said: unknown[]) => void };
 const listen = (page: Page) => page.addInitScript(() => {
   const w = window as unknown as Counted;
   w.heard = [];
   w.countStep = (...said) => { w.heard.push(said); };
+  w.faults = [];
+  addEventListener('error', (e) => { w.faults.push(`${e.error?.name} ${/([\w-]+)-[\w-]+\.js/.exec(e.error?.stack ?? '')?.[1]}`); });
 });
+const faults = (page: Page) => page.evaluate(() => (window as unknown as Counted).faults);
 const heard = (page: Page) => page.evaluate(() => (window as unknown as Counted).heard);
 const drawing = (body: string) => Buffer.from(
   `<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100">${body}</svg>`);
@@ -59,16 +63,65 @@ test('options applied on one board do not open the drawing on another', async ({
   expect(await heard(page)).toEqual([['drawing_opened']]);
 });
 
+test('of a drawing that does not open only the file type is said, once for each time it is opened', async ({ page }) => {
+  await listen(page);
+  await page.goto('/');
+  const file = (name: string) => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.from('not a drawing') });
+  await page.locator('.drop input[type=file]').setInputFiles([file('secret.DXF'), file('secret.svg'), file('secret.secret')]);
+  await expect.poll(() => heard(page)).toEqual([['drawing_unreadable', 'dxf'], ['drawing_unreadable', 'svg'], ['drawing_unreadable', 'other']]);
+  await page.goto('/');
+  await page.locator('.drop input[type=file]').setInputFiles(file('secret.lbrn2'));
+  await expect.poll(() => heard(page)).toEqual([['drawing_unreadable', 'lbrn2']]);
+  // A drawing that the app has no fault in is not a fault of the app.
+  expect(await faults(page)).toEqual([]);
+});
+
+test('a fault in the page, in the engine and in its loading is reported, and the app still says what went wrong', async ({ page }) => {
+  await listen(page);
+  await page.goto('/');
+  await page.evaluate(() => {
+    const read = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = function () { File.prototype.arrayBuffer = read; throw new TypeError('secret'); };
+  });
+  await give(page, 'plate.svg', '<rect width="120" height="50"/>');
+  await expect.poll(() => faults(page)).toEqual(['TypeError engine']);
+  await expect(page.getByText('secret').first()).toBeVisible();
+
+  // The engine stops inside its WebAssembly.
+  const trap = `const { instance } = await WebAssembly.instantiate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 3, 2, 1, 0, 7, 7, 1, 3, 114, 117, 110, 0, 0, 10, 5, 1, 3, 0, 0, 11])); instance.exports.run();`;
+  await page.route(/\/worker-[\w-]+\.js$/, async (route) => {
+    const engine = await route.fetch(), code = await engine.text();
+    expect(code).toContain('case"decode":');
+    await route.fulfill({ response: engine, body: code.replace('case"decode":', `case"decode":${trap}`) });
+  });
+  await page.goto('/');
+  await give(page, 'plate.svg', '<rect width="120" height="50"/>');
+  await expect.poll(() => faults(page)).toEqual(['RuntimeError worker']);
+
+  // A page left open while a new version is published asks for a file that is gone.
+  await page.unroute(/\/worker-[\w-]+\.js$/);
+  await page.route(/\/worker-[\w-]+\.js$/, (route) => route.fulfill({ status: 404, body: '' }));
+  await page.goto('/');
+  await give(page, 'plate.svg', '<rect width="120" height="50"/>');
+  await expect.poll(() => faults(page)).toEqual(['LoadError engine']);
+  await expect(page.getByText('engine worker failed').first()).toBeVisible();
+  await page.unroute(/\/worker-[\w-]+\.js$/);
+  await page.route(/\.wasm$/, (route) => route.fulfill({ status: 404, body: '' }));
+  await page.goto('/');
+  await give(page, 'plate.svg', '<rect width="120" height="50"/>');
+  await expect.poll(() => faults(page).then((all) => all[0])).toBe('LoadError worker');
+});
+
 test('a drawing counts once it opens, also after a repair, and a LightBurn project counts too', async ({ page }) => {
   await listen(page);
   await page.goto('/');
   await give(page, 'gap.svg', '<path d="M0 0H100V50H0V0.5" fill="none" stroke="#000"/>');
   const repair = page.getByRole('button', { name: /^Close gaps up to .* and import again$/ });
   await expect(repair).toBeVisible();
-  expect(await heard(page)).toEqual([]);
+  expect(await heard(page)).toEqual([['drawing_unreadable', 'svg']]);
   await repair.click();
   await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
-  expect(await heard(page)).toEqual([['drawing_opened']]);
+  expect(await heard(page)).toEqual([['drawing_unreadable', 'svg'], ['drawing_opened']]);
   await page.goto('/');
   await page.locator('.drop input[type=file]').setInputFiles(fileURLToPath(new URL('../../crates/core/tests/fixtures/roundtrip.lbrn2', import.meta.url)));
   await expect(page.locator('table.parts tbody tr').first()).toBeVisible();

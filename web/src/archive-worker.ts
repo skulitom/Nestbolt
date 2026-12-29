@@ -2,6 +2,7 @@ import init, { SheetExport } from './pkg/nestbolt_wasm.js';
 import { forFiles } from './curves';
 import { countsCsv, cuttingCsv, cuttingFiles, cuttingList, drawingNote } from './cutting-list';
 import { drawingChecks } from './drawing-checks';
+import { faultIn } from './fault';
 import type { Project } from './types';
 import { ZipBuilder } from './zip';
 import { CheckArchive, type CheckSource } from './check-archive';
@@ -69,7 +70,7 @@ self.onmessage = async (event: MessageEvent<{ project: Project; includeProject: 
           progress();
         }
       } catch (error) {
-        throw label ? new Error(`board ${label}: ${String(error).replace(/^Error: /, '')}`) : error;
+        throw label ? new Error(`board ${label}: ${String(error).replace(/^Error: /, '')}`, { cause: error }) : error;
       } finally {
         checked?.free();
       }
@@ -77,6 +78,6 @@ self.onmessage = async (event: MessageEvent<{ project: Project; includeProject: 
     if (!files && !includeProject) throw new Error('Every sheet is marked as already cut, so there is nothing to download.');
     self.postMessage({ type: 'done', value: archive.finish() });
   } catch (error) {
-    self.postMessage({ type: 'error', message: String(error) });
+    self.postMessage({ type: 'error', message: String(error), fault: faultIn((error as Error)?.cause ?? error) });
   }
 };

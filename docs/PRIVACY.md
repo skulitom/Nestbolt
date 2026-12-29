@@ -50,7 +50,7 @@ The browser app keeps four things in your browser's storage for `skulitom.github
 - **Your shop pricing**, in localStorage under `nestbolt.shopPricing.v1`: sheet cost, offcut credit, cutting speed, pierce time, machine rate, setup cost and currency, saved when you edit a pricing field.
 - **Your choice of millimetres or inches**, in localStorage under `nestbolt.units.v1`.
 
-If you turn visit counts off on <https://skulitom.github.io/stats.html>, that page keeps your choice in localStorage under `stats`, for every project on `skulitom.github.io`.
+If you turn visit counts and error reports off on <https://skulitom.github.io/stats.html>, that page keeps your choice in localStorage under `stats`, for every project on `skulitom.github.io`.
 
 The one-file app keeps the same four things in the browser you open it with, but not under `skulitom.github.io`, so it does not see what you saved in the hosted app. Where it finds them again depends on the browser:
 
@@ -81,16 +81,18 @@ The install scripts (`scripts/install.sh` and `scripts/install.ps1`) download th
 
 Opening an SVG never fetches anything: links, scripts and external images in it are dropped, and only images embedded in the file are kept.
 
-The browser app is a static site on GitHub Pages. It loads only files from `skulitom.github.io`: its own, the bundled examples and the visit counter. It loads no script or font from anyone else.
+The browser app is a static site on GitHub Pages. It loads only files from `skulitom.github.io`: its own, the bundled examples and the script that counts visits and reports errors. It loads no script or font from anyone else.
 
-The visit counter ([`stats.js`](https://github.com/skulitom/skulitom.github.io/blob/main/stats.js), since 29 December 2026) tells the maintainer how many people use the hosted app. It sends to [PostHog](https://posthog.com/privacy), which stores the counts in the EU:
+That script ([`stats.js`](https://github.com/skulitom/skulitom.github.io/blob/main/stats.js), since 29 December 2026) tells the maintainer how many people use the hosted app, and when it breaks. It sends to [PostHog](https://posthog.com/privacy), which stores what it gets in the EU:
 
 - that the app was opened, and for how long;
 - that a drawing was opened, an example was opened, a nest finished or a file was downloaded, and when. It never sends a drawing, a file name, a size, a quantity, a price or a layout;
+- when the app breaks, the kind of error, where in the app's own code it happened, and the app's version. It never sends the error's message, because that can quote a file name;
+- when a drawing cannot be opened, its file type, such as DXF or SVG;
 - the page's address without anything after `?` or `#`, the site you came from (from another page on `skulitom.github.io`, which page), and a campaign label if the link had one;
 - your browser and system, whether you use a phone, tablet or computer, and your language and time zone.
 
-It uses no cookies. To count each visitor once, PostHog turns your IP address and browser details into a code that changes every day; the IP address is not kept with the counts. Nothing is sent if your browser asks sites not to track you, or after you turn the counts off at <https://skulitom.github.io/stats.html>.
+It uses no cookies. To count each visitor once, PostHog turns your IP address and browser details into a code that changes every day; the IP address is not kept with them. Nothing is sent if your browser asks sites not to track you, or after you turn the counts and error reports off at <https://skulitom.github.io/stats.html>.
 
 The browser app's links to other sites, such as GitHub, are followed only if you click them. Like every GitHub Pages site, GitHub logs the IP address of each visit for security, under the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 

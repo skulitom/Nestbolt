@@ -14,6 +14,7 @@ import type { SheetEdit } from './preview';
 import { createSheetViews, partScale, revealCopy } from './sheet-view';
 import { betterResult, missingCopies, replacesShown } from './scoring';
 import { boardStems, fileStem, isNested, UNTITLED } from './export-names';
+import { faultIn, reportFault } from './fault';
 import { fillCountBlocker, fillCountLine, fillQuantity, searchNote } from './fill-count';
 import { fitsNoSheet, quarterTurn, turnedSheets, partSize } from './fit';
 import { gapForAll, isLeftOut, leftOutPart, leftOutParts, leftOutText, plainReason, shortMessages } from './import-failures';
@@ -130,7 +131,12 @@ const engravable = (report: NonNullable<Library['imports']>[number]['report'], c
     ...(open && !layers.includes('open') ? [{ name: 'open', kind: 'open' as const }] : []),
   ];
 };
-const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** The words to show for an error that was caught. A fault of the app itself is reported as well. */
+const messageOf = (e: unknown) => {
+  reportFault(faultIn(e));
+  return e instanceof Error ? e.message : String(e);
+};
+const fileType = (name: string) => /\.(dxf|svg|lbrn2?)$/i.exec(name)?.[1].toLowerCase() ?? 'other';
 const num = (e: Event) => Number((e.target as HTMLInputElement).value);
 const cores = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2) - 1));
 const host = webToolHost(navigator.userAgent);
@@ -181,10 +187,10 @@ function Pending(props: { sheet: RequestSheet; label: ComponentChildren; batch?:
   );
 }
 
-export type Step = 'drawing_opened' | 'example_opened' | 'nest_finished' | 'file_downloaded';
+export type Step = 'drawing_opened' | 'drawing_unreadable' | 'example_opened' | 'nest_finished' | 'file_downloaded';
 
-/** `onStep` hears that a step happened, never what was in it. Only the hosted app passes one (docs/PRIVACY.md). */
-export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (step: Step) => void }) {
+/** `onStep` hears that a step happened, never what was in it: of a drawing that did not open, its file type. Only the hosted app passes one (docs/PRIVACY.md). */
+export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (step: Step, fileType?: string) => void }) {
   const download = (...file: Parameters<typeof saveFile>) => { saveFile(...file); onStep?.('file_downloaded'); };
   const [name, setName] = useState(UNTITLED);
   const [library, setLibrary] = useState<Library | null>(null);
@@ -555,7 +561,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       const projectFiles = files.filter(f => /\.lbrn2?$/i.test(f.name));
       if (projectFiles.length) {
         if (files.length !== 1) throw new Error('Open one LightBurn project at a time.');
-        const next = await importFiles(files);
+        const next = await importFiles(files).catch((e) => { if (notes) onStep?.('drawing_unreadable', fileType(files[0].name)); throw e; });
         const was = earlierIds(next.parts, known);
         const now = stillDrawn(next.parts, known, was);
         if (held) next.warnings.unshift(...freedText(known.filter((p) => drawingName(p) === files[0].name), held, now, cut));
@@ -588,6 +594,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       // leave out a failed drawing. Retry only the files we still have.
       const previous = known.length || boards.length || !notes ? failures.filter(f => !attempted.has(f.file)) : [];
       setFailures([...previous, ...refused]);
+      if (notes) for (const { file } of refused) onStep?.('drawing_unreadable', fileType(file));
       // The parts of a drawing that failed wait, off the list, until it is opened again.
       const rejected = new Set(refused.map(f => f.file));
       const waiting = [...known.filter(p => rejected.has(drawingName(p))), ...failed.parts.filter((p) => !isNamed(p))];
