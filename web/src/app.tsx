@@ -1130,13 +1130,14 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
     document.addEventListener('keydown', fit);
     return () => document.removeEventListener('keydown', fit);
   }, [zoom]);
-  // Follow completed edits, including keyboard moves and Undo. Changing
-  // selection or checking a drag must not shift the sheet under the pointer.
+  // Validation and the cut summary can each resize the fitted drawing
+  // after an edit. At high zoom even one row can move the copy out of view.
+  // Selection and live drag checks must not shift it under the pointer.
   useLayoutEffect(() => {
     if (!zoom) return;
     const copy = sheets.current?.querySelector<SVGGElement>('.sheet-window.zoomed .grip[aria-pressed="true"]');
     if (copy) revealCopy(copy, 'nearest');
-  }, [result?.layout]);
+  }, [result?.layout, checking, !!quote]);
   const copies = useMemo(() => placedCopies(result?.layout.placements ?? []), [result?.layout.placements]);
   function showCopy(p: Placement, enlarge = !!zoom) {
     const key = placementKey(p);

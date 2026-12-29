@@ -203,6 +203,8 @@ test('zoom makes a small part grippable and a drag still exports the measured mi
   // A series of 10 mm moves can take the copy beyond the initial close-up.
   for (let n = 0; n < 5; n++) await page.keyboard.press(step);
   await expect(page.locator('.edit-status')).toHaveText('Edited layout: valid.');
+  // The quote arriving after validation can change the drawing height.
+  await expect(page.locator('.quote-report')).toBeVisible();
   await expect(tab).toBeInViewport({ ratio: 0.9 });
   await tab.press('Escape');
   await expect(zoom).toBeDisabled();
