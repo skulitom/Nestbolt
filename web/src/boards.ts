@@ -30,6 +30,22 @@ export function heldOn({ result, locked, kept }: Pick<Board, 'result' | 'locked'
 const holding = (held: Layout, cut: Iterable<string>) => ({ kept: held, locked: held.placements.map(placementKey),
   cutSheets: [...cut].filter((id) => held.sheets.some((s) => s.id === id)) });
 
+type Places = Pick<Board, 'result' | 'locked' | 'kept' | 'failed'>;
+/** The drawings that wait for a readable version while copies of their parts are locked or already cut, and how many are. */
+export function awaited(board: Places): { files: string[]; copies: number } {
+  const waiting = new Map((board.failed?.parts ?? []).map((p) => [p.id, drawingName(p)]));
+  const files = (heldOn(board)?.placements ?? []).flatMap((p) => waiting.get(p.part_id) ?? []);
+  return { files: [...new Set(files)], copies: files.length };
+}
+/** A board whose unreadable drawings are left out: their parts give up the places that Nest would wait for. */
+export function withoutAwaited<B extends Places & Pick<Board, 'cutSheets' | 'before'>>(board: B): B {
+  if (!awaited(board).copies) return board;
+  const waiting = new Set(board.failed!.parts.map((p) => p.id));
+  const held = heldOn(board)!;
+  const stays = usedSheets({ ...held, placements: held.placements.filter((p) => !waiting.has(p.part_id)) });
+  return { ...board, result: null, before: undefined, ...holding(stays, board.cutSheets ?? []), kept: stays.placements.length ? stays : null };
+}
+
 export const stockId = (sheets: RequestSheet[], at: number) => sheets[at].id ?? `sheet-type-${at + 1}`;
 /** `held` once only the sizes at the places `left` in the list are there: a sheet names its size by that place. */
 export function restocked(held: Layout, sheets: RequestSheet[], left: number[]): Layout {
@@ -267,9 +283,49 @@ const copiesOf = (parts: Copies): string => {
   const names = parts.slice(0, 8).map(({ part, quantity }) => `${namedSizes([{ id: part.id, size_mm: partSize(part) }], 'mm')}${quantity > 1 ? `, ${quantity} copies` : ''}`);
   return `${names.join('; ')}${parts.length > 8 ? `; and ${parts.length - 8} more` : ''}`;
 };
+/** What an import said of the parts of a drawing, with what it takes to say it again: an answer or an option imports the
+ * same version once more. */
+export interface Said {
+  file: string;
+  text: string;
+  /** The parts that went off the list, as they were asked for. */
+  gone?: { part: LibraryPart; quantity: number; asked: RequestPart }[];
+  /** The parts now that took over a number, by their ids, and what had it before. */
+  changed?: { id: string; then: LibraryPart }[];
+}
 /** Said when parts of the version before are in the list no more. */
-export const goneText = (file: string, gone: Copies): string =>
-  `${file}: no part matches these of the earlier drawing any more, so they are off the list: ${copiesOf(gone)}`;
+export const goneSaid = (file: string, gone: NonNullable<Said['gone']>): Said | null => (gone.length ? { file, gone,
+  text: `${file}: no part matches these of the earlier drawing any more, so they are off the list: ${copiesOf(gone)}` } : null);
+
+/** Said when a part has another outline than the one whose number, quantity and settings it takes over: a correction, or
+ * another drawing of the same name. `was` has the earlier id of each part. */
+export function changedParts(parts: LibraryPart[], before: LibraryPart[], was: ReadonlyMap<string, string>): NonNullable<Said['changed']> {
+  const old = new Map(before.map((p) => [p.id, p]));
+  return parts.flatMap(({ id }) => { const then = old.get(was.get(id) ?? ''); return then && !isMirrored(id) ? [{ id, then }] : []; });
+}
+export function changedSaid(file: string, parts: LibraryPart[], pairs: NonNullable<Said['changed']>): Said | null {
+  const size = (p: LibraryPart) => partSize(p).map((mm) => Number(lengthText(mm, 'mm', 1))).join(' × ');
+  const current = new Map(parts.map((p) => [p.id, p]));
+  const changed = pairs.flatMap(({ id, then }) => {
+    const now = current.get(id);
+    return now && isFrom(now, file) && !sameOutline(then, now) ? [{ id, then, name: size(now) === size(then) ? `${id} (${size(now)} mm) has another outline` : `${id} is ${size(now)} mm and was ${size(then)} mm` }] : [];
+  });
+  return changed.length ? { file, changed, text: `${file}: this drawing takes the place of the one that was open: ${changed.slice(0, 8).map(({ name }) => name).join('; ')}${
+    changed.length > 8 ? `; and ${changed.length - 8} more` : ''}` } : null;
+}
+
+/** What still holds of `said` for the parts of the same version imported again. A part that is back on the list, as after a
+ * layer is chosen once more, gets in `back` what was asked for it. */
+export function saidAgain(said: Said, parts: LibraryPart[], was: ReadonlyMap<string, string>, back: Map<string, RequestPart>): Said | null {
+  if (said.changed) return changedSaid(said.file, parts, said.changed.flatMap(({ id, then }) => parts.filter((p) => was.get(p.id) === id).map((p) => ({ id: p.id, then }))));
+  if (!said.gone) return said;
+  return goneSaid(said.file, said.gone.filter(({ part, asked }) => {
+    const again = isMirrored(part.id) ? undefined
+      : parts.find((p) => !was.has(p.id) && !back.has(p.id) && samePart(part, p) && sameMarks(part, p, () => false) !== false);
+    if (again) back.set(again.id, asked);
+    return !again;
+  }));
+}
 
 const onLayer = (board: Board, file: string, layer: string) =>
   !!board.library?.parts.some((p) => isFrom(p, file) && layerOf(p) === layer);

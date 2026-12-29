@@ -637,3 +637,59 @@ test('an answer about the size is confirmed by a part of another board, and by o
   await give(page, 'p.dxf', Buffer.from(file(8, 1.23456789).toString().replace(/\d+\.\d{5,}/g, (n) => Number(n).toFixed(4))));
   await listed(page).toEqual(['203.2 × 76.2 mm: 1']);
 });
+
+test('what an import says of parts that are gone or cut stays while a question is answered', async ({ page }) => {
+  await start(page);
+  const text = ['0', 'TEXT', '8', 'CUT', '10', '110', '20', '10', '40', '6', '1', 'LEFT'];
+  const three = (h: number, ...more: string[][]) => drawing(plate(100, 0, 60, 50), plate(0, 0, 60, h), text, ...more);
+  await give(page, 'job.dxf', three(40, plate(0, 90, 20, 21)));
+  await page.getByLabel('Quantity of job-3').fill('4');
+  await nest(page);
+  await page.getByLabel('Already cut').first().check();
+  await give(page, 'job.dxf', three(41));
+  const says = async () => {
+    await expect(page.locator('.warnings')).toContainText('job.dxf: these parts on sheets already cut are changed or gone in the drawing, so nothing on the list counts as cut for them: job-2 (60 × 40 mm)');
+    await expect(page.locator('.warnings')).toContainText('job.dxf: no part matches these of the earlier drawing any more, so they are off the list: job-2 (60 × 40 mm); job-3 (20 × 21 mm), 4 copies');
+  };
+  await says();
+  // The app asks for this one itself, and it imports the drawing once more.
+  await page.getByRole('button', { name: 'Engrave it' }).click();
+  await page.waitForTimeout(50);
+  await page.waitForFunction(() => !/Importing…/.test(document.body.innerText));
+  await expect(page.getByRole('button', { name: 'Engrave it' })).toHaveCount(0);
+  await says();
+  // Another version of the drawing has news of its own.
+  await give(page, 'job.dxf', three(41));
+  await expect(page.locator('.warnings')).not.toContainText('of the earlier drawing');
+  await expect(page.locator('.warnings')).not.toContainText('already cut');
+});
+
+test('a part whose layer is chosen again has its quantity again, and is not called missing any more', async ({ page }) => {
+  await start(page);
+  const both = drawing(on('PLATE', 0, 0, 60, 50), on('TABS', 100, 0, 20, 21), on('TABS', 150, 0, 22, 23));
+  await give(page, 'job.dxf', both);
+  await page.getByLabel('Quantity of job-2').fill('5');
+  const layer = page.getByLabel('Layer TABS in job.dxf', { exact: true });
+  await openChoices(page, 'job.dxf');
+  await layer.uncheck();
+  await apply(page);
+  await listed(page).toEqual(['60 × 50 mm: 1']);
+  await expect(changes(page)).toContainText('job-2 (20 × 21 mm), 5 copies; job-3 (22 × 23 mm)');
+  await openChoices(page, 'job.dxf');
+  await layer.check();
+  await apply(page);
+  await listed(page).toEqual(['20 × 21 mm: 5', '22 × 23 mm: 1', '60 × 50 mm: 1']);
+  await expect(changes(page)).toHaveCount(0);
+});
+
+test('a drawing of the same name from elsewhere is said to take the place of the one that was open', async ({ page }) => {
+  await start(page);
+  await give(page, 'plate.dxf', dxf([0, 0, 80, 40], [100, 0, 12, 12]));
+  await page.getByLabel('Quantity of plate-1').fill('4');
+  await give(page, 'plate.dxf', dxf([0, 0, 60, 50], [100, 0, 12, 12]));
+  await listed(page).toEqual(['12 × 12 mm: 1', '60 × 50 mm: 4']);
+  await expect(page.locator('.warnings')).toContainText('plate.dxf: this drawing takes the place of the one that was open: plate-1 is 60 × 50 mm and was 80 × 40 mm');
+  // The same drawing again says nothing.
+  await give(page, 'plate.dxf', dxf([0, 0, 60, 50], [100, 0, 12, 12]));
+  await expect(page.locator('.warnings')).not.toContainText('takes the place');
+});
