@@ -151,6 +151,47 @@ fn part_area(part: &Part) -> f64 {
     part.geometry.iter().map(crate::curves::polygon_area).sum()
 }
 
+/// The ordinary search time and the allowance for its first layout, both
+/// expressed as fractions of the original request.
+#[derive(Clone, Copy)]
+struct Budget {
+    share: f64,
+    first: f64,
+}
+
+impl Budget {
+    fn fixed(share: f64) -> Self {
+        Self {
+            share,
+            first: share,
+        }
+    }
+
+    /// A small remnant can get just a tenth of the search. Its first pass
+    /// still has to prepare the whole parts list. Let that pass borrow up to
+    /// the existing half-budget ceiling, including any earlier all-parts try.
+    fn for_fill(options: Options, share: f64, available: f64) -> Self {
+        if options.timing == Timing::Wall && options.first_layout_seconds > 0.0 {
+            Self {
+                share,
+                first: available.max(share),
+            }
+        } else {
+            Self::fixed(share)
+        }
+    }
+
+    /// A quick first pass leaves the usual budget for the other stock.
+    /// Charge any extra time against the same overall first-layout limit.
+    fn charged(self, options: Options, elapsed: f64) -> f64 {
+        if self.first == self.share {
+            return self.share;
+        }
+        let total = options.seconds.max(options.first_layout_seconds);
+        (elapsed / total).clamp(self.share, self.first)
+    }
+}
+
 /// The searches of one request, which share its budget and progress callback.
 struct Run<'a, 'p> {
     prepared: &'a PreparedRequest,
@@ -166,13 +207,18 @@ struct Run<'a, 'p> {
 }
 
 impl Run<'_, '_> {
-    /// Search the copies still to place on the target with `share` of the budget.
-    fn search(&mut self, merged: &Merged, target: Target<'_>, share: f64) -> Result<SheetResult> {
+    /// Search the copies still to place on the target.
+    fn search(
+        &mut self,
+        merged: &Merged,
+        target: Target<'_>,
+        budget: Budget,
+    ) -> Result<SheetResult> {
         let fresh = target.fresh;
         let options = Options {
-            seconds: self.options.seconds * share,
-            time_limit: self.options.time_limit.map(|limit| limit * share),
-            first_layout_seconds: self.options.first_layout_seconds * share,
+            seconds: self.options.seconds * budget.share,
+            time_limit: self.options.time_limit.map(|limit| limit * budget.share),
+            first_layout_seconds: self.options.first_layout_seconds * budget.first,
             ..self.options
         };
         let mut job = derived(&self.prepared.job, &merged.free, target);
@@ -314,7 +360,9 @@ impl Run<'_, '_> {
         if job.mode == Mode::All && waiting <= room {
             // Everything may fit: this search also packs it tightly.
             let mine = 0.3 * share;
-            found = self.search(merged, target(Mode::All), mine).ok();
+            found = self
+                .search(merged, target(Mode::All), Budget::fixed(mine))
+                .ok();
             used += mine;
         }
         if found.is_none() {
@@ -324,8 +372,10 @@ impl Run<'_, '_> {
             };
             let mine = (0.5 * room / waiting.max(f64::MIN_POSITIVE)).clamp(0.1, 0.5) * share - used;
             let mine = mine.max(0.1 * share);
-            found = Some(self.search(merged, target(mode), mine)?);
-            used += mine;
+            let budget = Budget::for_fill(self.options, mine, 0.5 * share - used);
+            let before = self.spent;
+            found = Some(self.search(merged, target(mode), budget)?);
+            used += budget.charged(self.options, self.spent - before);
         }
         let found = found.expect("one of the searches ran");
         for stock in stocks
@@ -545,7 +595,7 @@ pub(super) fn optimize(
                         fullest: true,
                         skip: &skip,
                     };
-                    match run.search(&merged, target, mine) {
+                    match run.search(&merged, target, Budget::fixed(mine)) {
                         Ok(result) => {
                             share -= mine;
                             run.keep(&mut merged, result)?;
@@ -570,7 +620,7 @@ pub(super) fn optimize(
                                 fullest: false,
                                 skip: &skip,
                             };
-                            if let Ok(result) = run.search(&merged, target, fill) {
+                            if let Ok(result) = run.search(&merged, target, Budget::fixed(fill)) {
                                 run.keep(&mut merged, result)?;
                             }
                         }
@@ -599,7 +649,7 @@ pub(super) fn optimize(
                     fullest: false,
                     skip: &none,
                 };
-                let result = run.search(&merged, target, share)?;
+                let result = run.search(&merged, target, Budget::fixed(share))?;
                 run.keep(&mut merged, result)?;
             }
         } else {
@@ -613,7 +663,7 @@ pub(super) fn optimize(
                 skip: &none,
             };
             if merged.left() > 0 && !stocks.is_empty() {
-                let result = run.search(&merged, target, share)?;
+                let result = run.search(&merged, target, Budget::fixed(share))?;
                 run.keep(&mut merged, result)?;
             }
         }
@@ -1049,6 +1099,42 @@ mod tests {
                 sheet.stock_id == stock
             })
             .count()
+    }
+
+    #[test]
+    fn a_slow_first_fill_can_use_spare_time_without_spending_the_other_sheets_share() {
+        let short = Options {
+            seconds: 2.0,
+            ..Options::default()
+        };
+        let fill = Budget::for_fill(short, 0.1, 0.5);
+        assert_eq!(short.seconds * fill.share, 0.2);
+        assert_eq!(short.first_layout_seconds * fill.first, 2.5);
+        assert_eq!(fill.charged(short, 0.4), 0.1);
+        assert_eq!(fill.charged(short, 1.5), 0.3);
+        assert_eq!(fill.charged(short, 3.0), 0.5);
+
+        // A job with part of the budget already spent on kept sheets.
+        let long = Options {
+            seconds: 8.0,
+            ..short
+        };
+        let fill = Budget::for_fill(long, 0.05, 0.25);
+        assert_eq!(fill.charged(long, 1.0), 0.125);
+        assert_eq!(fill.charged(long, 2.5), 0.25);
+
+        // Never move a work cutoff or grant more time when explicitly disabled.
+        for fixed in [
+            options(0),
+            Options {
+                first_layout_seconds: 0.0,
+                ..short
+            },
+        ] {
+            let fill = Budget::for_fill(fixed, 0.1, 0.5);
+            assert_eq!(fill.first, 0.1);
+            assert_eq!(fill.charged(fixed, 1.0), 0.1);
+        }
     }
 
     #[test]

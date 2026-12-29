@@ -78,6 +78,18 @@ sheets ends after about half its budget. Kept parts are keep-out areas in these
 searches, as sheet defects are. The merged layout is checked against the
 original job after the budget.
 
+When a job has stock marked `use_first`, Nestbolt fills that stock after
+the kept sheets and before the other stock. This step can take up to half
+the remaining budget. A small leftover might normally get only a tenth.
+On `main`, a wall-clock search that still needs its first filling layout
+can use the unused part of that half of the first-layout allowance.
+For example, with an eight-second budget and the default five-second
+allowance, the first pass on a small leftover can use up to 2.5 seconds.
+If it needs extra time, that reduces what is left for the other stock.
+At least half the remaining budget stays available for those sheets.
+The ordinary improvement time, work budgets and runs with
+`first_layout_seconds` set to zero keep their existing allocations.
+
 An order that fills more than 12 sheets is not improved sheet by sheet: the search
 only works on the last 12. Half of the time that is left after the first layout goes
 to a smaller order instead, with the same mix on about four sheets (more when the

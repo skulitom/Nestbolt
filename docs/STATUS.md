@@ -60,6 +60,11 @@ Common-line mode still reserves holes by default.
 
 ## On main since v0.6.2
 
+- **Filling a leftover first.** On a busy computer, preparing a small
+  leftover could stop the entire job with most of its time still unused.
+  A [timed search](SEARCH_CONTRACT.md#two-timings) can now give the first
+  filling pass more time while keeping at least half the remaining budget
+  for the other sheets.
 - **[Check a sheets ZIP](ORDERS.md#check-a-sheets-zip).** Compare the files
   on a USB drive with the open job offline. Nestbolt names missing, changed
   and extra files, including sheets that have since been marked cut.
