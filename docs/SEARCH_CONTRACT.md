@@ -45,7 +45,7 @@ material use, so retain it as part of the input when comparing or replaying runs
 The published v1 benchmark defaults and work coefficients remain unchanged.
 
 For one copy on a single type of clear rectangular stock, a wall-clock
-search on `main` can finish directly when every allowed angle is a
+search from v0.6.3 can finish directly when every allowed angle is a
 multiple of 90°. It checks which orientations fit inside the margins and
 edge spacing and places the shortest fitting box at the bottom. The box
 includes any reserved lead space. The result must pass the same geometry
@@ -90,7 +90,7 @@ original job after the budget.
 When a job has stock marked `use_first`, Nestbolt fills that stock after
 the kept sheets and before the other stock. This step can take up to half
 the remaining budget. A small leftover might normally get only a tenth.
-On `main`, a wall-clock search that still needs its first filling layout
+From v0.6.3, a wall-clock search that still needs its first filling layout
 can use the unused part of that half of the first-layout allowance.
 For example, with an eight-second budget and the default five-second
 allowance, the first pass on a small leftover can use up to 2.5 seconds.

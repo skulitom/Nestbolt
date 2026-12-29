@@ -1,6 +1,6 @@
 # Privacy
 
-Last updated 29 December 2026. This page covers Nestbolt v0.3.0 through v0.6.2 and `main`. Its GitHub history records earlier versions.
+Last updated 29 December 2026. This page covers Nestbolt v0.3.0 through v0.6.3 and `main`. Its GitHub history records earlier versions.
 
 Nestbolt is local software: a command-line tool (`nestbolt`), an MCP server for AI agents (`nestbolt-mcp`) and a browser app. It has no accounts, telemetry, analytics or update check, and it sends nothing to its maintainers. This page covers the files it reads and writes, what it keeps between runs, how to delete that, and what it sends over the network or shares.
 
@@ -20,14 +20,14 @@ original spreadsheet. The order reports and cutting lists can
 reveal design names and quantities to anyone you share a ZIP or printout with.
 Printed sheet maps also reveal the positions and shapes of parts. The
 on-screen sorting ticks clear when the list closes.
-On `main`, saved projects keep the names of unopened files awaiting a
+From v0.6.3, saved projects keep the names of unopened files awaiting a
 decision, without the failed files' contents or error messages.
 When a drawing needs review, even a manual job's cutting ZIP can
 name drawings, layers, blocks and positions in `CHECK-BEFORE-CUTTING.txt`.
 The printed list and CSVs can also include these details. Check them before
 sharing a job.
 
-**Check sheet files** on `main` regenerates the open job's cutting files
+**Check sheet files** (from v0.6.3) regenerates the open job's cutting files
 in a local worker. It reads the selected ZIP or checks the names of files
 in the chosen folder. For a folder it reads contents only for DXFs directly
 in that folder with an expected filename and size. Closing the dialog
