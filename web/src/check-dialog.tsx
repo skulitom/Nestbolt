@@ -4,10 +4,11 @@ import { DrawingWarnings } from './cutting-dialog';
 import { cuttingFiles } from './cutting-list';
 import { drawingChecks } from './drawing-checks';
 import { inFolder } from './dxf-folder';
-import { checkArchive } from './engine';
+import { checkArchive, type SheetProgress } from './engine';
 import { designsFor, projectBoards, reviewOrder } from './order';
 import { ShopDialog } from './order-dialog';
 import type { Project } from './types';
+import { ZipProgress } from './zip-progress';
 
 function Differences({ title, files }: { title: string; files: string[] }) {
   if (!files.length) return null;
@@ -47,6 +48,7 @@ export function CheckDialog({ job, allowPartial, onClose }: { job: Project; allo
   const current = useRef<AbortController>();
   const [picked, setPicked] = useState<{ name: string; folder: boolean }>();
   const [report, setReport] = useState<ArchiveReport>();
+  const [step, setStep] = useState<SheetProgress>();
   const [error, setError] = useState('');
   const pending = !!picked && !report && !error;
   const { planned, cut, unplaced } = useMemo(() => reviewOrder(designsFor(projectBoards(job)), job.order), [job]);
@@ -60,6 +62,7 @@ export function CheckDialog({ job, allowPartial, onClose }: { job: Project; allo
     current.current?.abort();
     setPicked(undefined);
     setReport(undefined);
+    setStep(undefined);
     setError('');
   }
 
@@ -78,7 +81,8 @@ export function CheckDialog({ job, allowPartial, onClose }: { job: Project; allo
     }
     const controller = current.current = new AbortController();
     try {
-      const result = await checkArchive(job, batch ? batch.drawings : files[0], allowPartial, controller.signal);
+      const result = await checkArchive(job, batch ? batch.drawings : files[0], allowPartial,
+        { signal: controller.signal, progress: setStep });
       if (!controller.signal.aborted) setReport(result);
     } catch (e) {
       if (!controller.signal.aborted) setError(e instanceof Error ? e.message : String(e));
@@ -109,7 +113,7 @@ export function CheckDialog({ job, allowPartial, onClose }: { job: Project; allo
         {picked ? <bdi>{picked.name}</bdi> : <span>or drop the original ZIP here</span>}
         {canPick && (!picked || picked.folder) ? <small>The folder check covers only DXFs in the selected folder. It skips other files and subfolders.</small> : null}
       </div>
-      {pending ? <p role="status">Checking files…</p> : null}
+      {pending ? <ZipProgress step={step} checking /> : null}
       {error ? <p class="error" role="alert">{picked ? `Could not check this ${picked.folder ? 'folder' : 'ZIP'}. ` : ''}{error}</p> : null}
       {report ? <Comparison report={report} folder={!!picked?.folder} /> : null}
       <DrawingWarnings checks={checks} />

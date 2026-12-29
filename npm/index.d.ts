@@ -347,6 +347,11 @@ export interface SheetExportOptions { format?: 'svg' | 'dxf' | 'lbrn2'; sheetOut
  */
 export function exportSheet(library: Document<Library>, request: Document<NestRequest>, layout: Document<Layout>,
   sheetId: string, options?: SheetExportOptions): string;
+/** Check the complete layout once and return each requested drawing in input order.
+ * A failure rejects the whole batch. Uses the same format and outline defaults as exportSheet.
+ */
+export function exportSheets(library: Document<Library>, request: Document<NestRequest>, layout: Document<Layout>,
+  files: readonly (SheetExportOptions & { sheetId: string })[]): string[];
 export type OffcutMode = 'rectangular' | 'exact';
 export interface OffcutOptions { mode?: OffcutMode; min_area_mm2?: number; min_dimension_mm?: number }
 export interface Remnant {

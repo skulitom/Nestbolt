@@ -1,4 +1,4 @@
-import { init, importFiles, nest, NestboltError, type AnchorMove, type NestRequest, type Progress } from 'nestbolt-wasm';
+import { init, importFiles, nest, exportSheets, NestboltError, type AnchorMove, type NestRequest, type Progress } from 'nestbolt-wasm';
 
 await init();
 const library = importFiles([{ name: 'part.svg', text: '<svg><rect width="10" height="20"/></svg>' }]);
@@ -11,6 +11,13 @@ function onProgress({ elapsedSeconds, material, layout }: Progress) {
 try {
   const result = nest(library, onePart, { seconds: 1, seed: 1, repeatable: true, liveIntervalSeconds: 0.1, onProgress });
   console.log(result.elapsed_seconds.toFixed(2), result.validation.valid);
+  const sheetId = result.layout.sheets[0].id;
+  const drawings: string[] = exportSheets(library, onePart, result.layout, [{ sheetId }, { sheetId, format: 'dxf' }]);
+  console.log(drawings.length);
+  // @ts-expect-error Each requested drawing needs a sheet id.
+  exportSheets(library, onePart, result.layout, [{ format: 'svg' }]);
+  // @ts-expect-error Unsupported drawing format.
+  exportSheets(library, onePart, result.layout, [{ sheetId, format: 'pdf' }]);
   const moves: AnchorMove[] | undefined = result.placement_anchor;
   console.log(moves?.[0]?.dx_mm, result.validation.violations[0]?.placements?.[0]);
   console.log(library.parts[0].artwork?.contour_colors[0], library.parts[0].artwork?.elements?.[0]?.transform[4]);

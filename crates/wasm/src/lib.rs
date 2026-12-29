@@ -278,6 +278,36 @@ pub fn validate(
     serde_json::to_string(&report).map_err(fail)
 }
 
+/// One fixed, checked board. A worker can render its files one at a time
+/// without re-parsing and checking the entire order for each file.
+#[wasm_bindgen]
+pub struct SheetExport(nestbolt_core::project::SheetExport<'static>);
+
+#[wasm_bindgen]
+impl SheetExport {
+    #[wasm_bindgen(constructor)]
+    pub fn new(library_json: &str, request_json: &str, layout_json: &str) -> Result<Self, JsValue> {
+        let library: Library = parse(library_json, "library")?;
+        let request: Request = parse(request_json, "request")?;
+        let layout = parse(layout_json, "layout")?;
+        library
+            .into_sheet_export(&request, layout)
+            .map(Self)
+            .map_err(|e| fail(format!("{e:#}")))
+    }
+
+    pub fn sheet(
+        &self,
+        sheet_id: &str,
+        format: &str,
+        sheet_outline: bool,
+    ) -> Result<String, JsValue> {
+        self.0
+            .sheet(sheet_id, format, Some(sheet_outline))
+            .map_err(|e| fail(format!("{e:#}")))
+    }
+}
+
 /// One sheet of a valid layout as `"svg"`, `"dxf"` or preserving `"lbrn2"` text.
 #[wasm_bindgen]
 pub fn export_sheet(
@@ -288,12 +318,11 @@ pub fn export_sheet(
     format: &str,
     sheet_outline: bool,
 ) -> Result<String, JsValue> {
-    let library: Library = parse(library_json, "library")?;
-    let request: Request = parse(request_json, "request")?;
-    let layout: nestbolt_validator::job::Layout = parse(layout_json, "layout")?;
-    library
-        .export_sheet(&request, &layout, sheet_id, format, Some(sheet_outline))
-        .map_err(|e| fail(format!("{e:#}")))
+    SheetExport::new(library_json, request_json, layout_json)?.sheet(
+        sheet_id,
+        format,
+        sheet_outline,
+    )
 }
 
 /// Net part area over usable sheet area: a necessary lower bound only.

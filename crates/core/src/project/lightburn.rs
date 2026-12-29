@@ -1,15 +1,13 @@
 //! Shared LightBurn import and preserving export for native and WASM surfaces.
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use anyhow::{Context, Result, ensure};
-use nestbolt_validator::{
-    Polygon,
-    job::{Job, Layout},
-};
+use nestbolt_validator::{Polygon, job::Layout};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{ImportOptions, Library, LibraryPart, Request};
+use super::{CuttingReport, ImportOptions, Library, LibraryPart, PreparedRequest, Request};
 use crate::{
     export::Outline,
     lightburn::{Document, Layer, UnitPlacement},
@@ -48,12 +46,115 @@ pub struct ExportFile {
     pub text: String,
 }
 
+/// One checked board, with the exact inputs that passed the check. A browser
+/// worker owns these for the duration of a ZIP or folder check. Native callers
+/// can borrow the same inputs without cloning the layout or a LightBurn file.
+pub struct SheetExport<'a> {
+    library: Cow<'a, Library>,
+    layout: Cow<'a, Layout>,
+    prepared: PreparedRequest,
+    report: CuttingReport,
+    options: crate::export::Options,
+}
+
+impl<'a> SheetExport<'a> {
+    fn prepare(
+        library: Cow<'a, Library>,
+        request: &Request,
+        layout: Cow<'a, Layout>,
+    ) -> Result<Self> {
+        let prepared = request.prepare(&library)?;
+        let report = prepared.report(&layout)?;
+        ensure!(
+            report.validation.valid,
+            "layout failed independent validation: {:?}",
+            report.validation.violations
+        );
+        Ok(Self {
+            library,
+            layout,
+            prepared,
+            report,
+            options: crate::export::Options {
+                dxf_arcs: request.dxf_arcs,
+                dxf_inches: request.dxf_inches,
+                ..Default::default()
+            },
+        })
+    }
+
+    /// Render one file at a time. Neither the layout nor the checked source
+    /// can be replaced between files. The sheet outline setting only affects
+    /// the output layer, so it can differ between a project and its sidecars.
+    pub fn sheet(
+        &self,
+        sheet_id: &str,
+        format: &str,
+        sheet_outline: Option<bool>,
+    ) -> Result<String> {
+        let review = self.report.review(&self.layout, sheet_id)?;
+        self.render(sheet_id, format, sheet_outline, &review)
+    }
+
+    fn render(
+        &self,
+        sheet_id: &str,
+        format: &str,
+        sheet_outline: Option<bool>,
+        review: &crate::export::ReviewPaths,
+    ) -> Result<String> {
+        let (job, outlines) = (&self.prepared.job, &self.prepared.outlines);
+        let options = crate::export::Options {
+            sheet_outline: sheet_outline.unwrap_or(format == "lbrn2"),
+            ..self.options
+        };
+        let editable = self.library.lightburn.is_some();
+        match format {
+            "lbrn2" if editable => self.write_lightburn(sheet_id, options.sheet_outline),
+            "svg" if !editable || self.report.lead_in.is_some() => {
+                crate::export::svg_with_review_paths(
+                    job,
+                    &self.layout,
+                    sheet_id,
+                    outlines,
+                    options,
+                    review,
+                )
+            }
+            "dxf" if !editable || self.report.lead_in.is_some() => {
+                crate::export::dxf_with_review_paths(
+                    job,
+                    &self.layout,
+                    sheet_id,
+                    outlines,
+                    options,
+                    review,
+                )
+            }
+            _ if editable => anyhow::bail!(
+                "export this LightBurn project as lbrn2 to retain its text, images and layer settings"
+            ),
+            "lbrn2" => anyhow::bail!("lbrn2 export requires an imported LightBurn project"),
+            _ => anyhow::bail!("format must be svg, dxf or lbrn2"),
+        }
+    }
+}
+
 pub(super) fn is_project(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     name.ends_with(".lbrn2") || name.ends_with(".lbrn")
 }
 
 impl Library {
+    /// Check a complete board now, then produce individual files on demand.
+    pub fn into_sheet_export(
+        self,
+        request: &Request,
+        layout: Layout,
+    ) -> Result<SheetExport<'static>> {
+        SheetExport::prepare(Cow::Owned(self), request, Cow::Owned(layout))
+    }
+
     /// Prepare every export before any surface writes files. An explicit format
     /// selects one; otherwise use the source format's preserving default.
     pub fn export_files(
@@ -63,9 +164,7 @@ impl Library {
         format: Option<&str>,
         sheet_outline: Option<bool>,
     ) -> Result<Vec<ExportFile>> {
-        let prepared = request.prepare(self)?;
-        let report = prepared.report(layout)?;
-        let (job, outlines) = (&prepared.job, &prepared.outlines);
+        let checked = SheetExport::prepare(Cow::Borrowed(self), request, Cow::Borrowed(layout))?;
         let sidecars = self.lightburn.is_some() && request.lead_in.is_some();
         let formats = match (self.lightburn.is_some(), format) {
             (true, None) if sidecars => vec!["lbrn2", "svg", "dxf"],
@@ -87,13 +186,8 @@ impl Library {
         // A second file for a sheet that is already cut would invite cutting it twice.
         let cut = |id: &String| request.cut_sheets.contains(id);
         for sheet in layout.sheets.iter().filter(|s| !cut(&s.id)) {
-            let review = report.review(layout, &sheet.id)?;
+            let review = checked.report.review(layout, &sheet.id)?;
             for format in &formats {
-                let options = crate::export::Options {
-                    sheet_outline: sheet_outline.unwrap_or(*format == "lbrn2"),
-                    dxf_arcs: request.dxf_arcs,
-                    dxf_inches: request.dxf_inches,
-                };
                 let cut_name = |extension| {
                     if sidecars {
                         self.lightburn_filename(layout, &sheet.id).map(|name| {
@@ -103,29 +197,15 @@ impl Library {
                         Ok(format!("{}.{extension}", sheet.id))
                     }
                 };
-                let (name, text) = match *format {
-                    "lbrn2" => (
-                        self.lightburn_filename(layout, &sheet.id)?,
-                        self.write_lightburn(job, layout, &sheet.id, options.sheet_outline)?,
-                    ),
-                    "svg" => (
-                        cut_name("svg")?,
-                        crate::export::svg_with_review_paths(
-                            job, layout, &sheet.id, outlines, options, &review,
-                        )?,
-                    ),
-                    "dxf" => (
-                        cut_name("dxf")?,
-                        crate::export::dxf_with_review_paths(
-                            job, layout, &sheet.id, outlines, options, &review,
-                        )?,
-                    ),
-                    _ => unreachable!(),
+                let name = match *format {
+                    "lbrn2" => self.lightburn_filename(layout, &sheet.id)?,
+                    extension => cut_name(extension)?,
                 };
                 ensure!(
                     !name.contains(['/', '\\']) && name != "." && name != "..",
                     "sheet id cannot contain a path separator"
                 );
+                let text = checked.render(&sheet.id, format, sheet_outline, &review)?;
                 files.push(ExportFile { name, text });
             }
         }
@@ -279,53 +359,19 @@ impl Library {
         format: &str,
         sheet_outline: Option<bool>,
     ) -> Result<String> {
-        let prepared = request.prepare(self)?;
-        let report = prepared.report(layout)?;
-        let (job, outlines) = (&prepared.job, &prepared.outlines);
-        let options = crate::export::Options {
-            sheet_outline: sheet_outline.unwrap_or(format == "lbrn2"),
-            dxf_arcs: request.dxf_arcs,
-            dxf_inches: request.dxf_inches,
-        };
-        let review = report.review(layout, sheet_id)?;
-        match (&self.lightburn, format) {
-            (Some(_), "lbrn2") => {
-                self.write_lightburn(job, layout, sheet_id, options.sheet_outline)
-            }
-            (Some(_), "svg") if request.lead_in.is_some() => crate::export::svg_with_review_paths(
-                job, layout, sheet_id, outlines, options, &review,
-            ),
-            (Some(_), "dxf") if request.lead_in.is_some() => crate::export::dxf_with_review_paths(
-                job, layout, sheet_id, outlines, options, &review,
-            ),
-            (Some(_), _) => anyhow::bail!(
-                "export this LightBurn project as lbrn2 to retain its text, images and layer settings"
-            ),
-            (None, "svg") => crate::export::svg_with_review_paths(
-                job, layout, sheet_id, outlines, options, &review,
-            ),
-            (None, "dxf") => crate::export::dxf_with_review_paths(
-                job, layout, sheet_id, outlines, options, &review,
-            ),
-            (None, "lbrn2") => anyhow::bail!("lbrn2 export requires an imported LightBurn project"),
-            _ => anyhow::bail!("format must be svg, dxf or lbrn2"),
-        }
+        SheetExport::prepare(Cow::Borrowed(self), request, Cow::Borrowed(layout))?.sheet(
+            sheet_id,
+            format,
+            sheet_outline,
+        )
     }
+}
 
-    fn write_lightburn(
-        &self,
-        job: &Job,
-        layout: &Layout,
-        sheet_id: &str,
-        outline: bool,
-    ) -> Result<String> {
-        let report = nestbolt_validator::job::validate(job, layout)?;
-        ensure!(
-            report.valid,
-            "layout failed independent validation: {:?}",
-            report.violations
-        );
+impl SheetExport<'_> {
+    fn write_lightburn(&self, sheet_id: &str, outline: bool) -> Result<String> {
+        let layout = &self.layout;
         let project = self
+            .library
             .lightburn
             .as_ref()
             .context("missing LightBurn source")?;
@@ -334,13 +380,15 @@ impl Library {
             .iter()
             .find(|s| s.id == sheet_id)
             .context("unknown sheet")?;
-        let stock = job
+        let stock = self
+            .prepared
+            .job
             .stocks
             .iter()
             .find(|s| s.id == sheet.stock_id)
             .context("unknown stock")?;
-        let document = Document::read(&project.xml, self.tolerance)?;
-        let nesting = document.nesting_units(self.tolerance)?;
+        let document = Document::read(&project.xml, self.library.tolerance)?;
+        let nesting = document.nesting_units(self.library.tolerance)?;
         let mut placements = vec![];
         for p in layout.placements.iter().filter(|p| p.sheet_id == sheet_id) {
             let unit = project

@@ -31,7 +31,7 @@ pub use anchor::{AnchorMove, AnchorReason, PlacementAnchor};
 pub use cutting::limit_threads;
 pub use cutting::{CuttingReport, PreparedRequest};
 mod sheet;
-pub use lightburn::{ExportFile, LightBurnProject};
+pub use lightburn::{ExportFile, LightBurnProject, SheetExport};
 pub use sheet::{SheetImport, SheetOutline};
 
 /// Imported parts in millimetres, with the tolerance of their polygons.

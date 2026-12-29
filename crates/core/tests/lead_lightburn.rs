@@ -74,6 +74,21 @@ fn omitted_line_and_tool_settings_preserve_original_cutting_sidecars() {
     assert_eq!(report.lead_in.as_ref().unwrap().expected_contours, 3);
 }
 
+#[test]
+fn the_checked_project_can_use_different_outline_settings_for_its_cutting_files() {
+    let (library, request, layout) = setup(include_str!("fixtures/roundtrip.lbrn2"));
+    let id = &layout.sheets[0].id;
+    let expected = library.export_files(&request, &layout, None, None).unwrap();
+    let checked = library.into_sheet_export(&request, layout.clone()).unwrap();
+    assert_eq!(expected.len(), 3);
+    for (format, file) in ["lbrn2", "svg", "dxf"].into_iter().zip(&expected) {
+        assert_eq!(
+            checked.sheet(id, format, Some(format == "lbrn2")).unwrap(),
+            file.text
+        );
+    }
+}
+
 fn setup(text: &str) -> (Library, Request, Layout) {
     let library = Library::import(
         &[("lead-group.lbrn2".into(), text.into())],

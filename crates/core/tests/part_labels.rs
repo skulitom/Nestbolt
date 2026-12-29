@@ -95,6 +95,65 @@ fn layout(
 }
 
 #[test]
+fn a_sheet_export_checks_the_entire_board_and_keeps_its_own_settings() {
+    let (lib, mut request, mut layout) = layout(
+        r#"[{"width_mm": 400, "height_mm": 300, "count": 1},
+            {"width_mm": 300, "height_mm": 250, "count": 1}]"#,
+    );
+    // The first sheet is fine. A bad second sheet must stop even the first export.
+    let mut invalid = layout.clone();
+    invalid.placements[1].transform.translation[0] = 450.0;
+    assert!(lib.clone().into_sheet_export(&request, invalid).is_err());
+
+    let checked = lib
+        .clone()
+        .into_sheet_export(&request, layout.clone())
+        .unwrap();
+    let files = lib
+        .export_files(&request, &layout, None, Some(false))
+        .unwrap();
+    assert_eq!(files.len(), 4);
+    for file in &files {
+        let (sheet, format) = file.name.rsplit_once('.').unwrap();
+        assert_eq!(
+            checked.sheet(sheet, format, Some(false)).unwrap(),
+            file.text
+        );
+    }
+    assert!(checked.sheet("absent", "dxf", None).is_err());
+    assert!(checked.sheet("sheet-0", "lbrn2", None).is_err());
+    assert!(
+        checked
+            .sheet("sheet-0", "svg", Some(true))
+            .unwrap()
+            .contains("id=\"SHEET\"")
+    );
+    request.dxf_inches = true;
+    layout.placements[1].transform.translation[0] = 20.0;
+    let revised = lib.into_sheet_export(&request, layout).unwrap();
+    for (sheet, format, different) in [
+        ("sheet-0", "svg", false),
+        ("sheet-0", "dxf", true),
+        ("sheet-1", "svg", true),
+        ("sheet-1", "dxf", true),
+    ] {
+        let original = checked.sheet(sheet, format, None).unwrap();
+        assert_eq!(
+            original,
+            files
+                .iter()
+                .find(|f| f.name == format!("{sheet}.{format}"))
+                .unwrap()
+                .text
+        );
+        assert_eq!(
+            original != revised.sheet(sheet, format, None).unwrap(),
+            different
+        );
+    }
+}
+
+#[test]
 fn a_damaged_area_is_drawn_with_the_sheet() {
     let sheets = r#"[{"width_mm": 400, "height_mm": 300, "count": 1,
         "defects_mm": [{"outer": [[300, 0], [400, 0], [400, 100], [300, 100]]}]},

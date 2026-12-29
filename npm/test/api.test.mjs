@@ -5,7 +5,7 @@ import { access, constants, stat, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import {
   init, importFiles, inspectFiles, importSheet, decodeDrawing, inspectJob, estimateSheets,
-  nest, nestJob, validate, exportSheet, extractOffcuts, exportOffcut, quoteLayout, memoryBytes,
+  nest, nestJob, validate, exportSheet, exportSheets, extractOffcuts, exportOffcut, quoteLayout, memoryBytes,
 } from 'nestbolt-wasm';
 import { example, files, root, search, smallJob, svg, tempDirectory } from './fixtures.mjs';
 
@@ -144,6 +144,19 @@ test('SVG and DXF exports honor the outline flag', () => {
   }
 });
 
+test('exportSheets keeps file order and rejects the whole batch if the layout or a sheet is wrong', () => {
+  const outputs = [{ sheetId, format: 'dxf' }, { sheetId }, { sheetId, format: 'dxf', sheetOutline: true }];
+  const expected = outputs.map(file => exportSheet(library, request, layout, file.sheetId, file));
+  assert.deepEqual(exportSheets(library, request, JSON.stringify(layout), outputs), expected);
+  const invalid = structuredClone(layout);
+  invalid.placements[0].transform.translation = [-1000, -1000];
+  assert.throws(() => exportSheets(library, request, invalid, outputs),
+    { name: 'NestboltError', code: 'engine', message: /independent validation/ });
+  assert.throws(() => exportSheets(library, request, layout, [...outputs, { sheetId: 'absent' }]),
+    { name: 'NestboltError', code: 'engine' });
+  assert.deepEqual(exportSheets(library, request, layout, outputs), expected);
+});
+
 test('lbrn2 export keeps the engine default: the stock outline is on unless sheetOutline is false', () => {
   // An authored MIT fixture: one 20 x 10 mm cut rectangle in a minimal LightBurn project.
   const text = '<?xml version="1.0" encoding="UTF-8"?>\n<LightBurnProject FormatVersion="1">\n' +
@@ -157,6 +170,11 @@ test('lbrn2 export keeps the engine default: the stock outline is on unless shee
   assert.ok(exportSheet(project, job, nested.layout, sheet, { format: 'lbrn2' }).includes(outline));
   assert.ok(exportSheet(project, job, nested.layout, sheet, { format: 'lbrn2', sheetOutline: true }).includes(outline));
   assert.ok(!exportSheet(project, job, nested.layout, sheet, { format: 'lbrn2', sheetOutline: false }).includes(outline));
+  const [withStock, withoutStock] = exportSheets(project, job, nested.layout, [
+    { sheetId: sheet, format: 'lbrn2' }, { sheetId: sheet, format: 'lbrn2', sheetOutline: false },
+  ]);
+  assert.ok(withStock.includes(outline));
+  assert.ok(!withoutStock.includes(outline));
 });
 
 test('a budget above the engine limit of 300 s is refused by the engine', () => {

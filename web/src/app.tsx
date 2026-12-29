@@ -5,7 +5,7 @@ import { fitting, keptLayout, keysOn, nextRotation, placementKey, problems, rena
 import { forFiles, hasFreeCurves } from './curves';
 import { sameSheets } from './same-sheets';
 import { changeText, enginePricing, oneBox, onlyPrice, pricesWithout, sheetPrice, sheetSizes, sizeKey } from './pricing';
-import { exportArchive, exportFilename, exportOffcut, exportSheet, extractOffcuts, importFiles, importSheet, inspectFiles, mirroredId, mirrorPart, quoteLayout, readDrawingFile, validate, Portfolio } from './engine';
+import { exportFilename, exportOffcut, exportSheet, extractOffcuts, importFiles, importSheet, inspectFiles, mirroredId, mirrorPart, quoteLayout, readDrawingFile, validate, Portfolio } from './engine';
 import { SheetCanvas } from './canvas';
 import { ILLUSTRATOR_MM, PIXEL_MM, guessedSize, isUnitMessage, sizeQuestions, unitChosen, withSvgOrDxfUnit } from './drawing-size';
 import { describe, isCovered, unengraved, isLeftLayer, leftLayers, missingFrom } from './engraving';
@@ -29,6 +29,7 @@ import { ImportOrder, OrderCheck, OrderDifferences } from './order-dialog';
 import { countsCsv, cuttingCsv, cuttingFiles, cuttingList } from './cutting-list';
 import { CuttingDialog, DrawingWarnings } from './cutting-dialog';
 import { CheckDialog } from './check-dialog';
+import { DownloadDialog, type ZipDownload } from './zip-progress';
 import { drawingChecks } from './drawing-checks';
 import { DrawingPicker } from './drawing-picker';
 import { drawingName, layerOf } from './part-source';
@@ -232,6 +233,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
   const [boards, setBoards] = useState<OtherBoard[]>([]);
   const [order, setOrder] = useState<OrderLine[]>();
   const [checkJob, setCheckJob] = useState<Project>();
+  const [zipDownload, setZipDownload] = useState<ZipDownload>();
   const [pendingOrder, setPendingOrder] = useState<File | null>(null);
   const [orderView, setOrderView] = useState<'import' | 'check' | File | null>(null);
   const [partialFor, setPartialFor] = useState<OrderReview | null>(null);
@@ -1083,8 +1085,11 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
     pump();
   }
 
-  async function saveZip() {
-    download(`${fileStem(name, 'nestbolt')}.zip`, await exportArchive(project(), true), 'application/zip');
+  function saveZip(includeProject: boolean) {
+    const filename = includeProject ? `${fileStem(name, 'nestbolt')}.zip`
+      : boards.some(isNested) ? `${fileStem(name, 'boards')}-sheets.zip` : named('sheets.zip');
+    setZipDownload({ name: filename, job: project(), includeProject,
+      allowPartial: !includeProject && !!partial && partialFor === review });
   }
 
   // Keep the current job intact until the replacement has finished loading.
@@ -1286,7 +1291,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
           {projects.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
         </select>
         <button onClick={guarded(async () => { await deleteProject(name); setProjects(await listProjects()); })} disabled={!projects.some((p) => p.name === name)}>Delete</button>
-        <button onClick={guarded(saveZip)}>Project ZIP</button>
+        <button disabled={!!zipDownload} onClick={() => saveZip(true)}>Project ZIP</button>
         <button onClick={() => zipInput.current?.click()}>Open ZIP</button>
         <input ref={zipInput} type="file" accept=".zip" hidden onChange={(e) => {
           const file = e.currentTarget.files?.[0];
@@ -1829,8 +1834,8 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
                 <p class="hint">LEADIN is a red review layer. Assign separate cut settings to contours with different angles or shortened lengths before enabling LightBurn’s own leads.</p>
               </div> : null}
               <div class="result-bar">
-                <button disabled={blocked || review?.planned === 0} onClick={guarded(async () => download(boards.some(isNested) ? `${fileStem(name, 'boards')}-sheets.zip` : named('sheets.zip'),
-                  await exportArchive(project(), false, !!partial && partialFor === review), 'application/zip'))}>{cut.size || boards.some((b) => isNested(b) && b.cutSheets?.length) ? 'Download sheets not cut yet (ZIP)' : 'Download all sheets (ZIP)'}</button>
+                <button disabled={blocked || review?.planned === 0 || !!zipDownload} onClick={() => saveZip(false)}>
+                  {cut.size || boards.some((b) => isNested(b) && b.cutSheets?.length) ? 'Download sheets not cut yet (ZIP)' : 'Download all sheets (ZIP)'}</button>
                 <button disabled={blocked} onClick={showList}>Cutting list</button>
                 <button disabled={blocked || review?.planned === 0} onClick={() => setCheckJob(project())}>Check sheet files</button>
                 {zipNotes.map((note) => <p key={note} class="left-out">{note}</p>)}
@@ -1949,6 +1954,8 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
           ) : null}
         </section>
       </main>
+      {zipDownload ? <DownloadDialog file={zipDownload} onClose={() => setZipDownload(undefined)}
+        onReady={data => download(zipDownload.name, data, 'application/zip')} onError={e => setError(messageOf(e))} /> : null}
       {checkJob ? <CheckDialog job={checkJob} allowPartial={!!partial && partialFor === review} onClose={() => setCheckJob(undefined)} /> : null}
       {listView ? <CuttingDialog {...listView} checks={checks} name={name} linked={!!order} unit={unit} onClose={() => setListView(null)}
         onCounts={() => saveCounts(listView.review)}

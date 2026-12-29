@@ -285,6 +285,12 @@ sheet marked cut that is missing from the saved layout.
 On `main`, use **Check sheet files** to catch a stale copy on a USB drive.
 This also works with manual quantities and with the standalone HTML offline.
 
+When preparing a **Project ZIP** or a sheets ZIP, Nestbolt shows the filename
+and progress. The job stays fixed until the ZIP is ready. If you need to change
+a quantity or mark another sheet cut, press **Cancel download** or Escape,
+make the change and download again. Cancelling before the browser receives
+the ZIP keeps the job open and creates no download.
+
 1. Open the job you intend to cut. On another computer, open the matching
    **Project ZIP** with the same version of Nestbolt.
 2. Check the quantities, the marks for sheets **Already cut** and any
@@ -304,6 +310,10 @@ This also works with manual quantities and with the standalone HTML offline.
    filenames and contents byte for byte. A mismatch names missing, extra
    or changed files. For example, a DXF from a sheet already cut appears
    as an extra file. Check the job and revision before replacing anything.
+
+Nestbolt checks each board's full layout once per download or comparison. A
+sheet counts toward progress once all its requested files are ready. Use
+**Cancel check** to stop a comparison at any time.
 
 The check leaves the selected files and the open job unchanged. It covers the
 current export only. Repeat it after any edit, settings change, revision or

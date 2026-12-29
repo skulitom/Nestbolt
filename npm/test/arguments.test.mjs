@@ -12,7 +12,7 @@ before(async () => {
   const tracker = mock.method(WebAssembly, 'instantiate', async (...args) => {
     const loaded = await instantiate(...args);
     const exports = { ...loaded.instance.exports };
-    for (const name of Object.keys(raw)) {
+    for (const name of [...Object.keys(raw), 'sheetexport_new']) {
       if (!Object.hasOwn(exports, name)) continue;
       const original = exports[name];
       exports[name] = (...values) => { rawCalls++; return original(...values); };
@@ -57,6 +57,16 @@ test('document arguments reject non-objects before calling Wasm (TL1)', () => {
   rejected('request', () => api.estimateSheets(library, circular));
   rejected('request', () => api.estimateSheets(library, { quantity: 1n }));
   rejected('library', () => api.estimateSheets({ toJSON: () => undefined }, request));
+});
+
+test('batch export checks even the last file before preparing a layout', () => {
+  const write = files => api.exportSheets(library, request, {}, files);
+  const svg = { sheetId: 'sheet-0' };
+  rejected('files', () => write(null));
+  rejected('files[1]', () => write([svg, 'sheet-1']));
+  rejected('files[1].sheetId', () => write([svg, {}]));
+  rejected('files[1].format', () => write([svg, { ...svg, format: 3 }]));
+  rejected('files[1].sheetOutline', () => write([svg, { ...svg, sheetOutline: 'yes' }]));
 });
 
 test('only named options and pricing reach the importer and quote engine (B4)', () => {

@@ -255,6 +255,7 @@ test('closing a ZIP check stops the comparison and discards any result for that 
         if (data.compare?.name === 'Slow drive.zip') {
           this.held = true;
           document.documentElement.dataset.checkingZip = 'yes';
+          this.dispatchEvent(new MessageEvent('message', { data: { type: 'progress', done: 2, total: 3 } }));
           return;
         }
         super.postMessage(data);
@@ -275,12 +276,66 @@ test('closing a ZIP check stops the comparison and discards any result for that 
   const input = dialog(page).getByLabel('Sheets ZIP', { exact: true });
   await input.setInputFiles({ name: 'Slow drive.zip', mimeType: 'application/zip', buffer: readFileSync(files) });
   await expect(page.locator('html')).toHaveAttribute('data-checking-zip', 'yes');
+  await expect(dialog(page).getByRole('status')).toContainText('2 of 3 sheets checked');
+  await expect(dialog(page).getByRole('progressbar')).toHaveAttribute('max', '3');
   await button(page, 'Cancel check').click();
   await expect(page.locator('html')).toHaveAttribute('data-checking-zip', 'stopped');
   await button(page, 'Check sheet files').click();
   await expect(dialog(page).getByRole('status')).toHaveCount(0);
   await input.setInputFiles(files);
   await expect(dialog(page).getByRole('status')).toContainText('All 2 files match');
+  await expect(dialog(page).getByRole('progressbar')).toHaveCount(0);
+});
+
+test('a slow ZIP can be cancelled without downloading an earlier job or losing the layout', async ({ page }) => {
+  await page.addInitScript(() => {
+    const Worker = window.Worker;
+    window.Worker = class extends Worker {
+      held = false;
+      postMessage(data: { includeProject?: boolean }) {
+        if (typeof data.includeProject === 'boolean' && document.documentElement.dataset.holdZip === 'yes') {
+          this.held = true;
+          this.dispatchEvent(new MessageEvent('message', { data: { type: 'progress', done: 1, total: 2 } }));
+          return;
+        }
+        super.postMessage(data);
+      }
+      terminate() {
+        if (this.held) document.documentElement.dataset.holdZip = 'stopped';
+        super.terminate();
+      }
+    };
+  });
+  await page.reload();
+  await page.getByLabel('Time').fill('1');
+  await drop(page).setInputFiles(plate);
+  await expect(qty(page)).toHaveValue('1');
+  await nest(page);
+  const names: string[] = [];
+  page.on('download', file => names.push(file.suggestedFilename()));
+  const sheets = 'Download all sheets (ZIP)';
+  for (const action of ['Project ZIP', sheets]) {
+    await page.evaluate(() => { document.documentElement.dataset.holdZip = 'yes'; });
+    await button(page, action).click();
+    const status = dialog(page).getByRole('status');
+    await expect(status).toContainText('1 of 2 sheets');
+    await expect(status.getByRole('progressbar')).toHaveAttribute('value', '1');
+    await expect(dialog(page)).toHaveJSProperty('open', true);
+    await page.setViewportSize({ width: 390, height: 720 });
+    await expect(status).toBeInViewport();
+    if (action === sheets) await button(page, 'Cancel download').click();
+    else await page.keyboard.press('Escape');
+    await expect(page.locator('html')).toHaveAttribute('data-hold-zip', 'stopped');
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(page.locator('.summary')).toContainText('valid');
+  }
+  expect(names).toEqual([]);
+  await page.getByLabel('Project name').fill('Retry');
+  const fresh = await download(page, sheets);
+  expect(names).toEqual(['Retry-sheets.zip']);
+  expect(zipNames(fresh)).toContain('sheets/Retry-sheet-0.dxf');
+  await expect(dialog(page)).toHaveCount(0);
 });
 
 test('a slow drawing batch shows file progress and cannot spill into a new project', async ({ page }) => {

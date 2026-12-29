@@ -149,17 +149,26 @@ export class Portfolio {
   }
 }
 
+export interface SheetProgress { done: number; total: number }
+interface ArchiveActivity { signal: AbortSignal; progress: (step: SheetProgress) => void }
+
 /** One short-lived worker owns all the export text and ZIP buffers. The UI
  * receives either a Blob to download or the result of checking a local file. */
 function archiveWorker<T extends Blob | ArchiveReport>(request: { project: Project; includeProject: boolean; allowPartial: boolean; compare?: CheckSource },
-  accepts: (value: Blob | ArchiveReport) => value is T, signal?: AbortSignal): Promise<T> {
+  accepts: (value: Blob | ArchiveReport) => value is T, { signal, progress }: ArchiveActivity): Promise<T> {
   const worker = new Worker(new URL('./archive-worker.ts', import.meta.url), { type: 'module' });
   let abort: () => void;
   return new Promise<T>((resolve, reject) => {
     abort = () => reject(new DOMException('Cancelled', 'AbortError'));
-    if (signal?.aborted) return abort();
-    signal?.addEventListener('abort', abort, { once: true });
+    if (signal.aborted) return abort();
+    signal.addEventListener('abort', abort, { once: true });
     worker.onmessage = event => {
+      if (signal.aborted) return;
+      if (event.data.type === 'progress') {
+        const { done, total } = event.data;
+        progress({ done, total });
+        return;
+      }
       if (event.data.type === 'done' && accepts(event.data.value)) resolve(event.data.value);
       else reject(new Error(event.data.message?.replace(/^Error: /, '') || 'The archive worker returned no result.'));
     };
@@ -167,19 +176,19 @@ function archiveWorker<T extends Blob | ArchiveReport>(request: { project: Proje
     worker.onmessageerror = () => reject(new Error('The archive worker could not return its result.'));
     worker.postMessage(request);
   }).finally(() => {
-    signal?.removeEventListener('abort', abort);
+    signal.removeEventListener('abort', abort);
     worker.terminate();
   });
 }
 
-export function exportArchive(project: Project, includeProject: boolean, allowPartial = false): Promise<Blob> {
-  return archiveWorker({ project, includeProject, allowPartial }, (v): v is Blob => v instanceof Blob);
+export function exportArchive(project: Project, includeProject: boolean, allowPartial: boolean, activity: ArchiveActivity): Promise<Blob> {
+  return archiveWorker({ project, includeProject, allowPartial }, (v): v is Blob => v instanceof Blob, activity);
 }
 
-export function checkArchive(project: Project, compare: CheckSource, allowPartial: boolean, signal: AbortSignal): Promise<ArchiveReport> {
+export function checkArchive(project: Project, compare: CheckSource, allowPartial: boolean, activity: ArchiveActivity): Promise<ArchiveReport> {
   return archiveWorker({ project, includeProject: false, allowPartial, compare }, (v): v is ArchiveReport =>
     !(v instanceof Blob) && Number.isSafeInteger(v?.matched) && v.matched >= 0
-      && [v.missing, v.changed, v.extra].every(Array.isArray), signal);
+      && [v.missing, v.changed, v.extra].every(Array.isArray), activity);
 }
 
 export { exportFilename } from './export-names';

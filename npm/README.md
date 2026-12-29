@@ -103,6 +103,7 @@ Use JavaScript objects for search and export options. Decoded and exported drawi
 | `nestJob` | `job, { seconds, seed?, repeatable?, onProgress? }` | `NestJobResult` |
 | `validate` | `library, request, layout` | `ValidationReport` |
 | `exportSheet` | `library, request, layout, sheetId, { format?, sheetOutline? }?` | drawing text |
+| `exportSheets` | `library, request, layout, [{ sheetId, format?, sheetOutline? }, ...]` | drawing texts in the requested order |
 | `extractOffcuts` | `library, request, layout, sheetId?, options?` | `OffcutReport` |
 | `exportOffcut` | `remnant, { format? }?` | drawing text |
 | `quoteLayout` | `library, request, layout, pricing?, since?` | `{ quote, csv, markdown }` |
@@ -127,6 +128,18 @@ The stock outline defaults to off for SVG and DXF and on for `lbrn2`, as in the 
 `sheetOutline: true` or `false` overrides it. The outline is the stock bounding rectangle. An omitted or null `sheetId`
 selects all sheets for offcut extraction. Remnant export accepts SVG (default) and DXF.
 See the declarations for named options and result fields. [TypeScript API](./index.d.ts)
+
+Use `exportSheets` for several sheets or formats from the same layout. Each call checks the
+whole layout once. It returns all the requested strings together and throws on any failure.
+Choose the sheets you need, leaving out any already cut. For example, to get two formats
+of one sheet after nesting, use its ID in both entries.
+
+```js
+const [svg, dxf] = exportSheets(library, request, layout, [
+  { sheetId },
+  { sheetId, format: 'dxf' },
+]);
+```
 
 ## Results and errors
 

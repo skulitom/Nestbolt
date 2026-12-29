@@ -1,4 +1,4 @@
-import init, { export_sheet } from './pkg/nestbolt_wasm.js';
+import init, { SheetExport } from './pkg/nestbolt_wasm.js';
 import { forFiles } from './curves';
 import { countsCsv, cuttingCsv, cuttingFiles, cuttingList, drawingNote } from './cutting-list';
 import { drawingChecks } from './drawing-checks';
@@ -37,18 +37,41 @@ self.onmessage = async (event: MessageEvent<{ project: Project; includeProject: 
       }
     }
     if (!nested.length && !includeProject) throw new Error('No completed layout to export.');
+    const total = nested.reduce((sum, board) => sum + board.sheets.length, 0);
+    let done = 0, nextUpdate = 0;
+    const progress = () => {
+      // A sheet counts only once all of its requested files have been processed.
+      const now = performance.now();
+      if (total && (done === total || now >= nextUpdate)) {
+        self.postMessage({ type: 'progress', done, total });
+        nextUpdate = now + 150;
+      }
+    };
+    progress();
     if (nested.length) await init();
     let files = 0;
     for (const { library, request, result, sheets, label } of nested) {
-      const lib = JSON.stringify(library), req = JSON.stringify(forFiles(request, project)), layout = JSON.stringify(result.layout);
-      for (const sheet of sheets) for (const { format, name } of sheet.files) {
-        if (folder && format !== 'dxf') continue;
-        let file: string;
-        try {
-          file = export_sheet(lib, req, layout, sheet.id, format, format === 'lbrn2' ? (project.lightburnOutline ?? true) : !!project.sheetMarks);
-        } catch (error) { throw label ? new Error(`board ${label}: ${String(error).replace(/^Error: /, '')}`) : error; }
-        await archive.add(folder ? name : `sheets/${name}`, file);
-        files++;
+      if (!sheets.length) continue;
+      // A handle belongs to this board in this export only. Check all its
+      // placements together and release the WASM data before the next board.
+      let checked: SheetExport | undefined;
+      try {
+        checked = new SheetExport(JSON.stringify(library), JSON.stringify(forFiles(request, project)), JSON.stringify(result.layout));
+        for (const sheet of sheets) {
+          for (const { format, name } of sheet.files) {
+            if (folder && format !== 'dxf') continue;
+            const outline = format === 'lbrn2' ? (project.lightburnOutline ?? true) : !!project.sheetMarks;
+            const file = checked.sheet(sheet.id, format, outline);
+            await archive.add(folder ? name : `sheets/${name}`, file);
+            files++;
+          }
+          done++;
+          progress();
+        }
+      } catch (error) {
+        throw label ? new Error(`board ${label}: ${String(error).replace(/^Error: /, '')}`) : error;
+      } finally {
+        checked?.free();
       }
     }
     if (!files && !includeProject) throw new Error('Every sheet is marked as already cut, so there is nothing to download.');

@@ -206,11 +206,29 @@ function layoutDocuments(library, request, layout) {
 export const validate = operation((library, request, layout) =>
   JSON.parse(engine.validate(...layoutDocuments(library, request, layout))));
 
-export const exportSheet = operation((library, request, layout, sheetId, options) => {
+function sheetArguments(sheetId, options, prefix = '') {
   // The engine's own default (crates/core/src/project/lightburn.rs): the outline is on for lbrn2, off for SVG and DXF.
-  const { format = 'svg', sheetOutline = format === 'lbrn2' } = optionsObject(options);
-  return engine.export_sheet(...layoutDocuments(library, request, layout),
-    string(sheetId, 'sheetId'), string(format, 'format'), boolean(sheetOutline, 'sheetOutline'));
+  const { format = 'svg', sheetOutline = format === 'lbrn2' } = options;
+  return [string(sheetId, prefix + 'sheetId'), string(format, prefix + 'format'), boolean(sheetOutline, prefix + 'sheetOutline')];
+}
+
+export const exportSheet = operation((library, request, layout, sheetId, options) =>
+  engine.export_sheet(...layoutDocuments(library, request, layout), ...sheetArguments(sheetId, optionsObject(options))));
+
+export const exportSheets = operation((library, request, layout, files) => {
+  if (!Array.isArray(files)) throw invalid('files', 'an array of sheet exports');
+  const outputs = [];
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    if (!plain(file)) throw invalid(`files[${i}]`, 'an object with a sheetId');
+    outputs.push(sheetArguments(file.sheetId, file, `files[${i}].`));
+  }
+  const checked = new engine.SheetExport(...layoutDocuments(library, request, layout));
+  try {
+    return outputs.map(args => checked.sheet(...args));
+  } finally {
+    checked.free();
+  }
 });
 
 export const extractOffcuts = operation((library, request, layout, sheetId, options) =>

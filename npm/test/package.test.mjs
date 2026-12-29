@@ -37,7 +37,7 @@ test('every generated operation has a public wrapper or an explicit legacy exemp
   const wrappers = {
     import_files_with_options: 'importFiles', inspect_files: 'inspectFiles', import_sheet: 'importSheet',
     decode_drawing: 'decodeDrawing', inspect_job: 'inspectJob', estimate_sheets: 'estimateSheets',
-    nest: 'nest', nest_job: 'nestJob', validate: 'validate', export_sheet: 'exportSheet',
+    nest: 'nest', nest_job: 'nestJob', validate: 'validate', export_sheet: 'exportSheet', SheetExport: 'exportSheets',
     extract_offcuts: 'extractOffcuts', export_offcut: 'exportOffcut', quote_layout: 'quoteLayout', memory_bytes: 'memoryBytes',
   };
   // The browser app calls mirror_part; importFiles has the mirrored_copies option.

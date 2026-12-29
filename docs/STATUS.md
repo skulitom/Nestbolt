@@ -71,7 +71,9 @@ Common-line mode still reserves holes by default.
   for the other sheets.
 - **[Check sheet files](ORDERS.md#check-sheet-files).** Compare a sheets
   ZIP or DXF folder with the open job offline. Nestbolt names missing, changed
-  and extra files, including sheets that have since been marked cut.
+  and extra files, including sheets that have since been marked cut. Downloads
+  and checks show sheet progress and can be cancelled. Each operation checks
+  the whole layout once per board and produces the files one at a time.
 - **[Drawing warnings at the machine](ORDERS.md#what-goes-to-the-workshop).**
   The browser marks affected designs on the printed cutting list and in
   CSVs. When an import needs review, the ZIP names the drawings and sheet
