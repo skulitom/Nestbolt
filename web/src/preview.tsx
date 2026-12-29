@@ -7,6 +7,8 @@ import type { Layout, LeadReport, Library, LibraryPart, NestRequest, Placement, 
 import { lengthText, withUnit } from './units';
 import type { Unit } from './units';
 
+/** A press that moves less than this many CSS pixels is a click, on any sheet and at any zoom. */
+const DRAG_PX = 4;
 const PALETTE = ['#4e79a7', '#f28e2b', '#59a14f', '#e15759', '#76b7b2', '#edc948', '#b07aa1', '#ff9da7', '#9c755f', '#bab0ac'];
 
 function apply(t: Transform, [x, y]: Point): Point {
@@ -75,7 +77,7 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
   const { library, request, layout, sheet, leads, edit, unit = 'mm' } = props;
   // A drag lives here until it ends, so only this sheet redraws while it moves.
   const [drag, setDrag] = useState<{ key: string; transform: Transform } | null>(null);
-  const grip = useRef<{ key: string; pointer: number; from: Point; origin: Point; moved: boolean } | null>(null);
+  const grip = useRef<{ key: string; pointer: number; at: Point; from: Point; origin: Point; moved: boolean } | null>(null);
   const editable = !!edit?.onMove;
   const toSheet = (event: PointerEvent): Point | null => {
     const svg = (event.currentTarget as SVGGElement).ownerSVGElement;
@@ -120,16 +122,17 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
         const from = toSheet(event);
         if (!from || edit!.locked.has(key)) return;
         (event.currentTarget as Element).setPointerCapture?.(event.pointerId);
-        grip.current = { key, pointer: event.pointerId, from, origin: p.transform.translation, moved: false };
+        grip.current = { key, pointer: event.pointerId, at: [event.clientX, event.clientY], from, origin: p.transform.translation, moved: false };
       },
       onPointerMove: (event: PointerEvent) => {
         const g = grip.current;
         const at = g && g.pointer === event.pointerId ? toSheet(event) : null;
         if (!g || !at) return;
+        // Pixels, not millimetres: a hand that slips while clicking must not move a part on a large sheet.
+        if (!g.moved && Math.hypot(event.clientX - g.at[0], event.clientY - g.at[1]) < DRAG_PX) return;
+        g.moved = true;
         // Sheet Y grows upward; the drawing's Y grows downward.
         const [dx, dy] = [at[0] - g.from[0], g.from[1] - at[1]];
-        if (!g.moved && Math.hypot(dx, dy) < 0.2) return;
-        g.moved = true;
         const transform = { ...p.transform, translation: [g.origin[0] + dx, g.origin[1] + dy] as Point };
         setDrag({ key, transform });
         edit!.onDraft?.(key, transform);

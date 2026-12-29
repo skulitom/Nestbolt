@@ -177,6 +177,9 @@ export function SheetView({ sheet, aspect, views, onZoom, children }: Props) {
     e.preventDefault();
     e.stopPropagation();
     const view = frame.current!;
+    // A press here ends typing in a field, as any click does: an arrow key left in the
+    // sheet's Width would drop the layout.
+    document.activeElement?.closest<HTMLElement>('input, select, textarea')?.blur();
     view.setPointerCapture(e.pointerId);
     drag.current = { pointer: e.pointerId, x: view.scrollLeft + e.clientX, y: view.scrollTop + e.clientY };
   }
