@@ -1832,7 +1832,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
                 <button disabled={blocked || review?.planned === 0} onClick={guarded(async () => download(boards.some(isNested) ? `${fileStem(name, 'boards')}-sheets.zip` : named('sheets.zip'),
                   await exportArchive(project(), false, !!partial && partialFor === review), 'application/zip'))}>{cut.size || boards.some((b) => isNested(b) && b.cutSheets?.length) ? 'Download sheets not cut yet (ZIP)' : 'Download all sheets (ZIP)'}</button>
                 <button disabled={blocked} onClick={showList}>Cutting list</button>
-                <button disabled={blocked || review?.planned === 0} onClick={() => setCheckJob(project())}>Check sheets ZIP</button>
+                <button disabled={blocked || review?.planned === 0} onClick={() => setCheckJob(project())}>Check sheet files</button>
                 {zipNotes.map((note) => <p key={note} class="left-out">{note}</p>)}
                 {quote ? <details class="quote-report">
                   <summary>

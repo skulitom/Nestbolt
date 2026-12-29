@@ -1,6 +1,6 @@
 // Run only on a dedicated Windows test desktop. Do not subscribe to
 // 'filechooser' here. Let Edge open the real Windows Open dialog.
-import { test, expect, type Browser, type Page, type TestInfo } from '@playwright/test';
+import { test, expect, type Browser, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -48,13 +48,16 @@ async function trial(browser: Browser, page: Page, info: TestInfo, folder: boole
   console.log(`Microsoft Edge ${browser.version()} opened the local HTML offline.`);
   const choose = page.getByRole('button', { name: folder ? 'Open DXF folder' : 'Choose files', exact: true });
   const button = folder || await choose.count() ? choose : page.locator('.drop input[type=file]'); // v0.6.0
-  const args = ['-NoProfile', '-STA', '-File', helper, String(pid), drawings];
-  if (folder) args.push('-Folder');
-  const [picker] = await Promise.all([
-    promisify(execFile)('powershell.exe', args, { timeout: 50_000 }),
-    button.click(),
-  ]);
-  console.log(picker.stdout.trim());
+  async function pick(control: Locator, directory: string, asFolder: boolean) {
+    const args = ['-NoProfile', '-STA', '-File', helper, String(pid), directory];
+    if (asFolder) args.push('-Folder');
+    const [picker] = await Promise.all([
+      promisify(execFile)('powershell.exe', args, { timeout: 50_000 }),
+      control.click(),
+    ]);
+    console.log(picker.stdout.trim());
+  }
+  await pick(button, drawings, folder);
   if (folder) {
     const review = page.getByRole('dialog');
     await expect(review).toContainText(basename(drawings), { timeout: 15_000 });
@@ -70,8 +73,24 @@ async function trial(browser: Browser, page: Page, info: TestInfo, folder: boole
     await expect(page.locator('.order-start')).toContainText('24 ordered · 0 cut · 24 to cut');
     console.log('24 of 24 DXFs preselected. Nested duplicate skipped. Order CSV matched all 24 parts.');
   }
-  await checkBatch(page);
+  const edited = await checkBatch(page);
   if (folder) await expect(page.locator('.order-status')).toContainText('Order matches');
+  const check = page.getByRole('button', { name: 'Check sheet files', exact: true });
+  // v0.6.2 and earlier have the import pickers only. The workshop build
+  // must also verify the exported file with the real Windows folder picker.
+  if (folder && (await check.count() || (await page.title()).includes('Workshop preview'))) {
+    const output = mkdtempSync(info.outputPath('Nestbolt drawings-'));
+    const name = edited.suggestedFilename();
+    await edited.saveAs(join(output, name));
+    mkdirSync(join(output, 'Backup'));
+    copyFileSync(files[1], join(output, 'Backup', name));
+    await check.click();
+    const dialog = page.getByRole('dialog');
+    await pick(dialog.getByRole('button', { name: 'Choose DXF folder' }), output, true);
+    await expect(dialog).toContainText(basename(output), { timeout: 15_000 });
+    await expect(dialog.getByRole('status')).toContainText('The DXF matches the current export', { timeout: 20_000 });
+    console.log('Windows selected the exported DXF folder. The edited sheet matched and the stale backup was skipped.');
+  }
   expect(external).toEqual([]);
   console.log('All 24 parts exported. The L moved and turned 90 degrees. The other 23 cuts stayed in place. No external requests.');
 }

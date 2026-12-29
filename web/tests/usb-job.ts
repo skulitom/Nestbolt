@@ -29,7 +29,7 @@ export function workshopDrawings(folder: string) {
 
 async function cuts(page: Page) {
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'DXF', exact: true }).click()]);
-  return cutOutlines(readFileSync(await download.path(), 'utf8'));
+  return { download, outlines: cutOutlines(readFileSync(await download.path(), 'utf8')) };
 }
 
 // The same job in the ordinary two-browser suite and through the Windows Open dialog.
@@ -39,7 +39,7 @@ export async function checkBatch(page: Page) {
   const labels = await fields.evaluateAll(inputs => inputs.map(input => input.getAttribute('aria-label')));
   expect(labels.sort()).toEqual(names.map(name => `Quantity of ${name}-1`));
   await nest(page);
-  const before = await cuts(page);
+  const { outlines: before } = await cuts(page);
   expect(before).toHaveLength(24);
   const angle = page.getByRole('button', { name: 'NB-Test-01-1 #1', exact: true });
   await angle.scrollIntoViewIfNeeded();
@@ -52,7 +52,7 @@ export async function checkBatch(page: Page) {
   await expect(page.locator('.edit-status')).toHaveText('Edited layout: valid.');
   await page.getByRole('button', { name: 'Rotate left' }).click();
   await expect(page.locator('.edit-status')).toHaveText('Edited layout: valid.');
-  const after = await cuts(page);
+  const { download, outlines: after } = await cuts(page);
   expect(after).toHaveLength(24);
   const strips = (paths: typeof before) => paths.filter(p => p.length === 4);
   expect(strips(before)).toHaveLength(23);
@@ -65,4 +65,5 @@ export async function checkBatch(page: Page) {
     expect(b[i][0] - b[0][0]).toBeCloseTo(-(a[i][1] - a[0][1]), 4);
     expect(b[i][1] - b[0][1]).toBeCloseTo(a[i][0] - a[0][0], 4);
   }
+  return download;
 }

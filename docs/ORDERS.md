@@ -278,27 +278,34 @@ the engine cannot read a layout, the current job stays open. On `main` this
 also applies to damaged drawing warnings, invalid export switches and a
 sheet marked cut that is missing from the saved layout.
 
-## Check a sheets ZIP
+<a id="check-a-sheets-zip"></a>
 
-On `main`, use **Check sheets ZIP** to catch a stale copy on a USB drive.
+## Check sheet files
+
+On `main`, use **Check sheet files** to catch a stale copy on a USB drive.
 This also works with manual quantities and with the standalone HTML offline.
 
 1. Open the job you intend to cut. On another computer, open the matching
-   **Project ZIP** with the same version of Nestbolt. Keep the sheets ZIP
-   from the download intact.
+   **Project ZIP** with the same version of Nestbolt.
 2. Check the quantities, the marks for sheets **Already cut** and any
    drawing warnings. For a partial order, review the unplaced copies before
    allowing partial cutting files.
-3. Choose **Check sheets ZIP** beside **Cutting list**. Choose or drop the
-   sheets ZIP from the drive. A renamed copy works. Use the original
-   download before extracting, editing or repacking it.
-4. Nestbolt regenerates the files from the open job and compares every
-   filename and byte of content, including CSVs and any drawing note.
-   A mismatch names missing, extra or changed files. For example, a DXF
-   from the previous batch can appear as an extra file. Check the job and
-   revision before downloading a replacement.
+3. Choose **Check sheet files** beside **Cutting list**. Pick the copy
+   you plan to take to the machine.
+   - **Choose sheets ZIP** compares every file, including CSVs and any
+     drawing note. You can also drop the original ZIP into the dialog.
+     Renaming the ZIP is fine. Leave the contents and packaging intact.
+   - **Choose DXF folder** compares the DXFs for all new sheets. For an
+     extracted ZIP, choose the `sheets` folder. Keep the DXF filenames.
+     Nestbolt skips other formats, subfolders and Finder metadata files.
+     This choice appears when the browser supports folders and every new
+     sheet has a DXF export.
+4. Nestbolt regenerates the expected files from the job and compares
+   filenames and contents byte for byte. A mismatch names missing, extra
+   or changed files. For example, a DXF from a sheet already cut appears
+   as an extra file. Check the job and revision before replacing anything.
 
-The check leaves both the file and the open job unchanged. It covers the
+The check leaves the selected files and the open job unchanged. It covers the
 current export only. Repeat it after any edit, settings change, revision or
 cut mark. Matching files can share an import error or an incorrect order.
 Compare the cut paths and dimensions with the source drawings in the machine

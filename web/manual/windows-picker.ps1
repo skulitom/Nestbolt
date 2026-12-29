@@ -126,7 +126,7 @@ function Select-TestFolder($dialog) {
         Write-Output 'Activated the focused Upload button by keyboard.'
         return
     } until ([DateTime]::UtcNow -gt $end)
-    # The browser test must still see the exact folder and 24 checked DXFs.
+    # The browser test must still see the exact folder and verify its contents.
     Write-Output "Sample name visible: $foundPrompt. Upload button visible: $foundButton. Checking the folder in Nestbolt."
 }
 $end = [DateTime]::UtcNow.AddSeconds(15)

@@ -3,6 +3,7 @@ import type { ArchiveReport } from './check-archive';
 import { DrawingWarnings } from './cutting-dialog';
 import { cuttingFiles } from './cutting-list';
 import { drawingChecks } from './drawing-checks';
+import { inFolder } from './dxf-folder';
 import { checkArchive } from './engine';
 import { designsFor, projectBoards, reviewOrder } from './order';
 import { ShopDialog } from './order-dialog';
@@ -18,20 +19,22 @@ function Differences({ title, files }: { title: string; files: string[] }) {
   </div>;
 }
 
-function Comparison({ report }: { report: ArchiveReport }) {
+function Comparison({ report, folder }: { report: ArchiveReport; folder: boolean }) {
   const { matched, missing, changed, extra } = report;
+  const kind = folder ? 'folder' : 'ZIP';
+  const file = folder ? 'DXF' : 'file';
   if (!missing.length && !changed.length && !extra.length)
     return <div class="zip-match" role="status">
-      <strong>{matched === 1 ? 'The file matches' : `All ${matched} files match`} the current export.</strong>
+      <strong>{matched === 1 ? `The ${file} matches` : `All ${matched} ${file}s match`} the current export.</strong>
       <p>Check the outlines and machine settings in your cutting software before cutting.</p>
     </div>;
   return <div class="zip-differences" role="alert">
-    <strong>This ZIP differs from the current export.</strong>
+    <strong>This {kind} differs from the current export.</strong>
     <p>Check the revision, sheet settings and sheets already cut. Download the sheets again if the open job is correct.</p>
     <div class="zip-groups">
-      <Differences title="Missing from this ZIP" files={missing} />
+      <Differences title={`Missing from this ${kind}`} files={missing} />
       <Differences title="Different contents" files={changed} />
-      <Differences title="Extra in this ZIP" files={extra} />
+      <Differences title={`Extra in this ${kind}`} files={extra} />
     </div>
   </div>;
 }
@@ -40,51 +43,75 @@ function Comparison({ report }: { report: ArchiveReport }) {
  * it also stops the worker so a result can't follow the operator into an edit. */
 export function CheckDialog({ job, allowPartial, onClose }: { job: Project; allowPartial: boolean; onClose: () => void }) {
   const input = useRef<HTMLInputElement>(null);
+  const directory = useRef<HTMLInputElement>(null);
   const current = useRef<AbortController>();
-  const [name, setName] = useState('');
+  const [picked, setPicked] = useState<{ name: string; folder: boolean }>();
   const [report, setReport] = useState<ArchiveReport>();
   const [error, setError] = useState('');
-  const pending = !!name && !report && !error;
+  const pending = !!picked && !report && !error;
   const { planned, cut, unplaced } = useMemo(() => reviewOrder(designsFor(projectBoards(job)), job.order), [job]);
-  const sheets = useMemo(() => cuttingFiles(job).reduce((sum, b) => sum + b.sheets.length, 0), [job]);
+  const sheets = useMemo(() => cuttingFiles(job).flatMap(b => b.sheets), [job]);
+  const canPick = 'webkitdirectory' in HTMLInputElement.prototype && sheets.length > 0
+    && sheets.every(s => s.files.some(f => f.format === 'dxf'));
   const checks = useMemo(() => drawingChecks(job), [job]);
   useLayoutEffect(() => () => current.current?.abort(), []);
 
-  async function compare(files: FileList | null) {
-    if (!files?.length) return;
+  function clear() {
     current.current?.abort();
-    const controller = current.current = new AbortController();
+    setPicked(undefined);
     setReport(undefined);
-    const file = files[0];
-    setName(file.name);
-    if (files.length !== 1) { setError('Choose one sheets ZIP at a time.'); return; }
     setError('');
+  }
+
+  async function compare(files: File[], folder = false) {
+    clear();
+    if (!files.length) { setError(folder ? 'This folder is empty.' : 'Choose one sheets ZIP.'); return; }
+    const batch = folder ? inFolder(files) : undefined;
+    setPicked({ name: batch?.folder ?? files[0].name, folder });
+    if (batch && !batch.drawings.length) {
+      setError('No DXFs directly in this folder. For an extracted ZIP, choose the sheets folder.');
+      return;
+    }
+    if (!folder && (files.length !== 1 || /\.dxf$/i.test(files[0].name))) {
+      setError(canPick ? 'Drop one sheets ZIP or use Choose DXF folder.' : 'Choose one sheets ZIP at a time.');
+      return;
+    }
+    const controller = current.current = new AbortController();
     try {
-      const result = await checkArchive(job, file, allowPartial, controller.signal);
+      const result = await checkArchive(job, batch ? batch.drawings : files[0], allowPartial, controller.signal);
       if (!controller.signal.aborted) setReport(result);
     } catch (e) {
       if (!controller.signal.aborted) setError(e instanceof Error ? e.message : String(e));
     }
   }
 
-  return <ShopDialog title="Check sheets ZIP" onClose={onClose}>
+  return <ShopDialog title="Check sheet files" onClose={onClose}>
     <div class="shop-body zip-check" onDragOver={e => e.preventDefault()}
-      onDrop={e => { e.preventDefault(); void compare(e.dataTransfer?.files ?? null); }}>
+      onDrop={e => { e.preventDefault(); e.stopPropagation(); void compare([...e.dataTransfer?.files ?? []]); }}>
       <div>
         <strong>{job.name}</strong>
-        <p>{planned} {planned === 1 ? 'piece' : 'pieces'} on {sheets} new {sheets === 1 ? 'sheet' : 'sheets'} · {cut} already cut</p>
+        <p>{planned} {planned === 1 ? 'piece' : 'pieces'} on {sheets.length} new {sheets.length === 1 ? 'sheet' : 'sheets'} · {cut} already cut</p>
         {unplaced ? <p class="cut-alert">Partial job. {unplaced} unplaced.</p> : null}
       </div>
-      <p>Choose the original sheets ZIP from this computer or a USB drive. Nestbolt compares each file with a fresh export offline. Both copies stay unchanged.</p>
+      <p>Compare a copy on this computer or a USB drive with a fresh export. The check runs offline and leaves both copies unchanged.</p>
       <div class="zip-pick">
         <input hidden type="file" ref={input} accept=".zip,application/zip" aria-label="Sheets ZIP"
-          onClick={e => { e.currentTarget.value = ''; }} onChange={e => void compare(e.currentTarget.files)} />
+          onClick={e => { clear(); e.currentTarget.value = ''; }} onChange={e => void compare([...e.currentTarget.files ?? []])} />
         <button type="button" onClick={() => input.current?.click()}>Choose sheets ZIP</button>
-        <span>{name || 'or drop it here'}</span>
+        {canPick ? <>
+          <input hidden multiple type="file" ref={directory} aria-label="DXF folder"
+            onClick={e => { clear(); e.currentTarget.value = ''; }} onChange={e => void compare([...e.currentTarget.files ?? []], true)} />
+          <button type="button" onClick={() => {
+            directory.current!.webkitdirectory = true;
+            directory.current!.click();
+          }}>Choose DXF folder</button>
+        </> : null}
+        {picked ? <bdi>{picked.name}</bdi> : <span>or drop the original ZIP here</span>}
+        {canPick && (!picked || picked.folder) ? <small>The folder check covers only DXFs in the selected folder. It skips other files and subfolders.</small> : null}
       </div>
       {pending ? <p role="status">Checking files…</p> : null}
-      {error ? <p class="error" role="alert">Could not check this ZIP. {error}</p> : null}
-      {report ? <Comparison report={report} /> : null}
+      {error ? <p class="error" role="alert">{picked ? `Could not check this ${picked.folder ? 'folder' : 'ZIP'}. ` : ''}{error}</p> : null}
+      {report ? <Comparison report={report} folder={!!picked?.folder} /> : null}
       <DrawingWarnings checks={checks} />
     </div>
     <div class="shop-actions">

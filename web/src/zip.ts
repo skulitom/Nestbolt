@@ -153,7 +153,7 @@ export function unzip(bytes: Uint8Array, original = false): Map<string, Uint8Arr
     const comment = view.getUint16(at + 32, true);
     const offset = view.getUint32(at + 42, true);
     const name = decoder.decode(bytes.subarray(at + 46, at + 46 + nameLength));
-    if (method !== 0) throw new Error(`${name} is compressed; Nestbolt project ZIPs store files uncompressed`);
+    if (method !== 0) throw new Error(original ? invalid : `${name} is compressed. Choose the original Project ZIP.`);
     if (files.has(name)) throw new Error(`The ZIP contains two entries named ${name}.`);
     if (offset + 30 > directory || view.getUint32(offset, true) !== 0x04034b50) throw new Error('damaged ZIP entry');
     const localName = view.getUint16(offset + 26, true);

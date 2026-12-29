@@ -1,6 +1,6 @@
 import type { CheckReport, ImportSelection, Layout, Library, LibraryPart, NestRequest, NestResult, OffcutOptions, OffcutReport, Pricing, Project, QuoteResult, Remnant, SheetImport } from './types';
 import { betterResult } from './scoring';
-import type { ArchiveReport } from './check-archive';
+import type { ArchiveReport, CheckSource } from './check-archive';
 
 type Progress = (t: number, material: number, layout?: Layout) => void;
 type Pending = { resolve: (v: string) => void; reject: (e: Error) => void; progress?: Progress };
@@ -151,7 +151,7 @@ export class Portfolio {
 
 /** One short-lived worker owns all the export text and ZIP buffers. The UI
  * receives either a Blob to download or the result of checking a local file. */
-function archiveWorker<T extends Blob | ArchiveReport>(request: { project: Project; includeProject: boolean; allowPartial: boolean; compare?: File },
+function archiveWorker<T extends Blob | ArchiveReport>(request: { project: Project; includeProject: boolean; allowPartial: boolean; compare?: CheckSource },
   accepts: (value: Blob | ArchiveReport) => value is T, signal?: AbortSignal): Promise<T> {
   const worker = new Worker(new URL('./archive-worker.ts', import.meta.url), { type: 'module' });
   let abort: () => void;
@@ -176,7 +176,7 @@ export function exportArchive(project: Project, includeProject: boolean, allowPa
   return archiveWorker({ project, includeProject, allowPartial }, (v): v is Blob => v instanceof Blob);
 }
 
-export function checkArchive(project: Project, compare: File, allowPartial: boolean, signal: AbortSignal): Promise<ArchiveReport> {
+export function checkArchive(project: Project, compare: CheckSource, allowPartial: boolean, signal: AbortSignal): Promise<ArchiveReport> {
   return archiveWorker({ project, includeProject: false, allowPartial, compare }, (v): v is ArchiveReport =>
     !(v instanceof Blob) && Number.isSafeInteger(v?.matched) && v.matched >= 0
       && [v.missing, v.changed, v.extra].every(Array.isArray), signal);

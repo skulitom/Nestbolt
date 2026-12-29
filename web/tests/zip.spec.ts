@@ -2,16 +2,21 @@ import { expect, test } from '@playwright/test';
 import { unzip, zip, ZipBuilder } from '../src/zip.js';
 import { CheckArchive } from '../src/check-archive.js';
 
-test('the sheets ZIP check compares bytes by name and rejects damaged or ambiguous originals', () => {
+test('the sheets ZIP check compares bytes by name and rejects damaged or ambiguous originals', async () => {
   const dxf = { name: 'sheets/café.dxf', data: 'a' };
   const svg = { name: 'sheets/café.svg', data: 'β' };
   const archive = new CheckArchive(zip([svg, dxf, { name: 'other.csv', data: '' }]));
-  archive.add(dxf.name, 'b');
-  archive.add(svg.name, 'β');
-  archive.add('order-check.csv', '');
+  await archive.add(dxf.name, 'b');
+  await archive.add(svg.name, 'β');
+  await archive.add('order-check.csv', '');
   expect(archive.finish()).toEqual({ matched: 1, changed: [dxf.name], missing: ['order-check.csv'], extra: ['other.csv'] });
   expect(() => new CheckArchive(zip([dxf, dxf]))).toThrow('two entries');
   expect(() => new CheckArchive(zip([{ name: 'project.json', data: '{}' }]))).toThrow('Project ZIP');
+  const compressed = zip([dxf]);
+  const directory = new DataView(compressed.buffer).getUint32(compressed.length - 6, true);
+  compressed[directory + 10] = 8;
+  expect(() => new CheckArchive(compressed)).toThrow('repacked');
+  expect(() => unzip(compressed)).toThrow('Project ZIP');
   for (const offset of [6, 8, 14, 18, 22, 31, 30 + new TextEncoder().encode(dxf.name).length]) {
     const copy = zip([dxf]);
     copy[offset] ^= 1;
@@ -19,6 +24,25 @@ test('the sheets ZIP check compares bytes by name and rejects damaged or ambiguo
   }
   const trailing = Uint8Array.from([...zip([dxf]), 0]);
   expect(() => new CheckArchive(trailing)).toThrow();
+});
+
+test('a folder check reads only same-size sheet files and stops on an unreadable copy', async () => {
+  let reads = 0;
+  const bad = (name: string) => {
+    const file = new File(['broken'], name);
+    file.arrayBuffer = async () => { reads++; throw new Error('drive ejected'); };
+    return file;
+  };
+  const extra = bad('old.dxf');
+  expect(() => new CheckArchive([extra, extra])).toThrow('duplicate');
+  const folder = new CheckArchive([extra, bad('truncated.dxf'), new File(['β'], 'sheet-0.dxf')]);
+  await folder.add('truncated.dxf', 'longer contents');
+  await folder.add('sheet-0.dxf', 'β');
+  expect(folder.finish()).toEqual({ matched: 1, changed: ['truncated.dxf'], missing: [], extra: ['old.dxf'] });
+  expect(reads).toBe(0);
+  const unavailable = new CheckArchive([bad('lost.dxf')]);
+  await expect(unavailable.add('lost.dxf', 'intact')).rejects.toThrow('Could not read lost.dxf');
+  expect(reads).toBe(1);
 });
 
 test('incremental Blob ZIP preserves stored-format bytes, Unicode and byte views', async () => {

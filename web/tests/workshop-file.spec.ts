@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cutBoxes } from './count.js';
 import { nest } from './nest.js';
-import { openDxfFolder } from './open-folder.js';
+import { checkDxfFolder, openDxfFolder } from './open-folder.js';
 import { writeWorkshopDxf } from './usb-job.js';
 import { zipEntry, zipNames } from './zip-entry.js';
 import { zip } from '../src/zip.js';
@@ -89,7 +89,7 @@ test('taking the first quick layout keeps all 250 cuts from a folder of 100 DXFs
   expect(unexpected).toEqual([]);
 });
 
-test('the offline trial checks real cutting ZIPs after saving, reopening and revising the order', async ({ page }) => {
+test('the offline trial checks real cutting ZIPs after saving, reopening and revising the order', async ({ page }, info) => {
   const { app, unexpected } = await start(page);
   await openDxfFolder(app, path('Job'));
   const order = app.getByRole('checkbox', { name: 'Review quantities from order.csv' });
@@ -115,7 +115,7 @@ test('the offline trial checks real cutting ZIPs after saving, reopening and rev
   await expect(app.locator('.order-start')).toContainText('50 ordered');
   const picker = app.getByRole('dialog').getByLabel('Sheets ZIP', { exact: true });
   const matches = app.getByRole('dialog').getByRole('status');
-  await button(app, 'Check sheets ZIP').click();
+  await button(app, 'Check sheet files').click();
   await picker.setInputFiles(first);
   await expect(matches).toContainText('files match the current export', { timeout: 20_000 });
   await button(app, 'Done').click();
@@ -127,13 +127,24 @@ test('the offline trial checks real cutting ZIPs after saving, reopening and rev
   await button(app, 'Apply order').click();
   await nest(app);
   const next = await (await save(app, 'Download sheets not cut yet (ZIP)')).path();
-  await button(app, 'Check sheets ZIP').click();
+  await button(app, 'Check sheet files').click();
   await picker.setInputFiles(first);
   const mismatch = app.getByRole('dialog').getByRole('alert');
   await expect(mismatch).toContainText('Extra in this ZIP', { timeout: 20_000 });
   await expect(mismatch).toContainText('Trial-sheet-0.dxf');
   await picker.setInputFiles(next);
   await expect(matches).toContainText('files match the current export', { timeout: 20_000 });
+  const folder = info.outputPath('Cutting');
+  mkdirSync(folder);
+  for (const name of zipNames(next).filter(n => n.endsWith('.dxf'))) {
+    writeFileSync(join(folder, name.slice('sheets/'.length)), zipEntry(next, name));
+  }
+  await checkDxfFolder(app, folder);
+  await expect(matches).toContainText(/DXFs? match/, { timeout: 20_000 });
+  writeFileSync(join(folder, 'Trial-sheet-0.dxf'), zipEntry(first, 'sheets/Trial-sheet-0.dxf'));
+  await checkDxfFolder(app, folder);
+  await expect(mismatch).toContainText('Extra in this folder', { timeout: 20_000 });
+  await expect(mismatch).toContainText('Trial-sheet-0.dxf');
   await button(app, 'Done').click();
   await check(page, next);
   await expect(page.getByText('Additions match')).toBeVisible();

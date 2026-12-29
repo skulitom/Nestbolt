@@ -4,12 +4,21 @@ import { basename } from 'node:path';
 export async function openDxfFolder(page: Page, directory: string) {
   const review = page.getByRole('dialog').locator('.folder-review');
   await expect(review).toHaveCount(0);
+  await chooseFolder(page, directory, 'Open DXF folder', '.folder-review');
+}
+
+export async function checkDxfFolder(page: Page, directory: string) {
+  await chooseFolder(page, directory, 'Choose DXF folder', '.zip-pick');
+}
+
+async function chooseFolder(page: Page, directory: string, name: string, selector: string) {
+  const folder = page.getByRole('dialog').locator(selector).getByText(basename(directory), { exact: true });
   const [picker] = await Promise.all([
     page.waitForEvent('filechooser'),
-    page.getByRole('button', { name: 'Open DXF folder', exact: true }).click(),
+    page.getByRole('button', { name, exact: true }).click(),
   ]);
   expect(picker.isMultiple()).toBe(true);
-  const folder = review.getByText(basename(directory), { exact: true });
+  await expect(folder).toHaveCount(0);
   const firefox = page.context().browser()?.browserType().name() === 'firefox';
   try {
     await picker.setFiles(directory, firefox ? { timeout: 10_000 } : {});

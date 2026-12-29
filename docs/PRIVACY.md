@@ -27,9 +27,11 @@ name drawings, layers, blocks and positions in `CHECK-BEFORE-CUTTING.txt`.
 The printed list and CSVs can also include these details. Check them before
 sharing a job.
 
-**Check sheets ZIP** on `main` reads the ZIP you choose and regenerates
-the open job's cutting files in a local worker. Closing the dialog clears
-the comparison. The check saves no file or result.
+**Check sheet files** on `main` regenerates the open job's cutting files
+in a local worker. It reads the selected ZIP or checks the names of files
+in the chosen folder. For a folder it reads contents only for DXFs directly
+in that folder with an expected filename and size. Closing the dialog
+clears the comparison. The check saves no file, folder path or result.
 
 With **Open DXF folder** (from v0.6.1), the browser gives the page access to the files in the selected folder and its subfolders. Choose the job folder itself. Nestbolt checks the relative names locally and only reads the selected drawings and order file. It skips subfolders and saves no folder path.
 
