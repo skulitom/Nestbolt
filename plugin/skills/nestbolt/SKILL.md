@@ -66,7 +66,8 @@ Nestbolt never overwrites a file: outputs go to new files and new or empty folde
    DXF files it wrote.
 3. **Report.** Tell the user the sheets used and the material figures from the reply, and where the
    cut files are. If the reply has `left_out` (servers from v0.6.0), the request did not name those parts:
-   check that the user does not want them. `validate_layout` re-checks a layout file; `export_layout` writes SVG, DXF (or
+   check that the user does not want them. If it has `skipped_at_import` (servers after v0.6.2), those drawings have parts that
+   are not in the layout, since an outline crosses itself: name them. `validate_layout` re-checks a layout file; `export_layout` writes SVG, DXF (or
    LBRN2 for a LightBurn library, a preview feature) into a new folder. `validate_layout` and
    `quote_layout` write no file: save their reply if the user wants it. Without `out_dir`, `nest` makes a new folder
    under `nestbolt/runs/` and names it in the reply. With v0.4.0 or earlier, give `out_dir` when you nest more than

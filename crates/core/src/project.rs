@@ -144,6 +144,22 @@ fn undefined_lines(files: Vec<(String, String)>) -> Vec<String> {
     )]
 }
 
+/// A source is `<file>#<element, or layer:entity>`, and both sides can hold a `#`
+/// of their own (`plate #2.dxf`, a layer `PL#10`): the longest of `files` that
+/// fits is the file. Without one, the first `#` parts them.
+fn split_source<'a>(
+    files: impl Iterator<Item = &'a String>,
+    source: &'a str,
+) -> Option<(&'a str, &'a str)> {
+    files
+        .filter_map(|file| {
+            let element = source.strip_prefix(file.as_str())?.strip_prefix('#')?;
+            Some((file.as_str(), element))
+        })
+        .max_by_key(|(file, _)| file.len())
+        .or_else(|| source.split_once('#'))
+}
+
 /// A line of text as single strokes with capitals 1 high, from its left end at
 /// 0,0 (Y up), and its width. None if a character has no strokes.
 pub fn lettering(text: &str) -> Option<(Vec<Vec<[f64; 2]>>, f64)> {
@@ -151,10 +167,17 @@ pub fn lettering(text: &str) -> Option<(Vec<Vec<[f64; 2]>>, f64)> {
 }
 
 impl Library {
+    /// The drawing that a part or a sheet outline comes from, and its element,
+    /// layer or block there, from its `source`.
+    pub fn drawing_and_element<'a>(&'a self, source: &'a str) -> Option<(&'a str, &'a str)> {
+        let project = self.lightburn.iter().map(|project| &project.file);
+        split_source(self.imports.iter().map(|f| &f.file).chain(project), source)
+    }
+
     /// The sheet outline that a part repeats: a drawing of a leftover alone
     /// gives both, and its outline is stock, not something to cut out.
     pub fn same_as_sheet(&self, part: &LibraryPart) -> Option<&SheetOutline> {
-        let file = |source: &str| source.split('#').next().map(str::to_owned);
+        let file = |source| self.drawing_and_element(source).map(|(file, _)| file);
         let [x0, y0, x1, y1] = part.bounds_mm;
         self.sheet_outlines.iter().find(|s| {
             let area: f64 = s.outline_mm.iter().map(crate::curves::polygon_area).sum();
@@ -234,7 +257,7 @@ impl Library {
         };
         let used = |file: &str| {
             self.parts.iter().any(|part| {
-                part.source.rsplit_once('#').is_some_and(|(f, _)| f == file)
+                (self.drawing_and_element(&part.source)).is_some_and(|(f, _)| f == file)
                     && request.parts.iter().any(|p| p.id == part.id)
             })
         };
@@ -262,7 +285,7 @@ impl Library {
     pub fn left_out_note(&self, ids: &[String]) -> String {
         let shown = ids.iter().take(10).map(|id| {
             let part = self.parts.iter().find(|p| p.id == *id);
-            match part.and_then(|p| p.source.rsplit_once('#')) {
+            match part.and_then(|p| self.drawing_and_element(&p.source)) {
                 Some((file, _)) => format!("{id} ({file})"),
                 None => id.clone(),
             }
@@ -276,6 +299,19 @@ impl Library {
                 n - 10
             ),
         }
+    }
+
+    /// The drawings with parts that the import skipped, since an outline crosses
+    /// or touches itself. No library holds such a part, so no request names it.
+    pub fn skipped_at_import(&self) -> Vec<SkippedParts> {
+        let crosses = |e: &&_| matches!(e, crate::import::ImportEntry::OutlineCrosses { .. });
+        (self.imports.iter())
+            .map(|f| SkippedParts {
+                file: f.file.clone(),
+                parts: f.report.entries.iter().filter(crosses).count(),
+            })
+            .filter(|skipped| skipped.parts > 0)
+            .collect()
     }
 
     /// A sheet by its id in `sheet_outlines`, or a part whose drawing is the sheet.
@@ -482,8 +518,9 @@ impl Library {
         let mut artworks: Vec<_> = parts
             .iter_mut()
             .filter_map(|p| {
-                let file = p.source.split('#').next().unwrap_or("");
-                let dxf = file.to_ascii_lowercase().ends_with(".dxf");
+                let files = imports.iter().map(|f| &f.file);
+                let dxf = split_source(files, &p.source)
+                    .is_some_and(|(file, _)| file.to_ascii_lowercase().ends_with(".dxf"));
                 p.artwork.as_mut().map(|a| (a, dxf))
             })
             .collect();
@@ -750,6 +787,40 @@ pub struct NestReport {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[schemars(default)]
     pub left_out: Vec<String>,
+    /// Parts that the drawings have and the library does not, since an outline
+    /// crosses or touches itself: no copy is nested. The import says where.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
+    pub skipped_at_import: Vec<SkippedParts>,
+}
+
+/// How many parts of a drawing the import skipped.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct SkippedParts {
+    pub file: String,
+    pub parts: usize,
+}
+
+/// `NestReport::skipped_at_import` in words, for a summary.
+pub fn skipped_at_import_note(skipped: &[SkippedParts]) -> String {
+    if skipped.is_empty() {
+        return String::new();
+    }
+    let named = skipped.iter().take(10).map(|SkippedParts { file, parts }| {
+        format!(
+            "{parts} part{} of {file}",
+            if *parts == 1 { "" } else { "s" }
+        )
+    });
+    let more = match skipped.len().saturating_sub(10) {
+        0 => String::new(),
+        n => format!(" and parts of {n} more drawings"),
+    };
+    format!(
+        " NOT IN THIS LAYOUT: {}{more}, skipped at import because an outline crosses or touches itself. \
+         Correct the drawing and nest it again.",
+        named.collect::<Vec<_>>().join(", ")
+    )
 }
 
 /// `NestReport::guessed_sizes` in words, for a summary.
@@ -794,6 +865,7 @@ impl NestReport {
             engraving: None,
             guessed_sizes: vec![],
             left_out: vec![],
+            skipped_at_import: vec![],
         }
     }
 }
@@ -1105,7 +1177,7 @@ impl Request {
                     .parts
                     .iter()
                     .take(20)
-                    .map(|p| match p.source.split_once('#') {
+                    .map(|p| match library.drawing_and_element(&p.source) {
                         Some((_, name)) => format!("{} ({name})", p.id),
                         None => p.id.clone(),
                     })

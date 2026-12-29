@@ -700,7 +700,9 @@ A part whose outline crosses or touches itself is left out with an
 `outline_crosses` entry. From v0.6.0 the entry and its sentence say where, as
 `at_mm`: the first such place, in the same coordinates as the parts (Y up). It is
 absent when a ring crosses another ring instead. The browser app lists these
-parts beside the drawing and again beside the result.
+parts beside the drawing and again beside the result. On `main` after v0.6.2, `nest`
+of the command line and the MCP server also counts them for each drawing, in the
+summary and in the report's `skipped_at_import`.
 
 Sources refer to the effective DXF layer or SVG group. A single SVG entity can
 also carry its original `id`. Grouped warnings carry a count. For a joined

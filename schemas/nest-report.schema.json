@@ -892,6 +892,24 @@
       ],
       "type": "object"
     },
+    "SkippedParts": {
+      "description": "How many parts of a drawing the import skipped.",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "parts": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "file",
+        "parts"
+      ],
+      "type": "object"
+    },
     "Style": {
       "enum": [
         "line",
@@ -1025,6 +1043,13 @@
       "format": "uint64",
       "minimum": 0,
       "type": "integer"
+    },
+    "skipped_at_import": {
+      "description": "Parts that the drawings have and the library does not, since an outline\ncrosses or touches itself: no copy is nested. The import says where.",
+      "items": {
+        "$ref": "#/$defs/SkippedParts"
+      },
+      "type": "array"
     },
     "time_budget_s": {
       "format": "double",

@@ -246,3 +246,100 @@ fn a_dxf_can_have_only_lines_and_arcs() {
     }
     assert_eq!(export(&request, "svg"), svg);
 }
+
+/// A source is `<file>#<layer>:<entity>`, and a file or a layer can have a `#` in its own name.
+#[test]
+fn a_hash_in_the_name_of_a_drawing_or_a_layer_changes_nothing() {
+    let drawing = |header: &str, entities: &str| {
+        format!("{header}0\nSECTION\n2\nENTITIES\n{entities}0\nENDSEC\n0\nEOF\n")
+    };
+    let mm = "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n";
+    let import = |files: &[(&str, &str)], options: &Options| {
+        let files = files.iter().map(|&(n, t)| (n.to_owned(), t.to_owned()));
+        Library::import(&files.collect::<Vec<_>>(), options).unwrap()
+    };
+    let request = |part: &str| -> nestbolt_core::project::Request {
+        serde_json::from_value(serde_json::json!({"parts": [{"id": part}], "sheets": [{"width_mm": 600, "height_mm": 400}]}))
+            .unwrap()
+    };
+
+    // A drawing without units, small enough to be in inches: its size is a guess.
+    for layer in ["PL10", "PL#10"] {
+        for name in ["plate 2", "plate #2", "a#b#c"] {
+            let file = format!("{name}.dxf");
+            let small = drawing(
+                "",
+                &board(0.0, 0.0, 8.0, 6.0).replace("\nCUT\n", &format!("\n{layer}\n")),
+            );
+            let library = import(&[(&file, &small)], &Options::default());
+            let id = format!("{name}-1");
+            assert_eq!(
+                library.guessed_sizes(&request(&id)),
+                [file.as_str()],
+                "{layer}"
+            );
+            let named = library.left_out_note(std::slice::from_ref(&id));
+            assert!(
+                named.contains(&format!("{id} ({file}).")),
+                "{layer}: {named}"
+            );
+            let unknown = request("x").job(&library).unwrap_err().to_string();
+            assert!(
+                unknown.contains(&format!("{id} ({layer}:LWPOLYLINE)")),
+                "{unknown}"
+            );
+        }
+    }
+
+    // The sheet of one drawing says nothing about a part of its size in another one.
+    let sheet = board(0.0, 0.0, 300.0, 200.0).replace("\nCUT\n", "\nSHEET\n");
+    let one = drawing(mm, &(sheet + &board(20.0, 20.0, 50.0, 40.0)));
+    let two = drawing(mm, &board(0.0, 0.0, 300.0, 200.0));
+    for names in [
+        ["plate 1.dxf", "plate 2.dxf"],
+        ["plate #1.dxf", "plate #2.dxf"],
+    ] {
+        let library = import(&[(names[0], &one), (names[1], &two)], &Options::default());
+        let large = library
+            .parts
+            .iter()
+            .find(|p| p.source.starts_with(names[1]));
+        let large = large.unwrap();
+        assert!(library.same_as_sheet(large).is_none(), "{names:?}");
+        let small = names[0].replace(".dxf", "-1");
+        let left_out = library.left_out(&request(&small));
+        assert!(left_out.contains(&large.id), "{names:?}: {left_out:?}");
+    }
+
+    // Two engraving layers of one colour get a colour each, in a DXF of any name.
+    let line = |layer: &str, y: f64| {
+        entity(
+            "LINE",
+            layer,
+            &[
+                (10, "5".into()),
+                (20, y.to_string()),
+                (11, "40".into()),
+                (21, y.to_string()),
+            ],
+        )
+    };
+    let marked = drawing(
+        mm,
+        &(board(0.0, 0.0, 50.0, 40.0) + &line("DEEP", 10.0) + &line("FINE", 20.0)),
+    );
+    let options = Options {
+        engrave_layers: Some(vec!["DEEP".into(), "FINE".into()]),
+        ..Default::default()
+    };
+    let marks = |file: &str| {
+        let library = import(&[(file, &marked)], &options);
+        let artwork = library.parts[0].artwork.clone().unwrap();
+        artwork
+            .elements
+            .into_iter()
+            .map(|e| e.svg)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(marks("plate #2.dxf"), marks("plate 2.dxf"));
+}

@@ -622,7 +622,9 @@ fn run() -> Result<()> {
             if by_flags && !left_out.is_empty() {
                 left_out_note += " For one of each, add --quantity 1.";
             }
+            let skipped = library.skipped_at_import();
             let summary = nestbolt_core::project::outcome(job, &result.layout, &result.validation)
+                + &nestbolt_core::project::skipped_at_import_note(&skipped)
                 + &left_out_note
                 + &nestbolt_core::project::same_sheets_note(&result.layout, &request.cut_sheets)
                 + &request.cut_sheets_note();
@@ -655,6 +657,7 @@ fn run() -> Result<()> {
             report.placement_anchor = cutting.placement_anchor;
             report.guessed_sizes = library.guessed_sizes(&request);
             report.left_out = left_out;
+            report.skipped_at_import = skipped;
             let summary = summary
                 + &nestbolt_core::project::guessed_sizes_note(&report.guessed_sizes)
                 + &engraving.as_ref().map(|e| e.note()).unwrap_or_default();

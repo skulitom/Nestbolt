@@ -543,6 +543,48 @@ fn thin(ring: Vec<Point>) -> Vec<Point> {
     kept
 }
 
+/// The area that a ring encloses. The lobes of an even bow tie or figure eight
+/// cancel out in its signed area, so without any they are measured themselves.
+fn enclosed_area(ring: &[Point]) -> f64 {
+    let signed = signed_area(ring).abs();
+    if signed > 0.0 {
+        signed
+    } else {
+        lobes_area(ring)
+    }
+}
+
+/// The area of a ring's lobes together, whichever way round each is drawn. A line
+/// drawn there and back has none, however its corners fall: less than a micrometre
+/// wide on average is rounding.
+fn lobes_area(ring: &[Point]) -> f64 {
+    use clipper2_rust::{ClipType, Clipper64, FillRule, Paths64};
+    let edges = ring.iter().zip(ring.iter().cycle().skip(1));
+    let length: f64 = edges.map(|(&a, &b)| dist(a, b)).sum();
+    let mut union = Clipper64::new();
+    union.add_subject(&Paths64::from([to_path(ring)]));
+    let mut lobes = Paths64::new();
+    if !union.execute(ClipType::Union, FillRule::NonZero, &mut lobes, None) {
+        return 0.0;
+    }
+    let area: f64 = lobes.iter().map(|l| signed_area(&from_path(l))).sum();
+    if area > 1e-3 * length { area } else { 0.0 }
+}
+
+/// Whether a ring lies on one straight line, to a micrometre.
+fn on_a_line(ring: &[Point]) -> bool {
+    let Some(&a) = ring.first() else {
+        return true;
+    };
+    let away = |p: &&Point| dist(a, **p);
+    let far = ring.iter().max_by(|p, q| away(p).total_cmp(&away(q)));
+    let b = *far.unwrap_or(&a);
+    ring.iter().all(|p| {
+        let doubled = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+        doubled.abs() <= 1e-3 * dist(a, b)
+    })
+}
+
 /// Collision shapes are single precision: distinct vertices must stay distinct.
 fn simple_in_f32(ring: &[Point]) -> bool {
     touch_in_f32(ring).is_none()
@@ -666,6 +708,16 @@ fn checked_polygon(
             return Some(p);
         }
     }
+    // Rounding can give a straight line drawn there and back an area. It is no part all the same.
+    if on_a_line(&polygon.outer) {
+        warnings.push(
+            ImportEntry::DegenerateContour {
+                source: source.location.clone(),
+            },
+            format!("{source}: degenerate contour skipped"),
+        );
+        return None;
+    }
     // A ring that meets another ring instead has no place to name here.
     let at_mm = std::iter::once(&polygon.outer)
         .chain(&polygon.holes)
@@ -768,22 +820,25 @@ fn assemble(
     let mut part_warnings = Diagnostics::default();
     let warnings_after_open = warnings;
     let warnings = &mut part_warnings;
-    let mut loops = vec![];
+    let (mut loops, mut areas) = (vec![], vec![]);
     for piece in closed {
         let source = piece.source.clone();
         let contour = close(piece);
-        match contour.flatten(options.tolerance) {
-            Ok(points) if signed_area(&points).abs() > 0.0 => loops.push((contour, points, source)),
-            Ok(_) | Err(_) => warnings.push(
+        let points = contour.flatten(options.tolerance).unwrap_or_default();
+        let area = enclosed_area(&points);
+        if area > 0.0 {
+            loops.push((contour, points, source));
+            areas.push(area);
+        } else {
+            warnings.push(
                 ImportEntry::DegenerateContour {
                     source: source.location.clone(),
                 },
                 format!("{source}: degenerate contour skipped"),
-            ),
+            );
         }
     }
     // Containment depth by the smallest containing loop; even depth is an outer.
-    let areas: Vec<f64> = loops.iter().map(|l| signed_area(&l.1).abs()).collect();
     let parent = parents(&loops, &areas);
     let mut children = vec![vec![]; loops.len()];
     for (j, p) in parent.iter().enumerate() {
@@ -2564,6 +2619,63 @@ mod tests {
             assert_eq!(source.id.as_deref(), Some("end"));
             assert_eq!(*at_mm, Some(at));
         }
+    }
+
+    /// The lobes of an even bow tie cancel out, so its signed area is nothing. It is no
+    /// empty outline all the same: like an uneven one it is closed, or skipped by name.
+    #[test]
+    fn an_even_bow_tie_is_no_empty_outline() {
+        let read = |path: &str| {
+            let svg = format!(
+                r##"<svg width="200mm" height="100mm" viewBox="0 0 200 100"><g fill="none" stroke="#000"><rect id="plate" width="80" height="60"/><path id="bow" d="{path}"/></g></svg>"##
+            );
+            let import = import_svg(&svg, &Options::default()).unwrap();
+            let entries = import.report.entries.iter();
+            let empty = |e: &&ImportEntry| matches!(e, ImportEntry::DegenerateContour { .. });
+            let crossed = entries
+                .clone()
+                .any(|e| matches!(e, ImportEntry::OutlineCrosses { .. }));
+            let parts: Vec<_> = (import.parts.iter())
+                .map(|p| (p.holes.len(), p.area.round()))
+                .collect();
+            (parts, crossed, entries.filter(empty).count())
+        };
+        // This one cannot be closed: no part, and the message for a crossing outline.
+        assert_eq!(
+            read("M100 0L140 30V0L100 30Z"),
+            (vec![(0, 4800.0)], true, 0)
+        );
+        // These can: a part, and as a cutout they stay in their plate.
+        let part = |right: &str| read(&format!("M120 20L140 30V10L120 20L100 {right}V10Z"));
+        assert_eq!(part("30"), (vec![(0, 4800.0), (0, 400.0)], false, 0));
+        assert_eq!(part("32"), (vec![(0, 4800.0), (0, 420.0)], false, 0));
+        let cutout = |left: &str| read(&format!("M20 10L60 40V10L20 {left}Z"));
+        assert_eq!(cutout("40"), (vec![(1, 4500.0)], false, 0));
+        assert_eq!(cutout("41"), (vec![(1, 4485.0)], false, 0));
+        // What lies in a lobe is a hole of the part, or a part in the cutout.
+        let eight = "M100 0L140 40V0L100 40ZM105 15H107V25H105ZM133 15H135V25H133Z";
+        assert_eq!(read(eight).0.len(), 2);
+        assert_eq!(read(eight).0[1].0, 2);
+        let nested = "M20 10L60 40V10L20 40ZM24 22H27V25H24Z";
+        assert_eq!(read(nested).0, [(1, 4500.0), (0, 9.0)]);
+        // A line drawn there and back encloses nothing, whatever its corners. Rounding gives
+        // some of them an area, and they are no crossing outlines for that.
+        for line in [
+            "M100 10H150Z",
+            "M100 10L150 35Z",
+            "M100 10L140 10L140 40L140 10Z",
+            "M100 10L140 50L120 30Z",
+            "M100 10L119 53L103.8 18.6Z",
+            "M100 10H140V40V25V10H120Z",
+        ] {
+            assert_eq!(read(line), (vec![(0, 4800.0)], false, 1), "{line}");
+        }
+        // A shape drawn round and back again is one that the import cannot read, not nothing.
+        let both = "M100 10.1L140.3 13L137 50.7L103 47L137 50.7L140.3 13Z";
+        assert_eq!(read(both), (vec![(0, 4800.0)], true, 0));
+        // One inside a plate is a slit, which rounding keeps apart from nothing: it is cut.
+        let slit = read("M20 30A25 25 0 0 1 60 30A25 25 0 0 0 20 30Z");
+        assert_eq!(slit, (vec![(1, 4800.0)], false, 0));
     }
 
     /// Exported DXF writes each segment as an entity: the relief SPLINE that

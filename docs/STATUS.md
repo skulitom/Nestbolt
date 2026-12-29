@@ -14,7 +14,7 @@ trial and superseded result up to 2026-11-27 is kept unchanged in the
 | Stable release | [v0.6.1](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.1), 2026-12-28, with [DXF folder import and order checks](ORDERS.md) |
 | MCP Registry | [v0.5.0](https://github.com/skulitom/Nestbolt/actions/runs/51146855602), published separately on 2026-12-22 |
 | Preview release | [v0.2.0-alpha.1](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0-alpha.1), 2026-10-16, superseded by v0.2.0 |
-| `main` | See [changes since v0.6.1](#in-v062-since-v061). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
+| `main` | See [changes since v0.6.2](#on-main-since-v062). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
 
 Progress counts completed milestone weights only. The published benchmark
 figures belong to the frozen build `75cbb32`; nothing on `main` makes a new
@@ -55,6 +55,21 @@ for more shared cuts*. The 13-job development comparison saved a median 13.031%
 of cutting distance at 0.2 mm kerf and 13.101% at 1.5 mm. All 234 layouts
 validated, and every job stayed within +1% material of ordinary nesting.
 Common-line mode still reserves holes by default.
+
+<a id="on-main-since-v062"></a>
+
+## On main since v0.6.2
+
+- **Parts that are not nested.** The command line and the MCP server name
+  the drawings whose [crossing outlines](IMPORTING.md#structured-diagnostics-for-library-users)
+  the import skipped, in the summary and in `report.json`, and the designs
+  of which a fill mode placed no copy.
+- **An even bow tie** is no longer read as an empty outline. As a cutout
+  it went missing from its plate.
+- **A `#` in a drawing's or a layer's name** no longer hides the size
+  warning of the command line and the MCP server.
+- **Shortcuts.** R, M, L and Ctrl+Z also work in keyboard layouts without
+  Latin letters, such as Russian, and Option+R on a Mac.
 
 <a id="on-main-since-v061"></a>
 
