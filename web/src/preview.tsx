@@ -112,7 +112,7 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
   // A drag lives here until it ends, so only this sheet redraws while it moves.
   const [drag, setDrag] = useState<{ key: string; transform: Transform } | null>(null);
   const grip = useRef<{ key: string; pointer: number; at: Point; from: Point; origin: Point; moved: boolean } | null>(null);
-  const pan = useRef<{ pointer: number; at: Point; scroll: Point; clears: boolean; moved: boolean } | null>(null);
+  const pan = useRef<{ pointer: number; at: Point; last: Point; width: number; scroll: Point; clears: boolean; moved: boolean } | null>(null);
   const editable = !!edit?.onMove;
   const toSheet = (event: PointerEvent): Point | null => {
     const svg = (event.currentTarget as SVGGElement).ownerSVGElement;
@@ -192,12 +192,11 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
       const frame = svg.parentElement!;
       if (event.button !== 0 && !(event.button === 1 && isZoomed(frame))) return;
       const clears = event.button === 0 && !(event.target as Element).closest('.grip');
-      if (clears) {
-        event.preventDefault();
-        frame.focus({ preventScroll: true });
-      }
+      // A drag of the view leaves the selected part its focus and its keys; only a click takes them.
+      if (clears) event.preventDefault();
       svg.setPointerCapture?.(event.pointerId);
-      pan.current = { pointer: event.pointerId, at: [event.clientX, event.clientY], scroll: [frame.scrollLeft, frame.scrollTop], clears, moved: false };
+      const at: Point = [event.clientX, event.clientY];
+      pan.current = { pointer: event.pointerId, at, last: at, width: svg.getBoundingClientRect().width, scroll: [frame.scrollLeft, frame.scrollTop], clears, moved: false };
     },
     // The middle button's own scrolling would fight with the drag.
     onMouseDown: (event: MouseEvent) => {
@@ -205,9 +204,14 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
     },
     onPointerMove: (event: PointerEvent) => {
       const v = pan.current;
-      const frame = (event.currentTarget as Element).parentElement!;
+      const svg = event.currentTarget as SVGSVGElement;
+      const frame = svg.parentElement!;
       if (!v || v.pointer !== event.pointerId || !isZoomed(frame)) return;
-      const [dx, dy] = [event.clientX - v.at[0], event.clientY - v.at[1]];
+      // The wheel was turned during the drag, which is easy with the middle button: go on from the new view.
+      const { width } = svg.getBoundingClientRect();
+      if (width !== v.width) Object.assign(v, { width, at: v.last, scroll: [frame.scrollLeft, frame.scrollTop] });
+      v.last = [event.clientX, event.clientY];
+      const [dx, dy] = [v.last[0] - v.at[0], v.last[1] - v.at[1]];
       if (!v.moved && Math.hypot(dx, dy) < DRAG_PX) return;
       v.moved = true;
       // A finger scrolls the window natively.
@@ -217,7 +221,9 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
       const v = pan.current;
       if (!v || v.pointer !== event.pointerId) return;
       pan.current = null;
-      if (v.clears && !v.moved) edit!.onSelect?.(null);
+      if (!v.clears || v.moved) return;
+      (event.currentTarget as Element).parentElement!.focus({ preventScroll: true });
+      edit!.onSelect?.(null);
     },
     onPointerCancel: () => { pan.current = null; },
   };

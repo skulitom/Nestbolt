@@ -51,12 +51,14 @@ export function PartTools({ children, chosen, label, parts, layout, cut, locked,
       {chosen ? <strong>{done ? 'Already cut · ' : held ? 'Locked · ' : fixed ? 'Fixed · ' : ''}{angle(chosen.transform.rotation_radians)}</strong> : null}
     </div>
     <div class="edit-actions">
-      <button type="button" aria-label="Zoom out" title="Zoom out (−)" disabled={!zoomed} onClick={() => zoomBy(1 / ZOOM_STEP)}>−</button>
-      <button type="button" aria-label="Zoom in" title="Zoom in (+)" onClick={() => zoomBy(ZOOM_STEP)}>+</button>
-      <button type="button" class="part-zoom" disabled={!chosen && !zoomed} onClick={toggleZoom}
-        title={zoomed ? 'Return to the whole sheet' : 'Enlarge the selected copy and its neighbours'}>
-        {zoomed ? 'Fit sheet' : 'Zoom to part'}
-      </button>
+      <div class="zoom-buttons">
+        <button type="button" aria-label="Zoom out" title="Zoom out (−)" disabled={!zoomed} onClick={() => zoomBy(1 / ZOOM_STEP)}>−</button>
+        <button type="button" class="part-zoom" disabled={!chosen && !zoomed} onClick={toggleZoom}
+          title={zoomed ? 'Return to the whole sheet' : 'Enlarge the selected copy and its neighbours'}>
+          {zoomed ? 'Fit sheet' : 'Zoom to part'}
+        </button>
+        <button type="button" aria-label="Zoom in" title="Zoom in (+)" onClick={() => zoomBy(ZOOM_STEP)}>+</button>
+      </div>
       {rotate(1)}{rotate(-1)}
       <button class="part-lock" type="button" aria-pressed={held} disabled={!key || done} onClick={() => key && toggleLock(key)}>{held ? 'Unlock' : 'Lock'}</button>
       {parts.some((p) => p.allow_mirror) ? <button type="button" disabled={!spec?.allow_mirror || held || done} onClick={() => key && flip(key)}>Mirror</button> : null}

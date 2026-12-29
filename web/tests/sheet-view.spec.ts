@@ -248,3 +248,59 @@ test('a list of sheets still scrolls both ways under the wheel, and Ctrl zooms t
   await whole(page);
   expect(await top()).toBe(stay);
 });
+
+test('dragging the view leaves a selected part its keys, and Escape ends both', async ({ page }) => {
+  await plate(page);
+  const clip = button(page, 'clip-1 #7');
+  await clip.focus();
+  await button(page, 'Zoom to part').click();
+  await expect(clip).toBeFocused();
+  await drag(page, await bare(page), -30, 25);
+  await expect(clip).toBeFocused();
+  await page.keyboard.press('l');
+  await expect(button(page, 'clip-1 #7, locked')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('l');
+  // From the window itself, reached with Tab, Escape does the same as from a part.
+  await frame(page).focus();
+  await page.keyboard.press('Escape');
+  await whole(page);
+  await expect(page.locator('.grip[aria-pressed="true"]')).toHaveCount(0);
+  await expect(button(page, 'Undo')).toBeDisabled();
+});
+
+test('slow and wavering gestures zoom, and the wheel turned during a drag of the view does not make it jump', async ({ page }) => {
+  await plate(page);
+  const fit = (await page.locator('svg.sheet').first().evaluate((s) => (s as SVGSVGElement).getScreenCTM()!.a));
+  const scale = () => page.locator('svg.sheet').first().evaluate((s) => (s as SVGSVGElement).getScreenCTM()!.a);
+  const at = await middle(button(page, 'plate-1 #1'));
+  await page.mouse.move(at.x, at.y);
+  // A slow pinch: each step is under one percent.
+  await page.keyboard.down('Control');
+  for (let n = 0; n < 60; n++) await page.mouse.wheel(0, -0.8);
+  await page.keyboard.up('Control');
+  await expect.poll(scale).toBeGreaterThan(1.4 * fit);
+
+  // Two fingers up, with one step that leans sideways. The events are sent from the page to keep them within one gesture.
+  await button(page, 'Fit sheet').click();
+  await whole(page);
+  await page.evaluate(async ([x, y]) => {
+    const steps = [[0, -40], [0, -40], [0, -40], [-6, -4], [0, -40], [0, -40], [0, -40]];
+    for (const [deltaX, deltaY] of steps) {
+      document.elementFromPoint(x, y)!.dispatchEvent(new WheelEvent('wheel', { deltaX, deltaY, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+      await new Promise((next) => setTimeout(next, 16));
+    }
+  }, [at.x, at.y]);
+  await expect.poll(scale).toBeGreaterThan(1.55 * fit);
+
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(at.x - 40, at.y - 20, { steps: 3 });
+  const point = await under(page, at.x - 40, at.y - 20);
+  const before = await scale();
+  await page.mouse.wheel(0, -100);
+  await expect.poll(scale).toBeGreaterThan(1.1 * before);
+  await page.mouse.move(at.x - 10, at.y + 10, { steps: 3 });
+  await page.mouse.up({ button: 'middle' });
+  await same(page, at.x - 10, at.y + 10, point);
+  await expect(button(page, 'Undo')).toBeDisabled();
+});

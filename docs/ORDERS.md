@@ -154,7 +154,8 @@ In v0.6.2, scroll inside the enlarged sheet to inspect the neighbours. On
 
 - Turn the mouse wheel, or pinch on a touchpad, to zoom at the pointer.
   Where a list of sheets is scrolled down, turning the wheel up scrolls it
-  back. Hold Ctrl there to zoom.
+  back. Hold Ctrl there to zoom. The wheel no longer scrolls an enlarged
+  sheet; hold Shift to go sideways, or drag it.
 - Without a wheel, use **+** and **−** above the sheet, or click the sheet
   and press the + and - keys. The 0 key shows the whole sheet.
 - Drag empty sheet space to move the view. Dragging a part moves the part,

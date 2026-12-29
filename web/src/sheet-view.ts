@@ -22,9 +22,11 @@ export function fitWidth(frame: Element): number {
 /** The drawing's width after zooming by a factor, or null once the whole sheet fits. */
 export function widthAfter(frame: Element, factor: number): number | null {
   const fit = fitWidth(frame);
-  const now = isZoomed(frame) ? drawingOf(frame).getBoundingClientRect().width : fit;
+  // A window that has grown since can be larger than the close-up in it.
+  const now = isZoomed(frame) ? Math.max(fit, drawingOf(frame).getBoundingClientRect().width) : fit;
   const width = Math.min(now * factor, MOST * fit);
-  return width > 1.01 * fit ? width : null;
+  // Zooming in, even a slow pinch's smallest step counts. Zooming out, the last sliver does not.
+  return factor > 1 || width > 1.01 * fit ? width : null;
 }
 
 let last: { frame: Element; x: number; y: number; point: DOMPoint; view: string } | null = null;
@@ -75,13 +77,15 @@ export function wheelReader(): (event: WheelEvent) => { frame: HTMLElement; fact
     const unit = [1, 33, 600][event.deltaMode];
     const frame = (event.target as Element).closest<HTMLElement>('.sheet-window');
     const pinch = event.ctrlKey || event.metaKey;
-    const sideways = !pinch && (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY));
     const going = event.timeStamp - last.at < GESTURE_MS;
-    const zooms = !!frame && !sideways && event.cancelable
-      && (pinch || (going ? last.zooms : isZoomed(frame) || (event.deltaY < 0 && !scrolledDown(frame))));
+    // A finger that wavers for one event does not end a zoom. Shift is asked for, so it always scrolls sideways.
+    const sideways = event.shiftKey || (!going && Math.abs(event.deltaX) > Math.abs(event.deltaY));
+    const zooms = !!frame && event.cancelable
+      && (pinch || (!sideways && (going ? last.zooms : isZoomed(frame) || (event.deltaY < 0 && !scrolledDown(frame)))));
     last = { at: event.timeStamp, zooms };
     if (!frame || !zooms) return null;
-    const px = (event.deltaY || event.deltaX) * unit;
+    // Shift turns a wheel's distance sideways, with Ctrl held too.
+    const px = (event.shiftKey ? event.deltaY || event.deltaX : event.deltaY) * unit;
     // A pinch sends small steps, a wheel about 100 a notch. Neither may jump.
     const step = Math.max(-0.25, Math.min(0.25, -px * (pinch ? 0.01 : 0.002)));
     return { frame, factor: Math.exp(step) };

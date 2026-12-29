@@ -1161,7 +1161,8 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
       if (!frame || event.altKey) return;
       if (event.key === '+' || event.key === '=') zoomStep(frame, ZOOM_STEP);
       else if (event.key === '-') zoomStep(frame, 1 / ZOOM_STEP);
-      else if (event.key === '0' || event.key === 'Escape') setZoom(null);
+      else if (event.key === '0') setZoom(null);
+      else if (event.key === 'Escape') { setSelected(null); setZoom(null); }
       else return;
     }
     event.preventDefault();
