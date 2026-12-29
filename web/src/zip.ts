@@ -142,6 +142,10 @@ export function unzip(bytes: Uint8Array, original = false): Map<string, Uint8Arr
   if (original && (end !== bytes.length - 22 || view.getUint32(end + 4, true) !== 0
     || view.getUint16(end + 8, true) !== count || view.getUint16(end + 20, true) !== 0)) throw new Error(invalid);
   const decoder = new TextDecoder('utf-8', { fatal: original, ignoreBOM: original });
+  const nameAt = (start: number, length: number) => {
+    // Another program can write a name in an older encoding.
+    try { return decoder.decode(bytes.subarray(start, start + length)); } catch { throw new Error(invalid); }
+  };
   let next = 0;
   const files = new Map<string, Uint8Array>();
   for (let i = 0; i < count; i++) {
@@ -152,7 +156,7 @@ export function unzip(bytes: Uint8Array, original = false): Map<string, Uint8Arr
     const extra = view.getUint16(at + 30, true);
     const comment = view.getUint16(at + 32, true);
     const offset = view.getUint32(at + 42, true);
-    const name = decoder.decode(bytes.subarray(at + 46, at + 46 + nameLength));
+    const name = nameAt(at + 46, nameLength);
     if (method !== 0) throw new Error(original ? invalid : `${name} is compressed. Choose the original Project ZIP.`);
     if (files.has(name)) throw new Error(`The ZIP contains two entries named ${name}.`);
     if (offset + 30 > directory || view.getUint32(offset, true) !== 0x04034b50) throw new Error('damaged ZIP entry');
@@ -167,7 +171,7 @@ export function unzip(bytes: Uint8Array, original = false): Map<string, Uint8Arr
     // A changed digit in a quantity can still parse as JSON. Check the stored bytes first.
     const data = bytes.subarray(start, start + size);
     if (start + size > directory || view.getUint32(at + 24, true) !== size
-      || decoder.decode(bytes.subarray(offset + 30, offset + 30 + localName)) !== name
+      || nameAt(offset + 30, localName) !== name
       || crc32(data) !== view.getUint32(at + 16, true)) throw new Error(`${name} is damaged. Open the original ZIP again.`);
     files.set(name, data);
     at += 46 + nameLength + extra + comment;

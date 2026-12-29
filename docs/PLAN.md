@@ -77,7 +77,7 @@ so we never claim to beat them.
 - **Why not pure JavaScript:** collision detection and the optimiser are compute-bound. SVGnest and Deepnest are
   JavaScript-era designs, Rust→WebAssembly runs close to native, and both sparrow and jagua-rs are already Rust.
 - **Hosting:** GitHub Pages only, deployed by a GitHub Actions workflow that builds and tests first. No server and no
-  uploads. Analytics: privacy-friendly visit and step counts on the hosted app only ([Privacy](PRIVACY.md)); never geometry or file names.
+  uploads. Analytics: privacy-friendly visit and step counts and error reports on the hosted app only ([Privacy](PRIVACY.md)); never geometry, file names or error messages.
 - **Licences:**
   - Ours: MIT (decided by Artem).
   - jagua-rs is MPL-2.0: file-level copyleft, so changes to its files stay open, and upstream them.

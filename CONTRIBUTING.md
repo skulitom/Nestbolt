@@ -29,9 +29,9 @@ Workflows and bundle scripts are ordinary source files. There is no extension
 allowlist; any future repository guard must allow `.github/workflows/*.yml`, MCPB
 scripts/manifests, schemas and notices. Never publish releases or registry entries
 without Artem's instruction. Do not add telemetry or remote geometry processing.
-The one exception is the hosted app's anonymous visit counter, which Artem approved
-on 29 December 2026: `docs/PRIVACY.md` lists all it sends. Add nothing to it without his
-instruction, and keep it out of every other build.
+The one exception is the hosted app's anonymous visit counts and error reports, which Artem
+approved on 29 December 2026: `docs/PRIVACY.md` lists all they send, and an error's message is
+never sent. Add nothing to them without his instruction, and keep them out of every other build.
 
 ## Pin the Rust crates in Cargo
 
