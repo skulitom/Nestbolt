@@ -33,12 +33,15 @@ validator. Rebuild it with `python scripts/make_showcase.py --nest 120`.
 
 ## Versions
 
-- **On `main`** you can [zoom in on any detail](docs/ORDERS.md#finding-a-copy)
+- **[v0.6.3](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.3)** (2026-12-29)
+  lets you [zoom in on any detail](docs/ORDERS.md#zoom-anywhere-on-the-sheet)
   with the wheel or the + and − buttons. Turn on **Pan** to look around without
   moving parts. [Check sheet files](docs/ORDERS.md#check-sheet-files) compares
   a USB copy of a sheets ZIP or DXF folder with the open job offline.
   [Drawing warnings](docs/ORDERS.md#what-goes-to-the-workshop) travel with
   the cutting files and printed list.
+  After editing a number, [click **+** or **Pan** before using arrow keys](docs/ORDERS.md#zoom-anywhere-on-the-sheet)
+  so you don’t accidentally change the sheet size and clear the layout.
 - **[v0.6.2](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.2)** (2026-12-29)
   adds [Find part and Zoom to part](docs/ORDERS.md#finding-a-copy).
   Review quantities from a spreadsheet in the same folder as the drawings,
@@ -230,10 +233,14 @@ Nestbolt runs unmodified Sparrow for the rest of the budget.
 
 Use **Choose files** for several drawings or **Open DXF folder** for a whole
 job. Check the sizes and quantities or [import an order](docs/ORDERS.md).
-Choose a sheet size and press **Nest**. Use **Find part** to select a copy
-by name and **Zoom to part** to see it up close. Drag it or use **Rotate
-left** and **Rotate right**. Check the layout before downloading the sheets.
+Choose a sheet size and press **Nest**. Point at a detail and turn the wheel to zoom.
+Use **Pan** to drag the view or **Fit sheet** to see the whole layout.
+To edit a part, switch **Pan** off. Select a copy by name with **Find part**
+and centre it with **Zoom to part**. Drag it or use **Rotate left** and
+**Rotate right**. Check the layout before downloading the sheets.
 For a sorting guide, print the **Cutting list** with **Show sheet positions** on.
+Use **Check sheet files** to compare a copy on a USB drive with the open job.
+Check the exported outlines against your drawings in CAM before cutting.
 
 To move your work between computers or apps, use **Project ZIP** and **Open ZIP**.
 Read [where saved projects live](docs/PRIVACY.md#what-it-keeps-between-runs) before replacing the HTML file.

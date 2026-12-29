@@ -5,9 +5,10 @@ fixed sheets and offcuts: your program gives it SVG or DXF drawings, quantities 
 that an independent check has passed, with the place of every placed part, and each sheet as SVG or DXF. There are three
 ways to call it: run the [command line](#run-the-command-line) from any language, link the
 [Rust crates](#link-the-rust-crates), or load the WebAssembly build ([from Node](#webassembly-from-node), or
-[in a page or an add-on](#in-a-web-page-or-an-add-on-that-ships-it)). v0.6.2's
-[release](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.2) has all three, the crates as source; none is on
-crates.io or npm. The Rust and WebAssembly functions can change between versions, so pin one.
+[in a page or an add-on](#in-a-web-page-or-an-add-on-that-ships-it)). v0.6.3's
+[release](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.3) has all three, including the Rust source.
+Use the release downloads. These packages are unavailable on crates.io and npm.
+The Rust and WebAssembly functions can change between versions, so pin one.
 
 The original measurements used v0.2.0 (the tag `1c2a354c`, 28 November 2026) on Windows 11 with an AMD Ryzen 9 7950X3D, on
 1 December 2026. [What was not measured](#not-measured) is at the end.
@@ -49,10 +50,10 @@ number can be too low, except in a common-line job, where it counts every part i
 
 ### On a server or in a container
 
-Your own web service, or a job in your own container, can run the same command line. For Linux, v0.6.2's
-[release assets](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.2) include
-`nestbolt-v0.6.2-x86_64-unknown-linux-gnu.tar.gz`, the Linux x64 tools (a glibc build), and
-`nestbolt-v0.6.2-source.tar.gz`, the
+Your own web service, or a job in your own container, can run the same command line. For Linux, v0.6.3's
+[release assets](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.3) include
+`nestbolt-v0.6.3-x86_64-unknown-linux-gnu.tar.gz`, the Linux x64 tools (a glibc build), and
+`nestbolt-v0.6.3-source.tar.gz`, the
 [source archive](../CONTRIBUTING.md#use-the-rust-crates-from-a-releases-source-archive), from which
 `cargo build --release -p nestbolt-cli -p nestbolt-mcp` builds them. The release workflow checks that both tools start on GitHub's Ubuntu
 runner; nothing on this page was measured on Linux or in a container.
@@ -99,7 +100,7 @@ On a small server:
   job. Floating-point libraries may differ between operating systems, so equal layouts across platforms are not
   promised.
 
-If you pinned v0.2.0 and move to a version from v0.3.0 through v0.6.2:
+If you pinned v0.2.0 and move to a version from v0.3.0 through v0.6.3:
 
 - `--seconds` (default 60), `--seed`, `--repeatable` and `--time-limit` mean the same across these versions. The repeatable work
   clock is `nestbolt-work-v5` up to v0.4.0, `nestbolt-work-v6` in v0.5.0 and `nestbolt-work-v7` since. New in v0.3.0: `--keep` and `--anchor`;
@@ -149,7 +150,7 @@ run of 60 seconds took 15 to 50 seconds of real time on the reference PC, so a s
 
 To let Cargo download v0.3.0's or v0.4.0's code without the benchmark history, replace the two
 `nestbolt-*` lines below with the [pinned Git dependencies](../CONTRIBUTING.md#pin-the-rust-crates-in-cargo).
-For local path dependencies as shown, extract the 723,338-byte v0.6.2
+For local path dependencies as shown, extract the 735,448-byte v0.6.3
 [source archive](../CONTRIBUTING.md#use-the-rust-crates-from-a-releases-source-archive)
 into `nestbolt-src` beside your application, or use a
 [sparse checkout](../CONTRIBUTING.md#use-the-rust-crates-from-a-small-checkout).
@@ -184,7 +185,10 @@ fn main() -> anyhow::Result<()> {
     }))?;
     let prepared = request.prepare(&library)?;
     let (result, _cutting) = prepared.optimize(
-        Options { seconds: 5.0, seed: 1, timing: Timing::Work, ..Default::default() },
+        Options {
+            seconds: 5.0, seed: 1, timing: Timing::Work,
+            time_limit: Some(60.0), ..Default::default()
+        },
         |_progress, _layout| {},
     )?;
     // Check the layout again from the original polygons, with the separate validator crate.
@@ -199,18 +203,28 @@ fn main() -> anyhow::Result<()> {
 }
 ```
 
-Run `cargo run --release` from the application directory. A debug build can
-hit the five-second search deadline. On a slower machine, set
-`time_limit: Some(60.0)` in `Options` to give the same work more time.
-The archives of v0.3.0 (12 December 2026), v0.4.0 (17 December 2026) and v0.5.0 (22 December 2026, Rust 1.98.1) all produced this output on Windows.
+Run `cargo run --release` from the application directory. With `Timing::Work`,
+`seconds` sets the search budget. The separate `time_limit` lets that much
+work take up to 60 seconds on a slower computer. Without it the example can
+hit a five-second deadline and report `repeatable: false` even when all 12
+parts fit and the layout is valid.
+
+Using the published v0.6.3 source archive on Linux with Rust 1.98.1,
+the example printed the following output. Three runs produced identical
+SVG and DXF files.
 
 ```text
 valid: true, placed: 12 of 12, repeatable: true
 sheet-0.svg: 2110 bytes
-sheet-0.dxf: 13445 bytes
+sheet-0.dxf: 12245 bytes
 ```
 
-The same run twice wrote byte-identical files. With `default-features = false`, `nestbolt-core` alone gives drawing import and
+Earlier Windows checks with v0.3.0 (12 December 2026), v0.4.0 (17 December
+2026) and v0.5.0 (22 December 2026, Rust 1.98.1) also placed all 12 and
+reported a valid, repeatable layout. Their SVGs were 2,110 bytes and their
+DXFs were 13,445 bytes.
+
+With `default-features = false`, `nestbolt-core` alone gives drawing import and
 export, remnant extraction and job quoting, without building the nesting engines; a program that inspects a DXF with it was built
 and run here, and `cargo tree` lists neither jagua-rs nor Sparrow for it. The program above needs the default features: `project`, `optimize` and the
 nesting search sit behind the `search` feature.
