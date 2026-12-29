@@ -69,10 +69,11 @@ test('of a drawing that does not open only the file type is said, once for each 
   const file = (name: string) => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.from('not a drawing') });
   await page.locator('.drop input[type=file]').setInputFiles([file('secret.DXF'), file('secret.svg'), file('secret.secret')]);
   await expect.poll(() => heard(page)).toEqual([['drawing_unreadable', 'dxf'], ['drawing_unreadable', 'svg'], ['drawing_unreadable', 'other']]);
+  // What is wrong with a drawing is not a fault of the app.
+  expect(await faults(page)).toEqual([]);
   await page.goto('/');
   await page.locator('.drop input[type=file]').setInputFiles(file('secret.lbrn2'));
   await expect.poll(() => heard(page)).toEqual([['drawing_unreadable', 'lbrn2']]);
-  // A drawing that the app has no fault in is not a fault of the app.
   expect(await faults(page)).toEqual([]);
 });
 
@@ -110,6 +111,22 @@ test('a fault in the page, in the engine and in its loading is reported, and the
   await page.goto('/');
   await give(page, 'plate.svg', '<rect width="120" height="50"/>');
   await expect.poll(() => faults(page).then((all) => all[0])).toBe('LoadError worker');
+});
+
+test('a fault while a ZIP is made is reported, also when its engine or worker does not load', async ({ page }) => {
+  await listen(page);
+  await page.goto('/');
+  await give(page, 'plate.svg', '<rect width="120" height="50"/>');
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
+  await nest(page);
+  const download = page.getByRole('button', { name: 'Project ZIP', exact: true });
+  await page.route(/\.wasm$/, (route) => route.fulfill({ status: 404, body: '' }));
+  await download.click();
+  await expect.poll(() => faults(page)).toEqual(['LoadError archive-worker']);
+  await page.getByRole('button', { name: 'Back to job' }).click();
+  await page.route(/\/archive-worker-[\w-]+\.js$/, (route) => route.fulfill({ contentType: 'text/javascript', status: 404, body: '' }));
+  await download.click();
+  await expect.poll(() => faults(page)).toEqual(['LoadError archive-worker', 'LoadError engine']);
 });
 
 test('a drawing counts once it opens, also after a repair, and a LightBurn project counts too', async ({ page }) => {

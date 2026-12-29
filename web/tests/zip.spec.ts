@@ -22,6 +22,9 @@ test('the sheets ZIP check compares bytes by name and rejects damaged or ambiguo
     copy[offset] ^= 1;
     expect(() => new CheckArchive(copy)).toThrow();
   }
+  // A name that another program wrote in an older encoding, where é is one byte.
+  const older = zip([{ name: 'caf~.dxf', data: 'a' }]).map((byte) => (byte === 0x7e ? 0x82 : byte));
+  expect(() => new CheckArchive(older)).toThrow('repacked');
   const trailing = Uint8Array.from([...zip([dxf]), 0]);
   expect(() => new CheckArchive(trailing)).toThrow();
 });

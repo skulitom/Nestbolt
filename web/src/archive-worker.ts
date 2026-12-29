@@ -2,7 +2,7 @@ import init, { SheetExport } from './pkg/nestbolt_wasm.js';
 import { forFiles } from './curves';
 import { countsCsv, cuttingCsv, cuttingFiles, cuttingList, drawingNote } from './cutting-list';
 import { drawingChecks } from './drawing-checks';
-import { faultIn } from './fault';
+import { faultIn, unloaded, type Fault } from './fault';
 import type { Project } from './types';
 import { ZipBuilder } from './zip';
 import { CheckArchive, type CheckSource } from './check-archive';
@@ -11,6 +11,7 @@ import { designsFor, projectBoards, reviewOrder } from './order';
 // Regenerate the same cutting files for downloads and comparisons. Each text
 // export can be collected after add(), instead of retaining all exports at once.
 self.onmessage = async (event: MessageEvent<{ project: Project; includeProject: boolean; allowPartial: boolean; compare?: CheckSource }>) => {
+  let fault: Fault | undefined;
   try {
     const { project, includeProject, compare } = event.data;
     const { result } = project;
@@ -49,7 +50,7 @@ self.onmessage = async (event: MessageEvent<{ project: Project; includeProject: 
       }
     };
     progress();
-    if (nested.length) await init();
+    if (nested.length) await init().catch((error) => { fault = unloaded(error); throw error; });
     let files = 0;
     for (const { library, request, result, sheets, label } of nested) {
       if (!sheets.length) continue;
@@ -78,6 +79,6 @@ self.onmessage = async (event: MessageEvent<{ project: Project; includeProject: 
     if (!files && !includeProject) throw new Error('Every sheet is marked as already cut, so there is nothing to download.');
     self.postMessage({ type: 'done', value: archive.finish() });
   } catch (error) {
-    self.postMessage({ type: 'error', message: String(error), fault: faultIn((error as Error)?.cause ?? error) });
+    self.postMessage({ type: 'error', message: String(error), fault: fault ?? faultIn((error as Error)?.cause ?? error) });
   }
 };
