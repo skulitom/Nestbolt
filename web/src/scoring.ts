@@ -1,5 +1,18 @@
 import type { Layout, Library, Mode, NestRequest, NestResult } from './types.js';
 
+/** Keep the best checked layout even if a worker stopped early. A replay of
+ * the whole search can pick a different winner if any seed did not finish. */
+export function bestCheckedResult(runs: PromiseSettledResult<NestResult>[], mode: Mode): NestResult {
+  const ok = runs.flatMap((s) => (s.status === 'fulfilled' && s.value.validation.valid ? [s.value] : []));
+  if (!ok.length) {
+    const failure = runs.find((s) => s.status === 'rejected');
+    throw failure?.reason ?? new Error('no valid layout');
+  }
+  const best = ok.reduce((a, b) => betterResult(b, a, mode) ? b : a);
+  return best.repeatable && (ok.length !== runs.length || !ok.every(r => r.repeatable))
+    ? { ...best, repeatable: false } : best;
+}
+
 /** The native objective, including original part area rather than lead waste. */
 export function betterResult(candidate: NestResult, incumbent: NestResult, mode: Mode): boolean {
   const key = (r: NestResult): number[] => {

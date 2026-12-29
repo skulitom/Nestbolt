@@ -43,6 +43,44 @@ async function check(page: Page, file: string) {
   await choose.setFiles(file);
 }
 
+test('the offline app replays an exact-width panel and preserves both clearances in the DXF', async ({ page }, info) => {
+  const panel = info.outputPath('panel.dxf'), foot = info.outputPath('foot.dxf');
+  writeWorkshopDxf(panel, [[0, 0], [1479.99, 0], [1479.99, 1720], [0, 1720]]);
+  writeWorkshopDxf(foot, [[0, 0], [100, 0], [100, 120], [0, 120]]);
+  const { app, unexpected } = await start(page);
+  await app.locator('.drop input[type=file]').setInputFiles([panel, foot]);
+  await expect(app.locator('table.parts input[aria-label^="Quantity of "]')).toHaveCount(2);
+  const sheet = app.locator('.sheet-row').first();
+  await sheet.getByLabel('Width').fill('1500');
+  await sheet.getByLabel('Height').fill('3000');
+  await sheet.getByLabel('Margin').fill('10');
+  await app.getByLabel('Part spacing').fill('4');
+  await app.getByLabel('Edge spacing').fill('0');
+  await app.getByLabel('Time').fill('1');
+  await app.getByText('Advanced', { exact: true }).click();
+  await app.getByLabel('Workers').fill('1');
+  await expect(app.getByLabel('Quick initial layout', { exact: true })).not.toBeChecked();
+  await app.getByLabel('Repeatable', { exact: true }).check();
+  await app.getByLabel('Wait up to').fill('60');
+
+  const run = async () => {
+    await nest(app);
+    const file = await (await save(app, 'Project ZIP')).path();
+    expect(JSON.parse(zipEntry(file, 'project.json')).result).toMatchObject({ seconds: 1, repeatable: true });
+    return readFileSync(await (await save(app, 'DXF')).path(), 'utf8');
+  };
+  const first = await run();
+  const boxes = cutBoxes(first).sort((a, b) => (b[2] - b[0]) - (a[2] - a[0]));
+  expect(boxes).toHaveLength(2);
+  const [wide, small] = boxes;
+  // DXF import adds 0.005 mm at each edge and 0.01 mm between parts.
+  expect(wide[0]).toBeCloseTo(10.005, 6);
+  expect(wide[2]).toBeCloseTo(1489.995, 6);
+  expect(Math.max(small[1] - wide[3], wide[1] - small[3])).toBeGreaterThanOrEqual(4.01 - 1e-7);
+  expect(await run()).toBe(first);
+  expect(unexpected).toEqual([]);
+});
+
 test('taking the first quick layout keeps all 250 cuts from a folder of 100 DXFs', async ({ page }, info) => {
   const dir = info.outputPath('Strips');
   mkdirSync(dir, { recursive: true });

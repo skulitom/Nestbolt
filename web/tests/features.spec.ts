@@ -15,7 +15,7 @@ const fixture = (name: string) => fileURLToPath(new URL(`./fixtures/${name}`, im
 type Layout = { sheets: { id: string; stock_id: string }[];
   placements: { part_id: string; transform: { rotation_radians: number; mirrored: boolean } }[] };
 type ProjectFile = { request: Project['request'];
-  result: { layout: Layout; validation: { valid: boolean } } };
+  result: { layout: Layout; validation: { valid: boolean }; seconds: number; repeatable: boolean } };
 
 async function project(page: Page): Promise<ProjectFile> {
   const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
@@ -165,6 +165,59 @@ test('drawn tool paths cut the shared edge once and survive reopening', async ({
   await expect(leads).toBeEnabled();
   await page.getByLabel('Common-line cutting').uncheck();
   await expect(page.getByLabel('Part spacing')).toHaveValue('5');
+});
+
+test('a longer wait keeps the work budget and a timed-out replay stays usable with a warning', async ({ page }) => {
+  await setUp(page, [example('parts.svg')], { 'parts-3': 2 }, 300, 150, 1);
+  const repeat = page.getByLabel('Repeatable', { exact: true });
+  const limit = page.getByLabel('Wait up to');
+  await expect(limit).toHaveCount(0);
+  await repeat.check();
+  await expect(limit).toHaveAttribute('placeholder', '1');
+  await limit.fill('3601');
+  await limit.blur();
+  await expect(limit).toHaveValue('3600');
+  await limit.fill('2');
+  await page.getByLabel('Time').fill('3');
+  await expect(limit).toHaveValue('3');
+  await limit.clear();
+  await expect(limit).toHaveAttribute('placeholder', '3');
+  await page.getByLabel('Time').fill('1');
+  await limit.fill('60');
+  await nest(page);
+  const first = await project(page);
+  expect(first.result.repeatable).toBe(true);
+  expect(first.result.seconds).toBe(1);
+
+  // The same search cannot reproduce a hand edit.
+  await page.getByRole('button', { name: 'parts-3 #1', exact: true }).focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeEnabled();
+  const edited = await project(page);
+  expect(edited.result.layout).not.toEqual(first.result.layout);
+  expect(edited.result.repeatable).toBe(false);
+
+  // Simulate only a missed deadline, independent of how fast this machine is.
+  // The second layout, its checks and both ZIP exports come from the real engine.
+  await page.evaluate(() => {
+    window.Worker = class extends Worker {
+      constructor(...args: ConstructorParameters<typeof Worker>) {
+        super(...args);
+        this.addEventListener('message', ({ data }) => {
+          if (data.type === 'done' && typeof data.value === 'string' && data.value.includes('"repeatable"')) {
+            data.value = JSON.stringify({ ...JSON.parse(data.value), repeatable: false });
+          }
+        });
+      }
+    };
+  });
+  await nest(page);
+  await expect(page.locator('.edit-bar [role="status"]')).toContainText('Another run may differ');
+  const stopped = await project(page);
+  expect(stopped.result.repeatable).toBe(false);
+  expect(stopped.result.layout).toEqual(first.result.layout);
+  await repeat.uncheck();
+  await expect(limit).toHaveCount(0);
 });
 
 test('quick initial layout is optional and survives project export and reopening', async ({ page }) => {

@@ -108,6 +108,18 @@ If the quick attempt also runs out of time, increase **Time** and press
 **Nest** again. Starting the engine and checking the result can add time
 to the search budget. Check **Order matches** and the counts before exporting.
 
+### Repeating a search on a slow computer
+
+On `main` after v0.6.3, turn on **Advanced → Repeatable**. Keep the files,
+settings, **Time**, **Seed** and **Workers** the same. If the search stops
+early, increase **Wait up to** and run it again. For example, keep **Time**
+at 5 and set **Wait up to** to 30 to allow up to 30 seconds for the same work.
+Leave it blank to use **Time** as the limit.
+
+The app can still show a checked layout if one worker ran out of time.
+It warns that another run may differ. To keep the exact placement, including
+any hand edits, save the **Project ZIP** and reopen it with **Open ZIP**.
+
 ## Turning a part on the sheet
 
 Select a copy on the nested sheet. Its name, copy number and angle appear

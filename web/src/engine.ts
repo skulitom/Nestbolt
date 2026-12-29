@@ -1,5 +1,5 @@
 import type { CheckReport, ImportSelection, Layout, Library, LibraryPart, NestRequest, NestResult, OffcutOptions, OffcutReport, Pricing, Project, QuoteResult, Remnant, SheetImport } from './types';
-import { betterResult } from './scoring';
+import { bestCheckedResult } from './scoring';
 import type { ArchiveReport, CheckSource } from './check-archive';
 
 type Progress = (t: number, material: number, layout?: Layout) => void;
@@ -123,24 +123,19 @@ export class Portfolio {
   private workers: EngineWorker[] = [];
 
   async run(library: Library, request: NestRequest,
-    options: { seconds: number; seed: number; workers: number; repeatable: boolean; live?: number },
+    options: { seconds: number; seed: number; workers: number; repeatable: boolean; timeLimitSeconds?: number; live?: number },
     onProgress: (worker: number, t: number, material: number, layout?: Layout) => void): Promise<NestResult> {
     this.workers = Array.from({ length: Math.max(1, options.workers) }, () => new EngineWorker());
     const lib = JSON.stringify(library);
     const req = JSON.stringify(request);
     const runs = this.workers.map((w, i) =>
       w.call('nest', { library: lib, request: req, seconds: options.seconds, seed: options.seed + i, repeatable: options.repeatable,
-        live: options.live ?? 0,
+        live: options.live ?? 0, timeLimitSeconds: options.timeLimitSeconds,
         // One worker spends a moment on a layout to look at; the others search from the start.
         firstLook: i === 0 && !!options.live }, (t, m, layout) => onProgress(i, t, m, layout)).then((v) => JSON.parse(v) as NestResult));
     const settled = await Promise.allSettled(runs);
     this.stop();
-    const ok = settled.flatMap((s) => (s.status === 'fulfilled' && s.value.validation.valid ? [s.value] : []));
-    if (!ok.length) {
-      const failure = settled.find((s) => s.status === 'rejected') as PromiseRejectedResult | undefined;
-      throw failure?.reason ?? new Error('no valid layout');
-    }
-    return ok.reduce((a, b) => betterResult(b, a, request.mode) ? b : a);
+    return bestCheckedResult(settled, request.mode);
   }
 
   stop() {

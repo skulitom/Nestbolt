@@ -197,6 +197,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
   const [chosenWorkers, setWorkers] = useState<number>();
   const [seed, setSeed] = useState(0);
   const [repeatable, setRepeatable] = useState(false);
+  const [waitLimit, setWaitLimit] = useState<number>();
   const [busy, showBusy] = useState<string | null>(null);
   // A paste can arrive in the same event turn as a file hand-over, before the busy UI renders.
   const busyNow = useRef(false);
@@ -794,11 +795,12 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
           .finally(() => { checkingPreview = false; });
       }
     }, 250);
-    setSearchClock({ started, seconds: budget });
+    const timeLimitSeconds = repeatable && waitLimit !== undefined ? Math.max(budget, waitLimit) : undefined;
+    setSearchClock({ started, seconds: timeLimitSeconds ?? budget });
     setLive(null);
     keepShown.current = false;
     try {
-      const finished = await search.run(lib, asked, { seconds: budget, seed,
+      const finished = await search.run(lib, asked, { seconds: budget, seed, timeLimitSeconds,
         workers: workersFor(lib, req, chosenWorkers ?? defaultWorkers(req, cores)), repeatable, live: previewInterval },
         (worker, t, material, layout) => {
           // A fuller sheet uses more material, and a preview around locked parts or on a sheet to use first can lack
@@ -824,6 +826,10 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
       // Another worker may already have finished with a better checked layout.
       const r = checked && betterResult(checked, finished, asked.mode) ? checked : finished;
       if (r === checked) setEditNote('Time limit reached. The complete layout on screen passed the final check.');
+      if (repeatable && !r.repeatable) {
+        setEditNote('The layout passed its checks, but the repeatable search stopped early. Another run may differ.'
+          + (keepShown.current ? '' : ' To allow more time for the same search, raise Wait up to in Advanced.'));
+      }
       // Locked placements stay the objects the app holds: reading numbers back
       // from the engine can change a coordinate in its last binary digit.
       const own = new Map((asked.keep?.placements ?? []).map((p) => [placementKey(p), p]));
@@ -977,7 +983,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
     if (!library || !result) return;
     const attempt = ++checkNumber.current;
     setChecking(true);
-    const edited = { ...result, layout, placement_anchor: null };
+    const edited = { ...result, layout, repeatable: layout === result.layout && result.repeatable, placement_anchor: null };
     setResult(withCheck(edited, { valid: false, metrics: null, violation_count: 0, violations: [] }));
     let report: CheckReport;
     try {
@@ -1271,6 +1277,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
   const needsChoices = (file: string, report: NonNullable<Library['imports']>[number]['report']) =>
     (!!report.units && !report.units.declared) || !library?.parts.some((p) => drawingName(p) === file);
   const canRun = !!library && request.parts.length > 0 && request.sheets.length > 0 && !busy && !checking && commonValid && leadValid && !quantityError && !differences;
+  const searchTimedOut = error && /allow more time|within \d+/i.test(error);
   const only = request.sheets.length === 1 ? request.sheets[0] : null;
   // A remnant from a drawing in pixels has a size like 264.583333 mm.
   const sizeOf = (s: RequestSheet) => { const [w, h] = [s.width_mm, s.height_mm].map((mm) => Math.round(mm * 100) / 100); return `${lengthText(w, unit)} × ${withUnit(h, unit)}`; };
@@ -1685,7 +1692,12 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
                 <label title="Complex drawings and large quantities use fewer workers to limit memory">Workers <NumberInput min={1} max={cores} value={workers} toValue={(t) => Math.min(cores, Math.max(1, Number(t)))} onValue={setWorkers} /></label>
                 <label>Seed <NumberInput min={0} value={seed} toValue={(t) => Math.max(0, Math.round(Number(t)))} onValue={setSeed} /></label>
                 <label class="check"><input type="checkbox" checked={repeatable} onChange={(e) => setRepeatable((e.target as HTMLInputElement).checked)} /> Repeatable</label>
+                {repeatable ? <label>Wait up to <NumberInput min={seconds} max={3600} placeholder={String(seconds)}
+                  value={waitLimit === undefined ? undefined : Math.max(seconds, waitLimit)}
+                  toValue={(t) => t === '' ? undefined : Math.min(3600, Math.max(seconds, Number(t)))}
+                  onValue={setWaitLimit} /> s</label> : null}
               </div>
+              {repeatable ? <p class="hint">Time sets the amount of work. A longer wait lets a slower computer finish the same search. Leave blank to use Time.</p> : null}
               {actualWorkers < workers ? <p class="hint">This drawing will use {actualWorkers} {actualWorkers === 1 ? 'worker' : 'workers'} to limit memory.</p> : null}
             </details>
           </section>
@@ -1719,7 +1731,10 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
             {error ? <div class="error-box" ref={errorBox}>
               <p class="error" role="alert">{error}</p>
               {inMm(error) ? engineNote() : null}
-              {!request.quick_start && !countSearch && /allow more time|within \d+/i.test(error) ? (
+              {repeatable && searchTimedOut ? (
+                <p class="hint">To give the same search longer, increase Wait up to in Advanced and press Nest again.</p>
+              ) : null}
+              {!request.quick_start && !countSearch && searchTimedOut ? (
                   <button type="button" disabled={!canRun} onClick={() => {
                   const next = { ...request, quick_start: true };
                   setRequest(next);

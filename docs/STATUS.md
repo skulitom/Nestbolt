@@ -69,6 +69,10 @@ Common-line mode still reserves holes by default.
   fits a 1479.95 mm panel on 1500 mm stock with 10 mm margins in both
   wall-clock and repeatable searches. If the panel is too wide, the project
   error shows the width left after reserving clearance at both edges.
+- Slower machines can [allow more time for the same search](ORDERS.md#repeating-a-search-on-a-slow-computer)
+  with **Wait up to** in the app or `timeLimitSeconds` in the JavaScript package.
+  The app warns if a repeatable search stopped early, even on a different
+  worker from the one whose layout it kept.
 
 <a id="on-main-since-v062"></a>
 
