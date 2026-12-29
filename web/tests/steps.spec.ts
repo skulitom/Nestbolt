@@ -20,6 +20,13 @@ const saveSvg = async (page: Page) => {
   await page.locator('.results').getByRole('button', { name: 'SVG', exact: true }).first().click();
   await saved;
 };
+// Nest is off from the press until the import ends, so what follows is said after it.
+const applyOptions = async (page: Page) => {
+  const apply = page.getByRole('button', { name: 'Apply import options' });
+  if (!await apply.isVisible()) await page.locator('.import-channels > summary').first().click();
+  await apply.click();
+  await expect(page.getByRole('button', { name: 'Nest', exact: true })).toBeEnabled();
+};
 
 test('the visit counter hears four steps and never what was in them', async ({ page }) => {
   await listen(page);
@@ -32,11 +39,24 @@ test('the visit counter hears four steps and never what was in them', async ({ p
   await saveSvg(page);
   await expect.poll(() => heard(page)).toEqual([['drawing_opened'], ['nest_finished'], ['file_downloaded']]);
   // Its options applied again: the same drawing, not another one opened.
-  await page.locator('.import-channels > summary').first().click();
-  await page.getByRole('button', { name: 'Apply import options' }).click();
+  await applyOptions(page);
   await expect(page.locator('.results figure')).toHaveCount(0);
   await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
   expect(await heard(page)).toHaveLength(3);
+});
+
+test('options applied on one board do not open the drawing on another', async ({ page }) => {
+  await listen(page);
+  await page.goto('/');
+  const dxf = (layer: string) => Buffer.from(['0', 'SECTION', '2', 'ENTITIES', '0', 'LWPOLYLINE', '8', layer, '90', '4', '70', '1',
+    '10', '0', '20', '0', '10', '80', '20', '0', '10', '80', '20', '40', '10', '0', '20', '40', '0', 'ENDSEC', '0', 'EOF', ''].join('\n'));
+  await page.locator('.drop input[type=file]').setInputFiles([
+    { name: 'a.dxf', mimeType: 'image/vnd.dxf', buffer: dxf('PLY6') }, { name: 'b.dxf', mimeType: 'image/vnd.dxf', buffer: dxf('PLY18') }]);
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(2);
+  await page.getByRole('group', { name: 'Boards' }).getByRole('button', { name: 'Nest each layer on its own sheets' }).click();
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
+  await applyOptions(page);
+  expect(await heard(page)).toEqual([['drawing_opened']]);
 });
 
 test('a drawing counts once it opens, also after a repair, and a LightBurn project counts too', async ({ page }) => {

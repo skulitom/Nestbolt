@@ -664,7 +664,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
         imports: [...(library?.imports ?? []).filter((r) => !attempted.has(r.file)), ...(merged.imports ?? [])] };
       setLibrary(next);
       // Changing the options of a drawing that is already open does not open it again. A repair that lets one in does.
-      if (notes || merged.imports!.some(({ file }) => !known.some((p) => drawingName(p) === file))) onStep?.('drawing_opened');
+      const open = [...known, ...boards.flatMap((b) => [...b.library?.parts ?? [], ...b.failed?.parts ?? []])];
+      if (notes || merged.imports!.some(({ file }) => !open.some((p) => drawingName(p) === file))) onStep?.('drawing_opened');
       update({ parts: [...request.parts.filter((p) => retainedIds.has(p.id)), ...typed(merged.parts, was)] });
       follow(held, now);
       setFailed({ parts: waiting, asked: asked.filter((q) => waiting.some((p) => p.id === q.id)) });
