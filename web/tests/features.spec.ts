@@ -230,12 +230,17 @@ test('a rejected archive reports the validation error and releases its worker', 
   let downloads = 0;
   page.on('download', () => downloads++);
   await page.getByRole('button', { name: 'Project ZIP', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('layout failed independent validation');
+  const failed = page.getByRole('dialog', { name: 'ZIP download failed' });
+  await expect(failed.getByRole('alert')).toContainText('layout failed independent validation');
+  await expect(failed.getByRole('progressbar')).toHaveCount(0);
   await expect.poll(() => page.workers().length).toBe(1);
   expect(downloads).toBe(0);
+  await failed.getByRole('button', { name: 'Back to job' }).click();
+  await expect(failed).toHaveCount(0);
   expect((await project(page)).result.validation.valid).toBe(true);
   await expect.poll(() => page.workers().length).toBe(1);
   expect(downloads).toBe(1);
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('DXF and SVG import; exports keep arcs and curves', async ({ page }) => {

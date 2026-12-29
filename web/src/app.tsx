@@ -1955,7 +1955,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
         </section>
       </main>
       {zipDownload ? <DownloadDialog file={zipDownload} onClose={() => setZipDownload(undefined)}
-        onReady={data => download(zipDownload.name, data, 'application/zip')} onError={e => setError(messageOf(e))} /> : null}
+        onReady={data => download(zipDownload.name, data, 'application/zip')} /> : null}
       {checkJob ? <CheckDialog job={checkJob} allowPartial={!!partial && partialFor === review} onClose={() => setCheckJob(undefined)} /> : null}
       {listView ? <CuttingDialog {...listView} checks={checks} name={name} linked={!!order} unit={unit} onClose={() => setListView(null)}
         onCounts={() => saveCounts(listView.review)}
