@@ -137,6 +137,23 @@ test('inspect a sheet at the pointer and pan over a part without editing the job
   await expect.poll(async () => (await panel.boundingBox())!.x - start.x).toBeCloseTo(32, 0);
   expect((await panel.boundingBox())!.y - start.y).toBeCloseTo(18, 0);
   await expect(panel).toHaveAttribute('aria-pressed', 'false');
+
+  // A larger window changes the scale in pixels per millimetre. Keep
+  // the same detail under the centre of the view after a pan.
+  const centre = () => frame.evaluate(view => {
+    const svg = view.querySelector('svg')!.getBoundingClientRect();
+    const box = view.getBoundingClientRect();
+    return { x: (box.left + view.clientWidth / 2 - svg.left) / svg.width,
+      y: (box.top + view.clientHeight / 2 - svg.top) / svg.height, width: svg.width, height: svg.height };
+  });
+  const detail = await centre();
+  for (const height of [930, 768]) {
+    await page.setViewportSize({ width: 1366, height });
+    await expect.poll(async () => {
+      const now = await centre();
+      return Math.hypot((now.x - detail.x) * now.width, (now.y - detail.y) * now.height);
+    }).toBeLessThan(2);
+  }
   await minus.click();
   expect((await panel.boundingBox())!.width).toBeLessThan(start.width);
   await button(page, 'Fit sheet').click();
@@ -205,6 +222,8 @@ test('zoom makes a small part grippable and a drag still exports the measured mi
   await expect(page.locator('.edit-status')).toHaveText('Edited layout: valid.');
   // The quote arriving after validation can change the drawing height.
   await expect(page.locator('.quote-report')).toBeVisible();
+  await expect(tab).toBeInViewport({ ratio: 0.9 });
+  await page.setViewportSize({ width: 1300, height: 900 });
   await expect(tab).toBeInViewport({ ratio: 0.9 });
   await tab.press('Escape');
   await expect(zoom).toBeDisabled();

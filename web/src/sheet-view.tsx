@@ -1,40 +1,140 @@
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
-export interface SheetZoom { sheet: string; scale: number }
+/** Keep one close-up per job. Fitting a sheet or opening another only
+ * updates the affected views, avoiding a redraw of thousands of copies. */
+export function createSheetViews() {
+  const frames = new Map<string, (scale: number) => void>();
+  let active: string | null = null;
+  function fit() {
+    if (active !== null) frames.get(active)?.(1);
+    active = null;
+  }
+  return {
+    get active() { return active; },
+    fit,
+    show(sheet: string, scale: number) {
+      const open = frames.get(sheet);
+      if (!open) return;
+      if (active !== sheet) fit();
+      active = sheet;
+      open(scale);
+    },
+    register(sheet: string, open: (scale: number) => void) {
+      frames.set(sheet, open);
+      return () => {
+        frames.delete(sheet);
+        if (active === sheet) active = null;
+      };
+    },
+  };
+}
+
+export type SheetViews = ReturnType<typeof createSheetViews>;
 
 interface Props {
   sheet: string;
   aspect: number;
-  zoom: SheetZoom | null;
-  onZoom: (zoom: SheetZoom | null) => void;
+  views: SheetViews;
+  onZoom: (sheet: string, scale: number) => void;
   children: ComponentChildren;
+}
+
+/** Magnification relative to fit. Leave neighbours visible even for tiny parts. */
+export function partScale(copy: SVGGElement): number {
+  const svg = copy.ownerSVGElement!;
+  const frame = svg.parentElement!.getBoundingClientRect();
+  const sheet = svg.viewBox.baseVal;
+  const box = copy.getBBox();
+  const fit = Math.min(frame.width / sheet.width, frame.height / sheet.height);
+  const detail = 0.65 * Math.min(frame.width / box.width, frame.height / box.height);
+  return Math.min(12, Math.max(2, detail / fit));
+}
+
+/** Firefox can scroll to the root SVG instead of the selected group. Pan
+ * inside the close-up in screen pixels, then reveal the window itself. */
+export function revealCopy(copy: SVGGElement, align: 'center' | 'nearest') {
+  const frame = copy.ownerSVGElement!.parentElement!;
+  if (!frame.classList.contains('zoomed')) {
+    copy.scrollIntoView({ block: align, inline: align });
+    return;
+  }
+  panToCopy(frame, copy, align);
+  frame.scrollIntoView({ block: align, inline: 'nearest' });
+}
+
+function panToCopy(frame: HTMLElement, copy: SVGGElement, align: 'center' | 'nearest') {
+  const view = frame.getBoundingClientRect();
+  const box = copy.getBoundingClientRect();
+  const pan = (start: number, size: number, space: number) => {
+    if (align === 'center') return start + (size - space) / 2;
+    // Leave room for the outline. If the part covers the whole window,
+    // neither edge needs to move. Otherwise use the nearer edge.
+    const near = start - 8, far = start + size + 8 - space;
+    if (near < 0 && far < 0) return Math.max(near, far);
+    if (near > 0 && far > 0) return Math.min(near, far);
+    return 0;
+  };
+  frame.scrollBy(pan(box.left - view.left - frame.clientLeft, box.width, frame.clientWidth),
+    pan(box.top - view.top - frame.clientTop, box.height, frame.clientHeight));
 }
 
 const MAX_SCALE = 32;
 
-/** Keep wheel steps local to this view. Only changing sheets, finding a
- * copy or returning to fit needs to redraw the rest of a large job. */
-export function SheetView({ sheet, aspect, zoom, onZoom, children }: Props) {
+function centre(view: HTMLElement, box = view.getBoundingClientRect()) {
+  return new DOMPoint(box.left + view.clientWidth / 2, box.top + view.clientHeight / 2);
+}
+
+/** A resize changes the drawing's scale. Keep the same point in the
+ * middle of the window, even when the browser clamps the scrollbars. */
+function keepCentreOnResize(view: HTMLElement, matrix: () => DOMMatrix) {
+  let box = view.getBoundingClientRect();
+  let middle = centre(view, box).matrixTransform(matrix().inverse());
+  const resized = (next: DOMRect) => next.width !== box.width || next.height !== box.height;
+  function remember() {
+    const next = view.getBoundingClientRect();
+    // A scroll caused by the resize may arrive before the observer.
+    if (!resized(next)) middle = centre(view, next).matrixTransform(matrix().inverse());
+  }
+  const observer = new ResizeObserver(() => {
+    const next = view.getBoundingClientRect();
+    if (!next.width || !next.height || !resized(next)) return;
+    box = next;
+    const after = middle.matrixTransform(matrix());
+    const target = centre(view, next);
+    view.scrollBy(after.x - target.x, after.y - target.y);
+    // A keyboard edit can shift the part and resize the view in the
+    // same frame. Keep it reachable without dragging the page along.
+    const focused = view.querySelector<SVGGElement>('.grip[aria-pressed="true"]:focus');
+    if (focused) panToCopy(view, focused, 'nearest');
+    remember();
+  });
+  observer.observe(view, { box: 'border-box' });
+  view.addEventListener('scroll', remember);
+  return () => {
+    observer.disconnect();
+    view.removeEventListener('scroll', remember);
+  };
+}
+
+export function SheetView({ sheet, aspect, views, onZoom, children }: Props) {
   const frame = useRef<HTMLDivElement>(null);
   const anchor = useRef<{ screen: DOMPoint; sheet: DOMPoint } | null>(null);
   const drag = useRef<{ pointer: number; x: number; y: number } | null>(null);
-  const [manual, setManual] = useState<{ view: SheetZoom; scale: number }>();
+  const [scale, setScale] = useState(1);
   const [pan, setPan] = useState(false);
-  const scale = zoom && manual?.view === zoom ? manual.scale : zoom?.scale ?? 1;
+  const zoomed = scale > 1;
   const matrix = () => (frame.current!.firstElementChild as SVGSVGElement).getScreenCTM()!;
 
   function magnify(next: number, at?: WheelEvent) {
     const view = frame.current!;
     next = Math.max(1, Math.min(MAX_SCALE, next));
     if (next === scale || drag.current) return;
-    if (next <= 1.001) return onZoom(null);
-    const rect = view.getBoundingClientRect();
-    const screen = at ? new DOMPoint(at.clientX, at.clientY)
-      : new DOMPoint(rect.left + view.clientWidth / 2, rect.top + view.clientHeight / 2);
+    if (next <= 1.001) return views.fit();
+    const screen = at ? new DOMPoint(at.clientX, at.clientY) : centre(view);
     anchor.current = { screen, sheet: screen.matrixTransform(matrix().inverse()) };
-    if (zoom) setManual({ view: zoom, scale: next });
-    else onZoom({ sheet, scale: next });
+    if (zoomed) setScale(next);
+    else onZoom(sheet, next);
   }
 
   // The SVG viewBox stays in millimetres. Measure again after layout to
@@ -42,20 +142,25 @@ export function SheetView({ sheet, aspect, zoom, onZoom, children }: Props) {
   useLayoutEffect(() => {
     const point = anchor.current;
     anchor.current = null;
-    if (!zoom || !point) return;
-    const after = point.sheet.matrixTransform(matrix());
-    frame.current!.scrollBy(after.x - point.screen.x, after.y - point.screen.y);
-  }, [scale, zoom]);
-  useLayoutEffect(() => {
+    if (!zoomed) return;
+    const view = frame.current!;
+    if (point) {
+      const after = point.sheet.matrixTransform(matrix());
+      view.scrollBy(after.x - point.screen.x, after.y - point.screen.y);
+    }
+    return keepCentreOnResize(view, matrix);
+  }, [scale]);
+  useLayoutEffect(() => views.register(sheet, next => {
+    setScale(next);
     setPan(false);
     drag.current = null;
-  }, [zoom]);
+  }), [views, sheet]);
 
   function wheel(e: WheelEvent) {
     // Preserve browser zoom, horizontal scrolling and scrolling down to
     // subsequent sheets. Never change the scale during a part move.
     if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !e.deltaY ||
-        Math.abs(e.deltaX) > Math.abs(e.deltaY) || (!zoom && e.deltaY > 0)) return;
+        Math.abs(e.deltaX) > Math.abs(e.deltaY) || (!zoomed && e.deltaY > 0)) return;
     e.preventDefault();
     if (e.buttons) return;
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? frame.current!.clientHeight : 1;
@@ -64,7 +169,7 @@ export function SheetView({ sheet, aspect, zoom, onZoom, children }: Props) {
   }
 
   function startPan(e: PointerEvent) {
-    if (!zoom || !e.isPrimary || drag.current) return;
+    if (!zoomed || !e.isPrimary || drag.current) return;
     const background = !(e.target as Element).closest('.grip');
     if (e.button !== 1 && !(e.button === 0 && (pan || (background && e.pointerType === 'mouse')))) return;
     // Capture before the part's handler so panning across a full sheet
@@ -85,16 +190,16 @@ export function SheetView({ sheet, aspect, zoom, onZoom, children }: Props) {
 
   return <>
     <div class="sheet-tools" role="group" aria-label={`View ${sheet}`}>
-      <button type="button" aria-label="Zoom out" title="Zoom out" disabled={!zoom} onClick={() => magnify(scale / 1.5)}>−</button>
+      <button type="button" aria-label="Zoom out" title="Zoom out" disabled={!zoomed} onClick={() => magnify(scale / 1.5)}>−</button>
       <span class="scale" title="Zoom relative to the whole sheet">{Math.round(scale * 100)}%</span>
       <button type="button" aria-label="Zoom in" title="Zoom in" disabled={scale >= MAX_SCALE} onClick={() => magnify(scale * 1.5)}>+</button>
-      <button type="button" disabled={!zoom} aria-pressed={pan} onClick={() => setPan(!pan)}
+      <button type="button" disabled={!zoomed} aria-pressed={pan} onClick={() => setPan(!pan)}
         title="Drag anywhere to look around the sheet without moving parts">Pan</button>
-      {zoom && <button type="button" onClick={() => onZoom(null)} title="Show the whole sheet (Esc)">Fit sheet</button>}
-      <span class="view-hint">{pan ? 'Drag anywhere to pan' : zoom ? 'Wheel to zoom · Drag empty space to pan' : 'Wheel to zoom'}</span>
+      {zoomed && <button type="button" onClick={views.fit} title="Show the whole sheet (Esc)">Fit sheet</button>}
+      <span class="view-hint">{pan ? 'Drag anywhere to pan' : zoomed ? 'Wheel to zoom · Drag empty space to pan' : 'Wheel to zoom'}</span>
     </div>
     <div class="sheet-size" style={{ aspectRatio: String(aspect) }}>
-      <div ref={frame} class={`sheet-window${zoom ? ' zoomed' : ''}${pan ? ' panning' : ''}`}
+      <div ref={frame} class={`sheet-window${zoomed ? ' zoomed' : ''}${pan ? ' panning' : ''}`}
         style={{ '--fit-width': `min(100cqw, ${aspect} * 100cqh)`, '--scale': String(scale) }}
         onWheel={wheel} onPointerDownCapture={startPan} onPointerMove={movePan}
         onPointerUp={endPan} onPointerCancel={endPan} onLostPointerCapture={endPan}>

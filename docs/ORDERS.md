@@ -153,6 +153,10 @@ or hold the middle mouse button and drag. On a crowded sheet, switch on
 **Pan** and drag anywhere, even over parts. Switch **Pan** off to move a
 part. Choose **Fit sheet** or press Escape to return to the whole sheet.
 
+If you resize the window while zoomed in, Nestbolt keeps the same area
+in view. When you nudge a selected part with the arrow keys, the view
+follows it as the layout check and cut summary update.
+
 To centre a particular copy, select it and choose **Zoom to part**. You can
 drag, turn or nudge it here. The arrows beside **Find part** bring the next
 or previous copy into view at a suitable scale. With a part focused,

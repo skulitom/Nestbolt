@@ -2,7 +2,7 @@ import { useId, useRef, useState } from 'preact/hooks';
 import { placementKey } from './edit';
 import { engravedPaths } from './engraving';
 import { layoutBounds, previewParts, svgMatrix } from './preview-geometry';
-import { SheetView, type SheetZoom } from './sheet-view';
+import { SheetView, type SheetViews } from './sheet-view';
 import type { Layout, LeadReport, Library, LibraryPart, NestRequest, Placement, Point, Polygon, Transform } from './types';
 import { lengthText, withUnit } from './units';
 import type { Unit } from './units';
@@ -54,8 +54,8 @@ export function sheetUsage(library: Library, request: NestRequest, layout: Layou
  */
 export interface SheetEdit {
   selected: string | null;
-  zoom?: SheetZoom | null;
-  onZoom?: (zoom: SheetZoom | null) => void;
+  views?: SheetViews;
+  onZoom?: (sheet: string, scale: number) => void;
   locked: ReadonlySet<string>;
   /** Placements the validator names in a violation. */
   bad: ReadonlySet<string>;
@@ -67,41 +67,6 @@ export interface SheetEdit {
   /** Each position while the part is dragged, for the live check. */
   onDraft?: (key: string, transform: Transform) => void;
   onKey?: (key: string, event: KeyboardEvent) => void;
-}
-
-/** Magnification relative to fit. Leave neighbours visible even for tiny parts. */
-export function partScale(copy: SVGGElement): number {
-  const svg = copy.ownerSVGElement!;
-  const frame = svg.parentElement!.getBoundingClientRect();
-  const sheet = svg.viewBox.baseVal;
-  const box = copy.getBBox();
-  const fit = Math.min(frame.width / sheet.width, frame.height / sheet.height);
-  const detail = 0.65 * Math.min(frame.width / box.width, frame.height / box.height);
-  return Math.min(12, Math.max(2, detail / fit));
-}
-
-/** Firefox can scroll to the root SVG instead of the selected group. Pan
- * inside the close-up in screen pixels, then reveal the window itself. */
-export function revealCopy(copy: SVGGElement, align: 'center' | 'nearest') {
-  const frame = copy.ownerSVGElement!.parentElement!;
-  if (!frame.classList.contains('zoomed')) {
-    copy.scrollIntoView({ block: align, inline: align });
-    return;
-  }
-  const view = frame.getBoundingClientRect();
-  const box = copy.getBoundingClientRect();
-  const pan = (start: number, size: number, space: number) => {
-    if (align === 'center') return start + (size - space) / 2;
-    // Leave room for the outline. If the part covers the whole window,
-    // neither edge needs to move. Otherwise use the nearer edge.
-    const near = start - 8, far = start + size + 8 - space;
-    if (near < 0 && far < 0) return Math.max(near, far);
-    if (near > 0 && far > 0) return Math.min(near, far);
-    return 0;
-  };
-  frame.scrollBy(pan(box.left - view.left - frame.clientLeft, box.width, frame.clientWidth),
-    pan(box.top - view.top - frame.clientTop, box.height, frame.clientHeight));
-  frame.scrollIntoView({ block: align, inline: 'nearest' });
 }
 
 /** Geometry stays in millimetres; `unit` (default mm) is only for the tooltips. */
@@ -261,9 +226,9 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
       ) : null}
     </svg>
   );
-  if (!editable || !edit?.onZoom) return drawing;
+  if (!editable || !edit?.views || !edit.onZoom) return drawing;
   return <SheetView sheet={sheet} aspect={(width + 2) / (height + 2)}
-    zoom={edit.zoom?.sheet === sheet ? edit.zoom : null} onZoom={edit.onZoom}>
+    views={edit.views} onZoom={edit.onZoom}>
     {drawing}
   </SheetView>;
 }

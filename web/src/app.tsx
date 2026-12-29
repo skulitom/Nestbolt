@@ -9,8 +9,9 @@ import { exportFilename, exportOffcut, exportSheet, extractOffcuts, importFiles,
 import { SheetCanvas } from './canvas';
 import { ILLUSTRATOR_MM, PIXEL_MM, guessedSize, isUnitMessage, sizeQuestions, unitChosen, withSvgOrDxfUnit } from './drawing-size';
 import { describe, isCovered, unengraved, isLeftLayer, leftLayers, missingFrom } from './engraving';
-import { PALETTE, partScale, PartThumb, revealCopy, SheetPreview, sheetUsage, stockOf } from './preview';
+import { PALETTE, PartThumb, SheetPreview, sheetUsage, stockOf } from './preview';
 import type { SheetEdit } from './preview';
+import { createSheetViews, partScale, revealCopy } from './sheet-view';
 import { betterResult, missingCopies, replacesShown } from './scoring';
 import { boardStems, fileStem, isNested, UNTITLED } from './export-names';
 import { fillCountBlocker, fillCountLine, fillQuantity, searchNote } from './fill-count';
@@ -276,7 +277,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
   const uncutSheets = (result?.layout.sheets.length ?? 0) - cut.size;
   const cutFiles = uncutSheets - [...same.values()].reduce((n, ids) => n + ids.length, 0);
   const [selected, setSelected] = useState<string | null>(null);
-  const [zoom, setZoom] = useState<SheetEdit['zoom']>(null);
+  const views = useMemo(createSheetViews, []);
   const sheets = useRef<HTMLDivElement>(null);
   const [undo, setUndo] = useState<Layout[]>([]);
   const [checking, setChecking] = useState(false);
@@ -370,7 +371,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
   };
   /** Drop the result and every lock: another project, or another drawing in place of this one. */
   const forget = () => {
-    setZoom(null);
+    views.fit();
     setResult(null); setKept(null); setFailed(NONE); setLocked(new Set()); setCut(new Set()); setBefore(undefined); setSelected(null); setUndo([]); setEditNote(null); setDraft(null);
   };
   const update = (change: Partial<NestRequest>) => { setRequest((r) => ({ ...r, ...change })); setAside(); };
@@ -1061,7 +1062,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
     else if (k === 'r') turn(key, event.shiftKey ? -1 : 1, event.altKey);
     else if (k === 'm') flip(key);
     else if (k === 'l') toggleLock(key);
-    else if (k === 'escape') { setSelected(null); setZoom(null); }
+    else if (k === 'escape') { setSelected(null); views.fit(); }
     else return;
     event.preventDefault();
   }
@@ -1118,28 +1119,26 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
   const bad = useMemo(() => (result && !result.validation.valid ? violating(result.layout, result.validation.violations) : new Set<string>()), [result]);
   const chosen = placed(selected);
   useLayoutEffect(() => {
-    if (zoom && (!result?.layout.sheets.some(s => s.id === zoom.sheet) ||
-        (chosen && chosen.sheet_id !== zoom.sheet))) setZoom(null);
-  }, [zoom, result?.layout, chosen?.sheet_id]);
+    if (chosen && chosen.sheet_id !== views.active) views.fit();
+  }, [views, chosen?.sheet_id]);
   useEffect(() => {
-    if (!zoom) return;
     const fit = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('dialog[open]')) return;
-      if (!(e.target instanceof Element && e.target.closest('input, select, textarea'))) setZoom(null);
+      if (!views.active || e.key !== 'Escape' || e.defaultPrevented || document.querySelector('dialog[open]')) return;
+      if (!(e.target instanceof Element && e.target.closest('input, select, textarea'))) views.fit();
     };
     document.addEventListener('keydown', fit);
     return () => document.removeEventListener('keydown', fit);
-  }, [zoom]);
+  }, [views]);
   // Validation and the cut summary can each resize the fitted drawing
   // after an edit. At high zoom even one row can move the copy out of view.
   // Selection and live drag checks must not shift it under the pointer.
   useLayoutEffect(() => {
-    if (!zoom) return;
+    if (!views.active) return;
     const copy = sheets.current?.querySelector<SVGGElement>('.sheet-window.zoomed .grip[aria-pressed="true"]');
     if (copy) revealCopy(copy, 'nearest');
   }, [result?.layout, checking, !!quote]);
   const copies = useMemo(() => placedCopies(result?.layout.placements ?? []), [result?.layout.placements]);
-  function showCopy(p: Placement, enlarge = !!zoom) {
+  function showCopy(p: Placement, enlarge = !!views.active) {
     const key = placementKey(p);
     const target = sheets.current?.querySelector<SVGGElement>(`.grip[data-copy="${CSS.escape(key)}"]`);
     // The sheet can take focus once the modal closes. Don't jump to a replacement job.
@@ -1147,7 +1146,8 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
       if (!target?.isConnected) return;
       setSelected(key);
       target.focus({ preventScroll: true });
-      setZoom(enlarge ? { sheet: p.sheet_id, scale: partScale(target) } : null);
+      if (enlarge) views.show(p.sheet_id, partScale(target));
+      else views.fit();
       // Centre only on an explicit navigation. A pointer selection or drag
       // must never move the drawing under the operator's hand.
       requestAnimationFrame(() => {
@@ -1156,10 +1156,10 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
     });
   }
   const issues = useMemo(() => (result && !result.validation.valid ? problems(result.validation.violations, result.layout, label) : []), [result, library]);
-  const sheetEdit: SheetEdit | undefined = result ? { selected, zoom, locked, bad, draft, onSelect: setSelected,
-    onZoom: view => {
-      if (view && chosen && view.sheet !== chosen.sheet_id) setSelected(null);
-      setZoom(view);
+  const sheetEdit: SheetEdit | undefined = result ? { selected, views, locked, bad, draft, onSelect: setSelected,
+    onZoom: (sheet, scale) => {
+      if (chosen && sheet !== chosen.sheet_id) setSelected(null);
+      views.show(sheet, scale);
     },
     onMove: (key, transform) => change(key, () => transform), onDraft: checkDraft, onKey: partKey } : undefined;
   const held = useMemo(() => heldOn({ result, locked: [...locked], kept }), [result, locked, kept]);
