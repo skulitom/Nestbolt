@@ -1,0 +1,106 @@
+# Try Nestbolt v0.6.4 in LaserNest v0.2.0
+
+Use the [nine-piece practice order](README.md) to check which engine
+LaserNest actually exports. Both builds can produce five sheets even
+when one rejects the wide panel. Keep your usual installation intact.
+
+## Prepare a separate checkout
+
+Start in a new directory with Git, tar and the
+[LaserNest build prerequisites](https://github.com/nelinnemann/rustlasernest/tree/v0.2.0).
+Copy the three [practice DXFs](drawings) into a `drawings` subfolder.
+Download [Nestbolt v0.6.4 source](https://github.com/skulitom/Nestbolt/releases/download/v0.6.4/nestbolt-v0.6.4-source.tar.gz)
+into the new directory. Its [SHA-256](https://github.com/skulitom/Nestbolt/releases/download/v0.6.4/SHA256SUMS)
+is `a7110ed0e53ef95407eec720efefcc11005b78495c541b3ec7b87d0c0365d21e`.
+Check with `Get-FileHash nestbolt-v0.6.4-source.tar.gz` in PowerShell or
+`sha256sum nestbolt-v0.6.4-source.tar.gz` on Linux.
+
+```sh
+git clone -c core.autocrlf=false --depth 1 --branch v0.2.0 https://github.com/nelinnemann/rustlasernest.git trial
+git -C trial rev-parse HEAD
+```
+
+Check for `17912cb074a1069cccda861e9c76e7ac213ecae6` and enter `trial`.
+Run the steps one at a time. Stop if any check or command fails.
+
+## Build and run the practice order
+
+Run the commands for your platform first with the bundled v0.6.1,
+then again after upgrading. Change `practice-061` to `practice-064`
+for the second run. Use a new output directory every time. If you also
+have a real order, [test it privately](#check-a-real-order-privately)
+after each practice run, before changing the build.
+
+**Windows PowerShell**
+
+```powershell
+cargo build --release --locked --bin LaserNest
+.\target\release\LaserNest.exe --source ..\drawings --output ..\practice-061 --effort balanced
+```
+
+**Linux** (tested with Rust 1.98.1 and X11)
+
+```sh
+cargo build --release --locked --bin LaserNest --features iced/x11
+./target/release/LaserNest --source ../drawings --output ../practice-061 --effort balanced
+```
+
+## Upgrade to v0.6.4
+
+Move `vendor/nestbolt` out of the checkout and create an empty directory
+in its place. In PowerShell run `Move-Item vendor/nestbolt ../baseline`
+and `New-Item -ItemType Directory vendor/nestbolt`. On Linux run
+`mv vendor/nestbolt ../baseline` and `mkdir vendor/nestbolt`.
+
+```sh
+tar -xzf ../nestbolt-v0.6.4-source.tar.gz --strip-components=1 -C vendor/nestbolt
+```
+
+Check that `vendor/nestbolt/Cargo.toml` now lists v0.6.4. In the **top-level**
+`Cargo.lock` change `0.6.1` to `0.6.4` for `nestbolt-core` and
+`nestbolt-validator` only. In `src/nestbolt.rs` set `NESTBOLT_VERSION`
+to `"0.6.4"` so the report identifies the embedded engine. Rebuild
+and rerun the practice order.
+
+| Linux result | Pieces | Sheets | Inside frames | Selected engine |
+| --- | ---: | ---: | ---: | --- |
+| Bundled v0.6.1 | 9 | 5 | 4 | Envelope with holes |
+| v0.6.4 | 9 | 5 | 4 | Nestbolt |
+
+## Check a real order privately
+
+Repeat the practice command with `--source` pointing to a copy of the
+order and `--output` pointing outside it. Use the same settings for each
+build. A single material and thickness is enough to check a problem
+group. Use the entire order to measure total sheets.
+
+In `run_info.json` check `validation.all_checks_passed` and find the
+group under `groups`. Compare `pieces_placed` with `pieces`. Look for
+`true-shape (NestBolt)` under `candidates`. Its `engine_details` give
+`nestbolt_version`, `validation_valid` and `elapsed_s`. If absent, check
+`true_shape_attempted` and `errors`. The group’s `engine`, `sheets`
+and `nested_parts` describe the final layout. Check `totals.sheets`
+for the complete order.
+
+If you share results, send just the version, counts, timing and whether
+the candidate won. Keep drawings, file names, paths and reports local.
+Verify spacing, mirroring and layers in CAM. The default stock border
+is on the cut layer. Use `--stock-border none` on both runs to omit it.
+
+## Optional comparison with opposing tapers
+
+To test [opposing tapers](../../docs/EMBEDDING.md#when-two-tapers-can-share-a-sheet)
+after v0.6.4, save the [validator patch](https://github.com/skulitom/Nestbolt/commit/3838a78b524ef23a386f634b05f8a8fe1a03d95e.patch)
+as `validator.patch` and the [packing patch](https://github.com/skulitom/Nestbolt/commit/cf02dec54ad8ebdac9f9160a76e7baa3d3ffae6f.patch)
+as `tapers.patch` next to `trial`. Review both. From the upgraded
+`trial` checkout apply the source, tests and example.
+
+```sh
+git apply --directory=vendor/nestbolt --exclude="vendor/nestbolt/docs/*" --check ../validator.patch ../tapers.patch
+git apply --directory=vendor/nestbolt --exclude="vendor/nestbolt/docs/*" ../validator.patch ../tapers.patch
+```
+
+Set `NESTBOLT_VERSION` to `"0.6.4+strip-test"`. Leave `Cargo.lock` at
+v0.6.4. Rebuild and use another empty output directory. This is a
+development build. Close other CPU-intensive programs before comparing
+wall-clock searches. Check which engine won even if both exports passed.

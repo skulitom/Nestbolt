@@ -36,7 +36,8 @@ panel. Each of the other four DXFs should have three closed polylines
 
 Give both builds the same [drawings](drawings) and settings. For example,
 LaserNest v0.2.0 reads the 4 mm thickness, S235JR grade and quantities from
-the filenames. Run each build with a different empty output folder.
+the filenames. [Build LaserNest with both Nestbolt versions](LASERNEST.md)
+and run each with a different empty output folder.
 
 ```sh
 LaserNest --source drawings --output trial-A --effort balanced
