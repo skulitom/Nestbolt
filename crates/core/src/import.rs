@@ -571,6 +571,20 @@ fn lobes_area(ring: &[Point]) -> f64 {
     if area > 1e-3 * length { area } else { 0.0 }
 }
 
+/// Whether a ring lies on one straight line, to a micrometre.
+fn on_a_line(ring: &[Point]) -> bool {
+    let Some(&a) = ring.first() else {
+        return true;
+    };
+    let away = |p: &&Point| dist(a, **p);
+    let far = ring.iter().max_by(|p, q| away(p).total_cmp(&away(q)));
+    let b = *far.unwrap_or(&a);
+    ring.iter().all(|p| {
+        let doubled = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+        doubled.abs() <= 1e-3 * dist(a, b)
+    })
+}
+
 /// Collision shapes are single precision: distinct vertices must stay distinct.
 fn simple_in_f32(ring: &[Point]) -> bool {
     touch_in_f32(ring).is_none()
@@ -694,8 +708,8 @@ fn checked_polygon(
             return Some(p);
         }
     }
-    // Rounding can give a line drawn there and back an area. It is no part all the same.
-    if polygon.holes.is_empty() && lobes_area(&polygon.outer) == 0.0 {
+    // Rounding can give a straight line drawn there and back an area. It is no part all the same.
+    if on_a_line(&polygon.outer) {
         warnings.push(
             ImportEntry::DegenerateContour {
                 source: source.location.clone(),
@@ -2656,6 +2670,9 @@ mod tests {
         ] {
             assert_eq!(read(line), (vec![(0, 4800.0)], false, 1), "{line}");
         }
+        // A shape drawn round and back again is one that the import cannot read, not nothing.
+        let both = "M100 10.1L140.3 13L137 50.7L103 47L137 50.7L140.3 13Z";
+        assert_eq!(read(both), (vec![(0, 4800.0)], true, 0));
         // One inside a plate is a slit, which rounding keeps apart from nothing: it is cut.
         let slit = read("M20 30A25 25 0 0 1 60 30A25 25 0 0 0 20 30Z");
         assert_eq!(slit, (vec![(1, 4800.0)], false, 0));
