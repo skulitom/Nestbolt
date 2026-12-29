@@ -137,3 +137,53 @@ test('wheel zoom leaves the width field before an arrow key can clear an edited 
   await expect(scale).not.toHaveText(previous);
   await expect(tab).toBeFocused();
 });
+
+for (const [width, height] of [[1366, 768], [900, 700], [390, 844]]) {
+  test(`an edit leaves the sheet where it is on a ${width} × ${height} screen, also one that does not fit`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    // Its report is above the sheet, and is gone while an edit is checked.
+    await page.getByLabel('Lead-in allowances', { exact: true }).check();
+    await page.getByLabel('Lead kerf').fill('0.2');
+    await nest(page);
+    await expect(page.locator('.lead-report')).toHaveCount(1);
+    await expect(page.locator('.quote-report')).toBeVisible();
+    const tab = button(page, 'tab-1 #2');
+    const status = page.locator('.edit-status');
+    await tab.scrollIntoViewIfNeeded();
+    // Where the sheet is in every frame that is drawn.
+    await page.evaluate(() => {
+      const seen = new Set<number>();
+      Object.assign(window, { seen });
+      const look = () => { seen.add(Math.round(document.querySelector('svg.sheet')!.getBoundingClientRect().y)); requestAnimationFrame(look); };
+      look();
+    });
+    const places = () => page.evaluate(() => [...(window as unknown as { seen: Set<number> }).seen]);
+    const steady = async () => { const all = await places(); expect(Math.max(...all) - Math.min(...all), `the sheet was at ${all}`).toBeLessThanOrEqual(1); };
+    const from = await grip(tab), to = await grip(button(page, 'tab-1 #1'));
+    await drag(page, from, to.x - from.x, to.y - from.y);
+    await expect(status).toHaveText(/^\d problems?: tab-1 #.*Move the marked parts or press Undo/);
+    await steady();
+    // A second press at the same place takes the part that was dropped there.
+    expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)!.closest('.grip')!.getAttribute('aria-label'), to)).toBe('tab-1 #2');
+    // The rest of the line can be read without moving anything. On a phone it is above what the screen shows.
+    if (width > 390) await page.locator('.all-problems summary').click();
+    if (width > 390) await expect(page.locator('.violations')).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.violations')).toContainText('overlap');
+    await steady();
+    await button(page, 'Undo').click();
+    await expect(status).toHaveText('');
+    await expect(page.locator('.lead-report')).toHaveCount(1);
+    await expect(page.locator('.quote-report')).toBeVisible();
+    await steady();
+  });
+}
+
+test('the sheet size link replaces the width with what is typed next', async ({ page }) => {
+  await button(page, 'New').click();
+  await page.locator('.drop input[type=file]').setInputFiles({ name: 'tab.svg', mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg width="150mm" height="90mm" viewBox="0 0 150 90"><rect width="150" height="90"/></svg>') });
+  await button(page, 'sheet size').click();
+  await page.keyboard.type('800');
+  await expect(page.locator('.sheet-row').first().getByLabel('Width')).toHaveValue('800');
+  await expect(page.locator('.ready')).toContainText('800 × 400 mm');
+});

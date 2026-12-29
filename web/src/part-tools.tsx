@@ -1,8 +1,9 @@
-import type { ComponentChildren } from 'preact';
+import type { ComponentChildren, RefObject } from 'preact';
 import { nextRotation, placementKey } from './edit';
 import type { Layout, Placement, RequestPart } from './types';
 
 interface Props {
+  box?: RefObject<HTMLDivElement>;
   children?: ComponentChildren;
   chosen?: Placement;
   label: (id: string) => string;
@@ -23,7 +24,7 @@ const angle = (radians: number) => `${(Math.round(radians * 1800 / Math.PI) % 36
 
 /** Keep room for the same controls before and after selection. If the preview shifts under
  * the pointer on pointerdown, the first part of a drag moves the part by that amount too. */
-export function PartTools({ children, chosen, label, parts, layout, cut, locked, zoomToPart, turn, flip, toggleLock, moveToSheet, canUndo, undo }: Props) {
+export function PartTools({ box, children, chosen, label, parts, layout, cut, locked, zoomToPart, turn, flip, toggleLock, moveToSheet, canUndo, undo }: Props) {
   const key = chosen ? placementKey(chosen) : null;
   const spec = chosen && parts.find((p) => p.id === chosen.part_id);
   const done = !!chosen && cut.has(chosen.sheet_id);
@@ -41,7 +42,7 @@ export function PartTools({ children, chosen, label, parts, layout, cut, locked,
   };
   const name = chosen ? label(chosen.part_id) : 'Select a part to move or rotate';
   const copy = chosen ? ` #${chosen.copy_index + 1}` : '';
-  return <div class="part-tools" role="group" aria-label="Edit selected part">
+  return <div ref={box} class="part-tools" role="group" aria-label="Edit selected part">
     {children}
     <div class="part-name" aria-live="polite">
       <span class="selected-name" title={name + copy}><span>{name}</span>{copy}</span>

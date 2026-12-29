@@ -226,6 +226,20 @@ button.link { display: block; padding: 2px 0; border: none; background: none; co
 .edit-status { color: var(--muted); font-size: 13px; }
 .edit-status:empty { display: none; }
 .edit-status.invalid { color: var(--danger); flex: 1 0 100%; }
+/* What an edit gets wrong is said in the line of the buttons: one more line above the sheets would move them away from
+   under the pointer. The whole list opens over the page. */
+.results-head .edit-actions { flex: 1 1 0; min-width: 0; justify-content: flex-end; }
+/* Before the buttons, which stay where they are at the end of the line. */
+.results-head .edit-status, .results-head .all-problems { order: -1; }
+.results-head .edit-status:is(.one-line, :not(.invalid)) { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.results-head .edit-status:not(.invalid) { text-align: right; }
+.results-head { position: relative; }
+/* When the lines above the sheets change, a browser that keeps its place on the page keeps it by the sheets. */
+.results > :not(.sheets) { overflow-anchor: none; }
+.all-problems summary { cursor: pointer; color: var(--accent); }
+.all-problems .violations {
+  position: absolute; z-index: 3; left: 0; right: 0; top: calc(100% + 4px); padding: 8px 12px 8px 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 2px 10px #0002;
+}
 .violations { margin: 0; padding-left: 18px; color: var(--danger); font-size: 13px; }
 .keep-note { margin: 0; }
 .kept { gap: 8px; }
@@ -246,6 +260,11 @@ button.link { display: block; padding: 2px 0; border: none; background: none; co
 .batch-status p { margin: 0; font-variant-numeric: tabular-nums; }
 .batch-status progress { flex: 1; min-width: 90px; accent-color: var(--accent); }
 @media (max-width: 860px) {
+  /* No room beside the buttons: this line is there before anything is said in it. */
+  .results-head .edit-status:is(.one-line, :not(.invalid)) { flex: 1 0 100%; min-height: 1.5em; order: 1; text-align: left; }
+  .results-head .edit-status:empty { display: block; }
+  .results-head .edit-status.one-line { flex-basis: calc(100% - 6em); }
+  .results-head .all-problems { order: 2; }
   /* The Result column is below all the settings on small screens. */
   .batch-status {
     position: fixed; z-index: 2; inset: auto 12px 12px; margin: 0; padding: 12px;
