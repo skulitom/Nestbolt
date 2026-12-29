@@ -282,14 +282,14 @@ cargo build --release -p nestbolt-cli -p nestbolt-mcp
 Nest a drawing on 600 × 400 mm sheets for 30 seconds, then price the result with your own
 sheet price and hourly rate (from v0.5.0). Use a drawing of yours, or save
 [parts.svg](https://raw.githubusercontent.com/skulitom/Nestbolt/main/examples/parts.svg) in the folder you work in:
-the downloads don't include the [examples](examples).
+the program archives don't include the [examples](examples).
 
 ```sh
 nestbolt nest parts.svg --sheet 600x400 --quantity 4 --seconds 30
 nestbolt quote parts-nested --cut-speed 1200 --sheet-cost 8 --machine-rate 40 --format markdown
 ```
 
-If the terminal can't find `nestbolt`, open it in the folder you unpacked and write `.\nestbolt.exe` in PowerShell
+If you unpacked an archive yourself, open the terminal in that folder and write `.\nestbolt.exe` in PowerShell
 or `./nestbolt` on Linux and macOS. After `cargo build` it is `target/release/nestbolt`.
 
 `parts-nested/` holds one SVG and one DXF per sheet, and everything `quote`, `offcut`
@@ -469,7 +469,7 @@ command above, then `cargo build --release --manifest-path desktop/Cargo.toml`.
 Register the MCP server with an absolute path, for example in Claude Code:
 
 ```sh
-claude mcp add --transport stdio --scope local nestbolt -- /path/to/target/release/nestbolt-mcp
+claude mcp add --transport stdio --scope local nestbolt -- /path/to/nestbolt-mcp
 ```
 
 The server reads and writes only inside its working directory (or
