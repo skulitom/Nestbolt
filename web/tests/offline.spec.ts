@@ -3,6 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { nest } from './nest.js';
+import { openDxfFolder } from './open-folder.js';
 import { zipEntry, zipNames } from './zip-entry.js';
 import { cutBoxes } from './count.js';
 import { checkBatch, workshopDrawings } from './usb-job.js';
@@ -94,8 +95,7 @@ test.describe('with no network', () => {
     mkdirSync(folder, { recursive: true });
     for (const { name, w } of designs) writeFileSync(join(folder, name), plate([[0, 0], [w, 0], [w, 15], [0, 15]]));
     await drop.setInputFiles(order(false));
-    const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open DXF folder' }).click()]);
-    await picker.setFiles(folder);
+    await openDxfFolder(page, folder);
     await page.getByRole('button', { name: 'Open 20 DXFs' }).click();
     for (const revised of [false, true]) {
       if (revised) {

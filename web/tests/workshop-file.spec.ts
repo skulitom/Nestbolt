@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cutBoxes } from './count.js';
 import { nest } from './nest.js';
+import { openDxfFolder } from './open-folder.js';
 import { writeWorkshopDxf } from './usb-job.js';
 import { zipEntry, zipNames } from './zip-entry.js';
 import { zip } from '../src/zip.js';
@@ -55,8 +56,7 @@ test('taking the first quick layout keeps all 250 cuts from a folder of 100 DXFs
   writeFileSync(join(dir, 'Order.tsv'), ['filename\tquantity', ...rows, ''].join('\r\n'));
 
   const { app, unexpected } = await start(page);
-  const [folder] = await Promise.all([app.waitForEvent('filechooser'), button(app, 'Open DXF folder').click()]);
-  await folder.setFiles(dir);
+  await openDxfFolder(app, dir);
   await app.getByRole('checkbox', { name: 'Review quantities from Order.tsv' }).check();
   await button(app, 'Open 100 DXFs').click();
   await expect(app.getByRole('dialog')).toContainText('250 ordered · 250 to cut', { timeout: 60_000 });
@@ -91,8 +91,7 @@ test('taking the first quick layout keeps all 250 cuts from a folder of 100 DXFs
 
 test('the offline trial checks real cutting ZIPs after saving, reopening and revising the order', async ({ page }) => {
   const { app, unexpected } = await start(page);
-  const [folder] = await Promise.all([app.waitForEvent('filechooser'), button(app, 'Open DXF folder').click()]);
-  await folder.setFiles(path('Job'));
+  await openDxfFolder(app, path('Job'));
   const order = app.getByRole('checkbox', { name: 'Review quantities from order.csv' });
   await expect(order).not.toBeChecked();
   await order.check();
@@ -158,8 +157,7 @@ test('the offline trial checks real cutting ZIPs after saving, reopening and rev
 
 test('a corrected order keeps the first ZIP with just one copy of each drawing', async ({ page }) => {
   const { app, unexpected } = await start(page);
-  const [folder] = await Promise.all([app.waitForEvent('filechooser'), button(app, 'Open DXF folder').click()]);
-  await folder.setFiles(path('Job'));
+  await openDxfFolder(app, path('Job'));
   await expect(app.getByRole('dialog')).toContainText('Drawings only');
   await button(app, 'Open 20 DXFs').click();
   await expect(app.locator('table.parts tbody tr')).toHaveCount(20, { timeout: 30_000 });

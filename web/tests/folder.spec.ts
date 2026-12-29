@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { nest } from './nest.js';
+import { openDxfFolder } from './open-folder.js';
 
 function plate(width = 60) {
   return ['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC',
@@ -11,8 +12,8 @@ function plate(width = 60) {
 }
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-async function choose(page: Page, name: string, files: string | string[]) {
-  const [picker] = await Promise.all([page.waitForEvent('filechooser'), button(page, name).click()]);
+async function chooseFiles(page: Page, files: string | string[]) {
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), button(page, 'Choose files').click()]);
   expect(picker.isMultiple()).toBe(true);
   await picker.setFiles(files);
 }
@@ -30,7 +31,7 @@ test('a USB job picks only the DXFs in this folder, and an order only when selec
   writeFileSync(join(folder, 'draft.tsv'), 'not the order');
   await page.goto('/');
   await page.setViewportSize({ width: 390, height: 720 });
-  await choose(page, 'Open DXF folder', folder);
+  await openDxfFolder(page, folder);
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('3 of 3 selected');
   await expect(dialog).toContainText('Files in subfolders were skipped');
@@ -55,7 +56,7 @@ test('a USB job picks only the DXFs in this folder, and an order only when selec
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByLabel('Time').fill('2');
   await nest(page);
-  await choose(page, 'Open DXF folder', folder);
+  await openDxfFolder(page, folder);
   await expect(dialog).toContainText('Reopening 3 drawings');
   await button(page, 'Cancel').click();
   await expect(page.locator('.summary')).toContainText('7/7');
@@ -70,14 +71,14 @@ test('Choose files opens several drawings, and an empty DXF selection keeps the 
   for (const path of names) writeFileSync(path, plate());
   writeFileSync(join(folder, 'note.txt'), 'files for a job');
   await page.goto('/');
-  await choose(page, 'Choose files', names);
+  await chooseFiles(page, names);
   const rows = page.locator('table.parts tbody tr');
   await expect(rows).toHaveCount(2);
-  await choose(page, 'Open DXF folder', folder);
+  await openDxfFolder(page, folder);
   await expect(page.getByRole('dialog')).toContainText('No DXF files');
   await page.keyboard.press('Escape');
   await expect(rows).toHaveCount(2);
-  await choose(page, 'Open DXF folder', sub);
+  await openDxfFolder(page, sub);
   await page.getByRole('dialog').getByLabel('B.dxf').uncheck();
   await button(page, 'Open 1 DXF').click();
   await expect(rows).toHaveCount(2);
@@ -102,7 +103,7 @@ test('a single order is visible before the drawings and is only read on request'
   });
   const dialog = page.getByRole('dialog');
   const attach = dialog.getByRole('checkbox', { name: 'Review quantities from week 2.TSV' });
-  await choose(page, 'Open DXF folder', folder);
+  await openDxfFolder(page, folder);
   await expect(attach).toBeInViewport();
   await expect(attach).not.toBeChecked();
   await expect(dialog).toContainText('Drawings only');
@@ -113,7 +114,7 @@ test('a single order is visible before the drawings and is only read on request'
   await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
   await expect(page.locator('html')).not.toHaveAttribute('data-order-read');
   await expect(dialog).toHaveCount(0);
-  await choose(page, 'Open DXF folder', folder);
+  await openDxfFolder(page, folder);
   await expect(attach).not.toBeChecked();
   await attach.check();
   await expect(page.locator('html')).not.toHaveAttribute('data-order-read');
@@ -133,9 +134,9 @@ test('a pending spreadsheet and a folder file with the same name remain distinct
   writeFileSync(join(folder, 'Plate.dxf'), plate());
   await page.goto('/');
   for (const replace of [false, true]) {
-    await choose(page, 'Choose files', pending);
+    await chooseFiles(page, pending);
     await expect(page.locator('.order-start')).toContainText('Add the drawings');
-    await choose(page, 'Open DXF folder', folder);
+    await openDxfFolder(page, folder);
     const dialog = page.getByRole('dialog');
     const list = dialog.getByLabel('Order to review');
     await expect(list.locator('option')).toHaveText(['Keep pending order · order.csv', 'From this folder · order.csv']);
