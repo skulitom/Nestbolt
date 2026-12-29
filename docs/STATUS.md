@@ -11,10 +11,10 @@ trial and superseded result up to 2026-11-27 is kept unchanged in the
 | --- | --- |
 | v1 (fixed-sheet nesting) | **Accepted** on 2026-10-13. Final run: 8.5% less material at the median at 60 s; the 60-second win-rate bar was missed |
 | v1.1 (real shop files) | **75% of milestone weight.** Five of six gates complete; import acceptance (H2) stays open |
-| Stable release | [v0.6.2](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.2), 2026-12-29, with [part search, zoom and printed sheet maps](ORDERS.md) |
+| Stable release | [v0.6.3](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.3), 2026-12-29, with [wheel zoom, panning and USB file checks](ORDERS.md) |
 | MCP Registry | [v0.5.0](https://github.com/skulitom/Nestbolt/actions/runs/51146855602), published separately on 2026-12-22 |
 | Preview release | [v0.2.0-alpha.1](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0-alpha.1), 2026-10-16, superseded by v0.2.0 |
-| `main` | See [changes since v0.6.2](#on-main-since-v062). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
+| `main` | See [changes since v0.6.3](#on-main-since-v063). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
 
 Progress counts completed milestone weights only. The published benchmark
 figures belong to the frozen build `75cbb32`; nothing on `main` makes a new
@@ -56,11 +56,34 @@ of cutting distance at 0.2 mm kerf and 13.101% at 1.5 mm. All 234 layouts
 validated, and every job stayed within +1% material of ordinary nesting.
 Common-line mode still reserves holes by default.
 
+## On main since v0.6.3
+
+- A [small slip while clicking](https://github.com/skulitom/Nestbolt/pull/143)
+  now selects a part without moving it. Drag at least four screen pixels to
+  move it. Panning or [zooming](https://github.com/skulitom/Nestbolt/commit/eba44d38da5b6ace153cbe6edd9c6738f73eb234)
+  takes keyboard focus out of form fields so the next arrow key cannot
+  resize the sheet by accident. A selected part keeps its keyboard controls.
+  See the [v0.6.3 workaround](ORDERS.md#zoom-anywhere-on-the-sheet).
+
 <a id="on-main-since-v062"></a>
 
-## On main since v0.6.2
+## In v0.6.3 since v0.6.2
 
-- **[Zoom anywhere on the sheet](ORDERS.md#finding-a-copy).** Point at
+The [release build](https://github.com/skulitom/Nestbolt/actions/runs/52505818458) used
+[`7e0a2af1`](https://github.com/skulitom/Nestbolt/commit/7e0a2af1f28e861a1aba471afac6856aff79c2c3). All eight downloads have
+[checksums](https://github.com/skulitom/Nestbolt/releases/download/v0.6.3/SHA256SUMS)
+and GitHub build provenance attestations.
+
+[Edge on Windows](https://github.com/skulitom/Nestbolt/actions/runs/52509760510/job/162452283876)
+opened the published HTML offline. Both Ctrl+A in the native Open dialog
+and folder selection imported 24 DXFs. Moving and rotating one L-shaped
+part 90° left the other 23 cuts unchanged. Wheel and button zoom with
+no part selected gave a byte-identical DXF. **Check sheet files** matched
+the edited DXF in the selected folder and skipped an old copy in a
+subfolder. These automated tests used synthetic drawings. A first-time
+operator trial and physical cutting remain unverified.
+
+- **[Zoom anywhere on the sheet](ORDERS.md#zoom-anywhere-on-the-sheet).** Point at
   a detail and turn the wheel, or use the + and − buttons. Switch on **Pan**
   to drag across parts without moving them. **Fit sheet** restores the whole
   layout. Thanks to drdjeggers-cmyk for the [workshop example](https://github.com/skulitom/Nestbolt/issues/115#issuecomment-8175805595).
@@ -377,7 +400,7 @@ All of this is in v0.2.0.
   ([#13](https://github.com/skulitom/Nestbolt/issues/13)): the crates are not on
   crates.io. `nestbolt-core` depends on Sparrow from Git, which crates.io does
   not accept; `nestbolt-validator` has no such dependency.
-- **Releases:** v0.6.2 is the newest tagged build. The MCP Registry still lists v0.5.0. Releases and registry publication
+- **Releases:** v0.6.3 is the newest tagged build. The MCP Registry still lists v0.5.0. Releases and registry publication
   happen on Artem's instruction; since 2026-12-15 that includes a weekly
   release when `main` is green and has user-facing changes.
 

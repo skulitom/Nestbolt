@@ -32,6 +32,13 @@ export function createSheetViews() {
 
 export type SheetViews = ReturnType<typeof createSheetViews>;
 
+// Neither wheel zoom nor a captured pan moves browser focus automatically.
+// An arrow left in Width would resize the sheet and discard manual edits.
+// Leave a focused part alone so its keyboard controls still work.
+function finishFieldEdit() {
+  document.activeElement?.closest<HTMLElement>('input, select, textarea')?.blur();
+}
+
 interface Props {
   sheet: string;
   aspect: number;
@@ -130,6 +137,7 @@ export function SheetView({ sheet, aspect, views, onZoom, children }: Props) {
     const view = frame.current!;
     next = Math.max(1, Math.min(MAX_SCALE, next));
     if (next === scale || drag.current) return;
+    finishFieldEdit();
     if (next <= 1.001) return views.fit();
     const screen = at ? new DOMPoint(at.clientX, at.clientY) : centre(view);
     anchor.current = { screen, sheet: screen.matrixTransform(matrix().inverse()) };
@@ -177,9 +185,7 @@ export function SheetView({ sheet, aspect, views, onZoom, children }: Props) {
     e.preventDefault();
     e.stopPropagation();
     const view = frame.current!;
-    // A press here ends typing in a field, as any click does: an arrow key left in the
-    // sheet's Width would drop the layout.
-    document.activeElement?.closest<HTMLElement>('input, select, textarea')?.blur();
+    finishFieldEdit();
     view.setPointerCapture(e.pointerId);
     drag.current = { pointer: e.pointerId, x: view.scrollLeft + e.clientX, y: view.scrollTop + e.clientY };
   }

@@ -146,6 +146,8 @@ find the second bracket, or `sheet-1` to see what is on that sheet. Click
 a result or press Enter for a single match. Use the arrows beside **Find
 part** to step through copies of that design across sheets.
 
+### Zoom anywhere on the sheet
+
 From v0.6.3, you can inspect any corner of a sheet before selecting a part.
 Point at the detail and turn the mouse wheel, or use **+** and **−** above
 the sheet. **100%** shows the whole sheet. To look around, drag empty space
@@ -153,9 +155,23 @@ or hold the middle mouse button and drag. On a crowded sheet, switch on
 **Pan** and drag anywhere, even over parts. Switch **Pan** off to move a
 part. Choose **Fit sheet** or press Escape to return to the whole sheet.
 
+**In the v0.6.3 download**, click **+** or **Pan** after using a number
+field. If **Width** still has focus, an arrow key can change the sheet size
+and clear your layout. A small mouse slip when selecting a part can move
+it. Use **Undo** for an unintended move. Save a **Project ZIP** to keep a
+copy of your layout.
+
 If you resize the window while zoomed in, Nestbolt keeps the same area
 in view. When you nudge a selected part with the arrow keys, the view
 follows it as the layout check and cut summary update.
+
+In this sample, one large panel and 24 small tabs share a 3,000 × 1,500 mm
+sheet. Point at the tabs in the lower right and turn the wheel to see
+the holes. Each tab has two.
+
+| Whole sheet | Detail under the pointer |
+| --- | --- |
+| ![The 24 tabs occupy a small corner of the sheet](images/sheet-zoom-fit.png) | ![Two holes in each tab at around ten times the original scale](images/sheet-zoom-detail.png) |
 
 To centre a particular copy, select it and choose **Zoom to part**. You can
 drag, turn or nudge it here. The arrows beside **Find part** bring the next
