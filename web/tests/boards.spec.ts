@@ -34,7 +34,12 @@ test('a skipped contour stays visible beside the layout until the drawing is cor
   await nest(page);
   await expect(page.locator('.order-status')).toContainText('Order matches');
   const note = page.locator('.results .left-out');
-  await expect(note).toContainText('panel #1.dxf');
+  const summary = note.locator('summary').first();
+  await expect(summary).toContainText('panel #1.dxf');
+  await expect(summary).toContainText('Check for missing cuts');
+  await expect(note.locator('ul')).toBeHidden();
+  await summary.click();
+  await expect(note.locator('ul')).toBeVisible();
   await expect(note).toContainText('missing cutouts');
   const [saved] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP', exact: true }).click()]);
   await page.getByRole('button', { name: 'New', exact: true }).click();

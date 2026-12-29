@@ -79,6 +79,12 @@ Bracket.dxf,8
 
 ## When a large order runs out of time
 
+With **Use first** on a small leftover, the first search can run out of
+time before Nestbolt reaches the full sheets. On `main` the first pass can
+use more of the [time reserved for leftovers](SEARCH_CONTRACT.md#two-timings).
+If it still times out, increase **Time** or try one worker under **Advanced**
+on a busy computer.
+
 If the search times out before it finds a complete layout, choose **Retry
 with Quick initial layout**. This keeps the order and tries fitting the
 bounding rectangles of the parts first. You can also select **Advanced →
@@ -216,7 +222,7 @@ even when you have authorised a separate partial cutting download.
 ## What goes to the workshop
 
 On `main`, a drawing can need attention even when **Order matches
-(quantities only)** appears. Check **Drawings to check** in Result or the
+(quantities only)** appears. Expand **Check for missing cuts** in Result or open the
 cutting list. Compare the indicated drawings with the machine preview.
 Open corrected drawings with **Choose files**, review any changed designs
 and nest again. The warning clears when the import no longer reports the
@@ -268,7 +274,9 @@ From v0.6.2, Nestbolt checks each saved layout again when you
 open a Project ZIP or a job saved in the browser. It recalculates the counts
 and checks the geometry on every board without moving any parts. A layout
 with an overlap opens for repair. If the board list is inconsistent or
-the engine cannot read a layout, the current job stays open.
+the engine cannot read a layout, the current job stays open. On `main` this
+also applies to damaged drawing warnings, invalid export switches and a
+sheet marked cut that is missing from the saved layout.
 
 ## Check a sheets ZIP
 

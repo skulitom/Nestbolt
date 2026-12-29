@@ -1215,7 +1215,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
     .map((b) => `board ${b.label}, ${b.result ? 'whose layout is not valid' : b.request.parts.length ? 'which is not nested yet' : 'whose drawing could not be read'}`);
   const unread = (waiting?: Failed) => [...new Set((waiting?.parts ?? []).map((p) => drawingName(p)))].join(', ');
   const zipNotes = [...(missing.length ? [`Not in the ZIP: ${missing.join('; ')}.`] : []),
-    ...(failed.asked.length && !failures.length ? [`Not in the ZIP: the parts of ${unread(failed)}, which could not be read.`] : []),
+    ...(failed.asked.length ? [`Not in the ZIP: the parts of ${unread(failed)}, which could not be read.`] : []),
     ...inOrder.filter((b) => isNested(b) && b.result!.layout.sheets.some((s) => !b.cutSheets?.includes(s.id))).flatMap((b) => {
       const lead = b.result!.lead_in, flagged = lead?.flagged_contours;
       return [...(b.failed?.asked.length ? [`Board ${b.label} is in the ZIP without the parts of ${unread(b.failed)}, which could not be read.`] : []),
@@ -1810,7 +1810,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
                 <button class="link" onClick={() => setOrderView('check')}>Counts by design</button>
               </div> : null}
               {fillLine ? <p class="fill-count-result" role="status">{fillLine}</p> : null}
-              <DrawingWarnings checks={checks} summary={lostParts.length ? `Not in this layout: ${lostParts.map(leftOutText).join(', ')}.` : undefined} />
+              <DrawingWarnings compact checks={checks} summary={lostParts.length ? `Not in this layout: ${lostParts.map(leftOutText).join(', ')}.` : undefined} />
               {older.map((n) => (n.added.length && (!board || n.board === board.label)
                 ? <p class="left-out">Not in this layout: {namedSizes(n.added, unit)}, new in {n.file} as imported last.</p> : null))}
               {result.unsupported ? <p class="hint search-note" role="note">{searchNote(result.unsupported, result.algorithm)}</p> : null}

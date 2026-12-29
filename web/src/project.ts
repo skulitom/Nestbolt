@@ -1,5 +1,5 @@
 import { validOrder } from './order.js';
-import type { Board, CheckReport, Layout, Library, NestRequest, NestResult, Project } from './types.js';
+import type { Board, CheckReport, ImportEntry, ImportSelection, Layout, Library, NamedSize, NestRequest, NestResult, Project } from './types.js';
 import { unzip } from './zip.js';
 
 export async function readProjectZip(file: File): Promise<unknown> {
@@ -26,21 +26,77 @@ function hasLayout(layout: Layout) {
       && typeof p.sheet_id === 'string' && Array.isArray(p.transform?.translation));
 }
 
+const strings = (value: unknown) => Array.isArray(value) && value.every(s => typeof s === 'string');
+const pair = (value: unknown) => Array.isArray(value) && value.length === 2 && value.every(Number.isFinite);
+const sizes = (parts: NamedSize[]) => Array.isArray(parts) && parts.every(p => typeof p?.id === 'string' && pair(p.size_mm));
+
+function hasSelection(c: ImportSelection) {
+  return c && typeof c === 'object' && !Array.isArray(c)
+    && [c.layers, c.colors, c.engraveLayers, c.sheetLayers].every(list => list === undefined || strings(list));
+}
+
+// Import warnings and revision notes are displayed even when the project has
+// no layout for the engine to check. Older jobs may have no structured entries.
+function hasEntry(e: ImportEntry) {
+  if (typeof e?.kind !== 'string') return false;
+  if ('source' in e && (typeof e.source?.entity !== 'string' || typeof e.source.layer !== 'string'
+    || (e.source.id != null && typeof e.source.id !== 'string'))) return false;
+  switch (e.kind) {
+    case 'outline_crosses': return !!e.source && (e.at_mm == null || pair(e.at_mm));
+    case 'unknown_block': return !!e.source && typeof e.block === 'string';
+    case 'unresolved_use': return !!e.source && typeof e.href === 'string';
+    case 'skipped': return !!e.source && typeof e.reason === 'string';
+    case 'degenerate_contour': return !!e.source;
+    case 'open_artwork': return Array.isArray(e.sources);
+    case 'not_selected': return typeof e.layer === 'string';
+    default: return true;
+  }
+}
+
+function hasImports({ imports }: Library) {
+  if (imports === undefined) return true;
+  if (!Array.isArray(imports)) return false;
+  for (const item of imports) {
+    if (typeof item?.file !== 'string' || (item.drawing !== undefined && typeof item.drawing !== 'string')) return false;
+    const { report, newer } = item;
+    if (!report || typeof report !== 'object' || Array.isArray(report)) return false;
+    if (report.entries !== undefined && !(Array.isArray(report.entries) && report.entries.every(hasEntry))) return false;
+    for (const list of [report.layers, report.colors]) {
+      if (list !== undefined && !(Array.isArray(list) && list.every(c => typeof c?.name === 'string'))) return false;
+    }
+    if (![item.options, item.chosen].every(c => c === undefined || hasSelection(c))) return false;
+    if (newer !== undefined && !(Array.isArray(newer) && newer.every(n =>
+      typeof n?.board === 'string' && sizes(n.added) && sizes(n.gone)))) return false;
+  }
+  return true;
+}
+
+// A cut mark on a missing sheet would silently turn into more pieces to cut.
+function hasCutSheets(b: Project | Board) {
+  if (b.cutSheets === undefined) return true;
+  if (!strings(b.cutSheets)) return false;
+  const layout = b.result?.layout ?? b.kept;
+  const ids = new Set(layout?.sheets.map(s => s.id));
+  return b.cutSheets.every(id => ids.has(id));
+}
+
 /** Check the structures needed to reopen a job before replacing any of the current state.
  * Unfinished orders and layouts that still need edits must remain recoverable. The engine
  * independently checks geometry before exporting cutting files. */
 function hasJob(b: Project | Board) {
   const lib = b?.library;
   return hasRequest(b?.request)
-    && (lib === null ? b.request.parts.length === 0 : Array.isArray(lib?.parts) && Array.isArray(lib.warnings)
+    && (lib === null ? b.request.parts.length === 0 : Array.isArray(lib?.parts) && strings(lib.warnings) && hasImports(lib)
       && lib.parts.every(p => typeof p?.id === 'string' && typeof p.source === 'string'
         && Array.isArray(p.bounds_mm) && Array.isArray(p.polygon?.outer) && Array.isArray(p.polygon.holes)))
     && (b.result === null || (hasLayout(b.result?.layout) && typeof b.result.validation?.valid === 'boolean'
       && Array.isArray(b.result.validation.violations)))
     && (!b.kept || hasLayout(b.kept))
     && (!b.before || (hasRequest(b.before.request) && hasLayout(b.before.layout)))
-    && (!b.failed || (Array.isArray(b.failed.parts) && Array.isArray(b.failed.asked)))
-    && [b.locked, b.cutSheets].every(list => list === undefined || (Array.isArray(list) && list.every(id => typeof id === 'string')));
+    && (!b.failed || (Array.isArray(b.failed.parts) && b.failed.parts.every(p => typeof p?.id === 'string' && typeof p.source === 'string')
+      && Array.isArray(b.failed.asked) && b.failed.asked.every(p => typeof p?.id === 'string')))
+    && (!b.choices || Object.values(b.choices).every(hasSelection))
+    && (b.locked === undefined || strings(b.locked)) && hasCutSheets(b);
 }
 
 /** A split job saves its current board at the top level. Its position is the only
@@ -70,6 +126,7 @@ type Check = (library: Library, request: NestRequest, layout: Layout) => Promise
 export async function checkedProject(value: unknown, check: Check): Promise<Project> {
   const p = value as Project;
   if (p?.version !== 1 || typeof p.name !== 'string' || !hasJob(p)
+    || [p.dxfInches, p.dxfArcs, p.sheetMarks, p.lightburnOutline].some(v => v !== undefined && typeof v !== 'boolean')
     || (p.unopened !== undefined && (!Array.isArray(p.unopened) || !p.unopened.every(f => typeof f === 'string' && f.length)))) {
     throw new Error('This is an incomplete or unsupported Nestbolt project. Your current job is unchanged.');
   }

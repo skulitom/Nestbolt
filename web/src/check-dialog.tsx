@@ -11,11 +11,11 @@ import type { Project } from './types';
 function Differences({ title, files }: { title: string; files: string[] }) {
   if (!files.length) return null;
   const list = (names: string[]) => <ul>{names.map(name => <li key={name}>{name}</li>)}</ul>;
-  return <section>
+  return <div class="zip-files">
     <strong>{title} ({files.length})</strong>
     {list(files.slice(0, 6))}
     {files.length > 6 ? <details><summary>Show {files.length - 6} more</summary>{list(files.slice(6))}</details> : null}
-  </section>;
+  </div>;
 }
 
 function Comparison({ report }: { report: ArchiveReport }) {
@@ -28,9 +28,11 @@ function Comparison({ report }: { report: ArchiveReport }) {
   return <div class="zip-differences" role="alert">
     <strong>This ZIP differs from the current export.</strong>
     <p>Check the revision, sheet settings and sheets already cut. Download the sheets again if the open job is correct.</p>
-    <Differences title="Missing from this ZIP" files={missing} />
-    <Differences title="Different contents" files={changed} />
-    <Differences title="Extra in this ZIP" files={extra} />
+    <div class="zip-groups">
+      <Differences title="Missing from this ZIP" files={missing} />
+      <Differences title="Different contents" files={changed} />
+      <Differences title="Extra in this ZIP" files={extra} />
+    </div>
   </div>;
 }
 
@@ -73,7 +75,7 @@ export function CheckDialog({ job, allowPartial, onClose }: { job: Project; allo
         <p>{planned} {planned === 1 ? 'piece' : 'pieces'} on {sheets} new {sheets === 1 ? 'sheet' : 'sheets'} · {cut} already cut</p>
         {unplaced ? <p class="cut-alert">Partial job. {unplaced} unplaced.</p> : null}
       </div>
-      <p>Choose the original sheets ZIP from this computer or a USB drive. Nestbolt compares filenames and file contents with a fresh export of the open job. The check stays offline and leaves both copies unchanged.</p>
+      <p>Choose the original sheets ZIP from this computer or a USB drive. Nestbolt compares each file with a fresh export offline. Both copies stay unchanged.</p>
       <div class="zip-pick">
         <input hidden type="file" ref={input} accept=".zip,application/zip" aria-label="Sheets ZIP"
           onClick={e => { e.currentTarget.value = ''; }} onChange={e => void compare(e.currentTarget.files)} />

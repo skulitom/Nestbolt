@@ -8,6 +8,7 @@
 .drawing-checks li { margin-block: 4px; }
 .drawing-checks p:last-child { margin: 6px 0 0; }
 .drawing-checks summary { cursor: pointer; }
+.drawing-checks > details[open] > summary { margin-bottom: 6px; }
 .cut-sheet { width: 100%; border-spacing: 0; margin-top: 18px; }
 .cut-sheet td, .cut-sheet th { padding: 6px 10px; text-align: left; border-bottom: 1px solid var(--line); }
 .cut-sheet th { background: var(--bg); }

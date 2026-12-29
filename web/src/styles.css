@@ -267,6 +267,12 @@ button.link { display: block; padding: 2px 0; border: none; background: none; co
   .pending .sheet-skeleton { margin-top: 0; }
   footer { margin-top: 6px; }
 }
+/* Keep the drawing and its caption on screen beside an order warning on
+   short workshop displays. The panel still scrolls for expanded details. */
+@media (min-width: 861px) and (max-height: 800px) {
+  .results { gap: 7px; }
+  .results > :is(.results-head, .summary, .drawing-checks, .edit-bar, .sheets) { margin-block: 0; }
+}
 .sheet .part { stroke: rgba(0, 0, 0, 0.45); stroke-width: 0.6; vector-effect: non-scaling-stroke; opacity: 0.9; }
 footer { margin-top: 24px; color: var(--muted); font-size: 13px; flex: none; }
 footer a { color: var(--accent); }

@@ -82,14 +82,21 @@ export function drawingNote(checks: DrawingChecks, list: CuttingList): string {
   }
   return ['Check drawings before cutting', drawingAdvice,
     'Counts cover imported parts only. Use one cutting format per sheet.',
-    ...[...checks].flatMap(([file, reason]) => ['', file, reason, files.has(file)
+    ...[...checks].flatMap(([file, reasons]) => ['', file, ...reasons, files.has(file)
       ? `Files using this drawing — ${[...files.get(file)!].join(', ')}`
       : 'No new sheet uses this drawing.']), ''].join('\r\n');
 }
 
 // Preserve the existing CSV format for a job without any drawing warnings.
-const checkColumn = (checks: DrawingChecks, file?: string) =>
-  checks.size ? [file === undefined ? 'check_drawing' : checks.get(file) ?? ''] : [];
+function checkColumn(checks: DrawingChecks, file?: string): string[] {
+  if (!checks.size) return [];
+  if (file === undefined) return ['check_drawing'];
+  // The note and printed list have the full details. Avoid repeating a long
+  // list of positions on every sheet containing a copy of the same design.
+  const reasons = checks.get(file) ?? [];
+  const more = reasons.length > 4 ? ` See the cutting list for ${reasons.length - 4} more warnings.` : '';
+  return [reasons.slice(0, 4).join(' ') + more];
+}
 
 export function cuttingCsv(name: string, list: CuttingList, partial: boolean, checks: DrawingChecks): string {
   return csv([['project', 'batch', 'board', 'sheet', 'stock', 'width_mm', 'height_mm', 'dxf', 'svg', 'lightburn',

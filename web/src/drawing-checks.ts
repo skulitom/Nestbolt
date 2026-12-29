@@ -5,7 +5,7 @@ import type { ImportEntry, ImportSource, Project } from './types.js';
 
 /** A quantity check counts only the parts that made it into the job. Keep
  * omissions alongside the files that go to a second person or computer. */
-export type DrawingChecks = ReadonlyMap<string, string>;
+export type DrawingChecks = ReadonlyMap<string, readonly string[]>;
 
 // Keep names on one line in the text note and limit what is repeated on
 // every affected row of a large job.
@@ -71,13 +71,7 @@ export function drawingChecks(job: Job): DrawingChecks {
   for (const file of job.unopened ?? []) if (!messages.has(file))
     add(file, 'The drawing could not be opened. Check whether its parts are needed.');
   // Stable order when the same ZIP is downloaded from a different board.
-  const checks = new Map<string, string>();
-  for (const file of [...messages.keys()].sort()) {
-    const reasons = [...messages.get(file)!].sort();
-    const more = reasons.length > 4 ? ` See the drawing for ${reasons.length - 4} more warnings.` : '';
-    checks.set(file, reasons.slice(0, 4).join(' ') + more);
-  }
-  return checks;
+  return new Map([...messages.keys()].sort().map(file => [file, [...messages.get(file)!].sort()]));
 }
 
 export const drawingAdvice = 'Compare the cutting files with the originals. Correct any missing cuts and reopen the drawings before cutting.';

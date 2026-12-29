@@ -196,6 +196,43 @@ test('check a sheets ZIP from disk without replacing the job or keeping a pass a
   await button(page, 'Done').click();
 });
 
+test('closing a ZIP check stops the comparison and discards any result for that job', async ({ page }) => {
+  await page.addInitScript(() => {
+    const Worker = window.Worker;
+    window.Worker = class extends Worker {
+      held = false;
+      postMessage(data: { compare?: File }) {
+        if (data.compare?.name === 'Slow drive.zip') {
+          this.held = true;
+          document.documentElement.dataset.checkingZip = 'yes';
+          return;
+        }
+        super.postMessage(data);
+      }
+      terminate() {
+        if (this.held) document.documentElement.dataset.checkingZip = 'stopped';
+        super.terminate();
+      }
+    };
+  });
+  await page.reload();
+  await page.getByLabel('Time').fill('2');
+  await drop(page).setInputFiles(plate);
+  await expect(qty(page)).toHaveValue('1');
+  await nest(page);
+  const files = await download(page, 'Download all sheets (ZIP)');
+  await button(page, 'Check sheets ZIP').click();
+  const input = dialog(page).getByLabel('Sheets ZIP', { exact: true });
+  await input.setInputFiles({ name: 'Slow drive.zip', mimeType: 'application/zip', buffer: readFileSync(files) });
+  await expect(page.locator('html')).toHaveAttribute('data-checking-zip', 'yes');
+  await button(page, 'Cancel check').click();
+  await expect(page.locator('html')).toHaveAttribute('data-checking-zip', 'stopped');
+  await button(page, 'Check sheets ZIP').click();
+  await expect(dialog(page).getByRole('status')).toHaveCount(0);
+  await input.setInputFiles(files);
+  await expect(dialog(page).getByRole('status')).toContainText('All 2 files match');
+});
+
 test('a slow drawing batch shows file progress and cannot spill into a new project', async ({ page }) => {
   const name = page.getByLabel('Project name');
   await name.fill('Earlier job');
@@ -255,10 +292,22 @@ test('an unreadable or incomplete project cannot replace the current layout or o
   const saved = await download(page, 'Project ZIP');
   const original = JSON.parse(zipEntry(saved, 'project.json'));
   const input = page.locator('input[accept=".zip"]');
+  // An unfinished project has no saved layout for the engine to check.
+  const imported = original.library.imports[0];
+  const unfinished = (change: object) => JSON.stringify({ ...original, result: null, name: 'Damaged',
+    library: { ...original.library, imports: [{ ...imported, ...change }] } });
+  const source = { layer: 'CUT', entity: 'INSERT' };
   for (const [data, reason] of [
     ['{}', 'current job is unchanged'],
     [JSON.stringify({ ...original, request: { ...original.request, sheets: [] } }), 'current job is unchanged'],
     [JSON.stringify({ ...original, unopened: [5] }), 'current job is unchanged'],
+    [unfinished({ report: { ...imported.report, entries: [{ kind: 'unknown_block', source }] } }), 'current job is unchanged'],
+    [unfinished({ report: { ...imported.report, entries: [{ kind: 'degenerate_contour', source: null }] } }), 'current job is unchanged'],
+    [unfinished({ options: { layers: [4] } }), 'current job is unchanged'],
+    [unfinished({ newer: [{ board: 'Sheet A' }] }), 'current job is unchanged'],
+    [JSON.stringify({ ...original, failed: { parts: [null], asked: [{}] } }), 'current job is unchanged'],
+    [JSON.stringify({ ...original, dxfInches: 'false' }), 'current job is unchanged'],
+    [JSON.stringify({ ...original, cutSheets: ['absent-sheet'] }), 'current job is unchanged'],
     [JSON.stringify({ ...original, boards: [{ label: 'Incomplete', at: 0 }] }), 'current job is unchanged'],
     [JSON.stringify({ ...original, result: { validation: original.result.validation } }), 'current job is unchanged'],
     [JSON.stringify({ ...original, order: [{}] }), 'saved order is unreadable'],

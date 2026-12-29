@@ -63,14 +63,28 @@ function usePaperCopy() {
   return content;
 }
 
-export function DrawingWarnings({ checks, summary }: { checks: DrawingChecks; summary?: string }) {
+export function DrawingWarnings({ checks, compact, summary }: { checks: DrawingChecks; compact?: boolean; summary?: string }) {
   if (!checks.size) return null;
-  const entries = [...checks].map(([file, reason]) => <li key={file}><strong>{file}</strong> — {reason}</li>);
-  return <div class="left-out drawing-checks" role="group" aria-label="Drawings to check">
-    <p><strong>Check {checks.size === 1 ? 'one drawing' : `${checks.size} drawings`} before cutting.</strong> {summary}</p>
+  const entries = [...checks].map(([file, reasons]) => <li key={file}>
+    <strong>{file}</strong> — {reasons.slice(0, 4).join(' ')}
+    {reasons.length > 4 ? <details><summary>Show {reasons.length - 4} more warnings</summary>
+      {reasons.slice(4).join(' ')}</details> : null}
+  </li>);
+  const body = <>
     <ul>{entries.slice(0, 4)}</ul>
-    {entries.length > 4 ? <details><summary>Show {entries.length - 4} more</summary><ul>{entries.slice(4)}</ul></details> : null}
+    {entries.length > 4 ? <details><summary>Show {entries.length - 4} more drawings</summary><ul>{entries.slice(4)}</ul></details> : null}
     <p>{drawingAdvice}</p>
+  </>;
+  const files = [...checks.keys()].slice(0, 2).join(', ') + (checks.size > 2 ? ` and ${checks.size - 2} more` : '');
+  return <div class="left-out drawing-checks" role="group" aria-label="Drawings to check">
+    {compact ? <details>
+      <summary><strong>Check for missing cuts</strong> · {files}</summary>
+      {summary ? <p>{summary}</p> : null}
+      {body}
+    </details> : <>
+      <p><strong>Check {checks.size === 1 ? 'one drawing' : `${checks.size} drawings`} before cutting.</strong></p>
+      {body}
+    </>}
   </div>;
 }
 
