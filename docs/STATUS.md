@@ -11,8 +11,8 @@ trial and superseded result up to 2026-11-27 is kept unchanged in the
 | --- | --- |
 | v1 (fixed-sheet nesting) | **Accepted** on 2026-10-13. Final run: 8.5% less material at the median at 60 s; the 60-second win-rate bar was missed |
 | v1.1 (real shop files) | **75% of milestone weight.** Five of six gates complete; import acceptance (H2) stays open |
-| Stable release | [v0.6.3](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.3), 2026-12-29, with [wheel zoom, panning and USB file checks](ORDERS.md) |
-| MCP Registry | [v0.5.0](https://github.com/skulitom/Nestbolt/actions/runs/51146855602), published separately on 2026-12-22 |
+| Stable release | [The newest release](https://github.com/skulitom/Nestbolt/releases/latest), with its date, notes and downloads |
+| MCP Registry | [Nestbolt's entry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.skulitom/nestbolt&version=latest), published separately, so it can name an older version |
 | Preview release | [v0.2.0-alpha.1](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0-alpha.1), 2026-10-16, superseded by v0.2.0 |
 | `main` | See [changes since v0.6.3](#on-main-since-v063). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
 
@@ -410,7 +410,7 @@ All of this is in v0.2.0.
   ([#13](https://github.com/skulitom/Nestbolt/issues/13)): the crates are not on
   crates.io. `nestbolt-core` depends on Sparrow from Git, which crates.io does
   not accept; `nestbolt-validator` has no such dependency.
-- **Releases:** v0.6.3 is the newest tagged build. The MCP Registry still lists v0.5.0. Releases and registry publication
+- **Releases:** see the [newest release](https://github.com/skulitom/Nestbolt/releases/latest). The MCP Registry can list an older one. Releases and registry publication
   happen on Artem's instruction; since 2026-12-15 that includes a weekly
   release when `main` is green and has user-facing changes.
 

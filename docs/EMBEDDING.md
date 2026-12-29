@@ -5,8 +5,8 @@ fixed sheets and offcuts: your program gives it SVG or DXF drawings, quantities 
 that an independent check has passed, with the place of every placed part, and each sheet as SVG or DXF. There are three
 ways to call it: run the [command line](#run-the-command-line) from any language, link the
 [Rust crates](#link-the-rust-crates), or load the WebAssembly build ([from Node](#webassembly-from-node), or
-[in a page or an add-on](#in-a-web-page-or-an-add-on-that-ships-it)). v0.6.3's
-[release](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.3) has all three, including the Rust source.
+[in a page or an add-on](#in-a-web-page-or-an-add-on-that-ships-it)). The
+[newest release](https://github.com/skulitom/Nestbolt/releases/latest) has all three, including the Rust source.
 Use the release downloads. These packages are unavailable on crates.io and npm.
 The Rust and WebAssembly functions can change between versions, so pin one.
 
@@ -50,10 +50,10 @@ number can be too low, except in a common-line job, where it counts every part i
 
 ### On a server or in a container
 
-Your own web service, or a job in your own container, can run the same command line. For Linux, v0.6.3's
-[release assets](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.3) include
-`nestbolt-v0.6.3-x86_64-unknown-linux-gnu.tar.gz`, the Linux x64 tools (a glibc build), and
-`nestbolt-v0.6.3-source.tar.gz`, the
+Your own web service, or a job in your own container, can run the same command line. For Linux, the
+[newest release's assets](https://github.com/skulitom/Nestbolt/releases/latest) include
+`nestbolt-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz` (`vX.Y.Z` is the release's version), the Linux x64 tools (a glibc build), and
+`nestbolt-vX.Y.Z-source.tar.gz`, the
 [source archive](../CONTRIBUTING.md#use-the-rust-crates-from-a-releases-source-archive), from which
 `cargo build --release -p nestbolt-cli -p nestbolt-mcp` builds them. The release workflow checks that both tools start on GitHub's Ubuntu
 runner; nothing on this page was measured on Linux or in a container.

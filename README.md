@@ -279,13 +279,18 @@ selects Rust 1.98.1):
 cargo build --release -p nestbolt-cli -p nestbolt-mcp
 ```
 
-Nest a drawing on 600 × 400 mm sheets for 30 seconds, then price the result
-(from v0.5.0; `examples/box-99x63x45.svg` is the browser app's example box):
+Nest a drawing on 600 × 400 mm sheets for 30 seconds, then price the result with your own
+sheet price and hourly rate (from v0.5.0). Use a drawing of yours, or save
+[parts.svg](https://raw.githubusercontent.com/skulitom/Nestbolt/main/examples/parts.svg) in the folder you work in:
+the program archives don't include the [examples](examples).
 
 ```sh
-target/release/nestbolt nest examples/parts.svg --sheet 600x400 --quantity 4 --seconds 30
-target/release/nestbolt quote parts-nested --cut-speed 1200 --format markdown
+nestbolt nest parts.svg --sheet 600x400 --quantity 4 --seconds 30
+nestbolt quote parts-nested --cut-speed 1200 --sheet-cost 8 --machine-rate 40 --format markdown
 ```
+
+If you unpacked an archive yourself, open the terminal in that folder and write `.\nestbolt.exe` in PowerShell
+or `./nestbolt` on Linux and macOS. After `cargo build` it is `target/release/nestbolt`.
 
 `parts-nested/` holds one SVG and one DXF per sheet, and everything `quote`, `offcut`
 and `export` need. The defaults are a 5 mm margin and 1 mm between
@@ -297,11 +302,12 @@ parts. Set them with `--margin` and `--spacing`; `--sheet 24x12in` takes inches,
 (`--fill=frame` when the drawing has several).
 `nestbolt nest --help` lists the rest.
 
-For everything else, write a request file. In v0.4.0 and earlier this is the only way:
+For everything else, write a request file such as
+[nest-request.json](https://raw.githubusercontent.com/skulitom/Nestbolt/main/examples/nest-request.json). In v0.4.0 and earlier this is the only way:
 
 ```sh
-target/release/nestbolt import examples/parts.svg --output library.json
-target/release/nestbolt nest --library library.json --request examples/nest-request.json --out-dir run --seconds 30
+nestbolt import parts.svg --output library.json
+nestbolt nest --library library.json --request nest-request.json --out-dir run --seconds 30
 ```
 
 Engraved text and marks are left out of the exported DXF files, with a warning, unless you name their layer:
@@ -463,7 +469,7 @@ command above, then `cargo build --release --manifest-path desktop/Cargo.toml`.
 Register the MCP server with an absolute path, for example in Claude Code:
 
 ```sh
-claude mcp add --transport stdio --scope local nestbolt -- /path/to/target/release/nestbolt-mcp
+claude mcp add --transport stdio --scope local nestbolt -- /path/to/nestbolt-mcp
 ```
 
 The server reads and writes only inside its working directory (or
