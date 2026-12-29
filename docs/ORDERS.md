@@ -143,12 +143,22 @@ find the second bracket, or `sheet-1` to see what is on that sheet. Click
 a result or press Enter for a single match. Use the arrows beside **Find
 part** to step through copies of that design across sheets.
 
-For a small part, select the copy and choose **Zoom to part**. Scroll
-inside the enlarged sheet to inspect its neighbours. You can drag, turn
-or nudge the copy here. The arrows beside **Find part** bring the next
-or previous copy into view at a suitable scale. Choose **Fit sheet** to
-see the whole sheet again. Escape cancels a drag, clears the selection
-and returns to the whole sheet.
+For a small part, select the copy and choose **Zoom to part**. You can
+drag, turn or nudge the copy here. The arrows beside **Find part** bring
+the next or previous copy into view at a suitable scale. Choose **Fit
+sheet** to see the whole sheet again. Escape cancels a drag, clears the
+selection and returns to the whole sheet.
+
+In v0.6.2, scroll inside the enlarged sheet to inspect the neighbours. On
+`main`, you can look around without selecting a part:
+
+- Turn the mouse wheel, or pinch on a touchpad, to zoom at the pointer.
+  Where a list of sheets is scrolled down, turning the wheel up scrolls it
+  back. Hold Ctrl there to zoom.
+- Without a wheel, use **+** and **−** above the sheet, or click the sheet
+  and press the + and - keys. The 0 key shows the whole sheet.
+- Drag empty sheet space to move the view. Dragging a part moves the part,
+  so over a large one drag with the middle mouse button or lock it first.
 
 Zoom affects the view only. A cutting download still contains all the
 uncut copies on the sheets you export.

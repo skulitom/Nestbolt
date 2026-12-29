@@ -10,6 +10,7 @@ import { SheetCanvas } from './canvas';
 import { ILLUSTRATOR_MM, PIXEL_MM, guessedSize, isUnitMessage, sizeQuestions, unitChosen, withSvgOrDxfUnit } from './drawing-size';
 import { describe, isCovered, unengraved, isLeftLayer, leftLayers, missingFrom } from './engraving';
 import { PALETTE, PartThumb, revealCopy, SheetPreview, sheetUsage, stockOf, zoomWidth } from './preview';
+import { holdPoint, mostInView, wheelReader, widthAfter, ZOOM_STEP } from './sheet-view';
 import type { SheetEdit } from './preview';
 import { betterResult, missingCopies, replacesShown } from './scoring';
 import { boardStems, fileStem, isNested, UNTITLED } from './export-names';
@@ -370,7 +371,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
   };
   /** Drop the result and every lock: another project, or another drawing in place of this one. */
   const forget = () => {
-    setResult(null); setKept(null); setFailed(NONE); setLocked(new Set()); setCut(new Set()); setBefore(undefined); setSelected(null); setUndo([]); setEditNote(null); setDraft(null);
+    setResult(null); setKept(null); setFailed(NONE); setLocked(new Set()); setCut(new Set()); setBefore(undefined); setSelected(null); setZoom(null); setUndo([]); setEditNote(null); setDraft(null);
   };
   const update = (change: Partial<NestRequest>) => { setRequest((r) => ({ ...r, ...change })); setAside(); };
   /** "As many as fit" for the one design on the one sheet size: Fill the sheets, Count 1, and a quantity above what
@@ -1116,9 +1117,55 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
     sheets: metrics?.sheets_used ?? result.layout.sheets.length }) : null;
   const bad = useMemo(() => (result && !result.validation.valid ? violating(result.layout, result.validation.violations) : new Set<string>()), [result]);
   const chosen = placed(selected);
+  // The view outlives a selection, but not its sheet.
   useLayoutEffect(() => {
-    if (zoom && zoom.sheet !== chosen?.sheet_id) setZoom(null);
-  }, [zoom, chosen?.sheet_id]);
+    if (zoom && !result?.layout.sheets.some((s) => s.id === zoom.sheet)) setZoom(null);
+  }, [zoom, result?.layout]);
+  /** Puts the point under the pointer back there, once the drawing has its new size. */
+  const putBack = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => { putBack.current?.(); putBack.current = null; }, [zoom]);
+  function zoomAt(frame: HTMLElement, factor: number, x: number, y: number) {
+    const width = widthAfter(frame, factor);
+    putBack.current = width === null ? null : holdPoint(frame, x, y);
+    setZoom(width === null ? null : { sheet: frame.dataset.sheet!, width });
+  }
+  /** Zoom without a pointer: around the selected copy if it is in view, or else the middle of the window. */
+  function zoomStep(frame: HTMLElement, factor: number) {
+    const box = frame.getBoundingClientRect();
+    const copy = frame.querySelector('.grip[aria-pressed="true"]')?.getBoundingClientRect();
+    const [x, y] = copy ? [copy.left + copy.width / 2, copy.top + copy.height / 2] : [NaN, NaN];
+    const inside = x > box.left && x < box.right && y > box.top && y < box.bottom;
+    zoomAt(frame, factor, inside ? x : box.left + box.width / 2, inside ? y : box.top + box.height / 2);
+  }
+  function zoomButton(factor: number) {
+    const list = sheets.current;
+    const named = zoom?.sheet ?? chosen?.sheet_id;
+    const frame = list && (named ? list.querySelector<HTMLElement>(`.sheet-window[data-sheet="${CSS.escape(named)}"]`) : mostInView(list));
+    if (!frame) return;
+    zoomStep(frame, factor);
+    frame.scrollIntoView({ block: 'nearest' });
+  }
+  const readWheel = useMemo(wheelReader, []);
+  function sheetWheel(event: WheelEvent) {
+    const zooming = readWheel(event);
+    if (!zooming) return;
+    event.preventDefault();
+    zoomAt(zooming.frame, zooming.factor, event.clientX, event.clientY);
+  }
+  function sheetKey(event: KeyboardEvent) {
+    if (event.ctrlKey || event.metaKey) {
+      if (letterOf(event) !== 'z') return;
+      undoEdit();
+    } else {
+      const frame = (event.target as Element).closest<HTMLElement>('.sheet-window');
+      if (!frame || event.altKey) return;
+      if (event.key === '+' || event.key === '=') zoomStep(frame, ZOOM_STEP);
+      else if (event.key === '-') zoomStep(frame, 1 / ZOOM_STEP);
+      else if (event.key === '0' || event.key === 'Escape') setZoom(null);
+      else return;
+    }
+    event.preventDefault();
+  }
   // Follow completed edits, including keyboard moves and Undo. Changing
   // selection or checking a drag must not shift the sheet under the pointer.
   useLayoutEffect(() => {
@@ -1900,8 +1947,9 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
               {showHelp || editNote || (!checking && !result.validation.valid) ? <div class="edit-bar">
                 {showHelp ? <p class="hint" id="edit-help">Click a name in Parts or select a copy on the sheet.
                   {result.layout.placements.length > 1 ? <> Use <strong>Find part</strong> to look up a filename, copy number or sheet.</> : null}
-                  {' '}Use <strong>Zoom to part</strong> for a close look and <strong>Fit sheet</strong> to see the whole sheet.
-                  {' '}Drag or use the arrow keys to move, R to rotate and L to lock. Escape cancels a drag and clears the selection.
+                  {' '}For a close look, turn the mouse wheel, pinch on a touchpad, press + or −, or use <strong>Zoom to part</strong>.
+                  {' '}Drag empty sheet space to move the view. <strong>Fit sheet</strong> shows the whole sheet again.
+                  {' '}Drag a part or use the arrow keys to move it, R to rotate and L to lock. Escape cancels a drag, clears the selection and shows the whole sheet.
                   Locked parts stay in place when you press Nest again. To add parts, lock all, change the parts list and press Nest.
                   Mark finished sheets <strong>Already cut</strong> to keep new parts off them and leave them out of the cutting ZIP.</p> : null}
                 {!checking && !result.validation.valid ? <ul class="violations">
@@ -1915,12 +1963,15 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
                 {' '}{[...same].slice(0, 6).map(([id, ids]) => `${id} × ${ids.length + 1}`).join(', ')}{same.size > 6 ? ' and others' : ''}.
               </p> : null}
               <PartTools chosen={chosen} label={label} parts={request.parts} layout={result.layout} cut={cut} locked={locked}
-                zoomed={!!zoom} toggleZoom={() => { if (chosen) showCopy(chosen, !zoom); }}
+                zoomed={!!zoom} zoomBy={zoomButton} toggleZoom={() => {
+                  if (chosen && (!zoom || zoom.sheet === chosen.sheet_id)) showCopy(chosen, !zoom);
+                  else setZoom(null);
+                }}
                 turn={turn} flip={flip} toggleLock={toggleLock} moveToSheet={moveToSheet} canUndo={!!undo.length} undo={undoEdit}>
                 {result.layout.placements.length > 1 ? <PartFinder library={library} copies={copies} chosen={chosen} label={label}
                   locked={locked} cut={cut} show={showCopy} /> : null}
               </PartTools>
-              <div ref={sheets} class="sheets" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && letterOf(e) === 'z') { e.preventDefault(); undoEdit(); } }}>
+              <div ref={sheets} class="sheets" onKeyDown={sheetKey} onWheel={sheetWheel}>
                 {result.layout.sheets.map((s) => (
                   <figure key={s.id}>
                     <SheetPreview library={library} request={request} layout={result.layout} sheet={s.id} unit={unit} leads={result.lead_in ?? undefined} edit={sheetEdit} />

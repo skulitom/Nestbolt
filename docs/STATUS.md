@@ -143,7 +143,9 @@ drawings. A first-time operator trial and physical cutting remain unverified.
   copy by filename, part, sheet or copy number. Step through the same
   design across sheets, including locked and already cut copies. **Zoom
   to part** enlarges a small copy for editing. **Fit sheet** restores
-  the whole sheet.
+  the whole sheet. On `main`, the mouse wheel, a touchpad pinch, buttons
+  and keys zoom anywhere on the sheet, and dragging empty sheet space moves
+  the view. A click that slips by less than 4 pixels no longer moves a part.
 - **Editing.** An interrupted check keeps the edit for **Retry check** or
   **Undo**. Cutting files and new cut marks wait for a successful check.
   Escape cancels a drag and disables edit shortcuts until a

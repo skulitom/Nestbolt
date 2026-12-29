@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'preact/hooks';
 import { placementKey } from './edit';
 import { engravedPaths } from './engraving';
 import { layoutBounds, previewParts, svgMatrix } from './preview-geometry';
+import { DRAG_PX, fitWidth, isZoomed } from './sheet-view';
 import type { Layout, LeadReport, Library, LibraryPart, NestRequest, Placement, Point, Polygon, Transform } from './types';
 import { lengthText, withUnit } from './units';
 import type { Unit } from './units';
@@ -53,6 +54,7 @@ export function sheetUsage(library: Library, request: NestRequest, layout: Layou
  */
 export interface SheetEdit {
   selected: string | null;
+  /** The enlarged sheet and its drawing's width in CSS pixels. */
   zoom?: { sheet: string; width: number } | null;
   locked: ReadonlySet<string>;
   /** Placements the validator names in a violation. */
@@ -74,7 +76,7 @@ export function zoomWidth(copy: SVGGElement): number {
   const frame = svg.parentElement!.getBoundingClientRect();
   const sheet = svg.viewBox.baseVal;
   const box = copy.getBBox();
-  const fit = Math.min(frame.width / sheet.width, frame.height / sheet.height);
+  const fit = fitWidth(svg.parentElement!) / sheet.width;
   const detail = 0.65 * Math.min(frame.width / box.width, frame.height / box.height);
   return sheet.width * Math.min(12 * fit, Math.max(2 * fit, detail));
 }
@@ -109,7 +111,8 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
   const { library, request, layout, sheet, leads, edit, unit = 'mm' } = props;
   // A drag lives here until it ends, so only this sheet redraws while it moves.
   const [drag, setDrag] = useState<{ key: string; transform: Transform } | null>(null);
-  const grip = useRef<{ key: string; pointer: number; from: Point; origin: Point; moved: boolean } | null>(null);
+  const grip = useRef<{ key: string; pointer: number; at: Point; from: Point; origin: Point; moved: boolean } | null>(null);
+  const pan = useRef<{ pointer: number; at: Point; scroll: Point; clears: boolean; moved: boolean } | null>(null);
   const editable = !!edit?.onMove;
   const toSheet = (event: PointerEvent): Point | null => {
     const svg = (event.currentTarget as SVGGElement).ownerSVGElement;
@@ -146,24 +149,27 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
         if (event.button !== 0) return;
         // No text selection or native drag while a part is moved; focus is set by hand.
         event.preventDefault();
-        event.stopPropagation();
         // Focusing a partly visible neighbour must not scroll it out from
         // under the pointer before the first position is read.
         (event.currentTarget as SVGGElement).focus({ preventScroll: true });
         edit!.onSelect?.(key);
+        // A part that cannot move is part of the sheet: dragging it moves the view.
+        if (edit!.locked.has(key)) return;
+        event.stopPropagation();
         const from = toSheet(event);
-        if (!from || edit!.locked.has(key)) return;
+        if (!from) return;
         (event.currentTarget as Element).setPointerCapture?.(event.pointerId);
-        grip.current = { key, pointer: event.pointerId, from, origin: p.transform.translation, moved: false };
+        grip.current = { key, pointer: event.pointerId, at: [event.clientX, event.clientY], from, origin: p.transform.translation, moved: false };
       },
       onPointerMove: (event: PointerEvent) => {
         const g = grip.current;
         const at = g && g.pointer === event.pointerId ? toSheet(event) : null;
         if (!g || !at) return;
+        // Pixels, not millimetres: a hand that slips while clicking must not move a part on a large sheet.
+        if (!g.moved && Math.hypot(event.clientX - g.at[0], event.clientY - g.at[1]) < DRAG_PX) return;
+        g.moved = true;
         // Sheet Y grows upward; the drawing's Y grows downward.
         const [dx, dy] = [at[0] - g.from[0], g.from[1] - at[1]];
-        if (!g.moved && Math.hypot(dx, dy) < 0.2) return;
-        g.moved = true;
         const transform = { ...p.transform, translation: [g.origin[0] + dx, g.origin[1] + dy] as Point };
         setDrag({ key, transform });
         edit!.onDraft?.(key, transform);
@@ -178,6 +184,42 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
       },
       onPointerCancel: cancelDrag,
     };
+  };
+  // Presses that no movable part has taken: empty sheet, a locked part, or the middle button anywhere.
+  const view = {
+    onPointerDown: (event: PointerEvent) => {
+      const svg = event.currentTarget as SVGSVGElement;
+      const frame = svg.parentElement!;
+      if (event.button !== 0 && !(event.button === 1 && isZoomed(frame))) return;
+      const clears = event.button === 0 && !(event.target as Element).closest('.grip');
+      if (clears) {
+        event.preventDefault();
+        frame.focus({ preventScroll: true });
+      }
+      svg.setPointerCapture?.(event.pointerId);
+      pan.current = { pointer: event.pointerId, at: [event.clientX, event.clientY], scroll: [frame.scrollLeft, frame.scrollTop], clears, moved: false };
+    },
+    // The middle button's own scrolling would fight with the drag.
+    onMouseDown: (event: MouseEvent) => {
+      if (event.button === 1 && isZoomed((event.currentTarget as Element).parentElement!)) event.preventDefault();
+    },
+    onPointerMove: (event: PointerEvent) => {
+      const v = pan.current;
+      const frame = (event.currentTarget as Element).parentElement!;
+      if (!v || v.pointer !== event.pointerId || !isZoomed(frame)) return;
+      const [dx, dy] = [event.clientX - v.at[0], event.clientY - v.at[1]];
+      if (!v.moved && Math.hypot(dx, dy) < DRAG_PX) return;
+      v.moved = true;
+      // A finger scrolls the window natively.
+      if (event.pointerType !== 'touch') frame.scrollTo(v.scroll[0] - dx, v.scroll[1] - dy);
+    },
+    onPointerUp: (event: PointerEvent) => {
+      const v = pan.current;
+      if (!v || v.pointer !== event.pointerId) return;
+      pan.current = null;
+      if (v.clears && !v.moved) edit!.onSelect?.(null);
+    },
+    onPointerCancel: () => { pan.current = null; },
   };
   const marks = (p: Placement) => {
     if (!edit) return 'part';
@@ -200,8 +242,7 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
   const m = stock.margins_mm;
   const usage = sheetUsage(library, request, layout, sheet, leads);
   const drawing = (
-    <svg class="sheet" viewBox={`-1 -1 ${width + 2} ${height + 2}`} role="img" aria-label={`Layout of ${sheet}`}
-      onPointerDown={editable ? (e) => { if (e.button === 0) edit!.onSelect?.(null); } : undefined}>
+    <svg class="sheet" viewBox={`-1 -1 ${width + 2} ${height + 2}`} role="img" aria-label={`Layout of ${sheet}`} {...(editable ? view : {})}>
       <defs>{Array.from(parts, ([key, part]) => <path key={key} id={ids.get(key)} d={part.path} vector-effect="non-scaling-stroke" />)}
         {Array.from(engraved.values(), (e) => <g key={e.id} id={e.id}>{e.lines.map(({ d, matrix: [a, b, c, f, x, y] }, i) =>
           <path key={i} d={d} transform={`matrix(${a} ${-b} ${c} ${-f} ${x} ${-y})`} vector-effect="non-scaling-stroke" />)}</g>)}</defs>
@@ -261,7 +302,9 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
   );
   if (!editable) return drawing;
   const zoom = edit?.zoom?.sheet === sheet ? edit.zoom : null;
-  return <div class={zoom ? 'sheet-window zoomed' : 'sheet-window'}
+  // Clicking the sheet gives its window the focus, so the zoom keys work there; enlarged, the arrow keys scroll it.
+  return <div class={zoom ? 'sheet-window zoomed' : 'sheet-window'} data-sheet={sheet}
+    role="group" aria-label={`${zoom ? 'Close-up' : 'View'} of ${sheet}`} tabIndex={zoom ? 0 : -1}
     style={{ aspectRatio: `${width + 2} / ${height + 2}`, '--detail-width': zoom ? `${zoom.width}px` : undefined }}>
     {drawing}
   </div>;

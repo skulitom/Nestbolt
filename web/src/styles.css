@@ -166,6 +166,7 @@ button.link { display: block; padding: 2px 0; border: none; background: none; co
 .sheet-window.zoomed { overflow: auto; outline: 1px solid var(--accent); outline-offset: -1px; }
 .sheet-window.zoomed > .sheet { width: var(--detail-width); height: auto; margin-inline: auto; }
 .sheet-window.zoomed .grip { scroll-margin: 8px; }
+.sheet-window:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .sheet .stock { fill: var(--stock); stroke: var(--margin); stroke-width: 0.5; vector-effect: non-scaling-stroke; }
 .sheet .margin { fill: none; stroke: var(--margin); stroke-dasharray: 4 3; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .sheet .defect { fill: var(--danger); opacity: 0.35; }
@@ -180,6 +181,11 @@ button.link { display: block; padding: 2px 0; border: none; background: none; co
 .left-out ul { margin: 0; padding-left: 18px; }
 .sheet .part.editable { cursor: grab; }
 .sheet .part.editable.locked { cursor: default; }
+.sheet-window.zoomed > .sheet { cursor: grab; }
+.sheet-window.zoomed > .sheet:active { cursor: grabbing; }
+/* Enlarged, a hand moves the view and the arrows move a part. */
+.sheet-window.zoomed .part.editable { cursor: move; }
+.sheet-window.zoomed .part.editable.locked { cursor: inherit; }
 .sheet .part.dragging { cursor: grabbing; opacity: 0.8; }
 .sheet .mark { fill: none; pointer-events: none; vector-effect: non-scaling-stroke; stroke-width: 2; }
 .sheet .mark.locked { stroke: var(--text, #222); stroke-dasharray: 5 3; }
