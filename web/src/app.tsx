@@ -1020,8 +1020,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   const resultBox = useRef<HTMLElement>(null);
   function holdSheets() {
     editedAt.current = sheets.current?.offsetTop ?? null;
-    // On a small screen the page scrolls, and a shorter page would scroll by itself before the room is given back.
-    if (resultBox.current) resultBox.current.style.minHeight = `${resultBox.current.offsetHeight}px`;
+    // On a small screen the page scrolls, and a page that gets shorter scrolls by itself.
+    resultBox.current?.style.setProperty('--held-height', `${resultBox.current.offsetHeight}px`);
   }
 
   /** Replace the layout by an edited one, remembering the old one for Undo. */
@@ -1194,12 +1194,18 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   // stays, or the sheet moves under the pointer and a second press takes another part.
   useLayoutEffect(() => {
     const bar = tools.current;
-    if (!bar) editedAt.current = null;
-    else if (editedAt.current !== null) {
-      const room = parseFloat(bar.style.marginTop) || 0;
-      bar.style.marginTop = `${Math.max(0, editedAt.current - sheets.current!.offsetTop + room)}px`;
+    if (!bar) {
+      editedAt.current = null;
+      resultBox.current!.style.removeProperty('--held-height');
+    } else if (editedAt.current !== null) {
+      let room = 0;
+      // Twice: a report above can give way to a part of the room.
+      for (let i = 0; i < 2; i++) {
+        bar.style.marginTop = `${room}px`;
+        room = Math.max(0, room + editedAt.current - sheets.current!.offsetTop);
+      }
+      bar.style.marginTop = `${room}px`;
     }
-    resultBox.current!.style.minHeight = '';
   }, [result, checking, quote, quoting, editNote, showHelp]);
   const issues = useMemo(() => (result && !result.validation.valid ? problems(result.validation.violations, result.layout, label) : []), [result, library]);
   const problemList = <ul class="violations">
