@@ -260,6 +260,15 @@ exact fit because it reserves a little extra space. Call `sheets::optimize`
 directly. A separate `PreparedJob::ensure_parts_fit` pre-check tests only
 the conservative collision outlines and can reject a valid job early.
 
+When a part is too wide, keep the original part id in the message you
+show the operator. Rust callers of `sheets::optimize` can read it from
+`error.downcast_ref::<nestbolt_core::construct::Unfit>()`. On `main` after
+v0.6.3, `format!("{error:#}")` also shows the part size before rotation,
+the largest available sheet inside its margins and the space left after
+edge clearance. `nestbolt sheets` and JavaScript's `nestJob` include the
+same detail. Measurements use the job's units. They give an upper bound
+on available space for a remnant or a sheet with defects.
+
 ## WebAssembly from Node
 
 `nestbolt-wasm` is described in its `Cargo.toml` as "WebAssembly entry points for the Nestbolt browser app". The calls

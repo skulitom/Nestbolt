@@ -89,6 +89,18 @@ test('repeatable nest places each copy, reports previews and replays the same la
   else t.diagnostic(`replay not compared: repeatable ${result.repeatable} and ${replay.repeatable} on this computer`);
 });
 
+test('polygon jobs report a near miss with the input width and the width after both edge allowances', async () => {
+  const job = await example('edge-fit-job.json');
+  const outer = job.parts[0].geometry[0].outer;
+  outer[1][0] = outer[2][0] = 1479.991;
+  assert.throws(() => nestJob(job, { seconds: 1 }), error => {
+    assert.match(error.message, /part panel does not fit any sheet/);
+    assert.ok(error.message.includes('1479.991 × 1720.0 mm'));
+    assert.ok(error.message.includes('1479.99 × 2979.99 mm'));
+    return true;
+  });
+});
+
 test('more real time preserves the work budget and the checked layout for both searches', async () => {
   const job = await example('edge-fit-job.json');
   for (const solve of [

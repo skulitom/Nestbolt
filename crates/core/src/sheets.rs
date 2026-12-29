@@ -625,12 +625,16 @@ fn least_filled(sheets: &[SPProblem]) -> Option<usize> {
 /// stock, remnants, defects, fill modes) keep the general repacking search for
 /// the whole budget and report why; a one-design `fill_area` on a one-sheet
 /// stock takes the count search in `fill_count` instead.
+///
+/// On a fit failure, downcast the error to [`crate::construct::Unfit`] for
+/// the part id. Format with `{error:#}` for the part and sheet dimensions.
 pub fn optimize(
     job: &Job,
     options: Options,
     progress: impl FnMut(&Progress, &dyn Fn() -> Option<Layout>),
 ) -> Result<SheetResult> {
     optimize_with_part_in_hole(job, options, true, progress)
+        .map_err(|error| crate::explain::sheet_failure(job, error))
 }
 
 /// Common-line mode reserves every hole and therefore skips the rider pre-pass.
@@ -2372,6 +2376,32 @@ mod tests {
     }
 
     #[test]
+    fn a_rejected_panel_reports_the_size_in_the_jobs_own_units() {
+        for (units, unit) in [
+            (Units::Mm, " mm"),
+            (Units::Inch, " in"),
+            (Units::Unitless, ""),
+        ] {
+            let mut job = wide_panel();
+            job.units = units;
+            job.parts[0].geometry = free_rectangle("panel", 1479.991, 1720.0).geometry;
+            let err =
+                optimize(&job, Options::default(), |_, _| panic!("invalid preview")).unwrap_err();
+            let message = format!("{err:#}");
+            let unfit = err.downcast::<crate::construct::Unfit>().unwrap();
+            assert_eq!(unfit.part, "panel");
+            assert!(message.starts_with(&unfit.to_string()), "{message}");
+            for detail in [
+                format!("panel is 1479.991 × 1720.0{unit};"),
+                format!("0.005{unit} reserved at each edge"),
+                format!("1479.99 × 2979.99{unit} remain"),
+            ] {
+                assert!(message.contains(&detail), "{message}");
+            }
+        }
+    }
+
+    #[test]
     fn wide_panel_still_respects_the_stock_edges_and_rotation_rule() {
         let mut turned = wide_panel();
         turned.parts[0].rotations = Rotations::List {
@@ -2682,6 +2712,7 @@ mod tests {
             )
             .expect_err(name);
             let message = format!("{error:#}");
+            assert!(message.contains(&format!("{name} is 90.0 ×")), "{message}");
             assert!(
                 message.starts_with(&format!(
                     "part {name} does not fit any sheet at its allowed rotations"

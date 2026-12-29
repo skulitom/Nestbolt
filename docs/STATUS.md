@@ -67,8 +67,9 @@ Common-line mode still reserves holes by default.
 - The sheet search now tries a checked rectangle layout if its collision
   guard rejects a near full-width panel. The [two-part example](EMBEDDING.md#when-a-part-almost-spans-the-sheet)
   fits a 1479.95 mm panel on 1500 mm stock with 10 mm margins in both
-  wall-clock and repeatable searches. If the panel is too wide, the project
-  error shows the width left after reserving clearance at both edges.
+  wall-clock and repeatable searches. If the panel is too wide, the app
+  and the polygon job APIs show the width left after reserving clearance
+  at both edges.
 - Slower machines can [allow more time for the same search](ORDERS.md#repeating-a-search-on-a-slow-computer)
   with **Wait up to** in the app or `timeLimitSeconds` in the JavaScript package.
   The app warns if a repeatable search stopped early, even on a different

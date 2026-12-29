@@ -43,6 +43,8 @@ pub mod construct;
 #[cfg(feature = "search")]
 pub mod control;
 pub mod curves;
+#[cfg(feature = "search")]
+mod explain;
 pub mod export;
 #[cfg(feature = "search")]
 pub mod holes;

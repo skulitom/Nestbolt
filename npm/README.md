@@ -170,6 +170,10 @@ the argument when applicable. The original exception is available as `cause` whe
 - `init` means reading, fetching or instantiating the engine failed. Its field is null.
 - `invalid_argument` names the rejected field, for example `seed`, `source` or `files[1].text`.
 - `engine` preserves the engine's original diagnostic text. Its field is null.
+  When `nestJob` reports that a part fits no sheet, the message includes
+  its dimensions before rotation and the available dimensions after edge
+  clearance, in the job's units. Show this text to the operator. Use `code`
+  for error handling, since the wording may change.
 - `callback` identifies `onProgress` and carries the thrown value as its cause.
 - `trap` carries a WebAssembly.RuntimeError as its cause. Its field is null. Start a new Worker after a trap.
 

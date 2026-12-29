@@ -1,6 +1,10 @@
 //! Says what to change when a search fails, with the sizes and areas that
 //! decide it. The search's own message comes first and stays as it is.
-use super::*;
+use crate::construct::Unfit;
+use nestbolt_validator::{
+    Units,
+    job::{Job, Mode, Part, Stock},
+};
 
 /// Largest usable width and height of a stock, inside its margins.
 fn usable(stock: &Stock) -> [f64; 2] {
@@ -17,8 +21,8 @@ fn area([w, h]: [f64; 2]) -> f64 {
 
 /// Keep the validator's precision on a close fit. Rounding everything to
 /// tenths can show a rejected part and the usable sheet as the same size.
-fn dimension(mm: f64) -> String {
-    let value = (mm * 1e6).round() / 1e6;
+fn dimension(length: f64) -> String {
+    let value = (length * 1e6).round() / 1e6;
     if value.fract() == 0.0 {
         format!("{value:.1}")
     } else {
@@ -35,46 +39,80 @@ fn least_area(part: &Part) -> f64 {
         .fold(0.0, f64::max)
 }
 
-pub(super) fn failure(job: &Job, error: anyhow::Error) -> anyhow::Error {
-    let largest = job
-        .stocks
+fn largest(job: &Job) -> Option<[f64; 2]> {
+    job.stocks
         .iter()
         .filter(|s| s.count != Some(0))
         .map(usable)
-        .max_by(|a, b| area(*a).total_cmp(&area(*b)));
-    let Some(largest) = largest.filter(|s| area(*s) > 0.0) else {
+        .max_by(|a, b| area(*a).total_cmp(&area(*b)))
+        .filter(|s| area(*s) > 0.0)
+}
+
+/// Use the original part and stock, after the search has mapped any filled
+/// host back to its own id. Polygon jobs can be in inches or unitless.
+fn sizes(job: &Job, unfit: &Unfit) -> Option<String> {
+    let part = job.parts.iter().find(|p| p.id == unfit.part)?;
+    let largest = largest(job)?;
+    let unit = match job.units {
+        Units::Mm => " mm",
+        Units::Inch => " in",
+        Units::Unitless => "",
+    };
+    let points: Vec<_> = part
+        .geometry
+        .iter()
+        .flat_map(|g| g.outer.iter().copied())
+        .collect();
+    let b = crate::curves::bounds(&points);
+    let edge = job.edge_clearance;
+    let allowance = if edge > 0.0 {
+        format!(
+            ". With {}{unit} reserved at each edge, at most {} × {}{unit} remain on that sheet",
+            dimension(edge),
+            dimension((largest[0] - 2.0 * edge).max(0.0)),
+            dimension((largest[1] - 2.0 * edge).max(0.0))
+        )
+    } else {
+        String::new()
+    };
+    Some(format!(
+        "{} is {} × {}{unit}; the largest sheet has {} × {}{unit} inside its margins{allowance}",
+        part.id,
+        dimension(b[2] - b[0]),
+        dimension(b[3] - b[1]),
+        dimension(largest[0]),
+        dimension(largest[1])
+    ))
+}
+
+/// Keep the typed fit error and its short Display text for Rust callers.
+/// The CLI, JS and integrators printing the full chain get the sizes too.
+pub(crate) fn sheet_failure(job: &Job, error: anyhow::Error) -> anyhow::Error {
+    // Only enrich a bare Unfit. Never discard an existing cause or context.
+    if error.chain().len() != 1 {
+        return error;
+    }
+    let unfit = match error.downcast::<Unfit>() {
+        Ok(unfit) => unfit,
+        Err(other) => return other,
+    };
+    match sizes(job, &unfit) {
+        Some(detail) => anyhow::anyhow!(detail).context(unfit),
+        None => unfit.into(),
+    }
+}
+
+/// Project requests and their areas are always in millimetres.
+pub(crate) fn failure(job: &Job, error: anyhow::Error) -> anyhow::Error {
+    if let Some(unfit) = error.downcast_ref::<Unfit>() {
+        return match sizes(job, unfit) {
+            Some(detail) => anyhow::anyhow!("{error:#}. {detail}"),
+            None => error,
+        };
+    }
+    let Some(largest) = largest(job) else {
         return error;
     };
-    if let Some(unfit) = error.downcast_ref::<crate::construct::Unfit>() {
-        let Some(part) = job.parts.iter().find(|p| p.id == unfit.part) else {
-            return error;
-        };
-        let points: Vec<_> = part
-            .geometry
-            .iter()
-            .flat_map(|g| g.outer.iter().copied())
-            .collect();
-        let b = crate::curves::bounds(&points);
-        let edge = job.edge_clearance;
-        let allowance = if edge > 0.0 {
-            format!(
-                ". With {} mm reserved at each edge, at most {} × {} mm remain on that sheet",
-                dimension(edge),
-                dimension((largest[0] - 2.0 * edge).max(0.0)),
-                dimension((largest[1] - 2.0 * edge).max(0.0))
-            )
-        } else {
-            String::new()
-        };
-        return anyhow::anyhow!(
-            "{error:#}. {} is {} × {} mm; the largest sheet has {} × {} mm inside its margins{allowance}",
-            part.id,
-            dimension(b[2] - b[0]),
-            dimension(b[3] - b[1]),
-            dimension(largest[0]),
-            dimension(largest[1])
-        );
-    }
     let needed: f64 = job
         .parts
         .iter()
@@ -125,7 +163,7 @@ mod tests {
     #[test]
     fn a_near_miss_shows_the_actual_width_and_the_allowance_at_both_edges() {
         let mut job: Job =
-            serde_json::from_str(include_str!("../../../../examples/edge-fit-job.json")).unwrap();
+            serde_json::from_str(include_str!("../../../examples/edge-fit-job.json")).unwrap();
         job.parts[0].geometry = vec![nestbolt_validator::job::rectangle(
             0.0, 0.0, 1479.991, 1720.0,
         )];

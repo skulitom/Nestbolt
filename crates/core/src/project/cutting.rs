@@ -1,5 +1,6 @@
 //! One preparation/report path for CLI, MCP, browser and standalone exports.
 use super::*;
+use crate::explain;
 use nestbolt_validator::job::{Layout, Report};
 use std::collections::HashSet;
 
