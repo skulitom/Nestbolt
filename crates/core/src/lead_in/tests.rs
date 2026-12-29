@@ -25,6 +25,47 @@ fn near_zero_arc_uses_a_bounded_chord_without_a_remote_invalid_centre() {
 }
 
 #[test]
+fn single_quarter_turn_part_keeps_the_whole_lead_clear_on_a_curved_outline() {
+    let mut original = job(Polygon {
+        outer: (0..200)
+            .map(|i| {
+                let t = TAU * f64::from(i) / 200.0;
+                [250.0 + 40.0 * t.cos(), 30.0 + 20.0 * t.sin()]
+            })
+            .collect(),
+        holes: vec![],
+    });
+    original.parts[0].quantity = 1;
+    original.parts[0].rotations = Rotations::List {
+        degrees: vec![0.0, 90.0, 180.0, 270.0],
+    };
+    let plan = prepare_plain(&original, options());
+    let result = crate::sheets::optimize_with_material(
+        &plan.collision_job,
+        &original,
+        crate::sheets::Options {
+            seconds: 1.0,
+            ..Default::default()
+        },
+        true,
+        |_, _| {},
+    )
+    .unwrap();
+    assert!(result.validation.valid);
+    let layout = &result.layout;
+    let validation = nestbolt_validator::job::validate(&original, layout).unwrap();
+    assert!(validation.valid);
+    assert_eq!(
+        result.validation.metrics.unwrap().placed_area,
+        validation.metrics.unwrap().placed_area
+    );
+    let allowances = plan.allowances(layout).unwrap();
+    assert_eq!(allowances.len(), 1);
+    let checked = leads::validate(&original, layout, &allowances).unwrap();
+    assert!(checked.valid, "{:?}", checked.violations);
+}
+
+#[test]
 fn planned_search_validates_original_parts_every_allowance_and_exported_starts() {
     let mut original = job(rectangle(0.0, 0.0, 20.0, 10.0));
     original.parts[0].quantity = 4;

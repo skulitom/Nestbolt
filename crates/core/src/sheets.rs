@@ -947,6 +947,26 @@ pub const CHECKS_PER_SECOND: f64 = 2.0e6;
 pub const RECT_SHARE: f64 = 0.03;
 pub const RECT_OPERATIONS_PER_SECOND: f64 = 2.0e8;
 
+/// For a single copy the bounding box is an exact fit test on empty rectangular
+/// stock. The rectangle packer's first pass considers every permitted quarter
+/// turn and puts the lowest fitting box at the bottom margin. A mirror cannot
+/// improve its height. Other angles may give a better offcut, even if a quarter
+/// turn fits, so leave those to the ordinary search.
+fn single_quarter_turn_part(job: &Job) -> bool {
+    let ([part], [stock]) = (job.parts.as_slice(), job.stocks.as_slice()) else {
+        return false;
+    };
+    job.mode == Mode::All
+        && part.quantity == 1
+        && stock.outline.is_empty()
+        && stock.defects.is_empty()
+        && match &part.rotations {
+            Rotations::Free => false,
+            Rotations::Step { degrees } => degrees % 90.0 == 0.0,
+            Rotations::List { degrees } => degrees.iter().all(|d| d % 90.0 == 0.0),
+        }
+}
+
 fn optimize_job(
     job: &Job,
     options: Options,
@@ -1011,7 +1031,11 @@ fn optimize_job(
         Fit::Scan
     };
     let first_by = finish.max(options.first_layout_seconds);
-    let rectangle = if options.quick_start {
+    // At most one copy to place and no obstacles: skip both expensive geometry
+    // imports if the placement passes the original check, including any lead
+    // allowances. Keep work-mode schedules and grouped jobs unchanged.
+    let direct = clock.timing() == Timing::Wall && held.is_none() && single_quarter_turn_part(job);
+    let rectangle = if options.quick_start || direct {
         rectangle_warm_start(job, options.seed, clock, budget)?
     } else {
         None
@@ -1025,6 +1049,11 @@ fn optimize_job(
                 .as_ref()
                 .expect("valid rectangle start");
             report_first(clock, &start.best.layout, metrics, &mut progress);
+            if direct {
+                let result = finish_warm(start, options, clock, None);
+                progress(&result.history[0], &|| Some(result.layout.clone()));
+                return Ok(result);
+            }
             start
         }
         None => warm_start_reporting(
@@ -1127,30 +1156,7 @@ fn optimize_job(
                             warm = more;
                         }
                     }
-                    let warm_metrics = warm.validation.metrics.clone().expect("valid warm start");
-                    let elapsed = clock.now();
-                    return Ok(SheetResult {
-                        algorithm: "nestbolt-sheet-separator-v1",
-                        seed: options.seed,
-                        seconds: options.seconds,
-                        unsupported: Some(reason.to_string()),
-                        riders: 0,
-                        history: vec![Progress {
-                            elapsed_seconds: elapsed,
-                            stage: "general",
-                            sheets: warm_metrics.sheets_used,
-                            material: warm_metrics.normalized_material,
-                        }],
-                        warm_start: warm_metrics,
-                        layout: warm.best.layout,
-                        validation: warm.validation,
-                        stats: Stats::default(),
-                        accepted_at_seconds: elapsed,
-                        elapsed_seconds: elapsed,
-                        work: 0.0,
-                        counts: Default::default(),
-                        repeatable: false,
-                    });
+                    return Ok(finish_warm(warm, options, clock, Some(reason.to_string())));
                 }
             }
         }
@@ -1266,6 +1272,43 @@ fn optimize_job(
         counts: Default::default(),
         repeatable: false,
     })
+}
+
+/// A checked construction that needs no separator or cannot use it.
+fn finish_warm(
+    warm: crate::optimize::SearchResult,
+    options: Options,
+    clock: &Clock,
+    unsupported: Option<String>,
+) -> SheetResult {
+    let metrics = warm.validation.metrics.clone().expect("valid warm start");
+    let elapsed = clock.now();
+    SheetResult {
+        algorithm: "nestbolt-sheet-separator-v1",
+        seed: options.seed,
+        seconds: options.seconds,
+        riders: 0,
+        history: vec![Progress {
+            elapsed_seconds: elapsed,
+            stage: if unsupported.is_some() {
+                "general"
+            } else {
+                "warm"
+            },
+            sheets: metrics.sheets_used,
+            material: metrics.normalized_material,
+        }],
+        unsupported,
+        warm_start: metrics,
+        layout: warm.best.layout,
+        validation: warm.validation,
+        stats: Stats::default(),
+        accepted_at_seconds: elapsed,
+        elapsed_seconds: elapsed,
+        work: 0.0,
+        counts: Default::default(),
+        repeatable: false,
+    }
 }
 
 /// For several stock sizes: the sub-job of the one rectangular size the
@@ -1414,6 +1457,13 @@ fn rectangle_warm_start(
         "invalid source job"
     );
     let operations = (budget * RECT_SHARE * RECT_OPERATIONS_PER_SECOND) as u64;
+    // A single box needs at most four orientation visits and a split into
+    // two rectangles (2² comparisons). Shuffling it cannot improve the fit.
+    let operations = if clock.timing() == Timing::Wall && single_quarter_turn_part(job) {
+        operations.min(4 + 2 * 2)
+    } else {
+        operations
+    };
     let Some((layout, used)) = crate::rects::pack(job, seed, operations) else {
         return Ok(None);
     };
@@ -1763,6 +1813,78 @@ mod tests {
         assert_eq!(expired.counts().rect_operations, 0.0);
         job.version = 2;
         assert!(rectangle_warm_start(&job, 0, &Clock::new(Timing::Work, 30.0), 1.0).is_err());
+    }
+
+    #[test]
+    fn single_quarter_turn_part_finishes_without_importing_the_separator() {
+        let mut job = job(
+            Rotations::List {
+                degrees: vec![90.0, 180.0],
+            },
+            true,
+        );
+        job.parts[0].quantity = 1;
+        job.stocks[0].count = Some(1);
+        // Both rotations fit the wide stock. Only the taller one fits the narrow stock.
+        for (width, angle, height) in [(70.0, 180.0, 20.0), (32.0, 90.0, 30.0)] {
+            job.stocks[0].width = width;
+            IMPORTS.set(0);
+            let mut stages = Vec::new();
+            let result = optimize(&job, Options::default(), |event, layout| {
+                assert!(validate(&job, &layout().unwrap()).unwrap().valid);
+                stages.push(event.stage);
+            })
+            .unwrap();
+            assert_eq!(IMPORTS.get(), 0);
+            assert_eq!(stages, [FIRST, "warm"]);
+            assert_eq!(result.history.len(), 1);
+            assert!(!result.repeatable);
+            let placed = &result.layout.placements[0];
+            assert_eq!(placed.transform.rotation_radians.to_degrees(), angle);
+            let used = result.validation.metrics.unwrap().last_sheet_used_height;
+            // Margins of 2 and 4, and 2.5 clearance at each edge.
+            assert!((used - height - 11.0).abs() < 0.001);
+        }
+    }
+
+    #[test]
+    fn single_quarter_turn_part_keeps_other_searches_and_the_work_schedule() {
+        let mut job = job(Rotations::Step { degrees: 90.0 }, false);
+        assert!(!single_quarter_turn_part(&job));
+        job.parts[0].quantity = 1;
+        assert!(single_quarter_turn_part(&job));
+        IMPORTS.set(0);
+        let result = optimize(
+            &job,
+            Options {
+                seconds: 0.5,
+                timing: Timing::Work,
+                time_limit: Some(60.0),
+                ..Options::default()
+            },
+            |_, _| {},
+        )
+        .unwrap();
+        assert!(result.repeatable && result.validation.valid);
+        assert!(IMPORTS.get() > 0);
+        job.mode = Mode::FillArea;
+        assert!(!single_quarter_turn_part(&job));
+        job.mode = Mode::All;
+        job.stocks[0]
+            .defects
+            .push(nestbolt_validator::job::rectangle(4.0, 4.0, 2.0, 2.0));
+        assert!(!single_quarter_turn_part(&job));
+        job.stocks[0].defects.clear();
+        for angles in [
+            Rotations::Free,
+            Rotations::Step { degrees: 15.0 },
+            Rotations::List {
+                degrees: vec![0.0, 37.5],
+            },
+        ] {
+            job.parts[0].rotations = angles;
+            assert!(!single_quarter_turn_part(&job));
+        }
     }
 
     #[test]

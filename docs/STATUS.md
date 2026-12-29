@@ -60,6 +60,10 @@ Common-line mode still reserves holes by default.
 
 ## On main since v0.6.2
 
+- **One part on a clear sheet.** A single curved part with a lead-in could
+  time out on a busy PC. When the allowed angles are all multiples of 90°
+  on one size of plain rectangular stock, Nestbolt can now
+  [check the fit directly](SEARCH_CONTRACT.md#two-timings).
 - **Filling a leftover first.** On a busy computer, preparing a small
   leftover could stop the entire job with most of its time still unused.
   A [timed search](SEARCH_CONTRACT.md#two-timings) can now give the first

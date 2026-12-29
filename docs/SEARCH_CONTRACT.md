@@ -44,6 +44,15 @@ The option is off by default. It changes the search schedule and can change
 material use, so retain it as part of the input when comparing or replaying runs.
 The published v1 benchmark defaults and work coefficients remain unchanged.
 
+For one copy on a single type of clear rectangular stock, a wall-clock
+search on `main` can finish directly when every allowed angle is a
+multiple of 90°. It checks which orientations fit inside the margins and
+edge spacing and places the shortest fitting box at the bottom. The box
+includes any reserved lead space. The result must pass the same geometry
+checks as other layouts. If that placement fails, the ordinary search
+still runs. Fill modes, parts grouped in holes, other angles and repeatable
+runs follow the existing search schedule.
+
 While a browser search runs, one worker can show a checked layout before
 trying to fit smaller parts in holes. This preview has a tenth of the
 wall-clock budget. The worker prepares a checked rectangle fallback and
