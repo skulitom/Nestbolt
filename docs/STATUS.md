@@ -1,4 +1,4 @@
-# Status — 2026-12-28
+# Status — 2026-12-29
 
 This page is the current state in one screen. Every dated checkpoint, failed
 trial and superseded result up to 2026-11-27 is kept unchanged in the
@@ -11,7 +11,7 @@ trial and superseded result up to 2026-11-27 is kept unchanged in the
 | --- | --- |
 | v1 (fixed-sheet nesting) | **Accepted** on 2026-10-13. Final run: 8.5% less material at the median at 60 s; the 60-second win-rate bar was missed |
 | v1.1 (real shop files) | **75% of milestone weight.** Five of six gates complete; import acceptance (H2) stays open |
-| Stable release | [v0.6.1](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.1), 2026-12-28, with [DXF folder import and order checks](ORDERS.md) |
+| Stable release | [v0.6.2](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.2), 2026-12-29, with [part search, zoom and printed sheet maps](ORDERS.md) |
 | MCP Registry | [v0.5.0](https://github.com/skulitom/Nestbolt/actions/runs/51146855602), published separately on 2026-12-22 |
 | Preview release | [v0.2.0-alpha.1](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0-alpha.1), 2026-10-16, superseded by v0.2.0 |
 | `main` | See [changes since v0.6.2](#on-main-since-v062). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
@@ -74,6 +74,19 @@ Common-line mode still reserves holes by default.
 <a id="on-main-since-v061"></a>
 
 ## In v0.6.2 since v0.6.1
+
+[Release build](https://github.com/skulitom/Nestbolt/actions/runs/52419961181)
+from [`d8a6732a`](https://github.com/skulitom/Nestbolt/commit/d8a6732aeecbfc61ed4ad892b8d5078003a3bdc8).
+All eight downloads have [checksums](https://github.com/skulitom/Nestbolt/releases/download/v0.6.2/SHA256SUMS)
+and GitHub build provenance attestations.
+
+[Edge on Windows](https://github.com/skulitom/Nestbolt/actions/runs/52424609043/job/162169783532)
+opened the published HTML offline. The native Open dialog with Ctrl+A
+and the folder picker each selected 24 DXFs. The folder test also checked
+order quantities and skipped a backup copy in a subfolder. Both exported
+DXFs retained all 24 cuts after moving and turning one bracket 90°. The
+other 23 stayed in place. This was an automated test with synthetic
+drawings. A first-time operator trial and physical cutting remain unverified.
 
 - **[Folder import](ORDERS.md#from-a-usb-drive).** When the job folder
   contains a single CSV or TSV and there is no pending order, select
@@ -342,7 +355,7 @@ All of this is in v0.2.0.
   ([#13](https://github.com/skulitom/Nestbolt/issues/13)): the crates are not on
   crates.io. `nestbolt-core` depends on Sparrow from Git, which crates.io does
   not accept; `nestbolt-validator` has no such dependency.
-- **Releases:** v0.6.1 is the newest tagged build. The MCP Registry still lists v0.5.0. Releases and registry publication
+- **Releases:** v0.6.2 is the newest tagged build. The MCP Registry still lists v0.5.0. Releases and registry publication
   happen on Artem's instruction; since 2026-12-15 that includes a weekly
   release when `main` is green and has user-facing changes.
 

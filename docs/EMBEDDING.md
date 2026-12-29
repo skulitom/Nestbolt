@@ -5,8 +5,8 @@ fixed sheets and offcuts: your program gives it SVG or DXF drawings, quantities 
 that an independent check has passed, with the place of every placed part, and each sheet as SVG or DXF. There are three
 ways to call it: run the [command line](#run-the-command-line) from any language, link the
 [Rust crates](#link-the-rust-crates), or load the WebAssembly build ([from Node](#webassembly-from-node), or
-[in a page or an add-on](#in-a-web-page-or-an-add-on-that-ships-it)). v0.6.1's
-[release](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.1) has all three, the crates as source; none is on
+[in a page or an add-on](#in-a-web-page-or-an-add-on-that-ships-it)). v0.6.2's
+[release](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.2) has all three, the crates as source; none is on
 crates.io or npm. The Rust and WebAssembly functions can change between versions, so pin one.
 
 The original measurements used v0.2.0 (the tag `1c2a354c`, 28 November 2026) on Windows 11 with an AMD Ryzen 9 7950X3D, on
@@ -49,10 +49,10 @@ number can be too low, except in a common-line job, where it counts every part i
 
 ### On a server or in a container
 
-Your own web service, or a job in your own container, can run the same command line. For Linux, v0.6.1's
-[release assets](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.1) include
-`nestbolt-v0.6.1-x86_64-unknown-linux-gnu.tar.gz`, the Linux x64 tools (a glibc build), and
-`nestbolt-v0.6.1-source.tar.gz`, the
+Your own web service, or a job in your own container, can run the same command line. For Linux, v0.6.2's
+[release assets](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.2) include
+`nestbolt-v0.6.2-x86_64-unknown-linux-gnu.tar.gz`, the Linux x64 tools (a glibc build), and
+`nestbolt-v0.6.2-source.tar.gz`, the
 [source archive](../CONTRIBUTING.md#use-the-rust-crates-from-a-releases-source-archive), from which
 `cargo build --release -p nestbolt-cli -p nestbolt-mcp` builds them. The release workflow checks that both tools start on GitHub's Ubuntu
 runner; nothing on this page was measured on Linux or in a container.
@@ -99,7 +99,7 @@ On a small server:
   job. Floating-point libraries may differ between operating systems, so equal layouts across platforms are not
   promised.
 
-If you pinned v0.2.0 and move to a version from v0.3.0 through v0.6.1:
+If you pinned v0.2.0 and move to a version from v0.3.0 through v0.6.2:
 
 - `--seconds` (default 60), `--seed`, `--repeatable` and `--time-limit` mean the same across these versions. The repeatable work
   clock is `nestbolt-work-v5` up to v0.4.0, `nestbolt-work-v6` in v0.5.0 and `nestbolt-work-v7` since. New in v0.3.0: `--keep` and `--anchor`;
@@ -149,7 +149,7 @@ run of 60 seconds took 15 to 50 seconds of real time on the reference PC, so a s
 
 To let Cargo download v0.3.0's or v0.4.0's code without the benchmark history, replace the two
 `nestbolt-*` lines below with the [pinned Git dependencies](../CONTRIBUTING.md#pin-the-rust-crates-in-cargo).
-For local path dependencies as shown, extract the 722,435-byte v0.6.1
+For local path dependencies as shown, extract the 723,338-byte v0.6.2
 [source archive](../CONTRIBUTING.md#use-the-rust-crates-from-a-releases-source-archive)
 into `nestbolt-src` beside your application, or use a
 [sparse checkout](../CONTRIBUTING.md#use-the-rust-crates-from-a-small-checkout).

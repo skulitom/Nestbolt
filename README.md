@@ -33,10 +33,14 @@ validator. Rebuild it with `python scripts/make_showcase.py --nest 120`.
 
 ## Versions
 
-- **v0.6.2** adds [Find part and Zoom to part](docs/ORDERS.md#finding-a-copy).
+- **[v0.6.2](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.2)** (2026-12-29)
+  adds [Find part and Zoom to part](docs/ORDERS.md#finding-a-copy).
   Review quantities from a spreadsheet in the same folder as the drawings,
   stop at the first complete layout and print sheet maps for sorting.
   Reopening a project checks each nested board again.
+  If import reports `degenerate contour skipped`, [check the exported
+  cutouts against the drawing](docs/ORDERS.md#a-first-job) before cutting.
+  A self-crossing hole can be missing even when the order matches.
 - **[v0.6.1](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.1)** (2026-12-28)
   opens a whole DXF folder and keeps rotation controls above the sheet.
   [Import an order](docs/ORDERS.md) from a CSV or paste spreadsheet cells.
