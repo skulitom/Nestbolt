@@ -1092,6 +1092,37 @@ fn fewest_sheets_with_the_offcut_at_one_end() {
 }
 
 #[test]
+fn near_full_width_dxf_order_preserves_the_inserts_and_their_drill_circles() {
+    let dir = temp("edge-fit-order");
+    let order = example("edge-fit-order");
+    let drawings = order.join("drawings");
+    let library = import(
+        &dir,
+        &[
+            drawings.join("01_Panel_4mm_S235JR_1stk.dxf"),
+            drawings.join("02_Frame_4mm_S235JR_4stk.dxf"),
+            drawings.join("03_Insert_4mm_S235JR_4stk.dxf"),
+        ],
+    );
+    let request = serde_json::from_slice(&fs::read(order.join("request.json")).unwrap()).unwrap();
+    let run = nest(&dir, &library, request, "1");
+    assert_eq!(run.metrics()["placed_parts"], 9);
+    assert_eq!(run.metrics()["sheets_used"], 5);
+    assert_eq!(run.report["parts_in_holes"], 4);
+
+    // The panel needs its own sheet. Each frame carries one two-hole insert.
+    // Sheet order and placement can change as the search evolves.
+    let mut exports = Vec::new();
+    for i in 0..5 {
+        let dxf = fs::read_to_string(run.dir.join(format!("sheet-{i}.dxf"))).unwrap();
+        let count = |kind: &str| dxf.lines().filter(|line| *line == kind).count();
+        exports.push((count("LWPOLYLINE"), count("CIRCLE")));
+    }
+    exports.sort_unstable();
+    assert_eq!(exports, [(1, 0), (3, 2), (3, 2), (3, 2), (3, 2)]);
+}
+
+#[test]
 fn small_parts_go_inside_holes() {
     let dir = temp("holes");
     let library = import(&dir, &[example("parts.svg")]);
