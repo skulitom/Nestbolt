@@ -320,7 +320,7 @@ export function changedSaid(file: string, parts: LibraryPart[], pairs: NonNullab
 export function stillGone(gone: NonNullable<Said['gone']>, parts: LibraryPart[], before: LibraryPart[], was: ReadonlyMap<string, string>, back: Map<string, RequestPart>): NonNullable<Said['gone']> {
   const free = parts.filter((p) => !was.has(p.id));
   return gone.filter(({ part, asked }) => {
-    if (isMirrored(part.id)) return !before.some((p) => p.id === part.id);
+    if (isMirrored(part.id)) return !before.some((p) => isMirrored(p.id) && near(place(part), place(p)) && samePart(part, p));
     // Its place, and not its outline alone: of two alike parts, each has its own quantity.
     const again = free.find((p) => !back.has(p.id) && near(place(part), place(p)) && samePart(part, p) && sameMarks(part, p, () => false) !== false);
     if (again) back.set(again.id, asked);
