@@ -350,9 +350,12 @@ test('a drawing that is left out gives up its places, and Nest goes on with the 
   await cut(page);
   await give(page, { 'job.dxf': Buffer.from('not a drawing') });
   // Nesting now would forget what is cut, so it waits for the drawing or for a decision, which says what it costs.
-  await expect(page.locator('.run-bar')).toContainText('job.dxf is missing, and 3 of its parts are locked or already cut. Open it again before nesting, or leave it out.');
-  await expect(page.locator('.run-bar')).toContainText('3 of its parts are locked or already cut. Leaving it out gives up those places.');
+  await expect(page.locator('.run-bar')).toContainText('job.dxf is missing, and 3 copies of its parts are locked or already cut. Open it again before nesting, or leave it out.');
+  await expect(page.locator('.run-bar')).toContainText('3 copies from job.dxf are locked or already cut. Leaving it out gives up those places.');
   await expect(page.getByRole('button', { name: 'Nest', exact: true })).toBeDisabled();
+  // Another file that cannot be opened does not take the way on with it.
+  await give(page, { 'other.lbrn2': Buffer.from('<LightBurnProject') });
+  await expect(page.locator('.run-bar')).toContainText('job.dxf was not opened');
   await page.getByRole('button', { name: 'Leave it out' }).click();
   await expect(page.locator('.kept')).toContainText('1 locked part is kept in place. Press Nest');
   await nest(page);

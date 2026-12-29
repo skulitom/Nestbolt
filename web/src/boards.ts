@@ -319,12 +319,15 @@ export function changedSaid(file: string, parts: LibraryPart[], pairs: NonNullab
 export function saidAgain(said: Said, parts: LibraryPart[], was: ReadonlyMap<string, string>, back: Map<string, RequestPart>): Said | null {
   if (said.changed) return changedSaid(said.file, parts, said.changed.flatMap(({ id, then }) => parts.filter((p) => was.get(p.id) === id).map((p) => ({ id: p.id, then }))));
   if (!said.gone) return said;
-  return goneSaid(said.file, said.gone.filter(({ part, asked }) => {
-    const again = isMirrored(part.id) ? undefined
-      : parts.find((p) => !was.has(p.id) && !back.has(p.id) && samePart(part, p) && sameMarks(part, p, () => false) !== false);
-    if (again) back.set(again.id, asked);
-    return !again;
+  const free = new Map(parts.filter((p) => !was.has(p.id) && !back.has(p.id)).map((p) => [p.id, p]));
+  const gone = new Map(said.gone.filter(({ part }) => !isMirrored(part.id)).map((g) => [g.part.id, g]));
+  const again = new Set([...earlierIds([...free.values()], [...gone.values()].map(({ part }) => part))].flatMap(([id, old]) => {
+    const { part, asked } = gone.get(old)!;
+    if (!samePart(part, free.get(id)!)) return [];
+    back.set(id, asked);
+    return [part];
   }));
+  return goneSaid(said.file, said.gone.filter(({ part }) => !again.has(part)));
 }
 
 const onLayer = (board: Board, file: string, layer: string) =>

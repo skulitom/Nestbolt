@@ -682,6 +682,24 @@ test('a part whose layer is chosen again has its quantity again, and is not call
   await expect(changes(page)).toHaveCount(0);
 });
 
+test('of two alike plates, the one that is still drawn has its own quantity again', async ({ page }) => {
+  await start(page);
+  const plates = (...at: number[]) => drawing(on('TABS', 200, 0, 20, 21), ...at.map((x) => on('PLATE', x, 0, 60, 50)));
+  await give(page, 'job.dxf', plates(0, 100));
+  await page.getByLabel('Quantity of job-2').fill('2');
+  await page.getByLabel('Quantity of job-3').fill('9');
+  await give(page, 'job.dxf', plates(0));
+  await expect(changes(page)).toContainText('off the list: job-3 (60 × 50 mm), 9 copies');
+  for (const layer of ['off', 'on']) {
+    await openChoices(page, 'job.dxf');
+    await page.getByLabel('Layer PLATE in job.dxf', { exact: true }).setChecked(layer === 'on');
+    await apply(page);
+  }
+  await listed(page).toEqual(['20 × 21 mm: 1', '60 × 50 mm: 2']);
+  await expect(changes(page)).toHaveCount(1);
+  await expect(changes(page)).toContainText('off the list: job-3 (60 × 50 mm), 9 copies');
+});
+
 test('a drawing of the same name from elsewhere is said to take the place of the one that was open', async ({ page }) => {
   await start(page);
   await give(page, 'plate.dxf', dxf([0, 0, 80, 40], [100, 0, 12, 12]));
@@ -692,4 +710,13 @@ test('a drawing of the same name from elsewhere is said to take the place of the
   // The same drawing again says nothing.
   await give(page, 'plate.dxf', dxf([0, 0, 60, 50], [100, 0, 12, 12]));
   await expect(page.locator('.warnings')).not.toContainText('takes the place');
+  // One that needs a repair first says it once the repair lets it in.
+  const open = ['0', 'LWPOLYLINE', '8', 'CUT', '90', '5', '70', '0',
+    ...[[0, 0], [70, 0], [70, 30], [0, 30], [0, 0.1]].flatMap(([x, y]) => ['10', String(x), '20', String(y)])];
+  await give(page, 'solo.dxf', dxf([0, 0, 60, 50]));
+  await page.getByLabel('Quantity of solo-1').fill('4');
+  await give(page, 'solo.dxf', drawing(open));
+  await page.getByRole('button', { name: /^Close gaps up to/ }).click();
+  await listed(page).toEqual(['12 × 12 mm: 1', '60 × 50 mm: 4', '70 × 30 mm: 4']);
+  await expect(page.locator('.warnings')).toContainText('solo-1 is 70 × 30 mm and was 60 × 50 mm');
 });

@@ -31,7 +31,7 @@ export function quantityProblem(parts: Pick<RequestPart, 'id' | 'quantity'>[], h
   if (sum > MAX_COPIES) return 'Reduce the quantities to at most 10,000 copies in total per board.';
   if (missing?.copies) {
     const [one, its] = missing.files.length === 1 ? ['it', 'its'] : ['them', 'their'];
-    return `${missing.files.join(', ')} ${one === 'it' ? 'is' : 'are'} missing, and ${missing.copies} of ${its} parts ${missing.copies === 1 ? 'is' : 'are'} locked or already cut. Open ${one} again before nesting, or leave ${one} out.`;
+    return `${missing.files.join(', ')} ${one === 'it' ? 'is' : 'are'} missing, and ${missing.copies} ${missing.copies === 1 ? 'copy' : 'copies'} of ${its} parts ${missing.copies === 1 ? 'is' : 'are'} locked or already cut. Open ${one} again before nesting, or leave ${one} out.`;
   }
   if (held.size) {
     const listed = new Set(parts.map((p) => p.id));
