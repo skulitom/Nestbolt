@@ -1118,6 +1118,26 @@ fn optimize_job(
             warm.validation = report;
         }
     }
+    // Keep the checked start unless a complete layout with opposing tapers
+    // saves a sheet. Work-mode replay keeps its existing schedule.
+    if !delegated && clock.timing() == Timing::Wall && clock.now() < finish {
+        let sheets = warm.best.layout.sheets.len();
+        let until = finish.min(clock.now() + budget * RECT_SHARE);
+        if let Some(layout) = crate::rects::pack_pairs(
+            job,
+            options.seed,
+            sheets.saturating_sub(1),
+            operations,
+            || clock.now() >= until,
+        ) {
+            let report = validate(job, &layout)?;
+            clock.validated(job, &layout);
+            if report.valid {
+                warm.best.layout = layout;
+                warm.validation = report;
+            }
+        }
+    }
     if std::env::var_os("NESTBOLT_DEBUG").is_some() {
         eprintln!(
             "debug phase warm: real {:.2} clock {:.2}",
@@ -1946,6 +1966,31 @@ mod tests {
             assert!(IMPORTS.get() > 0, "still runs the search, {timing:?}");
             assert!(result.validation.valid);
         }
+    }
+
+    #[test]
+    fn facing_pairs_can_meet_a_stock_limit_that_the_first_layout_exceeds() {
+        let mut job: Job =
+            serde_json::from_str(include_str!("../../../examples/taper-job.json")).unwrap();
+        job.stocks[0].count = Some(3);
+        let options = Options {
+            seconds: 3.0,
+            seed: 0,
+            quick_start: true,
+            timing: Timing::Wall,
+            ..Options::default()
+        };
+        let mut shown = Vec::new();
+        let result = optimize(&job, options, |event, layout| {
+            shown.push(event.sheets);
+            assert!(validate(&job, &layout().unwrap()).unwrap().valid);
+        })
+        .unwrap();
+        assert!(shown.contains(&3));
+        assert!(shown.iter().all(|&n| n <= 3));
+        assert_eq!(result.layout.placements.len(), 7);
+        assert_eq!(result.layout.sheets.len(), 3);
+        assert!(validate(&job, &result.layout).unwrap().valid);
     }
 
     #[test]
