@@ -16,6 +16,7 @@ import { boardStems, fileStem, isNested, UNTITLED } from './export-names';
 import { fillCountBlocker, fillCountLine, fillQuantity, searchNote } from './fill-count';
 import { fitsNoSheet, quarterTurn, turnedSheets, partSize } from './fit';
 import { gapForAll, isLeftOut, leftOutPart, leftOutParts, leftOutText, plainReason, shortMessages } from './import-failures';
+import { letterOf } from './keys';
 import type { ImportFailure } from './import-failures';
 import { allAsChosen, amended, applied, asChosen, carriedOver, engraveAlike, hasUnit, outsideNote, withoutCuts, withoutUnit } from './import-choices';
 import { LengthInput } from './length-input';
@@ -1046,7 +1047,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
     if (event.ctrlKey || event.metaKey) return;
     const step = nudgeStep(unit, event);
     const moves: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
-    const k = event.key.toLowerCase();
+    const k = letterOf(event);
     if (moves[event.key]) nudge(key, ...moves[event.key]);
     else if (k === 'r') turn(key, event.shiftKey ? -1 : 1, event.altKey);
     else if (k === 'm') flip(key);
@@ -1912,7 +1913,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
                 {result.layout.placements.length > 1 ? <PartFinder library={library} copies={copies} chosen={chosen} label={label}
                   locked={locked} cut={cut} show={showCopy} /> : null}
               </PartTools>
-              <div ref={sheets} class="sheets" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undoEdit(); } }}>
+              <div ref={sheets} class="sheets" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && letterOf(e) === 'z') { e.preventDefault(); undoEdit(); } }}>
                 {result.layout.sheets.map((s) => (
                   <figure key={s.id}>
                     <SheetPreview library={library} request={request} layout={result.layout} sheet={s.id} unit={unit} leads={result.lead_in ?? undefined} edit={sheetEdit} />
