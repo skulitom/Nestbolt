@@ -286,6 +286,11 @@ orientations that fit. The long parts must span more than half the usable
 length and be too long to fit across the sheet. For smaller pieces the
 packer checks the gaps on every sheet to preserve reusable end strips.
 
+![The same seven pieces on five sheets in v0.6.4 and three on main. Each pair of opposing tapers fits beside a rail.](images/opposing-tapers.svg)
+
+Both layouts above passed the v0.6.4 validator. The second layout
+uses the allowed half-turn on two copies and keeps every part face up.
+
 From a checkout of `main`, build the CLI and try the
 [seven-piece order](../examples/taper-job.json).
 
