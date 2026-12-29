@@ -100,7 +100,7 @@ On a small server:
   job. Floating-point libraries may differ between operating systems, so equal layouts across platforms are not
   promised.
 
-If you pinned v0.2.0 and move to a version from v0.3.0 through v0.6.3:
+If you pinned v0.2.0 and move to a version from v0.3.0 through v0.6.4:
 
 - `--seconds` (default 60), `--seed`, `--repeatable` and `--time-limit` mean the same across these versions. The repeatable work
   clock is `nestbolt-work-v5` up to v0.4.0, `nestbolt-work-v6` in v0.5.0 and `nestbolt-work-v7` since. New in v0.3.0: `--keep` and `--anchor`;
@@ -150,7 +150,7 @@ run of 60 seconds took 15 to 50 seconds of real time on the reference PC, so a s
 
 To let Cargo download v0.3.0's or v0.4.0's code without the benchmark history, replace the two
 `nestbolt-*` lines below with the [pinned Git dependencies](../CONTRIBUTING.md#pin-the-rust-crates-in-cargo).
-For local path dependencies as shown, extract the 735,448-byte v0.6.3
+For local path dependencies as shown, extract the 738,936-byte v0.6.4
 [source archive](../CONTRIBUTING.md#use-the-rust-crates-from-a-releases-source-archive)
 into `nestbolt-src` beside your application, or use a
 [sparse checkout](../CONTRIBUTING.md#use-the-rust-crates-from-a-small-checkout).
@@ -246,10 +246,14 @@ nestbolt sheets --job examples/edge-fit-job.json --output layout.json --seconds 
 nestbolt validate --job examples/edge-fit-job.json --layout layout.json
 ```
 
-Expect two parts on one sheet and a valid layout. This also works with
-`--repeatable`. Here the width limit is 1479.990 mm after allowing for
-both edges. The search accepts that exact width and rejects 1479.991 mm.
-Keep the actual margins and clearances in the job.
+Expect two parts on one sheet and a valid layout. To repeat the search,
+add `--repeatable --time-limit 30` to the first command. This gives a
+slower machine up to 30 seconds to complete the same one-second work
+budget. Check that the result says `"repeatable": true`.
+
+The panel width limit is 1479.990 mm after allowing for both edges.
+The search accepts that exact width and rejects 1479.991 mm. Keep the
+actual margins and clearances in the job.
 
 The rectangle layout needs one clear rectangular stock size, `mode: "all"`
 and a permitted multiple of 90° for each part. Call `sheets::optimize`

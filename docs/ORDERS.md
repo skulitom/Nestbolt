@@ -4,7 +4,8 @@ Use the [offline HTML](https://github.com/skulitom/Nestbolt/releases/latest/down
 or the [Windows app](https://github.com/skulitom/Nestbolt/releases/latest/download/nestbolt-app-windows-x64.zip).
 Order import arrived in v0.6.1. Finding a copy, zooming to it and printing sorting maps
 require v0.6.2 or later. Wheel zoom, **Pan** and **Check sheet files** arrived
-in v0.6.3.
+in v0.6.3. Use v0.6.4 or later for [more time on slower computers](#repeating-a-search-on-a-slow-computer)
+and [panels that nearly span the sheet](EMBEDDING.md#when-a-part-almost-spans-the-sheet).
 The hosted app is updated separately. Look for **Import order** under Parts
 after opening your drawings. Before updating an older copy, save your job
 with **Project ZIP**. Use **Open ZIP** in the new app to continue.

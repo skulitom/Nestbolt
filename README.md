@@ -33,8 +33,9 @@ validator. Rebuild it with `python scripts/make_showcase.py --nest 120`.
 
 ## Versions
 
-- **On `main`**, a [1479.95 mm panel and a small part](docs/EMBEDDING.md#when-a-part-almost-spans-the-sheet)
-  now fit together on 1500 mm stock with 10 mm margins. The search checks
+- **[v0.6.4](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.4)** (2026-12-29)
+  places a [1479.95 mm panel and a small part](docs/EMBEDDING.md#when-a-part-almost-spans-the-sheet)
+  on the same 1500 mm sheet with 10 mm margins. The search checks
   the original outlines at the requested clearances. On a slower computer,
   [allow more time for the same search](docs/ORDERS.md#repeating-a-search-on-a-slow-computer).
   Zooming or panning takes focus out of number fields, and a small slip
@@ -46,8 +47,8 @@ validator. Rebuild it with `python scripts/make_showcase.py --nest 120`.
   a USB copy of a sheets ZIP or DXF folder with the open job offline.
   [Drawing warnings](docs/ORDERS.md#what-goes-to-the-workshop) travel with
   the cutting files and printed list.
-  After editing a number, [click **+** or **Pan** before using arrow keys](docs/ORDERS.md#zoom-anywhere-on-the-sheet)
-  so you don’t accidentally change the sheet size and clear the layout.
+  If you still use v0.6.3, [click **+** or **Pan** after editing a number](docs/ORDERS.md#zoom-anywhere-on-the-sheet)
+  so the arrow keys don’t change the sheet size and clear the layout.
 - **[v0.6.2](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.2)** (2026-12-29)
   adds [Find part and Zoom to part](docs/ORDERS.md#finding-a-copy).
   Review quantities from a spreadsheet in the same folder as the drawings,

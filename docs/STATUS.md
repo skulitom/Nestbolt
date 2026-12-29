@@ -14,7 +14,7 @@ trial and superseded result up to 2026-11-27 is kept unchanged in the
 | Stable release | [The newest release](https://github.com/skulitom/Nestbolt/releases/latest), with its date, notes and downloads |
 | MCP Registry | [Nestbolt's entry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.skulitom/nestbolt&version=latest), published separately, so it can name an older version |
 | Preview release | [v0.2.0-alpha.1](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0-alpha.1), 2026-10-16, superseded by v0.2.0 |
-| `main` | See [changes since v0.6.3](#on-main-since-v063). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
+| `main` | [Compare main with v0.6.4](https://github.com/skulitom/Nestbolt/compare/v0.6.4...main). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
 
 Progress counts completed milestone weights only. The published benchmark
 figures belong to the frozen build `75cbb32`; nothing on `main` makes a new
@@ -56,7 +56,20 @@ of cutting distance at 0.2 mm kerf and 13.101% at 1.5 mm. All 234 layouts
 validated, and every job stayed within +1% material of ordinary nesting.
 Common-line mode still reserves holes by default.
 
-## On main since v0.6.3
+<a id="on-main-since-v063"></a>
+
+## In v0.6.4 since v0.6.3
+
+The [release build](https://github.com/skulitom/Nestbolt/actions/runs/52543813167) used
+[`2c0e960e`](https://github.com/skulitom/Nestbolt/commit/2c0e960e55f8ccec6e4a989c22d1f2f8efe8fca0). All eight downloads passed
+[checksum](https://github.com/skulitom/Nestbolt/releases/download/v0.6.4/SHA256SUMS)
+and GitHub build provenance checks.
+
+[Edge on Windows](https://github.com/skulitom/Nestbolt/actions/runs/52552895784/job/162599665922) opened the
+released HTML offline. Both Ctrl+A in the native file dialog and folder
+selection imported all 24 synthetic DXFs. Moving and rotating one part
+left the other 23 cuts unchanged. **Check sheet files** matched the
+edited DXF and skipped a stale backup.
 
 - A [small slip while clicking](https://github.com/skulitom/Nestbolt/pull/143)
   now selects a part without moving it. Drag at least four screen pixels to
