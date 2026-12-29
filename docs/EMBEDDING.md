@@ -209,7 +209,7 @@ work take up to 60 seconds on a slower computer. Without it the example can
 hit a five-second deadline and report `repeatable: false` even when all 12
 parts fit and the layout is valid.
 
-Using the published v0.6.3 source archive on Linux with Rust 1.98.1,
+Using the published v0.6.4 source archive on Linux with Rust 1.98.1,
 the example printed the following output. Three runs produced identical
 SVG and DXF files.
 
@@ -405,6 +405,15 @@ upgrade" part) and nest a few of your own jobs again. GitHub also lists the rele
   checker against the polygons of your parts, sheets and spacing ([VALIDATION.md](VALIDATION.md)). That crate depends on
   anyhow, clipper2-rust, serde, serde_json and schemars, and on nothing from jagua-rs or Sparrow. `nestbolt validate --library` and
   `validate_layout` build the job from your library with `nestbolt-core` first, so they do not re-check the import. A layout that fails gets a list of violations and no score.
+- **Comparing versions on a shop order.** Run both builds on the same machine with
+  the same drawings, quantities, stock, spacing, rotations, mirror rules, seed
+  and search budget. Write to separate empty folders. If your app tries several
+  engines, record the Nestbolt result for each material and thickness before
+  choosing a layout. A successful export can hide a rejected candidate. Record
+  how many copies passed validation, how many sheets Nestbolt used, elapsed
+  time and which layout won. Check the exported contours against the original
+  drawings, including clearances on the curves your CAM software will read.
+  Rounded polygons and exported cuts can differ near a spacing limit.
 - **Licence.** Nestbolt is MIT. `jagua-rs` 2.0.0 is used unmodified under MPL-2.0; Sparrow 0.3.0 (MIT) is linked unmodified
   in the default build, fetched from Git at a pinned commit, and the separator is adapted from it; `clipper2-rust` 1.2.0 is BSL-1.0. The versions and licences are in
   [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES). This page is not legal advice.
