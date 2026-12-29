@@ -63,7 +63,7 @@ validator. Rebuild it with `python scripts/make_showcase.py --nest 120`.
   Check ordered, already-cut and remaining copies for each design, then
   print a cutting list for the new sheets. A slow import now stays with its job.
 - **[Browser app](https://skulitom.github.io/Nestbolt/):** deployed manually from
-  `main`. Nothing is uploaded.
+  `main`. Your drawings are never uploaded.
 - **[v0.6.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.0)** (2026-12-28)
   adds a Windows app and a single HTML file for computers without a network.
   It also handles boards on separate layers, engraving, already-cut sheets, changes

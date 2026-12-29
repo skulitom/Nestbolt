@@ -136,6 +136,6 @@ older system the script installs nothing and says so. By hand instead:
 3. Restart Claude Code from a new terminal, so the plugin finds it.
 
 Without installing anything, the [browser app](https://skulitom.github.io/Nestbolt/) nests SVG and
-DXF files on the user's own computer; nothing is uploaded. More: the
+DXF files on the user's own computer; the drawings are never uploaded. More: the
 [README](https://github.com/skulitom/Nestbolt#readme) and the
 [agent interface](https://github.com/skulitom/Nestbolt/blob/main/docs/AGENT_INTERFACE.md).
