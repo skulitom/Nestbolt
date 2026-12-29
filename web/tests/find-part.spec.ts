@@ -98,6 +98,56 @@ test('find a drawing among 24 DXFs and move and turn only its second copy', asyn
   expect(await cuts(page)).toEqual(after);
 });
 
+test('inspect a sheet at the pointer and pan over a part without editing the job', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.locator('.drop input[type=file]').setInputFiles({
+    name: 'panel.svg', mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg width="550mm" height="300mm" viewBox="0 0 550 300"><rect width="550" height="300"/></svg>'),
+  });
+  await nest(page);
+  const before = await cuts(page);
+  const frame = page.locator('.sheet-window'), panel = button(page, 'panel-1 #1');
+  const plus = button(page, 'Zoom in'), minus = button(page, 'Zoom out'), pan = button(page, 'Pan');
+  await expect(plus).toBeEnabled();
+  await expect(minus).toBeDisabled();
+  await expect(button(page, 'Zoom to part')).toBeDisabled();
+  await frame.scrollIntoViewIfNeeded();
+  const box = (await panel.boundingBox())!;
+  const point = { x: Math.round(box.x + box.width * 0.8), y: Math.round(box.y + box.height * 0.75) };
+  // Compare the same point on the stock in screen pixels before and after zoom.
+  const error = () => panel.evaluate((el, { point, box }) => {
+    const b = el.getBoundingClientRect();
+    return Math.hypot(b.x + (point.x - box.x) * b.width / box.width - point.x,
+      b.y + (point.y - box.y) * b.height / box.height - point.y);
+  }, { point, box });
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.wheel(0, -300);
+  await expect.poll(async () => (await panel.boundingBox())!.width).toBeGreaterThan(1.5 * box.width);
+  expect(await error()).toBeLessThan(2);
+  await pan.click();
+  await expect(pan).toHaveAttribute('aria-pressed', 'true');
+  const start = (await panel.boundingBox())!;
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  await page.mouse.move(point.x + 32, point.y + 18, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => (await panel.boundingBox())!.x - start.x).toBeCloseTo(32, 0);
+  expect((await panel.boundingBox())!.y - start.y).toBeCloseTo(18, 0);
+  await expect(panel).toHaveAttribute('aria-pressed', 'false');
+  await minus.click();
+  expect((await panel.boundingBox())!.width).toBeLessThan(start.width);
+  await button(page, 'Fit sheet').click();
+  await expect(minus).toBeDisabled();
+  await plus.press('Enter');
+  await expect(minus).toBeEnabled();
+  await expect(pan).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('Escape');
+  await expect(frame).not.toHaveClass(/zoomed/);
+  expect((await panel.boundingBox())!.width).toBeCloseTo(box.width, 1);
+  await expect(button(page, 'Undo')).toBeDisabled();
+  expect(await cuts(page)).toEqual(before);
+});
+
 test('zoom makes a small part grippable and a drag still exports the measured millimetres', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.locator('.drop input[type=file]').setInputFiles({

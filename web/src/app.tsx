@@ -9,7 +9,7 @@ import { exportFilename, exportOffcut, exportSheet, extractOffcuts, importFiles,
 import { SheetCanvas } from './canvas';
 import { ILLUSTRATOR_MM, PIXEL_MM, guessedSize, isUnitMessage, sizeQuestions, unitChosen, withSvgOrDxfUnit } from './drawing-size';
 import { describe, isCovered, unengraved, isLeftLayer, leftLayers, missingFrom } from './engraving';
-import { PALETTE, PartThumb, revealCopy, SheetPreview, sheetUsage, stockOf, zoomWidth } from './preview';
+import { PALETTE, partScale, PartThumb, revealCopy, SheetPreview, sheetUsage, stockOf } from './preview';
 import type { SheetEdit } from './preview';
 import { betterResult, missingCopies, replacesShown } from './scoring';
 import { boardStems, fileStem, isNested, UNTITLED } from './export-names';
@@ -370,6 +370,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
   };
   /** Drop the result and every lock: another project, or another drawing in place of this one. */
   const forget = () => {
+    setZoom(null);
     setResult(null); setKept(null); setFailed(NONE); setLocked(new Set()); setCut(new Set()); setBefore(undefined); setSelected(null); setUndo([]); setEditNote(null); setDraft(null);
   };
   const update = (change: Partial<NestRequest>) => { setRequest((r) => ({ ...r, ...change })); setAside(); };
@@ -1060,7 +1061,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
     else if (k === 'r') turn(key, event.shiftKey ? -1 : 1, event.altKey);
     else if (k === 'm') flip(key);
     else if (k === 'l') toggleLock(key);
-    else if (k === 'escape') setSelected(null);
+    else if (k === 'escape') { setSelected(null); setZoom(null); }
     else return;
     event.preventDefault();
   }
@@ -1117,8 +1118,17 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
   const bad = useMemo(() => (result && !result.validation.valid ? violating(result.layout, result.validation.violations) : new Set<string>()), [result]);
   const chosen = placed(selected);
   useLayoutEffect(() => {
-    if (zoom && zoom.sheet !== chosen?.sheet_id) setZoom(null);
-  }, [zoom, chosen?.sheet_id]);
+    if (zoom && (!result?.layout.sheets.some(s => s.id === zoom.sheet) ||
+        (chosen && chosen.sheet_id !== zoom.sheet))) setZoom(null);
+  }, [zoom, result?.layout, chosen?.sheet_id]);
+  useEffect(() => {
+    if (!zoom) return;
+    const fit = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented && !(e.target as Element).closest('dialog, input, select, textarea')) setZoom(null);
+    };
+    document.addEventListener('keydown', fit);
+    return () => document.removeEventListener('keydown', fit);
+  }, [zoom]);
   // Follow completed edits, including keyboard moves and Undo. Changing
   // selection or checking a drag must not shift the sheet under the pointer.
   useLayoutEffect(() => {
@@ -1135,7 +1145,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
       if (!target?.isConnected) return;
       setSelected(key);
       target.focus({ preventScroll: true });
-      setZoom(enlarge ? { sheet: p.sheet_id, width: zoomWidth(target) } : null);
+      setZoom(enlarge ? { sheet: p.sheet_id, scale: partScale(target) } : null);
       // Centre only on an explicit navigation. A pointer selection or drag
       // must never move the drawing under the operator's hand.
       requestAnimationFrame(() => {
@@ -1145,6 +1155,10 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
   }
   const issues = useMemo(() => (result && !result.validation.valid ? problems(result.validation.violations, result.layout, label) : []), [result, library]);
   const sheetEdit: SheetEdit | undefined = result ? { selected, zoom, locked, bad, draft, onSelect: setSelected,
+    onZoom: view => {
+      if (view && chosen && view.sheet !== chosen.sheet_id) setSelected(null);
+      setZoom(view);
+    },
     onMove: (key, transform) => change(key, () => transform), onDraft: checkDraft, onKey: partKey } : undefined;
   const held = useMemo(() => heldOn({ result, locked: [...locked], kept }), [result, locked, kept]);
   const heldCounts = useMemo(() => copiesByPart(held), [held]);
@@ -1900,7 +1914,8 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
               {showHelp || editNote || (!checking && !result.validation.valid) ? <div class="edit-bar">
                 {showHelp ? <p class="hint" id="edit-help">Click a name in Parts or select a copy on the sheet.
                   {result.layout.placements.length > 1 ? <> Use <strong>Find part</strong> to look up a filename, copy number or sheet.</> : null}
-                  {' '}Use <strong>Zoom to part</strong> for a close look and <strong>Fit sheet</strong> to see the whole sheet.
+                  {' '}Use the wheel or <strong>+</strong> to zoom, <strong>Pan</strong> to look around and <strong>Fit sheet</strong> to return.
+                  {' '}<strong>Zoom to part</strong> centres a selected copy.
                   {' '}Drag or use the arrow keys to move, R to rotate and L to lock. Escape cancels a drag and clears the selection.
                   Locked parts stay in place when you press Nest again. To add parts, lock all, change the parts list and press Nest.
                   Mark finished sheets <strong>Already cut</strong> to keep new parts off them and leave them out of the cutting ZIP.</p> : null}
@@ -1915,7 +1930,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
                 {' '}{[...same].slice(0, 6).map(([id, ids]) => `${id} × ${ids.length + 1}`).join(', ')}{same.size > 6 ? ' and others' : ''}.
               </p> : null}
               <PartTools chosen={chosen} label={label} parts={request.parts} layout={result.layout} cut={cut} locked={locked}
-                zoomed={!!zoom} toggleZoom={() => { if (chosen) showCopy(chosen, !zoom); }}
+                zoomToPart={() => { if (chosen) showCopy(chosen, true); }}
                 turn={turn} flip={flip} toggleLock={toggleLock} moveToSheet={moveToSheet} canUndo={!!undo.length} undo={undoEdit}>
                 {result.layout.placements.length > 1 ? <PartFinder library={library} copies={copies} chosen={chosen} label={label}
                   locked={locked} cut={cut} show={showCopy} /> : null}

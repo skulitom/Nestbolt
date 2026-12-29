@@ -75,10 +75,25 @@ async function trial(browser: Browser, page: Page, info: TestInfo, folder: boole
   }
   const edited = await checkBatch(page);
   if (folder) await expect(page.locator('.order-status')).toContainText('Order matches');
+  // This check can also be dispatched against older published downloads.
+  const legacy = /^Nestbolt 0\.6\.[012],/.test(await page.locator('.offline').innerText());
+  if (!legacy) {
+    await page.getByRole('button', { name: 'NB-Test-01-1 #1', exact: true }).press('Escape');
+    await expect(page.getByRole('button', { name: 'Zoom to part' })).toBeDisabled();
+    const stock = page.locator('.sheet .stock');
+    const width = (await stock.boundingBox())!.width;
+    await stock.hover({ force: true });
+    await page.mouse.wheel(0, -300);
+    await expect.poll(async () => (await stock.boundingBox())!.width).toBeGreaterThan(width * 1.5);
+    await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+    const [again] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'DXF', exact: true }).click()]);
+    expect(readFileSync(await again.path()).equals(readFileSync(await edited.path()))).toBe(true);
+    await page.getByRole('button', { name: 'Fit sheet' }).click();
+    expect((await stock.boundingBox())!.width).toBeCloseTo(width, 1);
+    console.log('Wheel and button zoom without a selection. All 24 cuts exported byte for byte while zoomed. Fit restored the sheet.');
+  }
   const check = page.getByRole('button', { name: 'Check sheet files', exact: true });
-  // v0.6.2 and earlier have the import pickers only. The workshop build
-  // must also verify the exported file with the real Windows folder picker.
-  if (folder && (await check.count() || (await page.title()).includes('Workshop preview'))) {
+  if (folder && !legacy) {
     const output = mkdtempSync(info.outputPath('Nestbolt drawings-'));
     const name = edited.suggestedFilename();
     await edited.saveAs(join(output, name));
