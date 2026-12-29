@@ -2391,8 +2391,10 @@ mod tests {
 
     #[test]
     fn a_first_layout_no_better_than_the_look_is_not_reported() {
-        // Parts too large for the frame's hole: grouping changes nothing, so the
-        // search's first construction is the look's own layout again.
+        // The parts cannot fit the hole. Use the same rectangle constructor
+        // twice so the two layouts tie even on a busy runner. With the default
+        // search only the preview can fall back to rectangles and the first
+        // layout can genuinely use less material.
         let mut job = job(Rotations::Free, false);
         let mut frame = free_rectangle("frame", 40.0, 30.0);
         frame.geometry[0]
@@ -2405,6 +2407,7 @@ mod tests {
             Options {
                 seconds: 2.0,
                 first_look: true,
+                quick_start: true,
                 ..Options::default()
             },
             |p, _| seen.push(*p),

@@ -2344,10 +2344,12 @@ fn drawings_nest_in_one_step_and_the_run_folder_is_enough() {
 #[test]
 fn drawings_are_named_by_a_pattern_and_their_only_part_by_the_file() {
     let dir = temp("pattern");
+    // Leave room for the six squares but keep the name lookup in --fill=plate
+    // from having to nest hundreds of copies on a busy test runner.
     let run = |args: &[&str]| {
         let out = Command::new(env!("CARGO_BIN_EXE_nestbolt"))
             .args(args)
-            .args(["--sheet", "400x300", "--seconds", "1"])
+            .args(["--sheet", "120x90", "--seconds", "1"])
             .current_dir(&dir)
             .env("RAYON_NUM_THREADS", "1")
             .output()
