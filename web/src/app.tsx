@@ -290,6 +290,27 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   const [selected, setSelected] = useState<string | null>(null);
   const views = useMemo(createSheetViews, []);
   const sheets = useRef<HTMLDivElement>(null);
+  /** The tools above the sheets, and where the sheets were when the layout was last edited: they stay there. */
+  const tools = useRef<HTMLDivElement>(null);
+  const editedAt = useRef<number | null>(null);
+  const resultBox = useRef<HTMLElement>(null);
+  /** For another layout, or when someone opens or closes something above the sheets. */
+  function releaseSheets() {
+    editedAt.current = null;
+    tools.current?.style.removeProperty('margin-top');
+    for (const held of ['--held-height', '--held-scroll']) resultBox.current?.style.removeProperty(held);
+  }
+  const [priceOpen, setPriceOpen] = useState(false);
+  const problemsBox = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    // The list of problems lies over the tools: Escape or a press beside it closes it.
+    const close = (e: Event) => {
+      const box = problemsBox.current;
+      if (box?.open && (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.contains(e.target as Node))) box.open = false;
+    };
+    for (const kind of ['pointerdown', 'keydown']) document.addEventListener(kind, close, true);
+    return () => { for (const kind of ['pointerdown', 'keydown']) document.removeEventListener(kind, close, true); };
+  }, []);
   const [undo, setUndo] = useState<Layout[]>([]);
   const [checking, setChecking] = useState(false);
   const [draft, setDraft] = useState<{ key: string; ok: boolean } | null>(null);
@@ -378,11 +399,13 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   /** Drop the result of a request that changed. Locked parts stay, as the layout the next Nest builds on. */
   const setAside = () => {
     if (result && locked.size) setKept(keptLayout(result.layout, locked));
+    releaseSheets();
     setResult(null); setSelected(null); setUndo([]); setEditNote(null); setDraft(null);
   };
   /** Drop the result and every lock: another project, or another drawing in place of this one. */
   const forget = () => {
     views.fit();
+    releaseSheets();
     setResult(null); setKept(null); setFailed(NONE); setLocked(new Set()); setCut(new Set()); setBefore(undefined); setSelected(null); setUndo([]); setEditNote(null); setDraft(null);
   };
   const update = (change: Partial<NestRequest>) => { setRequest((r) => ({ ...r, ...change })); setAside(); };
@@ -1014,14 +1037,12 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     setResult((r) => r?.layout === layout ? withCheck(r, report) : r);
   }
 
-  /** The tools above the sheets, and where the sheets were when the layout was last edited. */
-  const tools = useRef<HTMLDivElement>(null);
-  const editedAt = useRef<number | null>(null);
-  const resultBox = useRef<HTMLElement>(null);
   function holdSheets() {
     editedAt.current = sheets.current?.offsetTop ?? null;
-    // On a small screen the page scrolls, and a page that gets shorter scrolls by itself.
-    resultBox.current?.style.setProperty('--held-height', `${resultBox.current.offsetHeight}px`);
+    // The panel, or on a small screen the page, would scroll by itself while it is shorter.
+    const box = resultBox.current;
+    box?.style.setProperty('--held-height', `${box.offsetHeight}px`);
+    box?.style.setProperty('--held-scroll', `${box.scrollHeight}px`);
   }
 
   /** Replace the layout by an edited one, remembering the old one for Undo. */
@@ -1194,17 +1215,14 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   // stays, or the sheet moves under the pointer and a second press takes another part.
   useLayoutEffect(() => {
     const bar = tools.current;
-    if (!bar) {
-      editedAt.current = null;
-      resultBox.current!.style.removeProperty('--held-height');
-    } else if (editedAt.current !== null) {
-      let room = 0;
-      // Twice: a report above can give way to a part of the room.
-      for (let i = 0; i < 2; i++) {
-        bar.style.marginTop = `${room}px`;
-        room = Math.max(0, room + editedAt.current - sheets.current!.offsetTop);
+    if (!bar) releaseSheets();
+    else if (editedAt.current !== null) {
+      // Until it fits: where the panel is full, a report above gives way to a part of the room.
+      for (let room = 0, short = 0, i = 0; i < 8; i++) {
+        bar.style.marginTop = `${room = Math.max(0, room + short)}px`;
+        short = editedAt.current - sheets.current!.offsetTop;
+        if (Math.abs(short) < 1 || (!room && short < 0)) break;
       }
-      bar.style.marginTop = `${room}px`;
     }
   }, [result, checking, quote, quoting, editNote, showHelp]);
   const issues = useMemo(() => (result && !result.validation.valid ? problems(result.validation.violations, result.layout, label) : []), [result, library]);
@@ -1812,7 +1830,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
             {!busy && result && library ? <div class="edit-actions" role="group" aria-label="Edit layout">
               <button type="button" disabled={locked.size === result.layout.placements.length} onClick={() => setLocked(new Set(result.layout.placements.map(placementKey)))}>Lock all</button>
               <button type="button" disabled={locked.size === keysOn(result.layout, cut).length} onClick={() => setLocked(new Set(keysOn(result.layout, cut)))}>Unlock all</button>
-              <button type="button" aria-expanded={showHelp} aria-controls="edit-help" onClick={() => setShowHelp(!showHelp)}>Help</button>
+              <button type="button" aria-expanded={showHelp} aria-controls="edit-help" onClick={() => { releaseSheets(); setShowHelp(!showHelp); }}>Help</button>
               <span class={`edit-status${checking || result.validation.valid ? '' : checkFailed ? ' invalid' : ' invalid one-line'}`} role="status"
                 title={!checking && !result.validation.valid && !checkFailed ? issues.slice(0, 8).join('\n') : undefined}>
                 {checking ? 'Checking the edited layout…'
@@ -1822,9 +1840,9 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                   : undo.length ? 'Edited layout: valid.'
                   : locked.size ? `${locked.size} of ${result.layout.placements.length} parts locked.` : ''}
               </span>
-              {!checking && !result.validation.valid && !checkFailed ? <details class="all-problems">
+              {!checking && !result.validation.valid && !checkFailed ? <details class="all-problems" ref={problemsBox}>
                 <summary>{issues.length > 1 ? 'Show all' : 'Show'}</summary>
-                {problemList}
+                <div>{problemList}<p>Move the marked parts or press Undo; downloads wait for a valid layout.</p></div>
               </details> : null}
             </div> : null}
           </div>
@@ -1925,8 +1943,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                 <button disabled={blocked} onClick={showList}>Cutting list</button>
                 <button disabled={blocked || review?.planned === 0} onClick={() => setCheckJob(project())}>Check sheet files</button>
                 {zipNotes.map((note) => <p key={note} class="left-out">{note}</p>)}
-                {quote ? <details class="quote-report">
-                  <summary>
+                {quote ? <details class="quote-report" open={priceOpen} onToggle={(e) => setPriceOpen(e.currentTarget.open)}>
+                  <summary onClick={releaseSheets}>
                     Cut summary &amp; quote — {cutLengthText(quote.quote.net_cut_length_mm, unit)} cut · {quote.quote.total_pierces} pierces
                     {quote.quote.estimated_cut_seconds ? ` · ${((quote.quote.estimated_cut_seconds + (quote.quote.estimated_mark_seconds ?? 0)) / 60).toFixed(1)} min` : ''}
                     {quote.quote.costs ? ` · ${quote.quote.costs.currency} ${quote.quote.costs.total_cost.toFixed(2)}` : ''}
