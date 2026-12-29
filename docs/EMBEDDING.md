@@ -229,6 +229,28 @@ export, remnant extraction and job quoting, without building the nesting engines
 and run here, and `cargo tree` lists neither jagua-rs nor Sparrow for it. The program above needs the default features: `project`, `optimize` and the
 nesting search sit behind the `search` feature.
 
+### When a part almost spans the sheet
+
+The [two-part example](../examples/edge-fit-job.json) has a 1479.95 mm panel
+on 1500 mm stock with 10 mm margins. Centring it leaves 0.025 mm inside
+each margin. The job requires 0.005 mm there and 4.01 mm between parts.
+The search can reject this panel because it adds a rounding guard to the
+collision shapes.
+
+With v0.6.1 through v0.6.3, set `quick_start: true` in `sheets::Options`
+to try packing bounding rectangles first. These commands place both parts
+on one sheet and check the original polygons with the requested spacing.
+
+```sh
+nestbolt sheets --job examples/edge-fit-job.json --output layout.json --seconds 1 --quick-start
+nestbolt validate --job examples/edge-fit-job.json --layout layout.json
+```
+
+This option needs one clear rectangular stock size, `mode: "all"` and a
+permitted multiple of 90° for each part. It can change the layout, so
+save the option with the job for [replay](SEARCH_CONTRACT.md#two-timings).
+Keep the actual margins and clearances in the job.
+
 ## WebAssembly from Node
 
 `nestbolt-wasm` is described in its `Cargo.toml` as "WebAssembly entry points for the Nestbolt browser app". The calls

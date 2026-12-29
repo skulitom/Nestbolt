@@ -547,6 +547,13 @@ only inside `NESTBOLT_WORKSPACE`.
 
 ## Built on Nestbolt
 
+- [LaserNest v0.2.0](https://github.com/nelinnemann/rustlasernest/releases/tag/v0.2.0)
+  embeds the [Rust engine and validator](https://github.com/nelinnemann/rustlasernest/blob/v0.2.0/src/nestbolt.rs#L115-L147)
+  to compare layouts for steel parts. In the developer's
+  [verification run](https://github.com/nelinnemann/rustlasernest/blob/v0.2.0/docs/VERIFICATION.md#L24-L61),
+  Nestbolt and LaserNest's specialist algorithm each fit 92 pieces of 8 mm
+  steel on two sheets. LaserNest selected its own layout on the tie. The
+  same report records an edge-fit rejection on a separate 4 mm job.
 - [NestB](https://cads.cz/en/tips.asp?id=15224) on cads.cz: in its own page's words, a "free AutoCAD add-on app for
   2D nesting (based on Nestbolt)". It is a separate project, which we have not reviewed or run.
 
