@@ -49,13 +49,59 @@ test.describe('without JavaScript, in a dark colour scheme', () => {
   });
 });
 
-test('the app still fills a wide window, with the text kept below it', async ({ page }) => {
+test('the app still fills a wide window, with the text in the page but out of sight', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await expect(page.locator('.app header h1')).toHaveText('Nestbolt');
   await expect(page.locator('.about h1')).toHaveCount(1);
-  expect((await page.locator('.app header').boundingBox())!.y).toBeLessThan(20);
-  expect((await page.locator('.about').boundingBox())!.y).toBeGreaterThanOrEqual(800);
+  await expect(page.locator('.about')).toBeHidden();
+  const app = (await page.locator('.app').boundingBox())!;
+  expect([app.y, app.height]).toEqual([0, 800]);
+});
+
+// The wheel does not move the page in a wide window, so it cannot bring back a header that has slid out.
+test('nothing slides the app out of a wide window', async ({ page }) => {
+  const top = () => page.locator('.app').evaluate((app) => app.getBoundingClientRect().top);
+  await page.setViewportSize({ width: 861, height: 768 });
+  await page.goto('/');
+  await page.locator('footer a').last().focus();
+  await page.keyboard.press('Tab');
+  expect.soft(await page.evaluate(() => !!document.activeElement?.closest('.about')), 'Tab goes on to a link out of sight').toBe(false);
+  expect.soft(await top(), 'after Tab').toBe(0);
+  await page.evaluate(() => {
+    document.body.scrollTop = 0;
+    document.querySelector('.about a')!.scrollIntoView();
+    document.body.scrollTop = 9999;
+    scrollTo(0, 9999);
+  });
+  expect.soft(await top(), 'after a script').toBe(0);
+});
+
+test('a link to words in the text opens a wide window on the app', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/#:~:text=never%20uploads%20your%20files');
+  await expect(page.locator('.app header h1')).toHaveText('Nestbolt');
+  // The browser goes to the words when the page has loaded.
+  await page.waitForTimeout(500);
+  await expect(page.locator('.app header h1')).toBeInViewport();
+});
+
+test('a narrow window scrolls to the text, and Tab goes on to its links', async ({ page }) => {
+  // Short enough that the last link is still below the window when the first has the focus.
+  await page.setViewportSize({ width: 860, height: 300 });
+  await page.goto('/');
+  await page.locator('footer a').last().focus();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.about a').first()).toBeFocused();
+  await expect(page.locator('.about a').first()).toBeInViewport();
+  const last = page.locator('.about a').last();
+  await expect(last).not.toBeInViewport();
+  await page.mouse.move(430, 150);
+  await page.mouse.wheel(0, 5000);
+  await expect(last).toBeInViewport();
+  // Made wide from down there, the window shows the app from its top.
+  await page.setViewportSize({ width: 1280, height: 768 });
+  await expect(page.locator('.app header h1')).toBeInViewport();
 });
 
 test('sheet settings and the remnant picker fit a narrow screen', async ({ page }) => {
@@ -85,4 +131,22 @@ test('the offline download leaves an unsaved job open even if GitHub returns a p
   await expect(other.locator('body')).toContainText('Try again later');
   expect(requests).toEqual(['']);
   await expect(page.getByLabel('Project name')).toHaveValue('Friday brackets');
+});
+
+test('a wide window where the app cannot start still leads to the text', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  // The app's script does not load, but its styles do.
+  await page.route('**/assets/*.js', (route) => route.abort());
+  await page.goto('/');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.about a').first()).toBeFocused();
+  await expect(page.locator('.about a').first()).toBeInViewport();
+  // Nothing of the app loads.
+  await page.route('**/assets/**', (route) => route.abort());
+  await page.goto('/');
+  const last = page.locator('.about a').last();
+  await expect(last).not.toBeInViewport();
+  await page.mouse.move(640, 400);
+  await page.mouse.wheel(0, 5000);
+  await expect(last).toBeInViewport();
 });

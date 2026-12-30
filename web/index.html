@@ -54,16 +54,16 @@
       @media (max-width: 860px) { .boot .main { grid-template-columns: 1fr; height: auto; } .boot .main i { height: 40vh; } }
       @keyframes boot { from { background-position: 100% 0; } to { background-position: 0 0; } }
       @media (prefers-reduced-motion: reduce) { .boot i { animation: none; } }
-      /* Plain text outside the app's mount element, for readers and crawlers without the app; on wide screens the app fills the window above it. */
+      /* Plain text outside the app's mount element, for readers and crawlers without the app; styles.css hides it in a wide window once the app fills it. */
       .about { max-width: 1400px; margin: 0 auto; padding: 24px 16px; }
       .about h1 { margin: 0 0 8px; font-size: 20px; }
       .about p { margin: 0 0 8px; max-width: 80ch; }
       .about ul { margin: 0; padding-left: 20px; }
       .about a { color: var(--accent, #2f6db5); }
     </style>
-    <!-- Without JavaScript the app never mounts: drop its skeleton and its wide-window scroll lock so the text below can be read,
+    <!-- Without JavaScript the app never mounts: drop its skeleton and its wide-window scroll lock, show the text below at every width,
          and take the page colour from styles.css, which follows the light or dark scheme like its text colour. -->
-    <noscript><style>html, body { height: auto !important; overflow: auto !important; } body { background: var(--bg, #f6f5f1) !important; } .boot { display: none !important; }</style></noscript>
+    <noscript><style>html, body { height: auto !important; overflow: auto !important; } body { background: var(--bg, #f6f5f1) !important; } .boot { display: none !important; } .about { display: block !important; }</style></noscript>
   </head>
   <body>
     <div id="app"><div class="boot" role="status" aria-label="Loading Nestbolt"><i class="bar"></i><div class="main"><i></i><i></i></div></div></div>

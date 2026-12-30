@@ -284,6 +284,11 @@ button.link { display: block; padding: 2px 0; border: none; background: none; co
 @media (min-width: 861px) {
   :root { --sheet-max: calc(100dvh - 250px); }
   html, body { height: 100%; overflow: hidden; }
+  /* The text below the app in index.html. Hidden overflow still scrolls to a focused link, or to words that a link names,
+     and the app would slide out of the window, where the wheel cannot bring it back. */
+  .about { display: none; }
+  /* The loading screen is still there: the app may never start, and then the text is all there is to read. */
+  body:has(.boot) .about { display: block; }
   .app { height: 100dvh; display: flex; flex-direction: column; padding-bottom: 8px; }
   main { flex: 1 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
   aside { min-height: 0; overflow-y: auto; padding-right: 4px; }
