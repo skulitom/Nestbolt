@@ -6,9 +6,17 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 export function createSheetViews() {
   const frames = new Map<string, (scale: number) => void>();
   let active: string | null = null;
+  let goingBack = false, turnedAt = -Infinity;
   function fit() {
     if (active !== null) frames.get(active)?.(1);
     active = null;
+  }
+  /** Whether this turn of the wheel goes back up the list and zooms nothing. It does so until the wheel rests, and does not
+   * enlarge the first sheet on arriving there. A turn that began by zooming a sheet does not go back. */
+  function goesBack(list: Element, e: WheelEvent, enlarged = false) {
+    if (e.timeStamp - turnedAt > WHEEL_REST || (enlarged && e.deltaY > 0)) goingBack = !enlarged && sheetsAbove(list);
+    turnedAt = e.timeStamp;
+    return goingBack;
   }
   return {
     get active() { return active; },
@@ -19,6 +27,13 @@ export function createSheetViews() {
       if (active !== sheet) fit();
       active = sheet;
       open(scale);
+    },
+    goesBack,
+    /** The wheel over the list, where no sheet took it. Scrolling down ends a turn, so that the next one up goes back. */
+    scrolled(e: WheelEvent) {
+      if (e.defaultPrevented || !plainTurn(e)) return;
+      if (e.deltaY > 0) turnedAt = -Infinity;
+      else goesBack(e.currentTarget as Element, e);
     },
     register(sheet: string, open: (scale: number) => void) {
       frames.set(sheet, open);
@@ -32,6 +47,20 @@ export function createSheetViews() {
 
 export type SheetViews = ReturnType<typeof createSheetViews>;
 
+/** Browsers too take turns of the wheel that follow each other this closely (ms) for one scroll. */
+const WHEEL_REST = 500;
+
+/** Up or down, and without a key: the others are the browser's own zoom and scrolling sideways. */
+const plainTurn = (e: WheelEvent) => !(e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) && !!e.deltaY &&
+  Math.abs(e.deltaX) <= Math.abs(e.deltaY);
+
+/** Whether the top of the first of several sheets is scrolled out of view, by the list, the panel or the page. The tools
+ * before the list stay at the top of the view, and cover what goes past them. */
+function sheetsAbove(list: Element) {
+  return list.children.length > 1 && list.querySelector('.sheet-window')!.getBoundingClientRect().top
+    < list.previousElementSibling!.getBoundingClientRect().bottom - 1;
+}
+
 // Neither wheel zoom nor a captured pan moves browser focus automatically.
 // An arrow left in Width would resize the sheet and discard manual edits.
 // Leave a focused part alone so its keyboard controls still work.
@@ -42,6 +71,8 @@ function finishFieldEdit() {
 interface Props {
   sheet: string;
   aspect: number;
+  /** One of several sheets, which can be a list to scroll. */
+  several: boolean;
   views: SheetViews;
   onZoom: (sheet: string, scale: number) => void;
   children: ComponentChildren;
@@ -124,7 +155,7 @@ function keepCentreOnResize(view: HTMLElement, matrix: () => DOMMatrix) {
   };
 }
 
-export function SheetView({ sheet, aspect, views, onZoom, children }: Props) {
+export function SheetView({ sheet, aspect, several, views, onZoom, children }: Props) {
   const frame = useRef<HTMLDivElement>(null);
   const anchor = useRef<{ screen: DOMPoint; sheet: DOMPoint } | null>(null);
   const drag = useRef<{ pointer: number; x: number; y: number } | null>(null);
@@ -165,13 +196,30 @@ export function SheetView({ sheet, aspect, views, onZoom, children }: Props) {
   }), [views, sheet]);
 
   function wheel(e: WheelEvent) {
-    // Preserve browser zoom, horizontal scrolling and scrolling down to
-    // subsequent sheets. Never change the scale during a part move.
-    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !e.deltaY ||
-        Math.abs(e.deltaX) > Math.abs(e.deltaY) || (!zoomed && e.deltaY > 0)) return;
+    // Preserve browser zoom, horizontal scrolling and scrolling to other
+    // sheets, down and back up. Never change the scale during a part move.
+    if (!plainTurn(e)) return;
+    const view = frame.current!, list = view.closest('.sheets')!;
+    // Browsers send a turn to the sheet where it began, also when another is under the pointer by now. That one zooms
+    // instead, but a scroll that is under way stays the browser's.
+    const under = document.elementFromPoint(e.clientX, e.clientY)?.closest('.sheet-window');
+    if (under !== view) {
+      if (under && e.deltaY < 0 && e.cancelable && !under.dispatchEvent(new WheelEvent('wheel', e))) e.preventDefault();
+      return;
+    }
+    if (!zoomed && e.deltaY > 0) return;
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? view.clientHeight : 1;
+    const back = !e.buttons && views.goesBack(list, e, zoomed);
+    if (back && !zoomed) return;
     e.preventDefault();
+    if (back) {
+      // Left to the browser, the wheel would pan the close-up it meets on the way.
+      let box: Element | null = list;
+      while (box && box.scrollTop < 1) box = box.parentElement;
+      box?.scrollBy(0, e.deltaY * unit);
+      return;
+    }
     if (e.buttons) return;
-    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? frame.current!.clientHeight : 1;
     const steps = Math.max(-4, Math.min(4, -e.deltaY * unit / 100));
     magnify(scale * 1.25 ** steps, e);
   }
@@ -205,7 +253,7 @@ export function SheetView({ sheet, aspect, views, onZoom, children }: Props) {
       <button type="button" disabled={!zoomed} aria-pressed={pan} onClick={() => setPan(!pan)}
         title="Drag anywhere to look around the sheet without moving parts">Pan</button>
       {zoomed && <button type="button" onClick={views.fit} title="Show the whole sheet (Esc)">Fit sheet</button>}
-      <span class="view-hint">{pan ? 'Drag anywhere to pan' : zoomed ? 'Wheel to zoom · Drag empty space to pan' : 'Wheel to zoom'}</span>
+      <span class="view-hint">{pan ? 'Drag anywhere to pan' : zoomed ? 'Wheel to zoom · Drag empty space to pan' : several ? '+ to zoom' : 'Wheel to zoom'}</span>
     </div>
     <div class="sheet-size" style={{ aspectRatio: String(aspect) }}>
       <div ref={frame} class={`sheet-window${zoomed ? ' zoomed' : ''}${pan ? ' panning' : ''}`}
