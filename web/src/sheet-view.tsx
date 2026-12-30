@@ -200,10 +200,11 @@ export function SheetView({ sheet, aspect, several, views, onZoom, children }: P
     // sheets, down and back up. Never change the scale during a part move.
     if (!plainTurn(e)) return;
     const view = frame.current!, list = view.closest('.sheets')!;
-    // Firefox sends a turn to the sheet where it began, also when another is under the pointer by now.
+    // Browsers send a turn to the sheet where it began, also when another is under the pointer by now. That one zooms
+    // instead, but a scroll that is under way stays the browser's.
     const under = document.elementFromPoint(e.clientX, e.clientY)?.closest('.sheet-window');
     if (under !== view) {
-      if (under && !under.dispatchEvent(new WheelEvent('wheel', e))) e.preventDefault();
+      if (under && e.deltaY < 0 && e.cancelable && !under.dispatchEvent(new WheelEvent('wheel', e))) e.preventDefault();
       return;
     }
     if (!zoomed && e.deltaY > 0) return;

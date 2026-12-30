@@ -261,8 +261,11 @@ test('a turn of the wheel goes back up the list or zooms, whatever comes under t
     // Some pixels of a list that nearly fits hide no drawing.
     seen.nearlyFits = [turn(sheets[1], 19), await scale(1)];
     await rest();
-    // Firefox sends the event to the sheet where the turn began. The one under the pointer zooms.
+    // Browsers send the event to the sheet where the turn began. The one under the pointer zooms.
     seen.elsewhere = [turn(sheets[4], 0, {}, sheets[0]), await scale(0), await scale(4)];
+    await rest();
+    // But a scroll that has begun is the browser's, down past a close-up and back up.
+    seen.scrollsOn = [turn(sheets[1], 0, { deltaY: 100 }, sheets[0]), turn(sheets[4], 400), turn(sheets[4], 60, { cancelable: false }, sheets[0]), list.scrollTop, await scale(0)];
     return seen;
   });
   expect(said).toEqual({
@@ -275,6 +278,7 @@ test('a turn of the wheel goes back up the list or zooms, whatever comes under t
     whileAPartIsHeld: ['app', 500],
     nearlyFits: ['app', '125%'],
     elsewhere: ['app', '125%', '100%'],
+    scrollsOn: ['browser', 'browser', 'browser', 60, '125%'],
   });
 });
 
