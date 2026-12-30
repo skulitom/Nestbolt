@@ -300,6 +300,14 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     tools.current?.style.removeProperty('margin-top');
     for (const held of ['--held-height', '--held-scroll']) resultBox.current?.style.removeProperty(held);
   }
+  useEffect(() => {
+    // Nothing is where it was in a window of another width. On a phone the height changes with the address bar too.
+    let width = innerWidth;
+    const resized = () => { if (innerWidth !== width) { width = innerWidth; releaseSheets(); } };
+    addEventListener('resize', resized);
+    return () => removeEventListener('resize', resized);
+  }, []);
+  /** The price details stay open over an edit, but not over another layout: they would push it out of view. */
   const [priceOpen, setPriceOpen] = useState(false);
   const problemsBox = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
@@ -399,13 +407,13 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   /** Drop the result of a request that changed. Locked parts stay, as the layout the next Nest builds on. */
   const setAside = () => {
     if (result && locked.size) setKept(keptLayout(result.layout, locked));
-    releaseSheets();
+    releaseSheets(); setPriceOpen(false);
     setResult(null); setSelected(null); setUndo([]); setEditNote(null); setDraft(null);
   };
   /** Drop the result and every lock: another project, or another drawing in place of this one. */
   const forget = () => {
     views.fit();
-    releaseSheets();
+    releaseSheets(); setPriceOpen(false);
     setResult(null); setKept(null); setFailed(NONE); setLocked(new Set()); setCut(new Set()); setBefore(undefined); setSelected(null); setUndo([]); setEditNote(null); setDraft(null);
   };
   const update = (change: Partial<NestRequest>) => { setRequest((r) => ({ ...r, ...change })); setAside(); };
@@ -793,7 +801,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     const done = keep?.sheets.filter((s) => cut.has(s.id)).map((s) => s.id) ?? [];
     const asked: NestRequest = keep?.placements.length ? { ...req, keep, ...(done.length ? { cut_sheets: done } : {}) } : req;
     setError(null);
-    setEditNote(null);
+    setEditNote(null); setPriceOpen(false);
     setResult(null); setSelected(null); setUndo([]); setDraft(null);
     setKept(asked.keep ?? null);
     if (keep) setLocked(new Set(keep.placements.map(placementKey)));
@@ -1185,6 +1193,21 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     document.addEventListener('keydown', fit);
     return () => document.removeEventListener('keydown', fit);
   }, [views]);
+  // An edit takes the notes, the price and the reports above the sheets away, some of them until it is checked. Their room
+  // stays, or the sheet moves under the pointer and a second press takes another part. Before the copy is revealed below,
+  // which needs the window's final size.
+  useLayoutEffect(() => {
+    const bar = tools.current;
+    if (!bar) releaseSheets();
+    else if (editedAt.current !== null) {
+      // Until it fits: where the panel is full, a report above gives way to a part of the room.
+      for (let room = 0, short = 0, i = 0; i < 8; i++) {
+        bar.style.marginTop = `${room = Math.max(0, room + short)}px`;
+        short = editedAt.current - sheets.current!.offsetTop;
+        if (Math.abs(short) < 1 || (!room && short < 0)) break;
+      }
+    }
+  }, [result, checking, quote, quoting, editNote, showHelp]);
   // Validation and the cut summary can each resize the fitted drawing
   // after an edit. At high zoom even one row can move the copy out of view.
   // Selection and live drag checks must not shift it under the pointer.
@@ -1211,20 +1234,6 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       });
     });
   }
-  // An edit takes the notes, the price and the reports above the sheets away, some of them until it is checked. Their room
-  // stays, or the sheet moves under the pointer and a second press takes another part.
-  useLayoutEffect(() => {
-    const bar = tools.current;
-    if (!bar) releaseSheets();
-    else if (editedAt.current !== null) {
-      // Until it fits: where the panel is full, a report above gives way to a part of the room.
-      for (let room = 0, short = 0, i = 0; i < 8; i++) {
-        bar.style.marginTop = `${room = Math.max(0, room + short)}px`;
-        short = editedAt.current - sheets.current!.offsetTop;
-        if (Math.abs(short) < 1 || (!room && short < 0)) break;
-      }
-    }
-  }, [result, checking, quote, quoting, editNote, showHelp]);
   const issues = useMemo(() => (result && !result.validation.valid ? problems(result.validation.violations, result.layout, label) : []), [result, library]);
   const problemList = <ul class="violations">
     {issues.slice(0, 8).map((text) => <li key={text}>{text}</li>)}

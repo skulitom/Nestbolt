@@ -245,6 +245,15 @@ test('the room that an edit holds is no gap: the price stays open, and Help or a
   await page.getByRole('heading', { name: 'Result' }).click();
   await expect(list).toBeHidden();
 
+  // The price is closed over a new layout, which it would push out of view.
+  await button(page, 'Undo').click();
+  await price.locator('summary').click();
+  await expect(price).toHaveAttribute('open', '');
+  await nest(page);
+  await expect(price).toBeVisible();
+  await expect(price).not.toHaveAttribute('open', '');
+  await expect.poll(top).toBeLessThanOrEqual(plain);
+
   // Another job starts without the room of this one.
   await page.getByLabel('Lead-in allowances', { exact: true }).check();
   await page.getByLabel('Lead kerf').fill('0.2');
