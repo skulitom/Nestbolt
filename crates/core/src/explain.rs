@@ -115,8 +115,8 @@ fn area_shortage(job: &Job) -> Option<anyhow::Error> {
     let plural = if sheets == 1 { "" } else { "s" };
     Some(anyhow::anyhow!(
         "insufficient stock. The parts need at least {} {unit}. With {sheets} sheet{plural}, \
-         at most {} {unit} is available inside the margins. More time will not help. \
-         Supply at least {minimum:.0} sheets of the largest size or request fewer parts",
+         at most {} {unit} is available inside the margins, so more time will not help. \
+         At least {minimum:.0} sheets of the largest size are needed. Add sheets or request fewer parts",
         dimension(needed),
         dimension(given)
     ))
@@ -207,7 +207,8 @@ mod tests {
             assert!(
                 msg.contains("insufficient stock")
                     && msg.contains(&format!("110200.0 {suffix}"))
-                    && msg.contains("at least 3 sheets"),
+                    && msg.contains("more time will not help")
+                    && msg.contains("At least 3 sheets"),
                 "{msg}"
             );
             assert!(!error.is::<Unfit>());
