@@ -1,6 +1,6 @@
 import { fingerprint, heldOn } from './boards.js';
 import { csv, parseOrder } from './order-csv.js';
-import { drawingName } from './part-source.js';
+import { drawingName, nameTag } from './part-source.js';
 import { copiesByPart, MAX_COPIES, quantityIssue } from './quantities.js';
 import type { Board, LibraryPart, OrderLine, Project, RequestPart } from './types.js';
 
@@ -60,7 +60,7 @@ function drawingOf(part?: LibraryPart): string {
   if (!part) return '';
   let value = fingerprints.get(part);
   if (!value) {
-    value = fingerprint(JSON.stringify([part.source, part.label, part.polygon, part.components, part.holes, part.artwork]));
+    value = fingerprint(JSON.stringify([part.source, nameTag(part), part.polygon, part.components, part.holes, part.artwork]));
     fingerprints.set(part, value);
   }
   return value;

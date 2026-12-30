@@ -2,10 +2,7 @@
 //! SVG, the name of the outline or of a group around it.
 use std::collections::HashMap;
 
-use super::{
-    ImportedPart,
-    selection::{cut_name, hole_name, ignored_layer},
-};
+use super::ImportedPart;
 
 /// A line of text with the rectangle that it fills, in mm.
 #[derive(Clone, Debug)]
@@ -88,21 +85,46 @@ pub(super) fn name(parts: &mut [ImportedPart], labels: &[Label]) {
     }
 }
 
-/// What programs call a shape, a group or a layer that nobody named, with a
-/// number behind it or none: "path101", "Layer 1", "Ebene_2".
+/// An id with the characters that Illustrator and CorelDRAW write as `_x3C_` or
+/// `_x0020_` as spaces.
+fn readable(id: &str) -> String {
+    let mut parts = id.split("_x");
+    let mut text = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        match part.split_once('_') {
+            Some((code, rest))
+                if (2..=4).contains(&code.len()) && u32::from_str_radix(code, 16).is_ok() =>
+            {
+                text.push(' ');
+                text.push_str(rest);
+            }
+            _ => {
+                text.push_str("_x");
+                text.push_str(part);
+            }
+        }
+    }
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Whether a person gave this name to a shape, a group or a layer, and for a
+/// part: not "path101", "Layer 1 copy", "Ebene_2", "CUT" or "12 mm".
 fn is_given(name: &str) -> bool {
-    const MADE: &str = " a artboard artwork background body calque camada capa circle clone component contour curve \
-        curves design drawing ebene ellipse feature g graphic group groupe grupo gruppe image laag lager layer line \
-        livello object page path pfad polygon polyline rect rectangle root shape sheet sketch spline subtract svg \
-        symbol trace tracé union use vector warstwa слой 图层 圖層 レイヤー 레이어 ";
-    // CorelDRAW writes a space in an id as _x0020_.
-    let words = name.to_lowercase().replace("_x0020_", " ");
-    let mut words = words
-        .split(|c: char| c.is_ascii_digit() || c.is_whitespace() || "-_.:#()".contains(c))
+    const OTHER: &str = " a artboard artwork background body calque camada capa circle clip clone combined \
+        component compound contour copy curve curves cut cutout cutouts cuts cutting design drawing ebene \
+        ellipse feature g graphic group groupe grupo gruppe hole holes image inner inside interior internal \
+        isolation laag lager layer line lines livello mode object outline outlines oval page path pfad polygon \
+        polyline profile profiles rechteck rect rectangle root rounded shape sheet sketch spline subtract svg \
+        svggroup svgid svgjsg symbol text through trace tracé tspan union use vector vrstva warstwa xmlid \
+        zeichenfläche слой グループ レイヤー 图层 圖層 레이어 cm in mm ";
+    let numbered = name.contains(|c: char| c.is_ascii_digit());
+    let name = name.to_lowercase();
+    let mut words = name
+        .split(|c: char| c.is_ascii_digit() || c.is_whitespace() || "-_.:#()<>".contains(c))
         .filter(|word| !word.is_empty());
-    is_name(name)
-        && !words.all(|word| MADE.contains(&format!(" {word} ")))
-        && !(cut_name(name) || hole_name(name) || ignored_layer(name))
+    is_name(&name)
+        // Figma counts its frames; "frame" alone is a part.
+        && !words.all(|word| OTHER.contains(&format!(" {word} ")) || (numbered && word == "frame"))
 }
 
 /// The names in an SVG drawing, for its parts.
@@ -125,25 +147,31 @@ struct SvgOutline {
 
 /// A name that a person gave, with single spaces.
 fn chosen(name: &str) -> Option<String> {
-    is_given(name).then(|| name.split_whitespace().collect::<Vec<_>>().join(" "))
+    let name = readable(name);
+    is_given(&name).then_some(name)
 }
 
-fn inkscape_label(node: roxmltree::Node) -> Option<String> {
-    chosen(node.attribute(("http://www.inkscape.org/namespaces/inkscape", "label"))?)
+fn inkscape_label<'a>(node: roxmltree::Node<'a, '_>) -> Option<&'a str> {
+    node.attribute(("http://www.inkscape.org/namespaces/inkscape", "label"))
 }
 
 impl SvgNames {
     /// Enters a group, or a `<use>` of an element.
     pub fn enter(&mut self, around: Option<usize>, node: roxmltree::Node) -> Option<usize> {
-        let name = inkscape_label(node).or_else(|| chosen(node.attribute("id")?));
+        let name = inkscape_label(node)
+            .and_then(chosen)
+            .or_else(|| chosen(node.attribute("id")?));
         self.groups.push((around, name));
         Some(self.groups.len() - 1)
     }
 
     pub fn outline(&mut self, source: &str, node: roxmltree::Node, group: Option<usize>) {
         let outline = SvgOutline {
-            label: inkscape_label(node),
-            named: node.attribute("id").is_some_and(is_given),
+            // Inkscape labels layers by itself, but never a shape.
+            label: inkscape_label(node)
+                .map(readable)
+                .filter(|l| l.contains(char::is_alphanumeric) && l.chars().count() <= 60),
+            named: node.attribute("id").is_some_and(|id| chosen(id).is_some()),
             group,
         };
         self.outlines

@@ -2637,6 +2637,46 @@ fn an_svg_part_goes_by_the_name_of_its_group_or_its_label() {
             .contains("the parts are lamp-1 (side), lamp-2 (ring), lamp-3 (side), lamp-4 (side-2)"),
         "{errors}"
     );
+
+    // What a name meant before labels, it still means: here the only part of side.svg, and not the group in lamp.svg.
+    let plate = |body: &str| {
+        format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100">{body}</svg>"##
+        )
+    };
+    let nest = |body: &str, name: &str| {
+        let folder = dir.join(name);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("side.svg"), plate(body)).unwrap();
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_nestbolt"))
+            .args([
+                "nest",
+                "side.svg",
+                "../lamp.svg",
+                "--sheet",
+                "600x400",
+                "--quantity",
+                "side=4",
+            ])
+            .args(["--seconds", "1", "--out-dir", "run"])
+            .current_dir(&folder)
+            .output()
+            .unwrap();
+        let request = fs::read_to_string(folder.join("run/request.json")).unwrap_or_default();
+        (request, String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let one = r#"<rect width="50" height="30"/>"#;
+    let (request, errors) = nest(one, "file-of-one");
+    let request: Value = serde_json::from_str(&request).expect(&errors);
+    assert_eq!(request["parts"][0]["id"], "side-1");
+    let (request, errors) = nest(
+        &format!(r#"{one}<rect x="60" width="50" height="30"/>"#),
+        "file-of-two",
+    );
+    assert!(
+        request.is_empty() && errors.contains("\"side\" holds 2 parts, so name one of them"),
+        "{errors}"
+    );
 }
 
 #[test]

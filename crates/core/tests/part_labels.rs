@@ -448,6 +448,19 @@ fn a_group_names_no_part_when_it_holds_several_or_a_program_named_it() {
         "Layer 3",
         "path-7",
         "Layer_x0020_1",
+        "XMLID_5_",
+        "text846",
+        "svgGroup",
+        "Frame 1",
+        "Combined-Shape",
+        "Rectangle-Copy-2",
+        "Layer 1 copy",
+        "_x3C_Compound_Path_x3E_",
+        "Zeichenfläche 1",
+        "グループ 1",
+        "CUT 3 mm",
+        "SVGID_1_",
+        "SvgjsG1001",
         "Group-Path_4",
         "CUT",
         "outline 2",
@@ -456,6 +469,20 @@ fn a_group_names_no_part_when_it_holds_several_or_a_program_named_it() {
     ] {
         let one = svg(&format!(r#"<g id="{id}">{}</g>"#, plate(10)));
         assert_eq!(labels(&one), [None], "{id}");
+    }
+    for (id, name) in [
+        ("cutting board", "cutting board"),
+        ("side_x0020_left", "side left"),
+        ("frame", "frame"),
+        ("shelf_2", "shelf_2"),
+    ] {
+        let one = svg(&format!(r#"<g id="{id}">{}</g>"#, plate(10)));
+        assert_eq!(labels(&one), [Some(name)], "{id}");
+        // Whatever a person called the outline itself is its name.
+        for label in ["A", "body", name] {
+            let own = plate(10).replace("<rect", &format!(r#"<rect inkscape:label="{label}""#));
+            assert_eq!(labels(&svg(&own)), [Some(label)]);
+        }
     }
     // A hole of another group is no part of that group's: the frame keeps its name, and the window names nothing.
     let window = svg(&format!(
