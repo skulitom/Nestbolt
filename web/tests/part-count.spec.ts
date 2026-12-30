@@ -340,3 +340,85 @@ test('what the tab of another board says of its sheets is said beside the ZIP th
   await show(page, 'PLY18');
   await expect(notes).toHaveText(['Not in the ZIP: the parts of more.dxf, which could not be read.']);
 });
+
+test('a drawing that is left out gives up its places, and Nest goes on with the rest', async ({ page }) => {
+  await start(page);
+  const job = dxf(plate('CUT', 0, 80, 40), plate('CUT', 200, 60, 50));
+  await give(page, { 'job.dxf': job, 'more.dxf': dxf(plate('CUT', 0, 31, 30)) });
+  await quantity(page, 'job-1').fill('2');
+  await nest(page);
+  await cut(page);
+  await give(page, { 'job.dxf': Buffer.from('not a drawing') });
+  // Nesting now would forget what is cut, so it waits for the drawing or for a decision, which says what it costs.
+  await expect(page.locator('.run-bar')).toContainText('job.dxf is missing, and 3 copies of its parts are locked or already cut. Open it again before nesting, or leave it out.');
+  await expect(page.locator('.run-bar')).toContainText('3 copies from job.dxf are locked or already cut. Leaving it out gives up those places.');
+  await expect(page.getByRole('button', { name: 'Nest', exact: true })).toBeDisabled();
+  // Another file that cannot be opened does not take the way on with it.
+  await give(page, { 'other.lbrn2': Buffer.from('<LightBurnProject') });
+  await expect(page.locator('.run-bar')).toContainText('job.dxf was not opened');
+  await page.getByRole('button', { name: 'Leave it out' }).click();
+  await expect(page.locator('.kept')).toContainText('1 locked part is kept in place. Press Nest');
+  await nest(page);
+  await expect(placed(page)).toContainText('1/1');
+  await locked(page).toEqual(['more-1 #1 (locked)']);
+  await expectCounted(page);
+  // What was typed for it still waits, but nothing counts as cut for it any more.
+  await give(page, { 'job.dxf': job });
+  await expect(quantity(page, 'job-1')).toHaveValue('2');
+  await nest(page);
+  await expect(placed(page)).toContainText('4/4');
+  await locked(page).toEqual(['more-1 #1 (locked)']);
+  await expectCounted(page);
+});
+
+test('a drawing left out from another board frees its places there, in a project saved by an earlier version too', async ({ page }) => {
+  await start(page);
+  await give(page, { 'job.dxf': two });
+  await split(page);
+  await give(page, { 'more.dxf': dxf(plate('CUT', 0, 31, 30)) });
+  await nest(page);
+  await page.getByRole('button', { name: 'Lock all', exact: true }).click();
+  await give(page, { 'more.dxf': Buffer.from('not a drawing') });
+  await show(page, 'PLY6');
+  await page.getByLabel('Project name').fill('Earlier');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('header select').first()).toContainText('Earlier');
+  // Versions before v0.6.3 saved no list of the drawings that were not opened.
+  await page.evaluate(() => new Promise<void>((done, failed) => {
+    const open = indexedDB.open('nestbolt', 1);
+    open.onerror = () => failed(open.error);
+    open.onsuccess = () => {
+      const store = open.result.transaction('projects', 'readwrite').objectStore('projects');
+      const read = store.get('Earlier');
+      read.onsuccess = () => {
+        delete read.result.unopened;
+        store.put(read.result).onsuccess = () => { open.result.close(); done(); };
+      };
+    };
+  }));
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.locator('header select').first().selectOption('Earlier');
+  await expect(page.getByRole('alert')).toContainText('more.dxf was not opened');
+  await page.getByRole('button', { name: 'Leave it out' }).click();
+  await show(page, 'PLY18');
+  await expect(page.locator('.kept')).toContainText('1 locked part is kept in place. Press Nest');
+  await nest(page);
+  await expect(placed(page)).toContainText('1/1');
+  await show(page, 'PLY6');
+  await nest(page);
+  await expectCounted(page);
+});
+
+test('a part that was taken off the list is on it again once its drawing is opened again', async ({ page }) => {
+  await start(page);
+  const job = dxf(plate('CUT', 0, 80, 40), plate('CUT', 200, 60, 50));
+  await give(page, { 'job.dxf': job });
+  await quantity(page, 'job-2').fill('3');
+  await page.getByLabel('Remove job-1', { exact: true }).click();
+  await give(page, { 'job.dxf': job });
+  await expect(quantity(page, 'job-1')).toHaveValue('1');
+  await expect(quantity(page, 'job-2')).toHaveValue('3');
+  await nest(page);
+  await expect(placed(page)).toContainText('4/4');
+  await expectCounted(page);
+});
