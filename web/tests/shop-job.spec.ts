@@ -129,7 +129,11 @@ test('an engraving frame is asked about when no layer name settles what is cut',
   await question('two.dxf').getByRole('button', { name: 'Cut them out' }).click();
   await expect(question('two.dxf')).toHaveCount(0);
   await expect(inTheList).toHaveCount(1);
+  await expect(inTheList).not.toContainText('--engrave-layers');
   expect(await rings(0)).toBe(3);
+  // The answer is for that drawing, not for the next one of the same name.
+  await open('two.dxf', box('1', 0, 0, 120, 80), box('2', 10, 10, 26, 20), box('2', 40, 10, 25, 20), box('2', 200, 0, 100, 80));
+  await expect(question('two.dxf')).toContainText('2 shapes in two.dxf are cut out');
 });
 
 test('the questions can be read in a dark colour scheme', async ({ page }) => {

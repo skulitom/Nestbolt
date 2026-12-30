@@ -901,6 +901,27 @@ fn a_layer_that_parts_are_drawn_on_too_is_not_offered_for_engraving() {
         other_holes(&dxf_with_layers("", &side("1"), ""), &automatic),
         some(1, "2", "")
     );
+    // The same side, short of its corners by a gap that Close gaps joins.
+    let gapped = side("2").replace(
+        &line("2", [x0, y1, x0, y0]),
+        &line("2", [x0, y1 - 0.3, x0, y0 + 0.3]),
+    );
+    let close = Options {
+        close_gaps_mm: Some(0.5),
+        ..Default::default()
+    };
+    let gapped = dxf_with_layers("", &gapped, "");
+    assert_eq!(import_dxf(&gapped, &close).unwrap().parts.len(), 1);
+    assert_eq!(other_holes(&gapped, &close), some(1, "2", "2"));
+    // The tenth layer with a hole draws a plate too.
+    let names: Vec<String> = (0..10).map(|i| format!("L{i}")).collect();
+    let mut entities = vec![("0", PLATE), ("L9", second)];
+    for (i, name) in names.iter().enumerate() {
+        let x = 5.0 + 11.0 * i as f64;
+        entities.push((name, [x, 10.0, x + 8.0, 20.0]));
+    }
+    let (holes, _, shared) = other_holes(&plates(&entities), &automatic).unwrap();
+    assert_eq!((holes, shared.as_str()), (10, "L9"));
     // The inner line of a double frame is a loose piece as the import reads it, and still engraving.
     let double = plates(&[("1", PLATE), ("2", FRAME), ("2", [12.0, 12.0, 33.0, 28.0])]);
     assert_eq!(import_dxf(&double, &automatic).unwrap().parts.len(), 2);

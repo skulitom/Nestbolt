@@ -39,8 +39,9 @@ export interface OtherHoles { file: string; holes: number; layers: string[]; sha
 export const otherHoles = (file: string, report: ImportReport): OtherHoles | null =>
   report.holes_from_other_layers ? { file, ...report.holes_from_other_layers } : null;
 
-/** The question about them, once per file and set of layers. */
-export const holesKey = (h: OtherHoles) => JSON.stringify([h.file, h.holes, h.layers]);
+/** The message about them names the command line's option; here the choice has a place of its own. */
+export const inApp = (warning: string) =>
+  warning.replace(' (--engrave-layers, or engrave_layers in MCP)', ' under “Layers and colours”');
 
 /** Whether an import message says only what `found` asks about. */
 export const isOtherHoles = (warning: string, found: OtherHoles[]): boolean => found.some(({ file }) =>

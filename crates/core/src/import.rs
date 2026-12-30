@@ -241,8 +241,8 @@ pub struct OtherLayerHoles {
     pub holes: usize,
     /// The layers of these outlines.
     pub layers: Vec<String>,
-    /// Those of the first eight `layers` that parts are drawn on too: engraving
-    /// all of such a layer would lose or open a part's outline.
+    /// Those of `layers` that parts are drawn on too: engraving all of such a
+    /// layer would lose or open a part's outline.
     pub shared: Vec<String>,
 }
 
@@ -862,10 +862,6 @@ fn assemble(
             }
         }
     }
-    let open_layers: Vec<String> = open
-        .iter()
-        .map(|p| p.source.location.layer.clone())
-        .collect();
     if report.cleanup != Cleanup::default() {
         warnings.push(ImportEntry::Cleanup, format!("cleanup removed {} exact duplicate segment(s), {} zero-length segment(s); merged {} overlapping collinear segment(s)",
             report.cleanup.duplicate_segments_removed, report.cleanup.zero_length_segments_removed, report.cleanup.overlapping_segments_merged));
@@ -879,6 +875,11 @@ fn assemble(
         closed.extend(repaired);
         open = remaining;
     }
+    // For the check of `other_layers` below: whose outlines close, and whose do not.
+    let layers_of = |pieces: &[Piece]| -> Vec<String> {
+        (pieces.iter().map(|p| p.source.location.layer.clone())).collect()
+    };
+    let (closed_on, open_on) = (layers_of(&closed), layers_of(&open));
     for (index, gap) in report.closed_gaps.iter().enumerate() {
         warnings.push(ImportEntry::GapClosed { gap: index }, format!("{}: closed gap {:.6} mm from ({:.6}, {:.6}) to ({:.6}, {:.6}) with explicit Close gaps",
             gap.source,gap.size_mm,gap.from_mm[0],gap.from_mm[1],gap.to_mm[0],gap.to_mm[1]));
@@ -980,7 +981,7 @@ fn assemble(
             }
         }
         found.layers.sort();
-        for name in found.layers.iter().take(8) {
+        for name in &found.layers {
             // An outline inside one of the layer's own holes belongs to that
             // drawing, such as the inner line of a double frame.
             let draws_a_part = (0..loops.len()).any(|i| {
@@ -990,15 +991,21 @@ fn assemble(
             });
             if draws_a_part || {
                 // Do the other layers' outlines still close without this one?
-                let rest = original
-                    .iter()
-                    .filter(|p| !same(&p.source.location.layer, name))
-                    .cloned()
-                    .collect();
-                let mut scratch = ImportReport::new(options)?;
-                let rest = cleanup::clean(rest, &mut scratch.cleanup, &mut vec![]);
-                let (_, open) = chain(rest, SILENT_JOIN_MM, &mut scratch);
-                open.len() > open_layers.iter().filter(|l| !same(l, name)).count()
+                // Only lines and arcs that are loose in the drawing can be shared.
+                let (own, rest): (Vec<Piece>, Vec<Piece>) =
+                    (original.iter().cloned()).partition(|p| same(&p.source.location.layer, name));
+                own.iter().any(|p| dist(p.start, p.end()) > SILENT_JOIN_MM) && {
+                    let mut scratch = ImportReport::new(options)?;
+                    let rest = cleanup::clean(rest, &mut scratch.cleanup, &mut vec![]);
+                    let (mut closed, mut open) = chain(rest, SILENT_JOIN_MM, &mut scratch);
+                    if let Some(limit) = options.close_gaps_mm.filter(|v| *v > SILENT_JOIN_MM) {
+                        let (repaired, remaining) = chain(open, limit, &mut scratch);
+                        closed.extend(repaired);
+                        open = remaining;
+                    }
+                    let others = |on: &[String]| on.iter().filter(|l| !same(l, name)).count();
+                    closed.len() < others(&closed_on) || open.len() > others(&open_on)
+                }
             } {
                 found.shared.push(name.clone());
             }
