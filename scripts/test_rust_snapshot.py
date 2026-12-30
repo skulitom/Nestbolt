@@ -89,7 +89,8 @@ class Snapshot(unittest.TestCase):
         (self.work/'crates/core/a part.dxf').unlink()
         self.write('crates/core/pe\u00e7a.rs', b'// second\n')
         self.release('v1.1.0-rc.1')
-        second = self.snapshot('--push')
+        # --start leaves a branch that exists as it is.
+        second = self.snapshot('--push', '--start')
         self.assert_holds(second, 'v1.1.0-rc.1')
         # The benchmark history must never become reachable from the branch.
         self.assertEqual(self.branch(), [second, first])
