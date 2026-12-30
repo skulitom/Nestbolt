@@ -764,3 +764,71 @@ fn drawings_with_different_cut_layers_import_together() {
         "{error}"
     );
 }
+
+fn holes_from(import: &nestbolt_core::import::Import) -> Option<(Vec<&str>, usize, &str)> {
+    let mut entries = import.report.entries.iter().zip(&import.warnings);
+    entries.find_map(|(entry, warning)| match entry {
+        ImportEntry::HolesFromOtherLayers { layers, holes } => {
+            let layers = layers.iter().map(String::as_str).collect();
+            Some((layers, *holes, warning.as_str()))
+        }
+        _ => None,
+    })
+}
+
+/// A closed engraving frame is cut out of the plate when no layer name says
+/// what is cut. That stays, since the outlines can as well be holes, but the
+/// import has to say it.
+#[test]
+fn holes_from_other_layers_are_named_when_no_layer_name_settles_the_cut() {
+    let drawing = |plate: &str, inside: &[&str]| {
+        let mut entities = rectangle(plate, [0.0, 0.0, 120.0, 80.0]);
+        for (i, layer) in inside.iter().enumerate() {
+            let x = 10.0 + 12.0 * i as f64;
+            entities += &rectangle(layer, [x, 10.0, x + 8.0, 20.0]);
+        }
+        dxf_with_layers("", &entities, "")
+    };
+    let read = |text: &str, options: &Options| import_dxf(text, options).unwrap();
+    let automatic = Options::default();
+
+    let import = read(&drawing("切割", &["切割", "雕刻"]), &automatic);
+    assert_eq!(import.parts[0].holes.len(), 2);
+    let (layers, holes, warning) = holes_from(&import).unwrap();
+    assert_eq!((layers, holes), (vec!["雕刻"], 1));
+    assert_eq!(
+        warning,
+        "1 closed outline on layer \"雕刻\" is cut out of parts drawn on another layer. No layer name says which lines are cut, so every closed outline is. If these are engraving or pockets, name their layer for engraving"
+    );
+    let import = read(&drawing("1", &["2", "3", "2"]), &automatic);
+    let (layers, holes, warning) = holes_from(&import).unwrap();
+    assert_eq!((layers, holes), (vec!["2", "3"], 3));
+    assert!(warning.starts_with("3 closed outlines on layers \"2\", \"3\" are cut out"));
+
+    // One layer, whatever its case, and names that say hole need no question.
+    for inside in ["切割", "Holes", "INNER_CONTOUR"] {
+        assert_eq!(
+            holes_from(&read(&drawing("切割", &[inside]), &automatic)),
+            None
+        );
+    }
+    assert_eq!(
+        holes_from(&read(&drawing("plate", &["PLATE"]), &automatic)),
+        None
+    );
+    // Nor does a drawing whose names settle the cut, or a choice by hand.
+    let named = read(&drawing("CUT", &["雕刻"]), &automatic);
+    assert!(named.parts[0].holes.is_empty());
+    assert_eq!(holes_from(&named), None);
+    let text = drawing("切割", &["雕刻"]);
+    assert_eq!(holes_from(&read(&text, &listed(&["切割", "雕刻"]))), None);
+
+    // What the message advises keeps the frame on the plate.
+    let engraved = Options {
+        engrave_layers: Some(vec!["雕刻".into()]),
+        ..Default::default()
+    };
+    let import = read(&text, &engraved);
+    assert!(import.parts[0].holes.is_empty() && import.parts[0].artwork.is_some());
+    assert_eq!(holes_from(&import), None);
+}

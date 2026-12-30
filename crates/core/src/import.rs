@@ -759,13 +759,15 @@ fn parents(loops: &[(Contour, Vec<Point>, Origin)], areas: &[f64]) -> Vec<Option
 }
 
 /// Chain pieces into parts. With `artwork` (SVG), open runs lying on a part
-/// are artwork that moves with it rather than unfinished cuts.
+/// are artwork that moves with it rather than unfinished cuts. With
+/// `name_holes`, a warning names the layers of holes in parts of another layer.
 fn assemble(
     pieces: Vec<Piece>,
     options: &Options,
     warnings: &mut Diagnostics,
     report: &mut ImportReport,
     artwork: bool,
+    name_holes: bool,
 ) -> Result<Vec<ImportedPart>> {
     let original = pieces.clone();
     let mut preserved = vec![];
@@ -855,6 +857,7 @@ fn assemble(
         depth[i] = parent[i].map_or(0, |p| depth[p] + 1);
     }
     let mut parts = vec![];
+    let mut hole_layers = vec![];
     for i in (0..loops.len()).filter(|&i| depth[i] % 2 == 0) {
         let (outer, points, source) = &loops[i];
         let mut outer_points = points.clone();
@@ -880,6 +883,8 @@ fn assemble(
         };
         let area =
             signed_area(&polygon.outer) + polygon.holes.iter().map(|h| signed_area(h)).sum::<f64>();
+        let layer = |i: usize| loops[i].2.location.layer.as_str();
+        hole_layers.extend(children[i].iter().map(|&j| (layer(j), layer(i))));
         parts.push(ImportedPart {
             id: format!("part-{}", parts.len() + 1),
             source: source.label.clone(),
@@ -891,6 +896,9 @@ fn assemble(
             area,
             artwork: None,
         });
+    }
+    if name_holes {
+        selection::name_holes(&hole_layers, warnings);
     }
     let warnings = warnings_after_open;
     let on_parts = if artwork && !open.is_empty() {
@@ -2311,6 +2319,16 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         );
         options.dxf_unit
     });
+    if let Some(sample) = text::guessed_name(&sections) {
+        warnings.push(
+            ImportEntry::TextEncodingGuessed {
+                sample: sample.clone(),
+            },
+            format!(
+                "the drawing does not say its text encoding, so names such as {sample:?} may have the wrong letters. If they look wrong, save the drawing as DXF 2007 or later and import that"
+            ),
+        );
+    }
     // The report of an import that finds no part keeps its units; the part
     // extent is filled in once parts exist.
     report.units = Some(UnitReport {

@@ -1,4 +1,6 @@
 //! Decode source bytes once, identically in native tools and the browser.
+use std::collections::HashMap;
+
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use encoding_rs::{Encoding, UTF_8, UTF_16BE, UTF_16LE, WINDOWS_1252};
 
@@ -20,15 +22,21 @@ fn dxf_encoding(bytes: &[u8]) -> Result<&'static Encoding> {
         return Ok(UTF_8);
     }
     let Some(page) = header_value(&lines, "$DWGCODEPAGE") else {
-        return Ok(WINDOWS_1252);
+        // Letters of another encoding are next to never valid UTF-8 by chance.
+        return Ok(if std::str::from_utf8(bytes).is_ok() {
+            UTF_8
+        } else {
+            WINDOWS_1252
+        });
     };
     let page = page.to_ascii_uppercase();
     let label = match page.as_str() {
         "ANSI_874" => "windows-874",
-        "ANSI_932" => "shift_jis",
-        "ANSI_936" => "gbk",
-        "ANSI_949" => "euc-kr",
-        "ANSI_950" => "big5",
+        // The second names are AutoCAD's older ones for the same or a smaller set.
+        "ANSI_932" | "DOS932" => "shift_jis",
+        "ANSI_936" | "GB2312" => "gbk",
+        "ANSI_949" | "KSC5601" => "euc-kr",
+        "ANSI_950" | "BIG5" => "big5",
         "UTF-8" | "UTF8" => "utf-8",
         "ANSI_1250" => "windows-1250",
         "ANSI_1251" => "windows-1251",
@@ -45,6 +53,45 @@ fn dxf_encoding(bytes: &[u8]) -> Result<&'static Encoding> {
     };
     Encoding::for_label(label.as_bytes())
         .context("unknown text encoding; re-export this drawing as UTF-8")
+}
+
+/// A name or text with letters that `decode_drawing` had to guess: in a drawing
+/// before R2007 without a code page, one with two letters in a row beyond ASCII.
+/// Chinese, Korean or Cyrillic read as Windows-1252 always has them; `45°`, `Ø8`
+/// and most Western names do not. A drawing with a letter that Windows-1252 lacks
+/// was read as UTF-8 or has escapes: no guess.
+pub(super) fn guessed_name(sections: &HashMap<&str, Vec<(i32, &str)>>) -> Option<String> {
+    let header = sections.get("HEADER").map_or(&[][..], Vec::as_slice);
+    let value = |name| {
+        let at = header.iter().position(|p| *p == (9, name))?;
+        header.get(at + 1).map(|p| p.1.trim())
+    };
+    let version = value("$ACADVER")
+        .and_then(|v| v.strip_prefix("AC"))
+        .and_then(|v| v.parse::<u32>().ok());
+    if version.is_some_and(|v| v >= 1021) || value("$DWGCODEPAGE").is_some() {
+        return None;
+    }
+    // Layer names first: they decide what is cut.
+    let mut names: Vec<(i32, &str)> = ["TABLES", "BLOCKS", "ENTITIES"]
+        .iter()
+        .filter_map(|section| sections.get(section))
+        .flatten()
+        .filter(|(code, text)| matches!(code, 1 | 2 | 3 | 8) && !text.is_ascii())
+        .copied()
+        .collect();
+    if names.iter().any(|(_, text)| WINDOWS_1252.encode(text).2) {
+        return None;
+    }
+    let two_in_a_row = |text: &str| {
+        let beyond: Vec<bool> = text.chars().map(|c| !c.is_ascii()).collect();
+        beyond.windows(2).any(|pair| pair[0] && pair[1])
+    };
+    names.retain(|(_, text)| two_in_a_row(text));
+    names.sort_by_key(|(code, _)| *code != 8);
+    names
+        .first()
+        .map(|(_, text)| text.chars().take(40).collect())
 }
 
 fn xml_encoding(bytes: &[u8]) -> Result<&'static Encoding> {
@@ -275,7 +322,8 @@ pub fn other_format(name: &str) -> Option<&'static str> {
     })
 }
 
-/// R2004 and earlier use $DWGCODEPAGE (default ANSI_1252); R2007+ use UTF-8.
+/// R2004 and earlier use $DWGCODEPAGE (without one: UTF-8 if the bytes are valid
+/// UTF-8, else ANSI_1252); R2007+ use UTF-8.
 /// XML follows its BOM/declaration. Invalid input never gets replacement chars.
 /// A binary DXF becomes its ASCII group-code text first, under the same rules.
 pub fn decode_drawing(name: &str, bytes: &[u8]) -> Result<String> {

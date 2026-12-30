@@ -200,3 +200,75 @@ fn every_insunits_length_code_converts_to_millimetres() {
         assert!(error.contains("codes 1 to 21"), "{error}");
     }
 }
+
+/// Older programs name the code page as AutoCAD R13 did.
+#[test]
+fn older_names_of_asian_codepages_are_read() {
+    for (page, encoding, layer) in [
+        ("GB2312", encoding_rs::GBK, "切割"),
+        ("gb2312", encoding_rs::GBK, "雕刻"),
+        ("BIG5", encoding_rs::BIG5, "雕刻"),
+        ("KSC5601", encoding_rs::EUC_KR, "절단"),
+        ("DOS932", encoding_rs::SHIFT_JIS, "切断"),
+    ] {
+        let original = drawing("AC1015", &format!("9\n$DWGCODEPAGE\n3\n{page}\n"), layer);
+        let (bytes, _, errors) = encoding.encode(&original);
+        assert!(!errors);
+        let decoded = decode_drawing("part.dxf", &bytes).unwrap();
+        assert_eq!(decoded, original, "{page}");
+        let import = import_dxf(&decoded, &Options::default()).unwrap();
+        assert!(guesses(&import).is_empty(), "{page}");
+    }
+}
+
+fn guesses(import: &nestbolt_core::import::Import) -> Vec<&str> {
+    use nestbolt_core::import::ImportEntry::TextEncodingGuessed;
+    let entries = import.report.entries.iter().zip(&import.warnings);
+    entries
+        .filter_map(|(entry, warning)| match entry {
+            TextEncodingGuessed { sample } => {
+                assert!(warning.contains(&format!("{sample:?}")) && warning.contains("DXF 2007"));
+                Some(sample.as_str())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_drawing_without_a_codepage_says_that_its_letters_are_a_guess() {
+    let read = |bytes: &[u8]| {
+        import_dxf(
+            &decode_drawing("part.dxf", bytes).unwrap(),
+            &Options::default(),
+        )
+        .unwrap()
+    };
+    for version in ["AC1009", "AC1015"] {
+        let chinese = drawing(version, "", "切割");
+        // GBK letters cannot be told from Western ones, so the import says so.
+        let (bytes, _, _) = encoding_rs::GBK.encode(&chinese);
+        assert_eq!(guesses(&read(&bytes)), ["ÇÐ¸î"]);
+        // UTF-8 can: no other encoding gives valid UTF-8 by chance.
+        let import = read(chinese.as_bytes());
+        assert_eq!(import.report.layers[0].name, "切割");
+        assert!(guesses(&import).is_empty());
+        // Single signs and accents read as Western are right nearly always.
+        for name in ["PLATE", "45°", "Ø8 ±0,1", "Découpe"] {
+            let western = drawing(version, "", name);
+            let (bytes, _, _) = encoding_rs::WINDOWS_1252.encode(&western);
+            let import = read(&bytes);
+            assert_eq!(import.report.layers[0].name, name);
+            assert!(guesses(&import).is_empty(), "{name}");
+        }
+        let russian = drawing(version, "", "РЕЗ");
+        let (bytes, _, _) = encoding_rs::WINDOWS_1251.encode(&russian);
+        assert_eq!(guesses(&read(&bytes)), ["ÐÅÇ"]);
+        let escaped = drawing(version, "", r"\U+5207\U+5272");
+        let import = read(escaped.as_bytes());
+        assert_eq!(import.report.layers[0].name, "切割");
+        assert!(guesses(&import).is_empty());
+    }
+    // R2007 and later are UTF-8 by rule, and "öß" is right.
+    assert!(guesses(&read(drawing("AC1021", "", "Größe").as_bytes())).is_empty());
+}

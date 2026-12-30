@@ -103,6 +103,18 @@ pub enum ImportEntry {
         handle: String,
         count: usize,
     },
+    /// DXF only: an automatic selection found no layer name that says which
+    /// lines are cut, and cut closed outlines on `layers` out of parts that are
+    /// drawn on another layer. They can be engraving or pockets.
+    HolesFromOtherLayers {
+        layers: Vec<String>,
+        holes: usize,
+    },
+    /// A DXF before R2007 that names no code page: a name such as `sample` was
+    /// read as Windows-1252, and its letters can be the wrong ones.
+    TextEncodingGuessed {
+        sample: String,
+    },
     UndefinedLayer {
         layer: String,
         count: usize,

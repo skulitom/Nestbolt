@@ -478,6 +478,49 @@
           "type": "object"
         },
         {
+          "description": "DXF only: an automatic selection found no layer name that says which\nlines are cut, and cut closed outlines on `layers` out of parts that are\ndrawn on another layer. They can be engraving or pockets.",
+          "properties": {
+            "holes": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "holes_from_other_layers",
+              "type": "string"
+            },
+            "layers": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "layers",
+            "holes"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A DXF before R2007 that names no code page: names such as `sample` were\nread with Western European letters, which can be the wrong ones.",
+          "properties": {
+            "kind": {
+              "const": "text_encoding_guessed",
+              "type": "string"
+            },
+            "sample": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "sample"
+          ],
+          "type": "object"
+        },
+        {
           "properties": {
             "count": {
               "format": "uint",

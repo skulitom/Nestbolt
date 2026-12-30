@@ -100,6 +100,23 @@ test('pockets, pin holes and grain are asked about before a cabinet is cut', asy
   await expect(rows).toHaveCount(0);
 });
 
+test('an engraving frame is asked about when no layer name says what is cut', async ({ page }) => {
+  await page.goto('/');
+  const drawing = ['0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1021', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES',
+    box('切割', 0, 0, 120, 80), entity('CIRCLE', '切割', [[10, 100], [20, 60], [40, 4]]), box('雕刻', 10, 10, 25, 20), '0', 'ENDSEC', '0', 'EOF', ''].join('\n');
+  await page.locator('.drop input[type=file]').setInputFiles({ name: '支架.dxf', mimeType: 'image/vnd.dxf', buffer: Buffer.from(drawing) });
+  const question = page.getByRole('group', { name: 'Holes from other layers in 支架.dxf' });
+  await expect(question).toContainText('One shape in 支架.dxf is cut out of a part drawn on another layer');
+  // Asked once, not repeated among the import messages.
+  await expect(page.getByText('No layer name says which lines are cut')).toHaveCount(0);
+  const holes = page.locator('table.parts tbody svg path').first();
+  const rings = async () => (await holes.getAttribute('d'))!.match(/M/g)!.length;
+  expect(await rings()).toBe(3);
+  await question.getByRole('button', { name: 'Keep 雕刻 on the part' }).click();
+  await expect(question).toHaveCount(0);
+  await expect.poll(rings).toBe(2);
+});
+
 test('the questions can be read in a dark colour scheme', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('/');

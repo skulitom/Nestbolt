@@ -58,6 +58,8 @@ export type ImportEntry =
   | { kind: 'gap_closed'; gap: number }
   | { kind: 'open_contour'; contour: number }
   | { kind: 'duplicate_handle'; handle: string; count: number }
+  | { kind: 'holes_from_other_layers'; layers: string[]; holes: number }
+  | { kind: 'text_encoding_guessed'; sample: string }
   | { kind: 'undefined_layer'; layer: string; count: number }
   | { kind: 'units_missing' }
   | { kind: 'possible_inches' }

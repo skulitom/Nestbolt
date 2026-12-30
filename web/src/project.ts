@@ -49,6 +49,7 @@ function hasEntry(e: ImportEntry) {
     case 'degenerate_contour': return !!e.source;
     case 'open_artwork': return Array.isArray(e.sources);
     case 'not_selected': return typeof e.layer === 'string';
+    case 'holes_from_other_layers': return strings(e.layers) && Number.isFinite(e.holes);
     default: return true;
   }
 }
