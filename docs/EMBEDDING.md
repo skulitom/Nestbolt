@@ -305,6 +305,42 @@ holds two tapers and a rail. The first preview may still show five
 sheets. Wait for the final layout and check all seven placements.
 The `--repeatable` schedule skips this extra attempt.
 
+Set `"count": 2` on the stock to see how a shortage is diagnosed.
+The seven parts need 134,507.7 mm². The two sheets offer only
+110,200 mm² inside the margins, even before spacing. The panel fits
+on its own. The order needs at least three sheets.
+
+### When long L sections can share a row
+
+**On `main` after v0.6.4.** The [angle order](../examples/angle-job.json)
+has 12 left angles, 6 right angles and 12 mounting tabs. The long legs
+fit side by side when each short arm sits a little higher or lower than
+the next. Turning a part 180° keeps the same face up. The example
+defines the left and right shapes separately.
+
+![The same thirty pieces on two sheets with v0.6.4 and one on main. The short arms step past each other and the tabs fill the spaces on both sides.](images/staggered-angles.svg)
+
+From a checkout of `main`, run
+
+```sh
+cargo build --locked --release -p nestbolt-cli --bin nestbolt
+target/release/nestbolt sheets --job examples/angle-job.json --output angles.json --seconds 3 --seed 0
+target/release/nestbolt validate --job examples/angle-job.json --layout angles.json
+```
+
+Look for 30 placements on one 200 × 300 mm sheet, at least 1 mm between
+parts and 5.2 mm to each sheet edge. Both layouts above passed the
+v0.6.4 validator. The extra attempt uses the same wall-clock budget
+as [opposing tapers](#when-two-tapers-can-share-a-sheet). Check the
+final result, since a preview can show more sheets. With `"count": 1`
+on the stock, the same example checks whether the order fits the one
+available sheet.
+
+If several sheets are needed, short arms can face inward in pairs on
+the last one. This keeps the ends level. The packer tries the channels
+between the legs for smaller parts before using the full-width strip
+at the end.
+
 ## WebAssembly from Node
 
 `nestbolt-wasm` is described in its `Cargo.toml` as "WebAssembly entry points for the Nestbolt browser app". The calls

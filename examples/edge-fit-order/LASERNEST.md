@@ -98,20 +98,37 @@ the candidate won. Keep drawings, file names, paths and reports local.
 Verify spacing, mirroring and layers in CAM. The default stock border
 is on the cut layer. Use `--stock-border none` on both runs to omit it.
 
-## Optional comparison with opposing tapers
+## Optional comparison with development builds
 
-To test [opposing tapers](../../docs/EMBEDDING.md#when-two-tapers-can-share-a-sheet)
-after v0.6.4, save the [validator patch](https://github.com/skulitom/Nestbolt/commit/3838a78b524ef23a386f634b05f8a8fe1a03d95e.patch)
-as `validator.patch` and the [packing patch](https://github.com/skulitom/Nestbolt/commit/cf02dec54ad8ebdac9f9160a76e7baa3d3ffae6f.patch)
-as `tapers.patch` next to `trial`. Review both. From the upgraded
-`trial` checkout apply the source, tests and example.
+After testing v0.6.4, choose **one** snapshot. Both include the edge-fit
+fix. These builds are experimental. Keep the same stock and settings
+when comparing them with the release.
+
+| What to try | Nestbolt source | `NESTBOLT_VERSION` in `src/nestbolt.rs` |
+| --- | --- | --- |
+| [Opposing tapers](../../docs/EMBEDDING.md#when-two-tapers-can-share-a-sheet) | [Download cf02dec5](https://github.com/skulitom/Nestbolt/archive/cf02dec54ad8ebdac9f9160a76e7baa3d3ffae6f.tar.gz) | `"0.6.4+strip-test"` |
+| Tapers and [staggered L sections](../../docs/EMBEDDING.md#when-long-l-sections-can-share-a-row) | [Download a4f767d0](https://github.com/skulitom/Nestbolt/archive/a4f767d0bf781f42a4cd9ec29071a280044860df.tar.gz) | `"0.6.4+fold-test"` |
+
+Save the selected archive as `development.tar.gz` next to `trial`.
+From `trial`, move the v0.6.4 folder aside. In PowerShell run
+`Move-Item vendor/nestbolt ../release` and `New-Item -ItemType Directory vendor/nestbolt`.
+On Linux run `mv vendor/nestbolt ../release` and `mkdir vendor/nestbolt`.
 
 ```sh
-git apply --directory=vendor/nestbolt --exclude="vendor/nestbolt/docs/*" --check ../validator.patch ../tapers.patch
-git apply --directory=vendor/nestbolt --exclude="vendor/nestbolt/docs/*" ../validator.patch ../tapers.patch
+tar -xzf ../development.tar.gz --strip-components=1 -C vendor/nestbolt
 ```
 
-Set `NESTBOLT_VERSION` to `"0.6.4+strip-test"`. Leave `Cargo.lock` at
-v0.6.4. Rebuild and use another empty output directory. This is a
-development build. Close other CPU-intensive programs before comparing
-wall-clock searches. Check which engine won even if both exports passed.
+Set `NESTBOLT_VERSION` as shown above. Leave `Cargo.lock` at v0.6.4.
+Rebuild and use a fresh output folder. Close other CPU-intensive
+programs before timing either run.
+
+If a face must stay up, add `--no-mirror` to **both** runs. For a
+separate test targeting 10 mm at the edges and one material thickness
+between cuts, we used `--edge 10.01 --gap-multiplier 1.01` on both
+builds. This leaves a small allowance for rounding. Measure the
+distances in the exported DXFs before relying on them.
+
+Check `totals.mirrored_pieces` and `quality_review.flagged_sheets`,
+then look for full-width strips at the ends of the sheets in the DXFs.
+Confirm the allowance for clamps and the cut needed to separate
+each strip before counting it as reusable stock.
