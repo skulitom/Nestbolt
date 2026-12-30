@@ -11,6 +11,13 @@ export function createSheetViews() {
     if (active !== null) frames.get(active)?.(1);
     active = null;
   }
+  /** Whether this turn of the wheel goes back up the list and zooms nothing. It does so until the wheel rests, and does not
+   * enlarge the first sheet on arriving there. A turn that began by zooming a sheet does not go back. */
+  function goesBack(list: Element, e: WheelEvent, enlarged = false) {
+    if (e.timeStamp - turnedAt > WHEEL_REST || (enlarged && e.deltaY > 0)) goingBack = !enlarged && sheetsAbove(list);
+    turnedAt = e.timeStamp;
+    return goingBack;
+  }
   return {
     get active() { return active; },
     fit,
@@ -21,12 +28,12 @@ export function createSheetViews() {
       active = sheet;
       open(scale);
     },
-    /** Whether this turn of the wheel goes back up the list and zooms nothing. One turn does one thing until the wheel
-     * rests: it does not enlarge the first sheet on arriving there, or leave a sheet that it was zooming. */
-    goesBack(list: Element, e: WheelEvent, enlarged = false) {
-      if (e.timeStamp - turnedAt > WHEEL_REST || (enlarged && e.deltaY > 0)) goingBack = !enlarged && sheetsAbove(list);
-      turnedAt = e.timeStamp;
-      return goingBack;
+    goesBack,
+    /** The wheel over the list, where no sheet took it. Scrolling down ends a turn, so that the next one up goes back. */
+    scrolled(e: WheelEvent) {
+      if (e.defaultPrevented || !plainTurn(e)) return;
+      if (e.deltaY > 0) turnedAt = -Infinity;
+      else goesBack(e.currentTarget as Element, e);
     },
     register(sheet: string, open: (scale: number) => void) {
       frames.set(sheet, open);
@@ -42,6 +49,10 @@ export type SheetViews = ReturnType<typeof createSheetViews>;
 
 /** Browsers too take turns of the wheel that follow each other this closely (ms) for one scroll. */
 const WHEEL_REST = 500;
+
+/** Up or down, and without a key: the others are the browser's own zoom and scrolling sideways. */
+const plainTurn = (e: WheelEvent) => !(e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) && !!e.deltaY &&
+  Math.abs(e.deltaX) <= Math.abs(e.deltaY);
 
 /** Whether the top of the first of several sheets is scrolled out of view, by the list, the panel or the page. The tools
  * before the list stay at the top of the view, and cover what goes past them. */
@@ -187,9 +198,15 @@ export function SheetView({ sheet, aspect, several, views, onZoom, children }: P
   function wheel(e: WheelEvent) {
     // Preserve browser zoom, horizontal scrolling and scrolling to other
     // sheets, down and back up. Never change the scale during a part move.
-    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !e.deltaY ||
-        Math.abs(e.deltaX) > Math.abs(e.deltaY) || (!zoomed && e.deltaY > 0)) return;
+    if (!plainTurn(e)) return;
     const view = frame.current!, list = view.closest('.sheets')!;
+    // Firefox sends a turn to the sheet where it began, also when another is under the pointer by now.
+    const under = document.elementFromPoint(e.clientX, e.clientY)?.closest('.sheet-window');
+    if (under !== view) {
+      if (under && !under.dispatchEvent(new WheelEvent('wheel', e))) e.preventDefault();
+      return;
+    }
+    if (!zoomed && e.deltaY > 0) return;
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? view.clientHeight : 1;
     const back = !e.buttons && views.goesBack(list, e, zoomed);
     if (back && !zoomed) return;
@@ -201,8 +218,7 @@ export function SheetView({ sheet, aspect, several, views, onZoom, children }: P
       box?.scrollBy(0, e.deltaY * unit);
       return;
     }
-    // Firefox sends a turn to the sheet where it began, also when another is under the pointer by now.
-    if (e.buttons || !view.contains(document.elementFromPoint(e.clientX, e.clientY))) return;
+    if (e.buttons) return;
     const steps = Math.max(-4, Math.min(4, -e.deltaY * unit / 100));
     magnify(scale * 1.25 ** steps, e);
   }

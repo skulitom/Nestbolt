@@ -193,23 +193,50 @@ for (const [width, height, scrolls] of [[1366, 768, 'list'], [800, 700, 'page']]
     await expect(zoomed).toHaveCount(1);
     await last.hover();
     await page.mouse.wheel(0, -100);
-    await expect(page.locator('.sheet-tools .scale').last()).toHaveText('188%');
+    const scale = page.locator('.sheet-tools .scale').last();
+    await expect(scale).toHaveText('188%');
+
+    // A turn that comes from the sheet beside it leaves the close-up as it is, and the list or the page goes on.
+    const before = await first();
+    await page.waitForTimeout(600);
+    await page.evaluate(() => {
+      for (const sheet of [...document.querySelectorAll('.sheet-window')].slice(-2)) {
+        const box = sheet.getBoundingClientRect();
+        sheet.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true, clientX: box.x + box.width / 2, clientY: box.y + 20 }));
+      }
+    });
+    await expect.poll(first).toBe(before + 100);
+    await expect(scale).toHaveText('188%');
   });
 }
 
-test('one turn of the wheel does one thing, whatever comes under the pointer', async ({ page }) => {
+test('a sheet that is alone zooms also where its top is out of view', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 500 });
+  const frame = page.locator('.sheet-window');
+  await expect(page.locator('.view-hint')).toHaveText('Wheel to zoom');
+  await frame.evaluate((f) => scrollBy(0, f.getBoundingClientRect().top - document.querySelector('.part-tools')!.getBoundingClientRect().height + 60));
+  expect(await frame.evaluate((f) => f.getBoundingClientRect().top - document.querySelector('.part-tools')!.getBoundingClientRect().bottom)).toBeLessThan(-20);
+  const box = (await frame.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height - 40);
+  await page.mouse.wheel(0, -100);
+  await expect(frame).toHaveClass(/zoomed/);
+});
+
+test('a turn of the wheel goes back up the list or zooms, whatever comes under the pointer', async ({ page }) => {
   await sixSheets(page);
   await button(page, 'Zoom in').nth(2).click();
   await expect(page.locator('.sheet-window.zoomed')).toHaveCount(1);
-  // The events of a turn, sent without a pause so that a slow machine cannot end it, each to what lies in the middle
-  // of the element. The list is moved by hand as the browser would do it for an event that is left to it.
+  // The events of a turn, sent without a pause so that a slow machine cannot end it, each to the middle of the element.
+  // The list is moved by hand as the browser would do it for an event that is left to it.
   const said = await page.evaluate(async () => {
     const list = document.querySelector('.results > .sheets')!, sheets = [...document.querySelectorAll('.sheet-window')];
-    const caption = document.querySelector('figcaption')!, scales = () => [...document.querySelectorAll('.scale')].map((s) => s.textContent);
+    const caption = document.querySelector('figcaption')!;
     const rest = () => new Promise((done) => setTimeout(done, 600));
-    const turn = (to: Element, scroll?: number, more?: WheelEventInit) => {
+    const drawn = async () => { for (let i = 0; i < 9; i++) await null; };
+    const scale = async (n: number) => { await drawn(); return document.querySelectorAll('.scale')[n].textContent; };
+    const turn = (to: Element, scroll?: number, more?: WheelEventInit, over = to) => {
       if (scroll !== undefined) list.scrollTop = scroll;
-      const box = to.getBoundingClientRect();
+      const box = over.getBoundingClientRect();
       const e = new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true, clientX: box.x + box.width / 2, clientY: box.y + box.height / 2, ...more });
       to.dispatchEvent(e);
       return e.defaultPrevented ? 'app' : 'browser';
@@ -220,30 +247,34 @@ test('one turn of the wheel does one thing, whatever comes under the pointer', a
     await rest();
     seen.fromACaption = [turn(caption, 160), turn(sheets[0], 0)];
     await rest();
-    // Past the enlarged sheet the list goes on, and the close-up stays as it is.
-    seen.enlarged = [turn(sheets[4], 400), turn(sheets[2]), list.scrollTop];
+    seen.pastACloseUp = [turn(sheets[4], 400), turn(sheets[2]), list.scrollTop, await scale(2)];
+    // Turned down over it, the wheel zooms out, and then in again.
+    seen.zoomsOut = [turn(sheets[2], 300, { deltaY: 100 }), await scale(2), turn(sheets[2]), await scale(2), list.scrollTop];
+    // Sideways or with a key it is the browser's, and no turn back up.
+    await rest();
+    seen.sideways = [turn(sheets[2], 300, { deltaX: -60, deltaY: -20 }), turn(sheets[2], 300, { shiftKey: true }), turn(sheets[2]), await scale(2)];
+    // Past the whole sheet it scrolls the list down. Turned up again it goes back.
+    seen.outAndBack = [turn(sheets[2], 300, { deltaY: 400 }), await scale(2), turn(sheets[2], 400, { deltaY: 100 }), turn(sheets[2], 400)];
     await rest();
     seen.whileAPartIsHeld = [turn(sheets[4], 500, { buttons: 1 }), list.scrollTop];
-    // Turned down over the close-up it zooms out, and then back in, also a notch after the whole sheet is there.
-    seen.zoomedOut = [turn(sheets[2], 300, { deltaY: 400 }), await new Promise((done) => requestAnimationFrame(() => setTimeout(() => done(scales()[2])))), turn(sheets[2])];
     await rest();
     // Some pixels of a list that nearly fits hide no drawing.
-    seen.nearlyFits = [turn(sheets[1], 19)];
+    seen.nearlyFits = [turn(sheets[1], 19), await scale(1)];
     await rest();
-    // Firefox may send the event to a sheet that the pointer has left.
-    seen.elsewhere = [turn(sheets[1], 0, { clientX: 5, clientY: 5 })];
-    await rest();
-    return { ...seen, scales: scales() };
+    // Firefox sends the event to the sheet where the turn began. The one under the pointer zooms.
+    seen.elsewhere = [turn(sheets[4], 0, {}, sheets[0]), await scale(0), await scale(4)];
+    return seen;
   });
   expect(said).toEqual({
     arrives: ['browser', 'browser', 'browser', 'browser'],
     fromACaption: ['browser', 'browser'],
-    enlarged: ['browser', 'app', 300],
+    pastACloseUp: ['browser', 'app', 300, '150%'],
+    zoomsOut: ['app', '120%', 'app', '150%', 300],
+    sideways: ['browser', 'browser', 'app', '188%'],
+    outAndBack: ['app', '100%', 'browser', 'browser'],
     whileAPartIsHeld: ['app', 500],
-    zoomedOut: ['app', '100%', 'app'],
-    nearlyFits: ['app'],
-    elsewhere: ['app'],
-    scales: ['100%', '125%', '100%', '100%', '100%', '100%'],
+    nearlyFits: ['app', '125%'],
+    elsewhere: ['app', '125%', '100%'],
   });
 });
 

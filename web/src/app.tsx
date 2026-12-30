@@ -2088,7 +2088,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                 {result.layout.placements.length > 1 ? <PartFinder library={library} copies={copies} chosen={chosen} label={label}
                   locked={locked} cut={cut} show={showCopy} /> : null}
               </PartTools>
-              <div ref={sheets} class="sheets" onWheel={(e) => { if (e.deltaY < 0 && !e.defaultPrevented) views.goesBack(e.currentTarget, e); }} onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && letterOf(e) === 'z') { e.preventDefault(); undoEdit(); } }}>
+              <div ref={sheets} class="sheets" onWheel={views.scrolled} onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && letterOf(e) === 'z') { e.preventDefault(); undoEdit(); } }}>
                 {result.layout.sheets.map((s) => (
                   <figure key={s.id}>
                     <SheetPreview library={library} request={request} layout={result.layout} sheet={s.id} unit={unit} leads={result.lead_in ?? undefined} edit={sheetEdit} />
