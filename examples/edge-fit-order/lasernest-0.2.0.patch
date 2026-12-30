@@ -1,0 +1,26 @@
+diff --git a/Cargo.lock b/Cargo.lock
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -2269,5 +2269,5 @@
+ [[package]]
+ name = "nestbolt-core"
+-version = "0.6.1"
++version = "0.6.4"
+ dependencies = [
+  "anyhow",
+@@ -2290,5 +2290,5 @@
+ [[package]]
+ name = "nestbolt-validator"
+-version = "0.6.1"
++version = "0.6.4"
+ dependencies = [
+  "anyhow",
+diff --git a/src/nestbolt.rs b/src/nestbolt.rs
+--- a/src/nestbolt.rs
++++ b/src/nestbolt.rs
+@@ -26,4 +26,4 @@
+ /// Version of the vendored NestBolt source archive.
+-pub const NESTBOLT_VERSION: &str = "0.6.1";
++pub const NESTBOLT_VERSION: &str = "0.6.4";
+
+ /// Search budget for the NestBolt candidate.  Its fixed-sheet search is a

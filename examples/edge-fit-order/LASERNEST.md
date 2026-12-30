@@ -9,6 +9,8 @@ when one rejects the wide panel. Keep your usual installation intact.
 Start in a new directory with Git, tar and the
 [LaserNest build prerequisites](https://github.com/nelinnemann/rustlasernest/tree/v0.2.0).
 Copy the three [practice DXFs](drawings) into a `drawings` subfolder.
+Save the raw [version patch](lasernest-0.2.0.patch) as
+`lasernest-0.2.0.patch` next to that subfolder.
 Download [Nestbolt v0.6.4 source](https://github.com/skulitom/Nestbolt/releases/download/v0.6.4/nestbolt-v0.6.4-source.tar.gz)
 into the new directory. Its [SHA-256](https://github.com/skulitom/Nestbolt/releases/download/v0.6.4/SHA256SUMS)
 is `a7110ed0e53ef95407eec720efefcc11005b78495c541b3ec7b87d0c0365d21e`.
@@ -56,10 +58,19 @@ and `New-Item -ItemType Directory vendor/nestbolt`. On Linux run
 tar -xzf ../nestbolt-v0.6.4-source.tar.gz --strip-components=1 -C vendor/nestbolt
 ```
 
-Check that `vendor/nestbolt/Cargo.toml` now lists v0.6.4. In the **top-level**
-`Cargo.lock` change `0.6.1` to `0.6.4` for `nestbolt-core` and
-`nestbolt-validator` only. In `src/nestbolt.rs` set `NESTBOLT_VERSION`
-to `"0.6.4"` so the report identifies the embedded engine. Rebuild
+Check that `vendor/nestbolt/Cargo.toml` now lists v0.6.4. Then review
+and apply the version patch from inside `trial`. It updates the
+`nestbolt-core` and `nestbolt-validator` entries in `Cargo.lock` and
+the version printed in LaserNest reports. Only the source archive above
+changes the engine.
+
+```sh
+git apply --check ../lasernest-0.2.0.patch
+git apply ../lasernest-0.2.0.patch
+git diff -- Cargo.lock src/nestbolt.rs
+```
+
+Look for exactly three changes from `0.6.1` to `0.6.4`. Rebuild
 and rerun the practice order.
 
 | Linux result | Pieces | Sheets | Inside frames | Selected engine |
