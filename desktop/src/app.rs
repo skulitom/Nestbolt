@@ -13,7 +13,10 @@ use tao::{
     dpi::{LogicalPosition, LogicalSize},
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy},
-    platform::{run_return::EventLoopExtRunReturn, windows::IconExtWindows},
+    platform::{
+        run_return::EventLoopExtRunReturn,
+        windows::{IconExtWindows, WindowBuilderExtWindows, WindowExtWindows},
+    },
     window::{Icon, Window, WindowBuilder},
 };
 use wry::{
@@ -23,6 +26,9 @@ use wry::{
 
 const PAGE: &[u8] = include_bytes!(env!("NESTBOLT_APP_PAGE"));
 const VERSION: &str = env!("NESTBOLT_VERSION");
+/// The sizes at which Windows 11 shows the program's icon, before the screen's scale.
+const TITLE_BAR: u32 = 16;
+const TASKBAR: u32 = 24;
 /// The page's address in the window. wry answers it from `PAGE`; nothing listens on it.
 const ADDRESS: &str = "nestbolt://localhost/";
 /// The same address as WebView2 names it.
@@ -135,6 +141,17 @@ fn run(data: &Path) -> Result<(), String> {
                 event: WindowEvent::CloseRequested,
                 ..
             } => *flow = ControlFlow::Exit,
+            // The window went to a screen of another scale, or its screen's scale was changed.
+            Event::WindowEvent {
+                event: WindowEvent::ScaleFactorChanged { scale_factor, .. },
+                ..
+            } => {
+                let main = window
+                    .primary_monitor()
+                    .map_or(scale_factor, |m| m.scale_factor());
+                window.set_window_icon(icon(TITLE_BAR, scale_factor));
+                window.set_taskbar_icon(icon(TASKBAR, main));
+            }
             Event::UserEvent(Message::Saved(file)) => {
                 tell_page(&view, file.as_deref());
                 saved = file;
@@ -173,6 +190,13 @@ fn show(window: &Window) {
     window.set_focus();
 }
 
+/// The program's icon at a size, times a screen's scale: nestbolt.ico has its own drawing for each scale that
+/// Windows lists up to 400%. Given one icon for both places, Windows would scale that one, and its edges would go soft.
+fn icon(size: u32, scale: f64) -> Option<Icon> {
+    let size = LogicalSize::new(size, size).to_physical(scale);
+    Icon::from_resource(1, Some(size)).ok()
+}
+
 /// The window, still hidden, with the page in it. The self-test's downloads go to a folder of its own.
 fn open(
     events: &EventLoop<Message>,
@@ -180,9 +204,11 @@ fn open(
     test_downloads: Option<PathBuf>,
 ) -> Result<(Window, WebView), String> {
     let version = webview()?;
+    let scale = events.primary_monitor().map_or(1.0, |m| m.scale_factor());
     let window = WindowBuilder::new()
         .with_title("Nestbolt")
-        .with_window_icon(Icon::from_resource(1, None).ok())
+        .with_window_icon(icon(TITLE_BAR, scale))
+        .with_taskbar_icon(icon(TASKBAR, scale))
         .with_inner_size(LogicalSize::new(1280, 820))
         .with_min_inner_size(LogicalSize::new(420, 400))
         .with_visible(false)
