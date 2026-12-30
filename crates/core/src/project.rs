@@ -487,6 +487,9 @@ impl Library {
             }
             let (own, undefined) = undefined_layers(import.warnings, &import.report.entries);
             warnings.extend(own.into_iter().map(|w| format!("{name}: {w}")));
+            if discover_sheets {
+                warnings.extend((import.report.notes().iter()).map(|w| format!("{name}: {w}")));
+            }
             let used = options.layers.as_deref().unwrap_or_default();
             let missing: Vec<_> = wanted.iter().filter(|l| !used.contains(l)).collect();
             if !missing.is_empty() {

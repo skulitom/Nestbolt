@@ -418,49 +418,6 @@
           "type": "object"
         },
         {
-          "description": "DXF only: an automatic selection found no layer name that says which\nlines are cut, and cut closed outlines on `layers` out of parts that are\ndrawn on another layer. They can be engraving or pockets.",
-          "properties": {
-            "holes": {
-              "format": "uint",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "kind": {
-              "const": "holes_from_other_layers",
-              "type": "string"
-            },
-            "layers": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          },
-          "required": [
-            "kind",
-            "layers",
-            "holes"
-          ],
-          "type": "object"
-        },
-        {
-          "description": "A DXF before R2007 that names no code page: names such as `sample` were\nread with Western European letters, which can be the wrong ones.",
-          "properties": {
-            "kind": {
-              "const": "text_encoding_guessed",
-              "type": "string"
-            },
-            "sample": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "sample"
-          ],
-          "type": "object"
-        },
-        {
           "properties": {
             "count": {
               "format": "uint",
@@ -668,6 +625,24 @@
           },
           "type": "array"
         },
+        "guessed_name": {
+          "description": "A name from a DXF before R2007 that names no code page: read as\nWindows-1252, it can have the wrong letters.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "holes_from_other_layers": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OtherLayerHoles"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Outlines that can be engraving, but were cut out of parts. A field, not\none of `entries`: versions before it read a report that has it."
+        },
         "layers": {
           "default": [],
           "items": {
@@ -771,6 +746,36 @@
         "start_mm",
         "end_mm",
         "end_gap_mm"
+      ],
+      "type": "object"
+    },
+    "OtherLayerHoles": {
+      "description": "Closed outlines that an automatic DXF selection cut out of parts drawn on\nanother layer, where no layer name settles which lines are cut: holes, or\nengraving and pockets that would spoil the part.",
+      "properties": {
+        "holes": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "layers": {
+          "description": "The layers of these outlines.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "shared": {
+          "description": "Those of the first eight `layers` that parts are drawn on too: engraving\nall of such a layer would lose or open a part's outline.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "holes",
+        "layers",
+        "shared"
       ],
       "type": "object"
     },

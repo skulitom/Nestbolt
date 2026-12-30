@@ -223,9 +223,69 @@ pub struct ImportReport {
     pub cleanup: Cleanup,
     #[serde(default)]
     pub units: Option<UnitReport>,
+    /// Outlines that can be engraving, but were cut out of parts. A field, not
+    /// one of `entries`: versions before it read a report that has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holes_from_other_layers: Option<OtherLayerHoles>,
+    /// A name from a DXF before R2007 that names no code page: read as
+    /// Windows-1252, it can have the wrong letters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guessed_name: Option<String>,
+}
+
+/// Closed outlines that an automatic DXF selection cut out of parts drawn on
+/// another layer, where no layer name settles which lines are cut: holes, or
+/// engraving and pockets that would spoil the part.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct OtherLayerHoles {
+    pub holes: usize,
+    /// The layers of these outlines.
+    pub layers: Vec<String>,
+    /// Those of the first eight `layers` that parts are drawn on too: engraving
+    /// all of such a layer would lose or open a part's outline.
+    pub shared: Vec<String>,
 }
 
 impl ImportReport {
+    /// What the report's fields beside `entries` say to the person who imports.
+    pub fn notes(&self) -> Vec<String> {
+        let list = |layers: &[String]| {
+            let names: Vec<String> = layers.iter().take(8).map(|l| format!("{l:?}")).collect();
+            let more = match layers.len() - names.len() {
+                0 => String::new(),
+                n => format!(" and {n} more"),
+            };
+            let noun = if layers.len() == 1 { "layer" } else { "layers" };
+            format!("{noun} {}{more}", names.join(", "))
+        };
+        let mut notes = vec![];
+        if let Some(name) = &self.guessed_name {
+            notes.push(format!(
+                "the drawing names no code page, so names such as {name:?} may have the wrong letters. If they look wrong, save the drawing as DXF 2007 or later and import that"
+            ));
+        }
+        if let Some(found) = &self.holes_from_other_layers {
+            let (count, are) = match found.holes {
+                1 => ("1 closed outline".to_owned(), "is"),
+                n => (format!("{n} closed outlines"), "are"),
+            };
+            let way = if found.shared.is_empty() {
+                "choose their layer for engraving (--engrave-layers, or engrave_layers in MCP)"
+                    .to_owned()
+            } else {
+                format!(
+                    "give them a layer of their own in the drawing, since parts are drawn on {} too",
+                    list(&found.shared)
+                )
+            };
+            notes.push(format!(
+                "{count} on {} {are} cut out of parts drawn on another layer. No layer name settles which lines are cut, so every closed outline is. If these are engraving or pockets, {way}. If parts are drawn inside a frame, choose the layers to cut",
+                list(&found.layers)
+            ));
+        }
+        notes
+    }
+
     fn new(options: &Options) -> Result<Self> {
         ensure!(
             options.tolerance.is_finite() && options.tolerance > 0.0,
@@ -256,6 +316,8 @@ impl ImportReport {
             selection_mode: String::new(),
             cleanup: Cleanup::default(),
             units: None,
+            holes_from_other_layers: None,
+            guessed_name: None,
         })
     }
 }
@@ -760,14 +822,14 @@ fn parents(loops: &[(Contour, Vec<Point>, Origin)], areas: &[f64]) -> Vec<Option
 
 /// Chain pieces into parts. With `artwork` (SVG), open runs lying on a part
 /// are artwork that moves with it rather than unfinished cuts. With
-/// `name_holes`, a warning names the layers of holes in parts of another layer.
+/// `other_layers`, the report names the layers of holes in parts of another one.
 fn assemble(
     pieces: Vec<Piece>,
     options: &Options,
     warnings: &mut Diagnostics,
     report: &mut ImportReport,
     artwork: bool,
-    name_holes: bool,
+    other_layers: bool,
 ) -> Result<Vec<ImportedPart>> {
     let original = pieces.clone();
     let mut preserved = vec![];
@@ -782,7 +844,7 @@ fn assemble(
         // cleanup again. This fallback may not heal any gap or accept a partial
         // drawing: both the original and cleaned candidate must close in full.
         let mut candidate_report = ImportReport::new(options)?;
-        let (connected, remainder) = chain(original, SILENT_JOIN_MM, &mut candidate_report);
+        let (connected, remainder) = chain(original.clone(), SILENT_JOIN_MM, &mut candidate_report);
         if remainder.is_empty() {
             let mut candidate_preserved = vec![];
             let candidate = cleanup::clean(
@@ -800,6 +862,10 @@ fn assemble(
             }
         }
     }
+    let open_layers: Vec<String> = open
+        .iter()
+        .map(|p| p.source.location.layer.clone())
+        .collect();
     if report.cleanup != Cleanup::default() {
         warnings.push(ImportEntry::Cleanup, format!("cleanup removed {} exact duplicate segment(s), {} zero-length segment(s); merged {} overlapping collinear segment(s)",
             report.cleanup.duplicate_segments_removed, report.cleanup.zero_length_segments_removed, report.cleanup.overlapping_segments_merged));
@@ -857,7 +923,7 @@ fn assemble(
         depth[i] = parent[i].map_or(0, |p| depth[p] + 1);
     }
     let mut parts = vec![];
-    let mut hole_layers = vec![];
+    let mut cut_out = vec![];
     for i in (0..loops.len()).filter(|&i| depth[i] % 2 == 0) {
         let (outer, points, source) = &loops[i];
         let mut outer_points = points.clone();
@@ -883,8 +949,7 @@ fn assemble(
         };
         let area =
             signed_area(&polygon.outer) + polygon.holes.iter().map(|h| signed_area(h)).sum::<f64>();
-        let layer = |i: usize| loops[i].2.location.layer.as_str();
-        hole_layers.extend(children[i].iter().map(|&j| (layer(j), layer(i))));
+        cut_out.extend(children[i].iter().map(|&hole| (hole, i)));
         parts.push(ImportedPart {
             id: format!("part-{}", parts.len() + 1),
             source: source.label.clone(),
@@ -897,8 +962,48 @@ fn assemble(
             artwork: None,
         });
     }
-    if name_holes {
-        selection::name_holes(&hole_layers, warnings);
+    if other_layers {
+        let same = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
+        let layer = |i: usize| loops[i].2.location.layer.as_str();
+        let mut found = OtherLayerHoles::default();
+        for (hole, outline) in cut_out {
+            let name = layer(hole);
+            if same(name, layer(outline))
+                || selection::hole_name(name)
+                || selection::sheet_layer(options, layer(outline))
+            {
+                continue;
+            }
+            found.holes += 1;
+            if !found.layers.iter().any(|l| l == name) {
+                found.layers.push(name.to_owned());
+            }
+        }
+        found.layers.sort();
+        for name in found.layers.iter().take(8) {
+            // An outline inside one of the layer's own holes belongs to that
+            // drawing, such as the inner line of a double frame.
+            let draws_a_part = (0..loops.len()).any(|i| {
+                depth[i] % 2 == 0
+                    && same(layer(i), name)
+                    && !parent[i].is_some_and(|p| same(layer(p), name))
+            });
+            if draws_a_part || {
+                // Do the other layers' outlines still close without this one?
+                let rest = original
+                    .iter()
+                    .filter(|p| !same(&p.source.location.layer, name))
+                    .cloned()
+                    .collect();
+                let mut scratch = ImportReport::new(options)?;
+                let rest = cleanup::clean(rest, &mut scratch.cleanup, &mut vec![]);
+                let (_, open) = chain(rest, SILENT_JOIN_MM, &mut scratch);
+                open.len() > open_layers.iter().filter(|l| !same(l, name)).count()
+            } {
+                found.shared.push(name.clone());
+            }
+        }
+        report.holes_from_other_layers = (found.holes > 0).then_some(found);
     }
     let warnings = warnings_after_open;
     let on_parts = if artwork && !open.is_empty() {
@@ -2319,16 +2424,7 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         );
         options.dxf_unit
     });
-    if let Some(sample) = text::guessed_name(&sections) {
-        warnings.push(
-            ImportEntry::TextEncodingGuessed {
-                sample: sample.clone(),
-            },
-            format!(
-                "the drawing does not say its text encoding, so names such as {sample:?} may have the wrong letters. If they look wrong, save the drawing as DXF 2007 or later and import that"
-            ),
-        );
-    }
+    report.guessed_name = text::guessed_name(&sections);
     // The report of an import that finds no part keeps its units; the part
     // extent is filled in once parts exist.
     report.units = Some(UnitReport {

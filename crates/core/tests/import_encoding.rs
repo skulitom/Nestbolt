@@ -217,22 +217,16 @@ fn older_names_of_asian_codepages_are_read() {
         let decoded = decode_drawing("part.dxf", &bytes).unwrap();
         assert_eq!(decoded, original, "{page}");
         let import = import_dxf(&decoded, &Options::default()).unwrap();
-        assert!(guesses(&import).is_empty(), "{page}");
+        assert_eq!(guess(&import), None, "{page}");
     }
 }
 
-fn guesses(import: &nestbolt_core::import::Import) -> Vec<&str> {
-    use nestbolt_core::import::ImportEntry::TextEncodingGuessed;
-    let entries = import.report.entries.iter().zip(&import.warnings);
-    entries
-        .filter_map(|(entry, warning)| match entry {
-            TextEncodingGuessed { sample } => {
-                assert!(warning.contains(&format!("{sample:?}")) && warning.contains("DXF 2007"));
-                Some(sample.as_str())
-            }
-            _ => None,
-        })
-        .collect()
+fn guess(import: &nestbolt_core::import::Import) -> Option<&str> {
+    let name = import.report.guessed_name.as_deref();
+    let note = import.report.notes().join("; ");
+    assert_eq!(note.contains("names no code page"), name.is_some());
+    assert!(name.is_none_or(|n| note.contains(&format!("{n:?}"))));
+    name
 }
 
 #[test]
@@ -245,30 +239,53 @@ fn a_drawing_without_a_codepage_says_that_its_letters_are_a_guess() {
         .unwrap()
     };
     for version in ["AC1009", "AC1015"] {
-        let chinese = drawing(version, "", "切割");
+        let encoded = |encoding: &'static encoding_rs::Encoding, name: &str| {
+            let text = drawing(version, "", name);
+            let (bytes, _, errors) = encoding.encode(&text);
+            assert!(!errors);
+            bytes.into_owned()
+        };
         // GBK letters cannot be told from Western ones, so the import says so.
-        let (bytes, _, _) = encoding_rs::GBK.encode(&chinese);
-        assert_eq!(guesses(&read(&bytes)), ["ÇÐ¸î"]);
-        // UTF-8 can: no other encoding gives valid UTF-8 by chance.
-        let import = read(chinese.as_bytes());
-        assert_eq!(import.report.layers[0].name, "切割");
-        assert!(guesses(&import).is_empty());
-        // Single signs and accents read as Western are right nearly always.
-        for name in ["PLATE", "45°", "Ø8 ±0,1", "Découpe"] {
-            let western = drawing(version, "", name);
-            let (bytes, _, _) = encoding_rs::WINDOWS_1252.encode(&western);
-            let import = read(&bytes);
-            assert_eq!(import.report.layers[0].name, name);
-            assert!(guesses(&import).is_empty(), "{name}");
+        // The bytes of the second and third name are valid UTF-8 by chance.
+        for (name, shown) in [("切割", "ÇÐ¸î"), ("木皮", "Ä¾Æ¤"), ("压印", "Ñ¹Ó¡")]
+        {
+            let import = read(&encoded(encoding_rs::GBK, name));
+            assert_eq!(guess(&import), Some(shown));
         }
-        let russian = drawing(version, "", "РЕЗ");
-        let (bytes, _, _) = encoding_rs::WINDOWS_1251.encode(&russian);
-        assert_eq!(guesses(&read(&bytes)), ["ÐÅÇ"]);
-        let escaped = drawing(version, "", r"\U+5207\U+5272");
-        let import = read(escaped.as_bytes());
+        let import = read(&encoded(encoding_rs::WINDOWS_1251, "РЕЗ"));
+        assert_eq!(guess(&import), Some("ÐÅÇ"));
+        // Chinese in UTF-8 can be told.
+        let import = read(&encoded(encoding_rs::UTF_8, "切割"));
         assert_eq!(import.report.layers[0].name, "切割");
-        assert!(guesses(&import).is_empty());
+        assert_eq!(guess(&import), None);
+        // Western letters stay as they were read before, also where their bytes
+        // are valid UTF-8 by chance: the fourth, fifth and sixth name.
+        for name in [
+            "PLATE",
+            "45°",
+            "Découpe",
+            "Ø½ THRU",
+            "2×¼",
+            "Ø±0,1",
+            "Ø8 ±0,1",
+        ] {
+            let import = read(&encoded(encoding_rs::WINDOWS_1252, name));
+            assert_eq!(import.report.layers[0].name, name);
+        }
+        for name in ["PLATE", "45°", "Découpe", "Ø8 ±0,1"] {
+            assert_eq!(
+                guess(&read(&encoded(encoding_rs::WINDOWS_1252, name))),
+                None
+            );
+        }
+        // Escaped letters are no guess.
+        let import = read(drawing(version, "", r"\U+5207\U+5272").as_bytes());
+        assert_eq!(import.report.layers[0].name, "切割");
+        assert_eq!(guess(&import), None);
     }
-    // R2007 and later are UTF-8 by rule, and "öß" is right.
-    assert!(guesses(&read(drawing("AC1021", "", "Größe").as_bytes())).is_empty());
+    // R2007 and later are UTF-8 by rule, so "öß" is right.
+    assert_eq!(
+        guess(&read(drawing("AC1021", "", "Größe").as_bytes())),
+        None
+    );
 }

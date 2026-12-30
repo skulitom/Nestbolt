@@ -32,13 +32,15 @@ export const isLeftLayer = (warning: string, left: LeftLayers[]): boolean => lef
     return warning.startsWith(head) && warning.includes(tail) && warning.endsWith(': excluded by cut selection');
   }));
 
-/** Layers whose closed outlines were cut out of parts of another layer, though no layer name says what is cut. */
-export interface OtherHoles { file: string; layers: string[]; holes: number }
+/** Closed outlines that were cut out of parts of another layer, though no layer name settles what is cut.
+ * `shared` are layers that parts are drawn on too: keeping one of them whole would lose a part. */
+export interface OtherHoles { file: string; holes: number; layers: string[]; shared: string[] }
 
-export function otherHoles(file: string, report: ImportReport): OtherHoles | null {
-  const found = (report.entries ?? []).find((e) => e.kind === 'holes_from_other_layers');
-  return found ? { file, layers: found.layers, holes: found.holes } : null;
-}
+export const otherHoles = (file: string, report: ImportReport): OtherHoles | null =>
+  report.holes_from_other_layers ? { file, ...report.holes_from_other_layers } : null;
+
+/** The question about them, once per file and set of layers. */
+export const holesKey = (h: OtherHoles) => JSON.stringify([h.file, h.holes, h.layers]);
 
 /** Whether an import message says only what `found` asks about. */
 export const isOtherHoles = (warning: string, found: OtherHoles[]): boolean => found.some(({ file }) =>

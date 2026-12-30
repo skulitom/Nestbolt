@@ -22,8 +22,10 @@ fn dxf_encoding(bytes: &[u8]) -> Result<&'static Encoding> {
         return Ok(UTF_8);
     }
     let Some(page) = header_value(&lines, "$DWGCODEPAGE") else {
-        // Letters of another encoding are next to never valid UTF-8 by chance.
-        return Ok(if std::str::from_utf8(bytes).is_ok() {
+        // Only letters of three bytes or more, such as Chinese ones, tell UTF-8
+        // apart: `Ø½` in Windows-1252 is a valid UTF-8 letter of two.
+        let far = |text: &str| text.chars().any(|c| c >= '\u{800}');
+        return Ok(if std::str::from_utf8(bytes).is_ok_and(far) {
             UTF_8
         } else {
             WINDOWS_1252
@@ -322,8 +324,8 @@ pub fn other_format(name: &str) -> Option<&'static str> {
     })
 }
 
-/// R2004 and earlier use $DWGCODEPAGE (without one: UTF-8 if the bytes are valid
-/// UTF-8, else ANSI_1252); R2007+ use UTF-8.
+/// R2004 and earlier use $DWGCODEPAGE (without one: ANSI_1252, or UTF-8 if the
+/// bytes are valid UTF-8 with a letter of three bytes); R2007+ use UTF-8.
 /// XML follows its BOM/declaration. Invalid input never gets replacement chars.
 /// A binary DXF becomes its ASCII group-code text first, under the same rules.
 pub fn decode_drawing(name: &str, bytes: &[u8]) -> Result<String> {

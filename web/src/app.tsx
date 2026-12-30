@@ -8,7 +8,7 @@ import { changeText, enginePricing, oneBox, onlyPrice, pricesWithout, sheetPrice
 import { exportFilename, exportOffcut, exportSheet, extractOffcuts, importFiles, importSheet, inspectFiles, mirroredId, mirrorPart, quoteLayout, readDrawingFile, validate, Portfolio } from './engine';
 import { SheetCanvas } from './canvas';
 import { ILLUSTRATOR_MM, PIXEL_MM, guessedSize, isUnitMessage, sizeQuestions, unitChosen, withSvgOrDxfUnit } from './drawing-size';
-import { describe, isCovered, unengraved, isLeftLayer, isOtherHoles, leftLayers, missingFrom, otherHoles } from './engraving';
+import { describe, isCovered, unengraved, isLeftLayer, isOtherHoles, holesKey, leftLayers, missingFrom, otherHoles } from './engraving';
 import { PALETTE, PartThumb, SheetPreview, sheetUsage, stockOf } from './preview';
 import type { SheetEdit } from './preview';
 import { createSheetViews, partScale, revealCopy } from './sheet-view';
@@ -240,6 +240,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   const [failures, setFailures] = useState<ImportFailure[]>([]);
   const unopened = useMemo(() => failures.map(f => f.file), [failures]);
   const [lastFiles, setLastFiles] = useState<{ name: string; text: string }[]>([]);
+  /** Holes from other layers that someone has looked at and wants cut. */
+  const [holesToCut, setHolesToCut] = useState<string[]>([]);
   const repairGap = useMemo(() => gapForAll(failures.filter(f => lastFiles.some(g => g.name === f.file))), [failures, lastFiles]);
   const [importChoices, setImportChoices] = useState<Record<string, ImportSelection>>({});
   const [sheetMarks, setSheetMarks] = useState(false);
@@ -1353,7 +1355,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   const leftOut = library?.lightburn ? [] : (library?.imports ?? []).filter(({ file }) => lastFiles.some((f) => f.name === file))
     .flatMap(({ file, report }) => leftLayers(file, report, importChoices[file]) ?? []);
   const holed = library?.lightburn ? [] : (library?.imports ?? []).filter(({ file }) => lastFiles.some((f) => f.name === file))
-    .flatMap(({ file, report }) => otherHoles(file, report) ?? []);
+    .flatMap(({ file, report }) => otherHoles(file, report) ?? [])
+    .filter((h) => !holesToCut.includes(holesKey(h)));
   // Asked only where the answer can be applied: the drawing itself is at hand.
   const sizes = library?.lightburn ? [] : (library?.imports ?? []).filter(({ file }) => lastFiles.some((f) => f.name === file))
     .flatMap(({ file, report }) => guessedSize(file, report, importChoices[file]) ?? []);
@@ -1534,12 +1537,20 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
               <p><strong>{!board ? `The parts of board ${n.board} do` : `${n.board === board.label ? 'This board' : `Board ${n.board}`} does`} not match {n.file} as imported last.</strong> In
                 that drawing, {changesText(n, unit)}. {!board ? 'Open it once more to bring them up to date.' : `Open it ${n.board === board.label ? 'here' : 'there'} too.`}</p>
             </div>)}
-            {holed.map(({ file, layers, holes }) => <div key={file} class="engrave" role="group" aria-label={`Holes from other layers in ${file}`}>
-              <p>{holes === 1 ? 'One shape' : `${holes} shapes`} in {file} {holes === 1 ? 'is' : 'are'} cut out of a part drawn on another layer, since no layer name says what is cut. If this is engraving or a pocket, keep it on the part:</p>
-              <ul class="left-layers">{layers.slice(0, 8).map((name) => <li key={name}>
-                <button disabled={!!busy} onClick={() => keepLayers(file, [name])}>Keep {name} on the part</button></li>)}</ul>
-              {layers.length > 8 ? <p class="hint">And {layers.length - 8} more under Layers and colours, below.</p> : null}
-            </div>)}
+            {holed.map((h) => {
+              const { file, holes, layers, shared } = h;
+              const one = holes === 1;
+              const own = layers.slice(0, 8).filter((name) => !shared.includes(name));
+              return <div key={file} class="engrave" role="group" aria-label={`Holes from other layers in ${file}`}>
+                <p>{one ? 'One shape' : `${holes} shapes`} in {file} {one ? 'is' : 'are'} cut out of a part drawn on another layer, since no layer name settles what is cut. {one ? 'Is it a hole' : 'Are they holes'}, or engraving or a pocket to keep on the part?</p>
+                <ul class="left-layers">{own.map((name) => <li key={name}>
+                  <button disabled={!!busy} onClick={() => keepLayers(file, [name])}>Keep {name} on the part</button></li>)}
+                  <li><button disabled={!!busy} onClick={() => setHolesToCut([...holesToCut, holesKey(h)])}>Cut {one ? 'it' : 'them'} out</button></li></ul>
+                {shared.length ? <p class="hint">Parts are drawn on {shared.join(', ')} too. To keep engraving from there, give it a layer of its own in the drawing.</p> : null}
+                {layers.length > 8 ? <p class="hint">And {layers.length - 8} more under Layers and colours, below.</p> : null}
+                <small class="hint">If the parts are drawn inside a frame, choose the layers to cut under Layers and colours, below.</small>
+              </div>;
+            })}
             {leftOut.map(({ file, layers }) => <div key={file} class="engrave" role="group" aria-label={`Other layers in ${file}`}>
               <p>{layers.length === 1 ? 'One layer' : `${layers.length} layers`} in {file} {layers.length === 1 ? 'is' : 'are'} not cut, and will be missing from {missingFrom(file)}. Keep pockets, drilling and engraving:</p>
               <ul class="left-layers">{layers.slice(0, 8).map(({ name, count }) => <li key={name}>

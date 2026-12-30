@@ -72,7 +72,7 @@ fn unmark_cut_colors(roles: &mut [artwork::Role], drawn: &mut [artwork::Item]) -
 
 /// Whether stock outlines are discovered on this layer: `Options::sheet_layers`,
 /// or SHEET by default, ignoring case.
-fn sheet_layer(options: &Options, name: &str) -> bool {
+pub(super) fn sheet_layer(options: &Options, name: &str) -> bool {
     options.sheet_layers.as_ref().map_or_else(
         || name.eq_ignore_ascii_case("SHEET"),
         |layers| layers.iter().any(|l| l.eq_ignore_ascii_case(name)),
@@ -95,46 +95,14 @@ pub(super) fn cut_name(name: &str) -> bool {
 }
 
 /// Whether a layer's name says that its outlines are holes, so that nobody has
-/// to be told that they are cut out of the part.
-fn hole_name(name: &str) -> bool {
+/// to be told that they are cut out of the part. Whole words, so not `whole`,
+/// and not where another word says engraving: `ENGRAVE_INSIDE`.
+pub(super) fn hole_name(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
-    ["hole", "inner", "inside", "interior", "internal"]
-        .iter()
-        .any(|s| name.contains(s))
-}
-
-/// Say which layers gave holes to parts that are drawn on another layer.
-/// `holes` has the layers of each hole and of the outline around it.
-pub(super) fn name_holes(holes: &[(&str, &str)], warnings: &mut Diagnostics) {
-    let other: Vec<&str> = holes
-        .iter()
-        .filter(|(hole, outline)| hole.to_lowercase() != outline.to_lowercase() && !hole_name(hole))
-        .map(|&(hole, _)| hole)
-        .collect();
-    let layers: Vec<String> = BTreeSet::from_iter(&other)
-        .into_iter()
-        .map(|l| (*l).to_owned())
-        .collect();
-    if layers.is_empty() {
-        return;
-    }
-    let shown: Vec<String> = layers.iter().take(8).map(|l| format!("{l:?}")).collect();
-    let message = format!(
-        "{} on {} {}{} {} cut out of parts drawn on another layer. No layer name says which lines are cut, so every closed outline is. If these are engraving or pockets, name their layer for engraving",
-        match other.len() {
-            1 => "1 closed outline".to_owned(),
-            n => format!("{n} closed outlines"),
-        },
-        if layers.len() == 1 { "layer" } else { "layers" },
-        shown.join(", "),
-        match layers.len() - shown.len() {
-            0 => String::new(),
-            n => format!(" and {n} more"),
-        },
-        if other.len() == 1 { "is" } else { "are" },
-    );
-    let holes = other.len();
-    warnings.push(ImportEntry::HolesFromOtherLayers { layers, holes }, message);
+    let words = || name.split(|c: char| !c.is_ascii_alphabetic());
+    let hole = ["hole", "holes", "inner", "inside", "interior", "internal"];
+    let mark = ["engrav", "etch", "pocket", "mark", "score"];
+    words().any(|w| hole.contains(&w)) && !words().any(|w| mark.iter().any(|m| w.starts_with(m)))
 }
 
 pub(super) fn ignored_layer(name: &str) -> bool {

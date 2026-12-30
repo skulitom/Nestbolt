@@ -161,9 +161,9 @@ the enclosing block placement to both. See Autodesk's
 The UI, CLI and MCP decode the original file bytes with the same reader. Older
 DXFs use their `$DWGCODEPAGE` setting, and Windows-1252 when it is absent;
 DXF R2007 and later use UTF-8. *On main after v0.6.4,* AutoCAD's older names `GB2312`, `BIG5`, `KSC5601` and `DOS932` are
-read too, and an older DXF without the setting is read as UTF-8 when its bytes are valid UTF-8. Otherwise names in
-Chinese or Cyrillic, for example, come out as wrong letters. An import message shows one such name; if it looks wrong,
-save the drawing as DXF 2007 or later. DXF Unicode escapes are decoded too, so non-ASCII
+read too, and so is an older DXF in UTF-8 that names no code page, if it has Chinese, Japanese or Korean letters. In any
+other drawing without a code page such names come out as wrong letters. Where a name has two letters in a row beyond
+ASCII, an import message shows it; if it looks wrong, save the drawing as DXF 2007 or later. DXF Unicode escapes are decoded too, so non-ASCII
 layer names remain selectable. SVG follows its byte-order mark or XML encoding
 declaration. Invalid bytes or unsupported encodings give a re-export instruction;
 no replacement characters are silently inserted. These DXF rules follow the
@@ -228,8 +228,8 @@ The browser shows a per-file list of layers and colours with entity counts,
 including ignored entities. Automatic selection prefers layer names containing
 `cut`, `outline` or `profile`; otherwise it uses closed contours. *On main after v0.6.4,* when a DXF has no such name and
 closed outlines of one layer are cut out of parts drawn on another, a message names their layers, since they may be
-engraving or pockets; the browser offers **Keep … on the part**. Layers named for holes, such as `HOLES` or `INNER`,
-need no message. Choose individual
+engraving or pockets. The browser asks, and offers **Keep … on the part** for a layer that no part is drawn on. Layers
+named for holes, such as `HOLES` or `INNER`, need no message. Choose individual
 layers or colours and press **Apply import options**. Choices apply per file;
 when both filters are set, an entity must match both. **Use automatic selection**
 clears the filters. The inventory is available even if every outline is open.

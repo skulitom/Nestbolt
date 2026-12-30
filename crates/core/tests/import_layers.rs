@@ -765,70 +765,144 @@ fn drawings_with_different_cut_layers_import_together() {
     );
 }
 
-fn holes_from(import: &nestbolt_core::import::Import) -> Option<(Vec<&str>, usize, &str)> {
-    let mut entries = import.report.entries.iter().zip(&import.warnings);
-    entries.find_map(|(entry, warning)| match entry {
-        ImportEntry::HolesFromOtherLayers { layers, holes } => {
-            let layers = layers.iter().map(String::as_str).collect();
-            Some((layers, *holes, warning.as_str()))
-        }
-        _ => None,
-    })
+fn plates(entities: &[(&str, [f64; 4])]) -> String {
+    let entities: String = entities.iter().map(|&(l, r)| rectangle(l, r)).collect();
+    dxf_with_layers("", &entities, "")
 }
 
-/// A closed engraving frame is cut out of the plate when no layer name says
+fn line(layer: &str, [x0, y0, x1, y1]: [f64; 4]) -> String {
+    format!("0\nLINE\n8\n{layer}\n10\n{x0}\n20\n{y0}\n11\n{x1}\n21\n{y1}\n")
+}
+
+/// The holes, their layers, and the layers that parts are drawn on too.
+fn other_holes(text: &str, options: &Options) -> Option<(usize, String, String)> {
+    let report = import_dxf(text, options).unwrap().report;
+    let found = report.holes_from_other_layers?;
+    Some((found.holes, found.layers.join(","), found.shared.join(",")))
+}
+
+const PLATE: [f64; 4] = [0.0, 0.0, 120.0, 80.0];
+const FRAME: [f64; 4] = [10.0, 10.0, 35.0, 30.0];
+
+/// A closed engraving frame is cut out of the plate when no layer name settles
 /// what is cut. That stays, since the outlines can as well be holes, but the
 /// import has to say it.
 #[test]
 fn holes_from_other_layers_are_named_when_no_layer_name_settles_the_cut() {
-    let drawing = |plate: &str, inside: &[&str]| {
-        let mut entities = rectangle(plate, [0.0, 0.0, 120.0, 80.0]);
-        for (i, layer) in inside.iter().enumerate() {
-            let x = 10.0 + 12.0 * i as f64;
-            entities += &rectangle(layer, [x, 10.0, x + 8.0, 20.0]);
-        }
-        dxf_with_layers("", &entities, "")
-    };
-    let read = |text: &str, options: &Options| import_dxf(text, options).unwrap();
     let automatic = Options::default();
-
-    let import = read(&drawing("切割", &["切割", "雕刻"]), &automatic);
+    let some = |n, layers: &str, shared: &str| Some((n, layers.to_owned(), shared.to_owned()));
+    let text = plates(&[
+        ("切割", PLATE),
+        ("切割", [100.0, 60.0, 110.0, 70.0]),
+        ("雕刻", FRAME),
+    ]);
+    let import = import_dxf(&text, &automatic).unwrap();
     assert_eq!(import.parts[0].holes.len(), 2);
-    let (layers, holes, warning) = holes_from(&import).unwrap();
-    assert_eq!((layers, holes), (vec!["雕刻"], 1));
     assert_eq!(
-        warning,
-        "1 closed outline on layer \"雕刻\" is cut out of parts drawn on another layer. No layer name says which lines are cut, so every closed outline is. If these are engraving or pockets, name their layer for engraving"
+        import.report.notes(),
+        [
+            "1 closed outline on layer \"雕刻\" is cut out of parts drawn on another layer. No layer name settles which lines are cut, so every closed outline is. If these are engraving or pockets, choose their layer for engraving (--engrave-layers, or engrave_layers in MCP). If parts are drawn inside a frame, choose the layers to cut"
+        ]
     );
-    let import = read(&drawing("1", &["2", "3", "2"]), &automatic);
-    let (layers, holes, warning) = holes_from(&import).unwrap();
-    assert_eq!((layers, holes), (vec!["2", "3"], 3));
-    assert!(warning.starts_with("3 closed outlines on layers \"2\", \"3\" are cut out"));
+    // Each import message still has its entry, and the note is not one of them.
+    assert_eq!(import.warnings.len(), import.report.entries.len());
 
-    // One layer, whatever its case, and names that say hole need no question.
-    for inside in ["切割", "Holes", "INNER_CONTOUR"] {
+    let many: Vec<String> = (0..10).map(|i| format!("L{i}")).collect();
+    let mut entities = vec![("0", PLATE)];
+    for (i, name) in many.iter().enumerate() {
+        let x = 5.0 + 11.0 * i as f64;
+        entities.push((name, [x, 10.0, x + 8.0, 20.0]));
+    }
+    let import = import_dxf(&plates(&entities), &automatic).unwrap();
+    let note = &import.report.notes()[0];
+    assert!(
+        note.starts_with("10 closed outlines on layers \"L0\", ")
+            && note.contains("\"L7\" and 2 more are cut out")
+    );
+
+    // One layer, whatever its case, and names that say hole need no question,
+    // but `whole` is no hole and engraving stays engraving.
+    for quiet in ["Plate", "HOLES", "hole2", "INNER_CONTOUR"] {
         assert_eq!(
-            holes_from(&read(&drawing("切割", &[inside]), &automatic)),
-            None
+            other_holes(&plates(&[("plate", PLATE), (quiet, FRAME)]), &automatic),
+            None,
+            "{quiet}"
         );
     }
+    for asked in [
+        "ENGRAVE_INSIDE",
+        "Pocket inner",
+        "whole plate engraving",
+        "2",
+    ] {
+        assert_eq!(
+            other_holes(&plates(&[("plate", PLATE), (asked, FRAME)]), &automatic),
+            some(1, asked, "")
+        );
+    }
+    // Nor does a drawing whose names settle the cut, a choice by hand, or a sheet.
     assert_eq!(
-        holes_from(&read(&drawing("plate", &["PLATE"]), &automatic)),
+        other_holes(&plates(&[("CUT", PLATE), ("雕刻", FRAME)]), &automatic),
         None
     );
-    // Nor does a drawing whose names settle the cut, or a choice by hand.
-    let named = read(&drawing("CUT", &["雕刻"]), &automatic);
-    assert!(named.parts[0].holes.is_empty());
-    assert_eq!(holes_from(&named), None);
-    let text = drawing("切割", &["雕刻"]);
-    assert_eq!(holes_from(&read(&text, &listed(&["切割", "雕刻"]))), None);
+    assert_eq!(other_holes(&text, &listed(&["切割", "雕刻"])), None);
+    assert_eq!(
+        other_holes(&plates(&[("SHEET", PLATE), ("PLATE", FRAME)]), &automatic),
+        None
+    );
 
-    // What the message advises keeps the frame on the plate.
+    // What the note advises keeps the frame on the plate.
     let engraved = Options {
         engrave_layers: Some(vec!["雕刻".into()]),
         ..Default::default()
     };
-    let import = read(&text, &engraved);
-    assert!(import.parts[0].holes.is_empty() && import.parts[0].artwork.is_some());
-    assert_eq!(holes_from(&import), None);
+    let import = import_dxf(&text, &engraved).unwrap();
+    assert_eq!((import.parts.len(), import.parts[0].holes.len()), (1, 1));
+    assert!(import.parts[0].artwork.is_some() && import.report.notes().is_empty());
+}
+
+/// Engraving a whole layer must not take a part, or a piece of its outline, with it.
+#[test]
+fn a_layer_that_parts_are_drawn_on_too_is_not_offered_for_engraving() {
+    let automatic = Options::default();
+    let some = |n, layers: &str, shared: &str| Some((n, layers.to_owned(), shared.to_owned()));
+    // A second plate on the frame's layer.
+    let second = [200.0, 0.0, 300.0, 80.0];
+    let text = plates(&[
+        ("1", PLATE),
+        ("2", FRAME),
+        ("2", second),
+        ("1", [240.0, 30.0, 250.0, 40.0]),
+    ]);
+    assert_eq!(other_holes(&text, &automatic), some(2, "1,2", "1,2"));
+    let note = &import_dxf(&text, &automatic).unwrap().report.notes()[0];
+    assert!(note.contains("give them a layer of their own in the drawing, since parts are drawn on layers \"1\", \"2\" too"));
+    // The second plate's outline crosses itself, so the plate is skipped: it is still drawn there.
+    let bow = "0\nLWPOLYLINE\n8\n2\n90\n4\n70\n1\n10\n200\n20\n0\n10\n300\n20\n70\n10\n300\n20\n0\n10\n200\n20\n80\n";
+    let crossed = rectangle("1", PLATE) + &rectangle("2", FRAME) + bow;
+    assert_eq!(
+        other_holes(&dxf_with_layers("", &crossed, ""), &automatic),
+        some(1, "2", "2")
+    );
+    // One side of the plate is drawn on the frame's layer.
+    let [x0, y0, x1, y1] = PLATE;
+    let side = |layer: &str| {
+        line("1", [x0, y0, x1, y0])
+            + &line("1", [x1, y0, x1, y1])
+            + &line("1", [x1, y1, x0, y1])
+            + &line(layer, [x0, y1, x0, y0])
+            + &rectangle("2", FRAME)
+    };
+    assert_eq!(
+        other_holes(&dxf_with_layers("", &side("2"), ""), &automatic),
+        some(1, "2", "2")
+    );
+    assert_eq!(
+        other_holes(&dxf_with_layers("", &side("1"), ""), &automatic),
+        some(1, "2", "")
+    );
+    // The inner line of a double frame is a loose piece as the import reads it, and still engraving.
+    let double = plates(&[("1", PLATE), ("2", FRAME), ("2", [12.0, 12.0, 33.0, 28.0])]);
+    assert_eq!(import_dxf(&double, &automatic).unwrap().parts.len(), 2);
+    assert_eq!(other_holes(&double, &automatic), some(1, "2", ""));
 }
