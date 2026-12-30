@@ -725,6 +725,34 @@ test('two alike plates on two layers keep each its own quantity, in whatever ord
   }
 });
 
+test('a board gives a part its own quantity and rotation back, not those of another board that said the same', async ({ page }) => {
+  await start(page);
+  await give(page, 'job.dxf', drawing(on('PLY18', 0, 0, 60, 50), on('PLY6', 100, 0, 60, 40)));
+  await page.getByRole('button', { name: 'Nest each layer on its own sheets' }).click();
+  const show = (label: string) => page.getByRole('group', { name: 'Boards', exact: true }).getByRole('button', { name: new RegExp(`^${label}`) }).click();
+  const knob = drawing(on('KNOB', 0, 0, 12, 12), on('RING', 50, 0, 20, 21));
+  const grain = { PLY18: '0/180° (grain)', PLY6: '90/270° (grain)' };
+  const ring = async (checked: boolean) => {
+    await openChoices(page, 'knob.dxf');
+    await page.getByLabel('Layer RING in knob.dxf', { exact: true }).setChecked(checked);
+    await apply(page);
+  };
+  for (const label of ['PLY18', 'PLY6'] as const) {
+    await show(label);
+    await give(page, 'knob.dxf', knob);
+    await page.getByLabel('Quantity of knob-2').fill('3');
+    await page.getByLabel('Rotations of knob-2').selectOption(grain[label]);
+    await ring(false);
+    await expect(changes(page)).toContainText('knob-2 (20 × 21 mm), 3 copies');
+  }
+  // The second board said the same last. The first one gets its own back.
+  await show('PLY18');
+  await ring(true);
+  await expect(page.getByLabel('Quantity of knob-2')).toHaveValue('3');
+  await expect(page.getByLabel('Rotations of knob-2')).toHaveValue(grain.PLY18);
+  await expect(changes(page)).toHaveCount(0);
+});
+
 test('a drawing of the same name from elsewhere is said to take the place of the one that was open', async ({ page }) => {
   await start(page);
   await give(page, 'plate.dxf', dxf([0, 0, 80, 40], [100, 0, 12, 12]));

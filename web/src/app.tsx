@@ -285,8 +285,14 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   const [locked, setLocked] = useState<ReadonlySet<string>>(new Set());
   const [kept, setKept] = useState<Layout | null>(null);
   const [failed, setFailed] = useState<Failed>(NONE);
-  /** What imports said of parts that are gone, changed or freed, by its text among the import messages. */
-  const said = useRef(new Map<string, Said>());
+  /** What imports said of parts that are gone, changed or freed: for each board, by its text among the import messages. Two
+   * boards can have one drawing, and say the same of parts with other quantities and settings. */
+  const said = useRef(new Map<string, Map<string, Said>>());
+  const saidHere = () => {
+    const at = board?.label ?? '';
+    if (!said.current.has(at)) said.current.set(at, new Map());
+    return said.current.get(at)!;
+  };
   /** Sheets marked as already cut. Their parts are always locked, and Nest adds nothing to them. */
   const [cut, setCut] = useState<ReadonlySet<string>>(new Set());
   /** The order when its first sheet was marked as cut: the quote says what changed since. */
@@ -424,7 +430,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     if (lost.length) setFailed({ parts: [...failed.parts, ...lost], asked: [...failed.asked, ...request.parts.filter((p) => !ids.has(p.id))] });
     if (library) setLibrary({ ...library, parts: retained,
       sheet_outlines: (library.sheet_outlines ?? []).filter((s) => !dropped.has(drawingName(s, library))),
-      warnings: library.warnings.filter((w) => said.current.has(w) || !files.some((f) => w.startsWith(`${f.name}:`))),
+      warnings: library.warnings.filter((w) => saidHere().has(w) || !files.some((f) => w.startsWith(`${f.name}:`))),
       imports: (library.imports ?? []).filter((r) => !dropped.has(r.file)) });
     update({ parts: request.parts.filter((p) => ids.has(p.id)) });
   }
@@ -588,7 +594,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       const named = [...files.map((f) => f.name), ...unread.map((f) => f.file)];
       const attempted = new Set(named);
       const isNamed = (p: LibraryPart | SheetOutline) => attempted.has(drawingName(p));
-      const saidOf = (w: string, among: Iterable<string>) => said.current.has(w) && [...among].some((f) => w.startsWith(`${f}: `));
+      const news = saidHere();
+      const saidOf = (w: string, among: Iterable<string>) => news.has(w) && [...among].some((f) => w.startsWith(`${f}: `));
       let present = known;
       const importedFile = trackFiles('Importing parts', files.length);
       for (const file of files) {
@@ -613,10 +620,10 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
         parts: imported.flatMap((r) => r.parts), warnings: imported.flatMap((r) => r.warnings), imports: imported.flatMap((r) => r.imports ?? [])
           .map((i) => ({ ...i, drawing: fingerprint(files.find((f) => f.name === i.file)!.text, choices[i.file]), ...applied(choices[i.file]) })) };
       /** Put a message about parts before the engine's. It is said again while options are applied to this version. */
-      const say = (news: Said | null) => {
-        if (!news || merged.warnings.includes(news.text)) return;
-        said.current.set(news.text, news);
-        merged.warnings.unshift(news.text);
+      const say = (what: Said | null) => {
+        if (!what || merged.warnings.includes(what.text)) return;
+        news.set(what.text, what);
+        merged.warnings.unshift(what.text);
       };
       if (notes) {
         merged.warnings.unshift(...notes.filter((n) => merged.imports!.some(({ file }) => n.startsWith(`${file}: `))));
@@ -663,7 +670,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       // An answer or an option imports the same version again: what was said of it holds, but for the parts that are back.
       const back = new Map<string, RequestPart>();
       for (const { file } of merged.imports!) {
-        const last = notes ? [] : (library?.warnings ?? []).filter((w) => saidOf(w, [file])).map((w) => said.current.get(w)!);
+        const last = notes ? [] : (library?.warnings ?? []).filter((w) => saidOf(w, [file])).map((w) => news.get(w)!);
         // Also once a repair lets in the version that the parts of the one before waited for.
         if (notes || failed.parts.some((p) => drawingName(p) === file)) say(changedSaid(file, merged.parts, changedParts(merged.parts, drawn, was)));
         else say(changedSaid(file, merged.parts, stillChanged(last.flatMap(({ changed }) => changed ?? []), merged.parts, was)));
@@ -879,7 +886,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       } else setResult(r);
       onStep?.('nest_finished');
       // What an import freed has its place in this layout. Its message goes with the next import, as it could be cut by then.
-      for (const text of lib.warnings) if (said.current.has(text) && !said.current.get(text)!.gone && !said.current.get(text)!.changed) said.current.delete(text);
+      const news = saidHere();
+      for (const [text, { gone, changed }] of news) if (!gone && !changed) news.delete(text);
       setKept(null);
       setLocked(new Set((asked.keep?.placements ?? []).map(placementKey)));
       setCut(new Set(done));
@@ -979,6 +987,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     const [first, ...others] = splitBoards(thisBoard())
       .map((b) => ({ ...b, choices: importChoices, inventory: importInventory }));
     if (order) setOrder(onBoards(order, [first, ...others]));
+    const news = saidHere();
+    said.current = new Map([first, ...others].map((b) => [b.label, new Map(news)]));
     showBoard(first, others);
   }
   function join() {
@@ -988,10 +998,12 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     for (const { file, options } of all.library.imports ?? []) if (options) choices[file] = options; else delete choices[file];
     setImportChoices(choices);
     if (order) setOrder(onBoards(order, [all]));
+    said.current = new Map([['', new Map([...said.current.values()].flatMap((news) => [...news]))]]);
     setBoard(null); setBoards([]); setLibrary(all.library); setRequest(all.request); restore(all);
   }
 
   function open(p: Project) {
+    said.current = new Map();
     setOrder(p.order); setOrderView(null); setPendingOrder(null);
     const others = p.boards ?? [];
     setBoards(others);
