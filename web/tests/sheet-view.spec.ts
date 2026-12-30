@@ -138,6 +138,72 @@ test('wheel zoom leaves the width field before an arrow key can clear an edited 
   await expect(tab).toBeFocused();
 });
 
+/** Six sheets of one panel each, in a list longer than the window or, on a narrow screen, than the page. */
+async function sixSheets(page: Page) {
+  await button(page, 'New').click();
+  await page.locator('.drop input[type=file]').setInputFiles({ name: 'panel.svg', mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg width="700mm" height="380mm" viewBox="0 0 700 380"><rect width="700" height="380"/></svg>') });
+  await page.getByLabel('Quantity of panel-1').fill('6');
+  await page.locator('.sheet-row').first().getByLabel('Width').fill('800');
+  await page.locator('.sheet-row').first().getByLabel('Height').fill('400');
+  await nest(page);
+  await expect(page.locator('.sheet-window')).toHaveCount(6);
+}
+/** Turn the wheel over whatever sheet is in the middle of the view, one notch after the other. */
+async function wheel(page: Page, notches: number, dy: number) {
+  const over = await page.evaluate(() => {
+    const top = document.querySelector('.part-tools')!.getBoundingClientRect().bottom;
+    const list = document.querySelector('.results > .sheets')!.getBoundingClientRect();
+    const x = Math.round(list.x + list.width / 4), middle = Math.round((top + Math.min(innerHeight, list.bottom)) / 2);
+    for (let d = 0; d < 300; d += 4) for (const y of [middle + d, middle - d])
+      if (document.elementFromPoint(x, y)?.closest('.sheet-window')) return { x, y };
+    return null;
+  });
+  await page.mouse.move(over!.x, over!.y);
+  for (let i = 0; i < notches; i++) {
+    await page.mouse.wheel(0, dy);
+    await page.waitForTimeout(40);
+  }
+}
+
+for (const [width, height, scrolls] of [[1366, 768, 'list'], [800, 700, 'page']] as const) {
+  test(`the wheel goes back up a long ${scrolls} of sheets before it zooms`, async ({ page }) => {
+    await sixSheets(page);
+    await page.setViewportSize({ width, height });
+    const zoomed = page.locator('.sheet-window.zoomed');
+    /** How far the first sheet's top is below the tools. It is negative once the sheet is scrolled away. */
+    const first = () => page.evaluate(() => Math.round(document.querySelector('.sheet-tools')!.getBoundingClientRect().top
+      - document.querySelector('.part-tools')!.getBoundingClientRect().bottom));
+    const last = page.locator('.sheet-window').last();
+    await last.scrollIntoViewIfNeeded();
+    await expect.poll(first).toBeLessThan(-200);
+
+    // One long turn up ends at the first sheet, still whole, however many notches follow.
+    await wheel(page, 45, -100);
+    await expect.poll(first).toBeGreaterThanOrEqual(0);
+    await expect(zoomed).toHaveCount(0);
+
+    // After a rest the wheel zooms where the pointer is.
+    await page.locator('.sheet-window').first().scrollIntoViewIfNeeded();
+    await page.waitForTimeout(700);
+    await page.locator('.sheet-window').first().hover();
+    await page.mouse.wheel(0, -100);
+    await expect(zoomed).toHaveCount(1);
+
+    // Further down + zooms, and the wheel then does too.
+    await button(page, 'Fit sheet').click();
+    await last.scrollIntoViewIfNeeded();
+    await expect(page.locator('.view-hint').last()).toHaveText('+ to zoom');
+    await button(page, 'Zoom in').last().click();
+    await expect(zoomed).toHaveCount(1);
+    await last.hover();
+    await page.mouse.wheel(0, -100);
+    await expect(page.locator('.sheet-tools .scale').last()).toHaveText('188%');
+    await button(page, 'Fit sheet').click();
+    await expect(zoomed).toHaveCount(0);
+  });
+}
+
 /** Wait until the sheet has been in one place for a while: the price and the reports come one after the other. */
 const still = (page: Page) => page.evaluate(() => new Promise<void>((done) => {
   let last = NaN, since = performance.now();

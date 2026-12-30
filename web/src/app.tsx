@@ -2070,6 +2070,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                 {showHelp ? <p class="hint" id="edit-help">Click a name in Parts or select a copy on the sheet.
                   {result.layout.placements.length > 1 ? <> Use <strong>Find part</strong> to look up a filename, copy number or sheet.</> : null}
                   {' '}Use the wheel or <strong>+</strong> to zoom, <strong>Pan</strong> to look around and <strong>Fit sheet</strong> to return.
+                  {result.layout.sheets.length > 1 ? <>{' '}In a list that is scrolled down, the wheel first goes back up: press <strong>+</strong> to zoom there.</> : null}
                   {' '}<strong>Zoom to part</strong> centres a selected copy.
                   {' '}Drag or use the arrow keys to move, R to rotate and L to lock. Escape cancels a drag and clears the selection.
                   Locked parts stay in place when you press Nest again. To add parts, lock all, change the parts list and press Nest.
@@ -2087,7 +2088,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                 {result.layout.placements.length > 1 ? <PartFinder library={library} copies={copies} chosen={chosen} label={label}
                   locked={locked} cut={cut} show={showCopy} /> : null}
               </PartTools>
-              <div ref={sheets} class="sheets" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && letterOf(e) === 'z') { e.preventDefault(); undoEdit(); } }}>
+              <div ref={sheets} class="sheets" onWheel={(e) => views.goesBack(e.currentTarget, e)} onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && letterOf(e) === 'z') { e.preventDefault(); undoEdit(); } }}>
                 {result.layout.sheets.map((s) => (
                   <figure key={s.id}>
                     <SheetPreview library={library} request={request} layout={result.layout} sheet={s.id} unit={unit} leads={result.lead_in ?? undefined} edit={sheetEdit} />

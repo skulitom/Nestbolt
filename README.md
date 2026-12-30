@@ -240,7 +240,8 @@ Nestbolt runs unmodified Sparrow for the rest of the budget.
 
 Use **Choose files** for several drawings or **Open DXF folder** for a whole
 job. Check the sizes and quantities or [import an order](docs/ORDERS.md).
-Choose a sheet size and press **Nest**. Point at a detail and turn the wheel to zoom.
+Choose a sheet size and press **Nest**. Point at a detail and turn the wheel to zoom,
+or press **+** above the sheet.
 Use **Pan** to drag the view or **Fit sheet** to see the whole layout.
 To edit a part, switch **Pan** off. Select a copy by name with **Find part**
 and centre it with **Zoom to part**. Drag it or use **Rotate left** and

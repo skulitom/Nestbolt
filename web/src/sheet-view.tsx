@@ -6,6 +6,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 export function createSheetViews() {
   const frames = new Map<string, (scale: number) => void>();
   let active: string | null = null;
+  let wentBack = -Infinity;
   function fit() {
     if (active !== null) frames.get(active)?.(1);
     active = null;
@@ -20,6 +21,14 @@ export function createSheetViews() {
       active = sheet;
       open(scale);
     },
+    /** Whether the wheel, turned up over the sheets, scrolls instead of enlarging one: sheets further up come back into
+     * view first, and a turn that began so goes on until the wheel rests. */
+    goesBack(list: Element, e: WheelEvent) {
+      if (e.defaultPrevented || e.deltaY >= 0) return false;
+      if (!sheetsAbove(list) && e.timeStamp - wentBack > WHEEL_REST) return false;
+      wentBack = e.timeStamp;
+      return true;
+    },
     register(sheet: string, open: (scale: number) => void) {
       frames.set(sheet, open);
       return () => {
@@ -32,6 +41,17 @@ export function createSheetViews() {
 
 export type SheetViews = ReturnType<typeof createSheetViews>;
 
+/** Browsers too take turns of the wheel that follow each other this closely (ms) for one scroll. */
+const WHEEL_REST = 500;
+
+/** Whether a list of several sheets is scrolled down, by itself or with the panel or the page around it. The tools
+ * before it stay at the top of the view, and cover what is scrolled past them. */
+function sheetsAbove(list: Element) {
+  const [first, second] = list.children;
+  return !!second && (list.scrollTop >= 1 ||
+    first.getBoundingClientRect().top < list.previousElementSibling!.getBoundingClientRect().bottom - 1);
+}
+
 // Neither wheel zoom nor a captured pan moves browser focus automatically.
 // An arrow left in Width would resize the sheet and discard manual edits.
 // Leave a focused part alone so its keyboard controls still work.
@@ -42,6 +62,8 @@ function finishFieldEdit() {
 interface Props {
   sheet: string;
   aspect: number;
+  /** One of several sheets, which can be a list to scroll. */
+  several: boolean;
   views: SheetViews;
   onZoom: (sheet: string, scale: number) => void;
   children: ComponentChildren;
@@ -124,7 +146,7 @@ function keepCentreOnResize(view: HTMLElement, matrix: () => DOMMatrix) {
   };
 }
 
-export function SheetView({ sheet, aspect, views, onZoom, children }: Props) {
+export function SheetView({ sheet, aspect, several, views, onZoom, children }: Props) {
   const frame = useRef<HTMLDivElement>(null);
   const anchor = useRef<{ screen: DOMPoint; sheet: DOMPoint } | null>(null);
   const drag = useRef<{ pointer: number; x: number; y: number } | null>(null);
@@ -165,10 +187,11 @@ export function SheetView({ sheet, aspect, views, onZoom, children }: Props) {
   }), [views, sheet]);
 
   function wheel(e: WheelEvent) {
-    // Preserve browser zoom, horizontal scrolling and scrolling down to
-    // subsequent sheets. Never change the scale during a part move.
+    // Preserve browser zoom, horizontal scrolling and scrolling to other
+    // sheets, down and back up. Never change the scale during a part move.
     if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !e.deltaY ||
-        Math.abs(e.deltaX) > Math.abs(e.deltaY) || (!zoomed && e.deltaY > 0)) return;
+        Math.abs(e.deltaX) > Math.abs(e.deltaY) ||
+        (!zoomed && (e.deltaY > 0 || (!e.buttons && views.goesBack(frame.current!.closest('.sheets')!, e))))) return;
     e.preventDefault();
     if (e.buttons) return;
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? frame.current!.clientHeight : 1;
@@ -205,7 +228,7 @@ export function SheetView({ sheet, aspect, views, onZoom, children }: Props) {
       <button type="button" disabled={!zoomed} aria-pressed={pan} onClick={() => setPan(!pan)}
         title="Drag anywhere to look around the sheet without moving parts">Pan</button>
       {zoomed && <button type="button" onClick={views.fit} title="Show the whole sheet (Esc)">Fit sheet</button>}
-      <span class="view-hint">{pan ? 'Drag anywhere to pan' : zoomed ? 'Wheel to zoom · Drag empty space to pan' : 'Wheel to zoom'}</span>
+      <span class="view-hint">{pan ? 'Drag anywhere to pan' : zoomed ? 'Wheel to zoom · Drag empty space to pan' : several ? '+ to zoom' : 'Wheel to zoom'}</span>
     </div>
     <div class="sheet-size" style={{ aspectRatio: String(aspect) }}>
       <div ref={frame} class={`sheet-window${zoomed ? ' zoomed' : ''}${pan ? ' panning' : ''}`}

@@ -31,6 +31,7 @@ export function About({ version, files }: { version: string; files: Record<strin
           <strong> Open DXF folder</strong> selects all DXFs directly in the job folder. Check the selection and
           choose an order file if needed. Subfolders are skipped. Files stay on this computer.</p>
         <p>After nesting, point at any detail and turn the wheel, or use <strong>+</strong> and <strong>−</strong> above the sheet.
+          In a long list of sheets the wheel scrolls back up first: press <strong>+</strong> to zoom a sheet further down.
           Turn on <strong>Pan</strong> to drag the view without moving parts. Turn it off to edit.
           <strong> Fit sheet</strong> returns to the whole sheet.</p>
         <p>Select a part on the sheet or use <strong>Find part</strong>. Search for a filename

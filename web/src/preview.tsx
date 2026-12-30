@@ -230,7 +230,7 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
     </svg>
   );
   if (!editable || !edit?.views || !edit.onZoom) return drawing;
-  return <SheetView sheet={sheet} aspect={(width + 2) / (height + 2)}
+  return <SheetView sheet={sheet} aspect={(width + 2) / (height + 2)} several={layout.sheets.length > 1}
     views={edit.views} onZoom={edit.onZoom}>
     {drawing}
   </SheetView>;
