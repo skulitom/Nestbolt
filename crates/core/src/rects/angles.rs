@@ -52,6 +52,8 @@ type Hands = [Vec<Section>; 2];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Row {
+    // Face pairs inward to leave a long strip on the last sheet.
+    Pairs,
     // Turn arms toward each other to fit as many legs as possible.
     Full,
     // Give the middle group space to turn without hitting the outside legs.
@@ -75,10 +77,94 @@ impl Band {
         self.thick + self.gap + self.height * 1e-10
     }
 
+    fn space(&self, x: f64, y: f64, w: f64, h: f64) -> Rect {
+        let [x, y] = axes([x, y], self.swap);
+        let [w, h] = axes([w, h], self.swap);
+        Rect { x, y, w, h }
+    }
+
+    /// Keep the narrowest pairs for the last sheet so its used length
+    /// can be just one long leg. The other sheets get full rows.
+    fn leave_pairs(&self, hands: &Hands, n: usize, capacity: usize) -> Option<Vec<(Hands, Row)>> {
+        if n < 2 {
+            return None;
+        }
+        let last = hands[0].len() + hands[1].len() - (n - 1) * capacity;
+        if !last.is_multiple_of(2) {
+            return None;
+        }
+        let mut take = [0_usize, 0];
+        let mut width = -self.gap;
+        // Both lists are in order of increasing arm length. A pair takes
+        // the width of its wider member plus one leg and one gap.
+        for _ in 0..last / 2 {
+            let (hand, w) = hands
+                .iter()
+                .enumerate()
+                .filter_map(|(i, parts)| parts.get(take[i] + 1).map(|p| (i, p.w)))
+                .min_by(|a, b| a.1.total_cmp(&b.1))?;
+            width += w + self.step() + self.gap;
+            if width > self.width {
+                return None;
+            }
+            take[hand] += 2;
+        }
+        let rest = std::array::from_fn(|i| hands[i][take[i]..].to_vec());
+        let mut bins = distribute(&rest, n - 1, Some(capacity));
+        bins.last_mut()?.1 = Row::Full;
+        bins.push((
+            std::array::from_fn(|i| hands[i][..take[i]].to_vec()),
+            Row::Pairs,
+        ));
+        Some(bins)
+    }
+
+    /// Orient the two members of a same-handed pair so the arms point
+    /// inward. The space between their legs can hold the smaller parts.
+    fn pairs(&self, sheet: usize, groups: &Hands, out: &mut Packing) -> Option<Vec<Rect>> {
+        let mut x = 0.0;
+        let mut slots = vec![];
+        let mut high = 0.0_f64;
+        for hand in groups {
+            let (pairs, unpaired) = hand.as_chunks::<2>();
+            if !unpaired.is_empty() {
+                return None;
+            }
+            for [a, b] in pairs {
+                let w = a.w.max(b.w) + self.step();
+                if x + w > self.width {
+                    return None;
+                }
+                let h = a.h.min(b.h);
+                high = high.max(a.h.max(b.h));
+                for (s, right) in [(a, false), (b, true)] {
+                    let [u, v] = axes([if right { x + w - s.w } else { x }, 0.0], self.swap);
+                    out[s.index] = (sheet, usize::from(s.right != right), u, v);
+                }
+                let space = self.thick + self.gap;
+                slots.push(self.space(
+                    x + space,
+                    space,
+                    w - space - self.thick,
+                    h - space - self.thick,
+                ));
+                x += w + self.gap;
+            }
+        }
+        slots.push(self.space(x, 0.0, self.width + self.gap - x, high + self.gap));
+        slots.push(self.space(
+            0.0,
+            high + self.gap,
+            self.width + self.gap,
+            self.height - high,
+        ));
+        Some(slots)
+    }
+
     /// The long legs occupy consecutive columns. Split the more common hand
     /// between the outside edges with the shortest arms furthest out. The
     /// opposite hand fills the middle, stepping in the opposite direction.
-    /// Return the two side spaces and the strip beyond the whole row.
+    /// Return the side spaces and channels, with the end strip last.
     fn row(
         &self,
         sheet: usize,
@@ -86,7 +172,10 @@ impl Band {
         row: Row,
         out: &mut Packing,
         expired: &impl Fn() -> bool,
-    ) -> Option<[Rect; 3]> {
+    ) -> Option<Vec<Rect>> {
+        if row == Row::Pairs {
+            return self.pairs(sheet, &groups, out);
+        }
         let reversed = groups[0].len() > groups[1].len();
         if reversed {
             groups.swap(0, 1);
@@ -125,14 +214,19 @@ impl Band {
             if expired() {
                 return None;
             }
+            // Budget half the spare width for each side. Turn an arm
+            // inward if it would stick out past this allowance.
+            let overhangs =
+                |k: usize| k as f64 * step + self.thick + (self.width - span) / 2.0 < part.w;
             let (rise, upper, shift) = if i < start {
-                (i, row != Row::Full || i >= start / 2, 0.0)
+                (i, row != Row::Full || i >= start / 2 && !overhangs(i), 0.0)
             } else if i < end {
                 (end - i - 1, i - start < inner.len().div_ceil(2), pad)
             } else {
                 (
                     i - end,
-                    row == Row::Full && i - end >= (total - end).div_ceil(2),
+                    row == Row::Full
+                        && (i - end >= (total - end).div_ceil(2) || overhangs(total - 1 - i)),
                     2.0 * pad,
                 )
             };
@@ -191,22 +285,17 @@ impl Band {
             let (_, _, x, y) = &mut out[piece.index];
             [*x, *y] = axes([*x + offset, *y], self.swap);
         }
-        let space = |x, y, w, h| {
-            let [x, y] = axes([x, y], self.swap);
-            let [w, h] = axes([w, h], self.swap);
-            Rect { x, y, w, h }
-        };
         let edge = used + self.gap;
         let far = offset + span + self.gap;
-        Some([
-            space(0.0, bottom[0], offset, top[0].min(edge) - bottom[0]),
-            space(
+        Some(vec![
+            self.space(0.0, bottom[0], offset, top[0].min(edge) - bottom[0]),
+            self.space(
                 far,
                 bottom[1],
                 self.width + self.gap - far,
                 top[1].min(edge) - bottom[1],
             ),
-            space(0.0, edge, self.width + self.gap, self.height - used),
+            self.space(0.0, edge, self.width + self.gap, self.height - used),
         ])
     }
 }
@@ -319,16 +408,23 @@ pub(super) fn pack(
         expired,
     };
     let forced = vec![None; packer.items.len()];
+    if first > max || expired() {
+        return None;
+    }
+    let paired = band.leave_pairs(&hands, first, capacity);
     // If the outside arms overhang, freeing one column can be enough.
     let dense = [capacity, capacity - 1]
         .into_iter()
-        .filter(|&cap| first > 1 && first <= max && cap * first >= total)
+        .filter(|&cap| first > 1 && cap * first >= total)
         .map(|cap| (first, Some(cap)));
-    for (n, cap) in dense.chain((first..=max).map(|n| (n, None))) {
+    let attempts = dense
+        .chain((first..=max).map(|n| (n, None)))
+        .map(|(n, cap)| distribute(&hands, n, cap));
+    for bins in paired.into_iter().chain(attempts) {
         if expired() || packer.operations >= packer.budget {
             return None;
         }
-        let bins = distribute(&hands, n, cap);
+        let n = bins.len();
         // Each pair of sections requires at most four leg comparisons.
         for ([a, b], _) in &bins {
             let count = (a.len() + b.len()) as u64;
@@ -344,10 +440,10 @@ pub(super) fn pack(
             .map(|(k, (groups, row))| band.row(k, groups, row, &mut fixed, expired))
             .collect();
         let Some(free) = free else { continue };
-        // Try the two side spaces before consuming the strip at the end.
+        // Each row puts its end strip last. Try the smaller spaces first.
         let heights = vec![h; n];
-        for spaces in [2, 3] {
-            let slots = free.iter().map(|s| s[..spaces].to_vec()).collect();
+        for omit in [1, 0] {
+            let slots = free.iter().map(|s| s[..s.len() - omit].to_vec()).collect();
             if let Some(mut filled) = packer.fill(&small, &forced, &heights, rule, slots) {
                 for section in hands.iter().flatten() {
                     let i = section.index;
@@ -427,6 +523,30 @@ mod tests {
             assert_eq!(angles, count);
             assert!(report.metrics.unwrap().last_sheet_used_height < 250.0);
         }
+    }
+
+    #[test]
+    fn inward_pairs_leave_channels_for_tabs_and_a_full_end_strip() {
+        let mut job = example();
+        job.parts[0].quantity = 20;
+        job.parts[1].quantity = 13;
+        job.parts[2].quantity = 50;
+        job.stocks[0].width = 205.0;
+        job.stocks[0].count = Some(2);
+        // The first sheet holds 27 angles. The six left over can face
+        // each other in pairs, with no vertical stagger. The side space
+        // alone cannot take all the tabs, so use the gap inside each pair.
+        let layout = pack_long(&job, 0, 2, 100_000, || false).unwrap();
+        let report = validate(&job, &layout).unwrap();
+        assert!(report.valid, "{:?}", report.violations);
+        assert_eq!(layout.sheets.len(), 2);
+        assert_eq!(layout.placements.len(), 83);
+        let last = &layout.sheets[1];
+        let on_last = layout.placements.iter().filter(|p| p.sheet_id == last.id);
+        assert_eq!(on_last.clone().filter(|p| p.part_id != "tab").count(), 6);
+        assert_eq!(on_last.filter(|p| p.part_id == "tab").count(), 50);
+        // One 218 mm leg plus 5.2 mm at each end and rounding reserve.
+        assert!((report.metrics.unwrap().last_sheet_used_height - 228.4).abs() < 0.001);
     }
 
     #[test]

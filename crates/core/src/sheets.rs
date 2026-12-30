@@ -1016,9 +1016,8 @@ fn optimize_job(
     // For a hole-free job whose area fits one rectangular stock without defects,
     // keep the first complete repacking as a fallback and give Sparrow the rest
     // of the budget. Ask only after the first construction, like `restrictable`.
-    let delegate = std::cell::LazyCell::new(|| {
-        clock.timing() == Timing::Wall && sparrow_shaped(job) && imported().is_ok()
-    });
+    let single = std::cell::LazyCell::new(|| clock.timing() == Timing::Wall && sparrow_shaped(job));
+    let delegate = std::cell::LazyCell::new(|| *single && imported().is_ok());
     let warm_until = || {
         if *delegate {
             0.0
@@ -1035,6 +1034,26 @@ fn optimize_job(
         Fit::Scan
     };
     let first_by = finish.max(options.first_layout_seconds);
+    let operations = (budget * RECT_SHARE * RECT_OPERATIONS_PER_SECOND) as u64;
+    // A single wall-clock attempt to save a sheet by staggering L sections
+    // or pairing opposing tapers. Keep a checked fallback throughout.
+    let try_long = |sheets: usize| -> Result<Option<(Layout, Report)>> {
+        if sheets < 2 || clock.timing() != Timing::Wall || clock.now() >= finish {
+            return Ok(None);
+        }
+        let until = finish.min(clock.now() + budget * RECT_SHARE);
+        let Some(layout) =
+            crate::rects::pack_long(job, options.seed, sheets - 1, operations, || {
+                clock.now() >= until
+            })
+        else {
+            return Ok(None);
+        };
+        let report = validate(job, &layout)?;
+        clock.validated(job, &layout);
+        Ok(report.valid.then_some((layout, report)))
+    };
+    let mut early = Ok(None);
     // At most one copy to place and no obstacles: skip both expensive geometry
     // imports if the placement passes the original check, including any lead
     // allowances. Keep work-mode schedules and grouped jobs unchanged.
@@ -1064,7 +1083,19 @@ fn optimize_job(
             material,
             held,
             fit,
-            &mut |layout, metrics| report_first(clock, layout, metrics, &mut progress),
+            &mut |layout, metrics| {
+                // Asking for Sparrow's model can use the rest of a short
+                // budget. Try the single-sheet candidate before importing it.
+                // Under a stock limit this can be the first usable preview.
+                if *single {
+                    early = try_long(layout.sheets.len());
+                    if let Ok(Some((fewer, report))) = &early {
+                        let metrics = report.metrics.as_ref().expect("valid long-part layout");
+                        return report_first(clock, fewer, metrics, &mut progress);
+                    }
+                }
+                report_first(clock, layout, metrics, &mut progress);
+            },
         ) {
             Ok(start) => (start, false),
             // The collision guard can consume the last fraction of a millimetre
@@ -1100,7 +1131,6 @@ fn optimize_job(
     }
     let delegated = !rectangle_started && *delegate;
     // Packed bounding rectangles suit near-rectangular parts; keep them if better.
-    let operations = (budget * RECT_SHARE * RECT_OPERATIONS_PER_SECOND) as u64;
     if let Some((layout, used)) = (!delegated && !rectangle_started)
         .then(|| crate::rects::pack(job, options.seed, operations))
         .flatten()
@@ -1118,25 +1148,16 @@ fn optimize_job(
             warm.validation = report;
         }
     }
-    // Keep the checked start unless staggering long parts or pairing tapers
-    // saves a sheet. Work-mode replay keeps its existing schedule.
-    if !delegated && clock.timing() == Timing::Wall && clock.now() < finish {
-        let sheets = warm.best.layout.sheets.len();
-        let until = finish.min(clock.now() + budget * RECT_SHARE);
-        if let Some(layout) = crate::rects::pack_long(
-            job,
-            options.seed,
-            sheets.saturating_sub(1),
-            operations,
-            || clock.now() >= until,
-        ) {
-            let report = validate(job, &layout)?;
-            clock.validated(job, &layout);
-            if report.valid {
-                warm.best.layout = layout;
-                warm.validation = report;
-            }
-        }
+    let long = if rectangle_started || !*single {
+        try_long(warm.best.layout.sheets.len())?
+    } else {
+        early?
+    };
+    if let Some((layout, report)) = long
+        && layout.sheets.len() < warm.best.layout.sheets.len()
+    {
+        warm.best.layout = layout;
+        warm.validation = report;
     }
     if std::env::var_os("NESTBOLT_DEBUG").is_some() {
         eprintln!(
@@ -2310,6 +2331,35 @@ mod tests {
         let mut many = job.clone();
         many.parts[0].quantity = 40;
         assert!(!sparrow_shaped(&many));
+    }
+
+    #[test]
+    fn hole_free_angles_keep_the_checked_layout_with_one_sheet_available() {
+        let mut job: Job =
+            serde_json::from_str(include_str!("../../../examples/angle-job.json")).unwrap();
+        job.stocks[0].count = Some(1);
+        assert!(sparrow_shaped(&job));
+        IMPORTS.set(0);
+        let mut first = None;
+        let result = optimize(
+            &job,
+            Options {
+                seconds: 5.0,
+                ..Options::default()
+            },
+            |p, snapshot| {
+                assert_eq!(p.sheets, 1);
+                if first.is_none() {
+                    first = Some((p.stage, IMPORTS.get()));
+                    assert!(validate(&job, &snapshot().unwrap()).unwrap().valid);
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(first, Some((FIRST, 0)));
+        assert_eq!(result.warm_start.sheets_used, 1);
+        assert_eq!(result.layout.placements.len(), 30);
+        assert!(validate(&job, &result.layout).unwrap().valid);
     }
 
     #[test]
