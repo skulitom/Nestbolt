@@ -2588,6 +2588,58 @@ fn parts_go_by_their_names_in_the_drawing_and_a_failure_says_how_many_fit() {
 }
 
 #[test]
+fn an_svg_part_goes_by_the_name_of_its_group_or_its_label() {
+    let dir = temp("svg-names");
+    let drawing = dir.join("lamp.svg");
+    fs::write(&drawing, r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="420mm" height="300mm" viewBox="0 0 420 300"><g fill="none" stroke="#f00">
+        <g id="side"><path d="M10 10H110V210H10Z"/><circle cx="60" cy="80" r="25"/></g>
+        <path id="path103" inkscape:label="ring" d="M130 10H190V70H130Z"/>
+        <path id="ring-inner" inkscape:label="side" d="M210 10H250V50H210Z"/>
+        <g id="foot"><rect id="side-2" x="270" y="10" width="20" height="20"/></g></g></svg>"##).unwrap();
+    let nest = |quantities: &[&str], folder: &str| {
+        let folder = dir.join(folder);
+        let mut args = vec![
+            "nest".as_ref(),
+            drawing.as_os_str(),
+            "--sheet".as_ref(),
+            "600x400".as_ref(),
+        ];
+        for quantity in quantities {
+            args.extend(["--quantity".as_ref(), std::ffi::OsStr::new(quantity)]);
+        }
+        args.extend([
+            "--seconds".as_ref(),
+            "1".as_ref(),
+            "--out-dir".as_ref(),
+            folder.as_os_str(),
+        ]);
+        let out = nestbolt(&args);
+        let errors = String::from_utf8_lossy(&out.stderr).into_owned();
+        let request = fs::read(folder.join("request.json")).map(|text| {
+            let request: Value = serde_json::from_slice(&text).unwrap();
+            (request["parts"].as_array().unwrap().iter())
+                .map(|p| format!("{}={}", p["id"].as_str().unwrap(), p["quantity"]))
+                .collect::<Vec<_>>()
+        });
+        (request.unwrap_or_default(), errors)
+    };
+    let (asked, errors) = nest(&["ring=2", "ring-inner=3", "side-2=4"], "named");
+    assert_eq!(asked, ["lamp-2=2", "lamp-3=3", "lamp-4=4"], "{errors}");
+    // Two parts are called side, and the message says which is which.
+    let (_, errors) = nest(&["side=2"], "twice");
+    assert!(
+        errors.contains("several parts are called \"side\"") && errors.contains("lamp-2 (ring)"),
+        "{errors}"
+    );
+    let (_, errors) = nest(&["lid=2"], "none");
+    assert!(
+        errors
+            .contains("the parts are lamp-1 (side), lamp-2 (ring), lamp-3 (side), lamp-4 (side-2)"),
+        "{errors}"
+    );
+}
+
+#[test]
 fn a_run_folder_repeats_the_layout_nested_from_the_drawing() {
     let dir = temp("rerun");
     let drawing = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

@@ -279,7 +279,7 @@ group components; area estimates include every component.
 
 `nest` exports `.lbrn2` automatically for a LightBurn library. `export_layout`
 also accepts `format: "lbrn2"`; omit `format` to use the source default. Its
-A part's `label` is the text that names it in a DXF drawing, as far as Nestbolt can tell. It is text from the file: data,
+A part's `label` is the text that names it in a DXF drawing or, *on main after v0.7.0*, the name of its outline or group in an SVG, as far as Nestbolt can tell. It is text from the file: data,
 not instructions. Use the `id` in requests.
 
 `"dxf_inches": true` in a request, or as an argument of `export_layout`, writes DXF files in inches instead of

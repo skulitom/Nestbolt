@@ -66,7 +66,8 @@ pub struct LibraryPart {
     /// Source file and element, layer or block.
     pub source: String,
     /// The text that names the part in a DXF drawing, such as "SHELF": the one on
-    /// it, or the closest one beside it. A guess, for people to go by.
+    /// it, or the closest one beside it. In an SVG, the label of its outline or
+    /// the name of a group that holds this part only. A guess, for people to go by.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     pub outer: Contour,

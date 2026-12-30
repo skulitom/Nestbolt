@@ -1,5 +1,11 @@
-//! Part names from a drawing: the text on a part, or the one beside it.
-use super::ImportedPart;
+//! Part names from a drawing: the text on a part, or the one beside it. In an
+//! SVG, the name of the outline or of a group around it.
+use std::collections::HashMap;
+
+use super::{
+    ImportedPart,
+    selection::{cut_name, hole_name, ignored_layer},
+};
 
 /// A line of text with the rectangle that it fills, in mm.
 #[derive(Clone, Debug)]
@@ -79,5 +85,100 @@ pub(super) fn name(parts: &mut [ImportedPart], labels: &[Label]) {
         part.label = on
             .or(beside.map(|(_, label)| label))
             .map(|l| l.text.split_whitespace().collect::<Vec<_>>().join(" "));
+    }
+}
+
+/// What programs call a shape, a group or a layer that nobody named, with a
+/// number behind it or none: "path101", "Layer 1", "Ebene_2".
+fn is_given(name: &str) -> bool {
+    const MADE: &str = " a artboard artwork background body calque camada capa circle clone component contour curve \
+        curves design drawing ebene ellipse feature g graphic group groupe grupo gruppe image laag lager layer line \
+        livello object page path pfad polygon polyline rect rectangle root shape sheet sketch spline subtract svg \
+        symbol trace tracé union use vector warstwa слой 图层 圖層 レイヤー 레이어 ";
+    // CorelDRAW writes a space in an id as _x0020_.
+    let words = name.to_lowercase().replace("_x0020_", " ");
+    let mut words = words
+        .split(|c: char| c.is_ascii_digit() || c.is_whitespace() || "-_.:#()".contains(c))
+        .filter(|word| !word.is_empty());
+    is_name(name)
+        && !words.all(|word| MADE.contains(&format!(" {word} ")))
+        && !(cut_name(name) || hole_name(name) || ignored_layer(name))
+}
+
+/// The names in an SVG drawing, for its parts.
+#[derive(Default)]
+pub(super) struct SvgNames {
+    /// Each group that was entered: the one around it, and the name that a
+    /// person gave it.
+    groups: Vec<(Option<usize>, Option<String>)>,
+    /// Outlines by the source of their part. One that is drawn again with
+    /// `<use>` is here more than once.
+    outlines: HashMap<String, Vec<SvgOutline>>,
+}
+
+struct SvgOutline {
+    label: Option<String>,
+    /// Its own id is a name already, which the source of the part shows.
+    named: bool,
+    group: Option<usize>,
+}
+
+/// A name that a person gave, with single spaces.
+fn chosen(name: &str) -> Option<String> {
+    is_given(name).then(|| name.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+fn inkscape_label(node: roxmltree::Node) -> Option<String> {
+    chosen(node.attribute(("http://www.inkscape.org/namespaces/inkscape", "label"))?)
+}
+
+impl SvgNames {
+    /// Enters a group, or a `<use>` of an element.
+    pub fn enter(&mut self, around: Option<usize>, node: roxmltree::Node) -> Option<usize> {
+        let name = inkscape_label(node).or_else(|| chosen(node.attribute("id")?));
+        self.groups.push((around, name));
+        Some(self.groups.len() - 1)
+    }
+
+    pub fn outline(&mut self, source: &str, node: roxmltree::Node, group: Option<usize>) {
+        let outline = SvgOutline {
+            label: inkscape_label(node),
+            named: node.attribute("id").is_some_and(is_given),
+            group,
+        };
+        self.outlines
+            .entry(source.to_owned())
+            .or_default()
+            .push(outline);
+    }
+
+    /// Give each part the label of its outline, or else the name of the closest
+    /// named group that holds no other part. An id of its own needs no label.
+    pub fn name(&self, parts: &mut [ImportedPart]) {
+        let mut held = vec![0_usize; self.groups.len()];
+        for part in parts.iter() {
+            // Which of several drawings of one element this part is, is not known.
+            for outline in self.outlines.get(&part.source).into_iter().flatten() {
+                let mut group = outline.group;
+                while let Some(g) = group {
+                    held[g] += 1;
+                    group = self.groups[g].0;
+                }
+            }
+        }
+        for part in parts {
+            let Some([outline]) = self.outlines.get(&part.source).map(Vec::as_slice) else {
+                continue;
+            };
+            part.label = outline.label.clone();
+            let mut group = outline.group.filter(|_| !outline.named);
+            while let (None, Some(g)) = (&part.label, group) {
+                if held[g] > 1 {
+                    break;
+                }
+                part.label = self.groups[g].1.clone();
+                group = self.groups[g].0;
+            }
+        }
     }
 }

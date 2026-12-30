@@ -460,6 +460,12 @@ Use the template's part IDs when a drawing contains several designs.
 closest one beside it, up to three times its height away. Sizes such as "300 mm" name nothing, and neither does a text
 about as close to two parts. It is a guess for people to go by: parts keep their ids, and cut files don't contain it.
 
+*On main after v0.7.0.* An SVG part takes the Inkscape label of its outline, or else the label or id of the closest group
+around it that holds no other part. So `--quantity side=4` works for the only part of a group called `side`. The id of the
+outline itself works as before, and comes first. Names that a drawing program gives, such as `path101` or `Layer 1`, and
+layer names such as `CUT` or `HOLES` name nothing. As in a DXF, a part under another name counts as another part when its
+drawing is opened again.
+
 ### Several boards in one drawing
 
 *From v0.6.0.* When a drawing has its outlines on two to six cut layers, such as `18MM_CUT` and `6MM_CUT`, the

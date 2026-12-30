@@ -411,15 +411,27 @@ fn in_file(library: &Library, name: &str) -> Vec<usize> {
         .collect()
 }
 
-/// A part by its id, by a name that only one part has in the drawings, or by the
-/// name of its file when that holds no other part.
+/// A part by its id, by the id of its outline or a name that only one part has in the
+/// drawings, or by the name of its file when that holds no other part.
 fn find(library: &Library, id: &str) -> Result<usize> {
     if let Some(index) = library.parts.iter().position(|p| p.id == id) {
         return Ok(index);
     }
-    let named: Vec<_> = (0..library.parts.len())
-        .filter(|&i| drawn_name(library, &library.parts[i]) == Some(id))
-        .collect();
+    let called = |name: fn(&Library, &LibraryPart, &str) -> bool| -> Vec<usize> {
+        (0..library.parts.len())
+            .filter(|&i| name(library, &library.parts[i], id))
+            .collect()
+    };
+    // The id of an outline comes before a label, which another part can have.
+    let mut named = called(|library, part, id| {
+        (library.drawing_and_element(&part.source)).is_some_and(|(_, name)| name == id)
+    });
+    if named.len() != 1 {
+        let labelled = called(|_, part, id| part.label.as_deref() == Some(id));
+        if labelled.len() == 1 || named.is_empty() {
+            named = labelled;
+        }
+    }
     match named[..] {
         [index] => Ok(index),
         [] => match in_file(library, id)[..] {
