@@ -326,12 +326,12 @@ impl Library {
                         UnresolvedUse { href, .. } => href,
                         _ => continue,
                     };
-                    // A reference can be a whole data URL.
-                    let mut name: String = name.trim().to_owned();
-                    if let Some((end, _)) = name.char_indices().nth(60) {
-                        name.truncate(end);
-                        name.push('…');
-                    }
+                    // A reference can be a file by itself, `data:image/svg+xml;base64,...`.
+                    let name = match name.trim() {
+                        url if url.starts_with("data:") => url.split(',').next().unwrap_or(url),
+                        name => name,
+                    };
+                    let name = name.to_owned();
                     if !name.is_empty() && !names.contains(&name) {
                         names.push(name);
                     }
@@ -849,7 +849,11 @@ pub fn undefined_blocks_note(undefined: &[UndefinedBlocks]) -> String {
         .iter()
         .take(5)
         .map(|UndefinedBlocks { file, names }| {
-            let shown: Vec<_> = names.iter().take(5).map(|n| format!("\"{n}\"")).collect();
+            let short = |name: &String| match name.char_indices().nth(60) {
+                Some((end, _)) => format!("\"{}…\"", &name[..end]),
+                None => format!("\"{name}\""),
+            };
+            let shown: Vec<_> = names.iter().take(5).map(short).collect();
             let more = match names.len().saturating_sub(5) {
                 0 => String::new(),
                 n => format!(" and {n} more"),

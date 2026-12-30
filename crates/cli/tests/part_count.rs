@@ -161,6 +161,26 @@ fn a_block_that_a_drawing_lacks_is_named_in_the_last_line_and_the_report() {
     );
     let (report, summary) = folder.nest(1, &["tray.dxf", "--sheet", "600x400"]);
     assert!(report.get("undefined_blocks").is_none() && !summary.contains("CHECK FOR"));
+
+    // Long names that begin alike are two names: the report has them whole, and the last line shortens them.
+    let [left, right] = ["LEFT", "RIGHT"].map(|side| format!("{}{side}", "Ä".repeat(70)));
+    let long = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100"><rect width="80" height="60"/><use href="{left}"/><use href="{right}"/><use href="data:image/svg+xml;base64,{}#a"/></svg>"##,
+        "QUJD".repeat(2_000)
+    );
+    let folder = Folder::new("undefined-long", &[("long.svg", long)]);
+    let (report, summary) = folder.nest(1, &["long.svg", "--sheet", "600x400"]);
+    assert_eq!(
+        report["undefined_blocks"][0]["names"],
+        json!([left, right, "data:image/svg+xml;base64"])
+    );
+    let short = format!("\"{}…\"", "Ä".repeat(60));
+    assert!(
+        summary.contains(&format!(
+            "{short}, {short}, \"data:image/svg+xml;base64\" in long.svg."
+        )),
+        "{summary}"
+    );
 }
 
 /// Kept copies count towards the quantity: fewer than are kept is refused, and nothing is written.
