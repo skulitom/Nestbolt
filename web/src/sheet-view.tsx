@@ -6,7 +6,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 export function createSheetViews() {
   const frames = new Map<string, (scale: number) => void>();
   let active: string | null = null;
-  let wentBack = -Infinity;
+  let goingBack = false, turnedAt = -Infinity;
   function fit() {
     if (active !== null) frames.get(active)?.(1);
     active = null;
@@ -21,13 +21,12 @@ export function createSheetViews() {
       active = sheet;
       open(scale);
     },
-    /** Whether the wheel, turned up over the sheets, scrolls instead of enlarging one: sheets further up come back into
-     * view first, and a turn that began so goes on until the wheel rests. */
-    goesBack(list: Element, e: WheelEvent) {
-      if (e.defaultPrevented || e.deltaY >= 0) return false;
-      if (!sheetsAbove(list) && e.timeStamp - wentBack > WHEEL_REST) return false;
-      wentBack = e.timeStamp;
-      return true;
+    /** Whether this turn of the wheel goes back up the list and zooms nothing. One turn does one thing until the wheel
+     * rests: it does not enlarge the first sheet on arriving there, or leave a sheet that it was zooming. */
+    goesBack(list: Element, e: WheelEvent, enlarged = false) {
+      if (e.timeStamp - turnedAt > WHEEL_REST || (enlarged && e.deltaY > 0)) goingBack = !enlarged && sheetsAbove(list);
+      turnedAt = e.timeStamp;
+      return goingBack;
     },
     register(sheet: string, open: (scale: number) => void) {
       frames.set(sheet, open);
@@ -44,12 +43,11 @@ export type SheetViews = ReturnType<typeof createSheetViews>;
 /** Browsers too take turns of the wheel that follow each other this closely (ms) for one scroll. */
 const WHEEL_REST = 500;
 
-/** Whether a list of several sheets is scrolled down, by itself or with the panel or the page around it. The tools
- * before it stay at the top of the view, and cover what is scrolled past them. */
+/** Whether the top of the first of several sheets is scrolled out of view, by the list, the panel or the page. The tools
+ * before the list stay at the top of the view, and cover what goes past them. */
 function sheetsAbove(list: Element) {
-  const [first, second] = list.children;
-  return !!second && (list.scrollTop >= 1 ||
-    first.getBoundingClientRect().top < list.previousElementSibling!.getBoundingClientRect().bottom - 1);
+  return list.children.length > 1 && list.querySelector('.sheet-window')!.getBoundingClientRect().top
+    < list.previousElementSibling!.getBoundingClientRect().bottom - 1;
 }
 
 // Neither wheel zoom nor a captured pan moves browser focus automatically.
@@ -190,11 +188,21 @@ export function SheetView({ sheet, aspect, several, views, onZoom, children }: P
     // Preserve browser zoom, horizontal scrolling and scrolling to other
     // sheets, down and back up. Never change the scale during a part move.
     if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !e.deltaY ||
-        Math.abs(e.deltaX) > Math.abs(e.deltaY) ||
-        (!zoomed && (e.deltaY > 0 || (!e.buttons && views.goesBack(frame.current!.closest('.sheets')!, e))))) return;
+        Math.abs(e.deltaX) > Math.abs(e.deltaY) || (!zoomed && e.deltaY > 0)) return;
+    const view = frame.current!, list = view.closest('.sheets')!;
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? view.clientHeight : 1;
+    const back = !e.buttons && views.goesBack(list, e, zoomed);
+    if (back && !zoomed) return;
     e.preventDefault();
-    if (e.buttons) return;
-    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? frame.current!.clientHeight : 1;
+    if (back) {
+      // Left to the browser, the wheel would pan the close-up it meets on the way.
+      let box: Element | null = list;
+      while (box && box.scrollTop < 1) box = box.parentElement;
+      box?.scrollBy(0, e.deltaY * unit);
+      return;
+    }
+    // Firefox sends a turn to the sheet where it began, also when another is under the pointer by now.
+    if (e.buttons || !view.contains(document.elementFromPoint(e.clientX, e.clientY))) return;
     const steps = Math.max(-4, Math.min(4, -e.deltaY * unit / 100));
     magnify(scale * 1.25 ** steps, e);
   }
