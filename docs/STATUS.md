@@ -67,7 +67,7 @@ Common-line mode still reserves holes by default.
   stock, and only a complete layout on fewer sheets that passes the independent
   check replaces the usual one. Repeatable searches keep their schedule.
 - **Too little stock.** When the stock is certainly too small for the order, the
-  message says how many sheets it needs instead of blaming a part.
+  message says how many sheets it needs at least instead of blaming a part.
 - **Moving parts.** The sheet [stays where it is](https://github.com/skulitom/Nestbolt/pull/149)
   when a move does not fit, a long list of sheets
   [scrolls back up](ORDERS.md#zoom-anywhere-on-the-sheet) with the wheel, and Tab

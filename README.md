@@ -37,8 +37,8 @@ validator. Rebuild it with `python scripts/make_showcase.py --nest 120`.
   can fit [two tapered parts](docs/EMBEDDING.md#when-two-tapers-can-share-a-sheet) or
   [a row of long L sections](docs/EMBEDDING.md#when-long-l-sections-can-share-a-row)
   on one sheet where v0.6.4 took more. In the browser app the sheet stays under the pointer
-  when a move does not fit. A closed engraving frame that would be cut out of its plate
-  [is asked about first](docs/IMPORTING.md#layers-and-colours), and DXF files that
+  when a move does not fit, and the app [asks first](docs/IMPORTING.md#layers-and-colours) about
+  a closed engraving frame that would be cut out of its plate. DXF files that
   name `GB2312` or `BIG5` as their code page open.
 - **[v0.6.4](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.4)** (2026-12-29)
   places a [1479.95 mm panel and a small part](docs/EMBEDDING.md#when-a-part-almost-spans-the-sheet)

@@ -1,4 +1,4 @@
-**Long tapered parts and L sections can share a sheet where v0.6.4 took more.** A seven-piece order of tapers goes from five sheets to three, and thirty angles and tabs from two sheets to one.
+**Long tapered parts and L sections can share a sheet where v0.6.4 took more.** A seven-piece order with four tapers goes from five sheets to three, and thirty angles and tabs from two sheets to one.
 
 ### Take Nestbolt to the workshop
 
@@ -9,11 +9,11 @@
 ### What changed
 
 - **[Tapers](https://github.com/skulitom/Nestbolt/blob/v0.7.0/docs/EMBEDDING.md#when-two-tapers-can-share-a-sheet) and [L sections](https://github.com/skulitom/Nestbolt/blob/v0.7.0/docs/EMBEDDING.md#when-long-l-sections-can-share-a-row).** The search turns every second long part by 180° or staggers the short arms, and fits smaller parts in the gaps. Nothing is mirrored. It tries this on one size of clear rectangular stock, for parts that may turn, and uses it only when a complete layout needs fewer sheets and passes the independent check.
-- **Moving parts in the app.** The sheet stays under the pointer when a move or a turn does not fit. What is wrong is said beside the buttons, and **Show all** lists it. A long list of sheets scrolls back up with the wheel. Tab no longer slides the app out of a wide window, and the words "sheet size" select the width, so that typing replaces it.
-- **Engraving frames that would be cut out.** When no layer of a DXF has a cutting name such as `CUT`, a closed frame on another layer becomes a hole in its plate. The import now names such layers, and the app offers to keep them on the part. What is cut does not change until you answer.
+- **Moving parts in the app.** The sheet stays under the pointer when a move or a turn does not fit. What is wrong is said beside the buttons, and **Show** or **Show all** opens the full text. A long list of sheets scrolls back up with the wheel. Tab no longer slides the app out of a wide window, and the words "sheet size" select the width, so that typing replaces it.
+- **Engraving frames that would be cut out.** When no layer of a DXF has a cutting name such as `CUT`, a closed frame on another layer becomes a hole in its plate. The import now names such layers, and the app offers to keep them on the part, unless parts are drawn on that layer too. What is cut does not change until you answer.
 - **Older DXF files from Asia.** Drawings that name `GB2312`, `BIG5`, `KSC5601` or `DOS932` as their code page were refused, and now open. If a drawing names no code page, a message shows a name that may be wrong.
 - **A drawing that no longer opens.** If its parts were locked or already cut, **Leave it out** gives up their places after saying how many copies, and Nest goes on. What an import says of missing or changed parts stays while you answer the app's questions.
-- **Too little stock.** When the sheets are certainly too few for the order, the message says how many it needs.
+- **Too little stock.** When the sheets are certainly too few for the order, the message no longer blames a part that would fit. It says how many sheets are needed at least.
 - **Windows app.** Its icon is sharp at every screen scale.
 
 ### Try the two layouts
@@ -25,7 +25,7 @@ nestbolt sheets --job examples/taper-job.json --output tapers.json --seconds 3
 nestbolt sheets --job examples/angle-job.json --output angles.json --seconds 3
 ```
 
-Look for three sheets and one sheet. The first preview can still show more. **Repeatable** searches skip both layouts and keep work version 7, so a repeated search gives the same layout as in v0.6.4.
+Look for three sheets and one sheet. The first preview can still show more. **Repeatable** searches skip both layouts and keep work version 7, so a repeated search that finishes within its time limit gives the same layout as in v0.6.4.
 
 Before cutting, check the stock, dimensions, kerf, holes and layers in your CAM software. Review [shared cuts](https://github.com/skulitom/Nestbolt/blob/v0.7.0/docs/COMMON_LINES.md) for duplicate passes. [LEADIN paths](https://github.com/skulitom/Nestbolt/blob/v0.7.0/docs/LEAD_INS.md) are review guides. [LightBurn project nesting](https://github.com/skulitom/Nestbolt/blob/v0.7.0/docs/LBRN2.md) remains a preview.
 

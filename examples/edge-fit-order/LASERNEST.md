@@ -106,8 +106,9 @@ is on the cut layer. Use `--stock-border none` on both runs to omit it.
 
 Nestbolt v0.7.0 has both of the arrangements below. We measured them in
 these two snapshots from before that release. After testing v0.6.4, choose
-**one** snapshot. Both include the edge-fit fix. These builds are experimental. Keep the same stock and settings
-when comparing them with the release.
+**one** snapshot. Both include the edge-fit fix. These builds are
+experimental. Keep the same stock and settings when comparing them with
+the release.
 
 | What to try | Nestbolt source | `NESTBOLT_VERSION` in `src/nestbolt.rs` |
 | --- | --- | --- |
