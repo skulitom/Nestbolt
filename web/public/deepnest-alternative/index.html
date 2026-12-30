@@ -37,7 +37,7 @@
           "license": "https://opensource.org/licenses/MIT",
           "downloadUrl": "https://github.com/skulitom/Nestbolt/releases",
           "sameAs": "https://github.com/skulitom/Nestbolt",
-          "description": "Free, open-source nesting for people who cut fixed sheets: laser cutters, CNC routers, plasma, waterjet, fabric and leather. Nestbolt arranges parts so they use the least material. It runs in your browser (nothing is uploaded), on the command line, and as an MCP server that AI agents can call.",
+          "description": "Free, open-source nesting for people who cut fixed sheets: laser cutters, CNC routers, plasma, waterjet, fabric and leather. Nestbolt arranges parts so they use the least material. It runs in your browser (your drawings are never uploaded), on the command line, and as an MCP server that AI agents can call.",
           "author": {
             "@type": "Person",
             "name": "skulitom",
@@ -96,7 +96,7 @@
           <a class="button" href="../">Open Nestbolt in your browser</a>
           <p>Free and MIT-licensed; your files never leave your computer.</p>
         </div>
-        <p>Those figures belong to the frozen <code>75cbb32</code> build in the final acceptance run of <strong>2026-10-13</strong>. The current release is <a href="https://github.com/skulitom/Nestbolt/releases/tag/v0.6.3">v0.6.3</a> (29 December 2026), on a newer nesting engine (jagua-rs 2.0.0); it makes no new comparison against competing tools. The hosted app is built from <code>main</code>, so it can be newer than that release.</p>
+        <p>Those figures belong to the frozen <code>75cbb32</code> build in the final acceptance run of <strong>2026-10-13</strong>. The <a href="https://github.com/skulitom/Nestbolt/releases/latest">current release</a> is on a newer nesting engine (jagua-rs 2.0.0 or later, from v0.2.0 on); it makes no new comparison against competing tools. The hosted app is built from <code>main</code>, so it can be newer than that release.</p>
         <h2>Nestbolt vs Deepnest, SVGnest and Sparrow</h2>
         <div class="table" role="region" aria-label="Benchmark comparison" tabindex="0">
           <table>
@@ -174,7 +174,7 @@
         <ul>
           <li>An independent validator checks overlap, spacing, containment, rotations and quantities; invalid layouts are never returned.</li>
           <li>Per-sheet SVG and DXF exports use transformed original curves rather than re-polygonised outlines.</li>
-          <li>The browser app runs locally on your computer with nothing uploaded, and shows the best layout while the search runs.</li>
+          <li>The browser app runs locally on your computer, never uploads your drawings, and shows the best layout while the search runs.</li>
           <li>Native CLI tools and an MCP server support other workflows (see <a href="../compare/nesting-for-ai-agents/">nesting for AI agents</a>). Repeatable budgets reproduce a layout with the same build, inputs, work budget and seed unless the real-time limit is reached, which is reported explicitly.</li>
         </ul>
         <p>The benchmark compares material use at equal time budgets, nothing else. It does not establish that one tool is better for every workflow. Try a representative file, review the import and exported curves, and choose spacing and rotation permissions for your job. Nestbolt gives no machine-safety or fit certification.</p>

@@ -1,7 +1,9 @@
 // One Nestbolt engine per worker: the main thread never runs geometry.
+import { faultIn, unloaded } from './fault';
 import init, { decode_drawing, export_offcut, export_sheet, extract_offcuts, import_files_with_options, import_sheet, inspect_files, memory_bytes, mirror_part, nest, nest_job, quote_layout, validate } from './pkg/nestbolt_wasm.js';
 
-const ready = init();
+let loaded = false;
+const ready = init().then(() => { loaded = true; });
 
 self.onmessage = async (event: MessageEvent) => {
   const { id, type, args } = event.data;
@@ -36,7 +38,8 @@ self.onmessage = async (event: MessageEvent) => {
       }
       case 'nest':
         value = nest(args.library, args.request, args.seconds, args.seed, args.repeatable, args.live ?? 0,
-          (t: number, material: number, layout?: string) => self.postMessage({ id, type: 'progress', t, material, layout }), args.firstLook);
+          (t: number, material: number, layout?: string) => self.postMessage({ id, type: 'progress', t, material, layout }),
+          args.firstLook, args.timeLimitSeconds);
         break;
       case 'nest_job':
         value = nest_job(args.job, args.seconds, args.seed, args.repeatable,
@@ -62,6 +65,6 @@ self.onmessage = async (event: MessageEvent) => {
     }
     self.postMessage({ id, type: 'done', value, memory: memory_bytes() });
   } catch (error) {
-    self.postMessage({ id, type: 'error', message: String(error) });
+    self.postMessage({ id, type: 'error', message: String(error), fault: loaded ? faultIn(error) : unloaded(error as Error) });
   }
 };

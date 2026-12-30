@@ -37,6 +37,11 @@ use crate::curves::Affine;
 /// A rider and its relative rotations in degrees, as bits (`None` is free).
 type RiderKey = (usize, Option<Vec<u64>>);
 
+#[cfg(test)]
+thread_local! {
+    static HOLE_IMPORTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// A rider: an original part placed in a host's local frame.
 #[derive(Clone, Debug)]
 struct Rider {
@@ -258,12 +263,20 @@ pub fn group(job: &Job, clock: &Clock, until: f64, seed: u64) -> Result<Grouped>
     // Importing a detailed outline takes up to half a second, and hosts with the
     // same rotations share the result.
     let mut items: HashMap<RiderKey, Option<Arc<Item>>> = HashMap::new();
-    let area = |p: &Part| {
-        let g = &p.geometry[0];
-        crate::curves::signed_area(&g.outer).abs()
-    };
+    // Use the same outer areas for ordering and for every hole's fit filter.
+    let areas: Vec<_> = job
+        .parts
+        .iter()
+        .map(|p| {
+            let g = p
+                .geometry
+                .first()
+                .with_context(|| format!("invalid part {}: missing geometry", p.id))?;
+            Ok(crate::curves::signed_area(&g.outer).abs())
+        })
+        .collect::<Result<_>>()?;
     let mut order: Vec<usize> = (0..job.parts.len()).collect();
-    order.sort_by(|&a, &b| area(&job.parts[b]).total_cmp(&area(&job.parts[a])));
+    order.sort_by(|&a, &b| areas[b].total_cmp(&areas[a]));
     let mut members = vec![];
     let mut patterns: Vec<(usize, Vec<Rider>, u32)> = vec![];
     for &host in &order {
@@ -295,20 +308,11 @@ pub fn group(job: &Job, clock: &Clock, until: f64, seed: u64) -> Result<Grouped>
             }
             let mut riders = vec![];
             for hole in &part.geometry[0].holes {
-                let container = importer.import_container(&ExtContainer {
-                    id: 0,
-                    shape: shape(hole),
-                    zones: vec![],
-                });
-                let Ok(container) = container else {
-                    continue;
-                };
                 let hole_area = crate::curves::signed_area(hole).abs();
-                let mut layout = JLayout::new(container);
                 let candidates: Vec<_> = order
                     .iter()
                     .filter(|&&rider| {
-                        rider != host && remaining[rider] > 0 && area(&job.parts[rider]) < hole_area
+                        rider != host && remaining[rider] > 0 && areas[rider] < hole_area
                     })
                     .filter_map(|&rider| {
                         let rel = relative_rotations(part, &job.parts[rider])?;
@@ -317,6 +321,21 @@ pub fn group(job: &Job, clock: &Clock, until: f64, seed: u64) -> Result<Grouped>
                         Some((rider, rel, key))
                     })
                     .collect();
+                // Drill holes often admit no rider. Skip their offset and
+                // collision index without consuming a sample or changing order.
+                if candidates.is_empty() {
+                    continue;
+                }
+                #[cfg(test)]
+                HOLE_IMPORTS.set(HOLE_IMPORTS.get() + 1);
+                let Ok(container) = importer.import_container(&ExtContainer {
+                    id: 0,
+                    shape: shape(hole),
+                    zones: vec![],
+                }) else {
+                    continue;
+                };
+                let mut layout = JLayout::new(container);
                 let new: Vec<_> = candidates
                     .par_iter()
                     .filter(|(_, _, key)| !items.contains_key(key))
@@ -618,6 +637,47 @@ mod tests {
                 (after.transform.translation[1] - before.transform.translation[1]).abs() < 1e-9
             );
         }
+    }
+
+    #[test]
+    fn small_drill_holes_leave_the_larger_cutout_and_search_samples_unchanged() {
+        let mut job: Job =
+            serde_json::from_str(include_str!("../../../examples/validation-job.json")).unwrap();
+        let fill = |job: &Job| {
+            let clock = Clock::new(crate::clock::Timing::Work, 30.0);
+            HOLE_IMPORTS.set(0);
+            let grouped = group(job, &clock, 0.0, 0).unwrap();
+            assert_eq!(HOLE_IMPORTS.get(), 1);
+            (grouped, clock.counts().evaluations)
+        };
+        let (plain, samples) = fill(&job);
+        assert!(plain.riders_placed > 0 && samples > 0.0);
+        let holes = &mut job.parts[0].geometry[0].holes;
+        for i in 0..12 {
+            let x = 2.0 + f64::from(i) * 4.0;
+            holes.insert(0, vec![[x, 2.0], [x + 2.0, 2.0], [x + 2.0, 4.0], [x, 4.0]]);
+        }
+        let (drilled, used) = fill(&job);
+        assert_eq!(used, samples);
+        assert_eq!(drilled.riders_placed, plain.riders_placed);
+        assert_eq!(drilled.members.len(), plain.members.len());
+        for (a, b) in drilled.members.iter().zip(&plain.members) {
+            assert_eq!(a.host, b.host);
+            assert!(same(&a.riders, &b.riders));
+        }
+        let start = crate::construct::construct(&drilled.job, Default::default()).unwrap();
+        let layout = drilled.expand(&job, &start.layout).unwrap();
+        assert!(validate(&job, &layout).unwrap().valid);
+    }
+
+    #[test]
+    fn missing_rider_geometry_is_an_error_before_area_sorting() {
+        let mut job: Job =
+            serde_json::from_str(include_str!("../../../examples/validation-job.json")).unwrap();
+        job.parts[1].geometry.clear();
+        let clock = Clock::new(crate::clock::Timing::Work, 10.0);
+        let err = group(&job, &clock, 0.0, 0).err().unwrap();
+        assert!(err.to_string().contains("invalid part insert"));
     }
 
     #[test]

@@ -625,12 +625,16 @@ fn least_filled(sheets: &[SPProblem]) -> Option<usize> {
 /// stock, remnants, defects, fill modes) keep the general repacking search for
 /// the whole budget and report why; a one-design `fill_area` on a one-sheet
 /// stock takes the count search in `fill_count` instead.
+///
+/// On a fit failure, downcast the error to [`crate::construct::Unfit`] for
+/// the part id. Format with `{error:#}` for the part and sheet dimensions.
 pub fn optimize(
     job: &Job,
     options: Options,
     progress: impl FnMut(&Progress, &dyn Fn() -> Option<Layout>),
 ) -> Result<SheetResult> {
     optimize_with_part_in_hole(job, options, true, progress)
+        .map_err(|error| crate::explain::sheet_failure(job, error))
 }
 
 /// Common-line mode reserves every hole and therefore skips the rider pre-pass.
@@ -714,7 +718,7 @@ fn first_look(
 ) -> Option<f64> {
     // Prepare the fallback while there is time. With detailed curves a single
     // constructor step can run past the allowance before its next clock check.
-    let backup = rectangle_warm_start(job, options.seed, clock, until)
+    let backup = rectangle_warm_start(job, options.seed, clock, until, 0.0)
         .ok()
         .flatten();
     let look = if (options.quick_start && backup.is_some()) || clock.now() >= until {
@@ -1035,28 +1039,21 @@ fn optimize_job(
     // imports if the placement passes the original check, including any lead
     // allowances. Keep work-mode schedules and grouped jobs unchanged.
     let direct = clock.timing() == Timing::Wall && held.is_none() && single_quarter_turn_part(job);
-    let rectangle = if options.quick_start || direct {
-        rectangle_warm_start(job, options.seed, clock, budget)?
-    } else {
-        None
+    let rectangle_first = options.quick_start || direct;
+    let rectangle = || {
+        rectangle_warm_start(
+            job,
+            options.seed,
+            clock,
+            budget,
+            options.first_layout_seconds,
+        )
     };
-    let rectangle_started = rectangle.is_some();
-    let warm = match rectangle {
-        Some(start) => {
-            let metrics = start
-                .validation
-                .metrics
-                .as_ref()
-                .expect("valid rectangle start");
-            report_first(clock, &start.best.layout, metrics, &mut progress);
-            if direct {
-                let result = finish_warm(start, options, clock, None);
-                progress(&result.history[0], &|| Some(result.layout.clone()));
-                return Ok(result);
-            }
-            start
-        }
-        None => warm_start_reporting(
+    let first = if rectangle_first { rectangle()? } else { None };
+    let (mut warm, rectangle_started) = if let Some(start) = first {
+        (start, true)
+    } else {
+        match warm_start_reporting(
             job,
             options.seed,
             clock,
@@ -1068,8 +1065,31 @@ fn optimize_job(
             held,
             fit,
             &mut |layout, metrics| report_first(clock, layout, metrics, &mut progress),
-        )?,
+        ) {
+            Ok(start) => (start, false),
+            // The collision guard can consume the last fraction of a millimetre
+            // at a stock edge. Before naming a part as unfit, try the original
+            // bounding boxes once. Only a complete, independently checked
+            // layout can replace that error.
+            Err(error) if !rectangle_first && error.is::<crate::construct::Unfit>() => {
+                (rectangle()?.ok_or(error)?, true)
+            }
+            Err(error) => return Err(error),
+        }
     };
+    if rectangle_started {
+        let metrics = warm
+            .validation
+            .metrics
+            .as_ref()
+            .expect("valid rectangle start");
+        report_first(clock, &warm.best.layout, metrics, &mut progress);
+        if direct {
+            let result = finish_warm(warm, options, clock, None);
+            progress(&result.history[0], &|| Some(result.layout.clone()));
+            return Ok(result);
+        }
+    }
     if !(warm.best.complete && warm.validation.valid) {
         let placed = warm.best.layout.placements;
         return Err(Incomplete {
@@ -1079,7 +1099,6 @@ fn optimize_job(
         .into());
     }
     let delegated = !rectangle_started && *delegate;
-    let mut warm = warm;
     // Packed bounding rectangles suit near-rectangular parts; keep them if better.
     let operations = (budget * RECT_SHARE * RECT_OPERATIONS_PER_SECOND) as u64;
     if let Some((layout, used)) = (!delegated && !rectangle_started)
@@ -1097,6 +1116,26 @@ fn optimize_job(
         {
             warm.best.layout = layout;
             warm.validation = report;
+        }
+    }
+    // Keep the checked start unless staggering long parts or pairing tapers
+    // saves a sheet. Work-mode replay keeps its existing schedule.
+    if !delegated && clock.timing() == Timing::Wall && clock.now() < finish {
+        let sheets = warm.best.layout.sheets.len();
+        let until = finish.min(clock.now() + budget * RECT_SHARE);
+        if let Some(layout) = crate::rects::pack_long(
+            job,
+            options.seed,
+            sheets.saturating_sub(1),
+            operations,
+            || clock.now() >= until,
+        ) {
+            let report = validate(job, &layout)?;
+            clock.validated(job, &layout);
+            if report.valid {
+                warm.best.layout = layout;
+                warm.validation = report;
+            }
         }
     }
     if std::env::var_os("NESTBOLT_DEBUG").is_some() {
@@ -1437,8 +1476,16 @@ fn rectangle_warm_start(
     seed: u64,
     clock: &Clock,
     budget: f64,
+    first_layout_seconds: f64,
 ) -> Result<Option<crate::optimize::SearchResult>> {
-    if clock.now() >= budget {
+    // Importing the collision shapes may already have used a short wall
+    // budget when the fit check fails. Honour the same first-layout allowance
+    // as the constructor, without increasing the rectangle operation budget.
+    let deadline = match clock.timing() {
+        Timing::Wall => budget.max(first_layout_seconds),
+        Timing::Work => budget,
+    };
+    if clock.now() >= deadline {
         return Ok(None);
     }
     // Keep the ordinary constructor's source-contract preflight before the
@@ -1776,7 +1823,9 @@ mod tests {
         );
         job.parts[0].quantity = 14;
         let clock = Clock::new(Timing::Work, 30.0);
-        let first = rectangle_warm_start(&job, 0, &clock, 1.0).unwrap().unwrap();
+        let first = rectangle_warm_start(&job, 0, &clock, 1.0, 0.0)
+            .unwrap()
+            .unwrap();
         assert!(validate(&job, &first.best.layout).unwrap().valid);
         assert!(
             first
@@ -1791,7 +1840,7 @@ mod tests {
         );
         job.stocks[0].count = Some(1);
         assert!(
-            rectangle_warm_start(&job, 0, &Clock::new(Timing::Work, 30.0), 1.0)
+            rectangle_warm_start(&job, 0, &Clock::new(Timing::Work, 30.0), 1.0, 0.0)
                 .unwrap()
                 .is_none()
         );
@@ -1800,19 +1849,19 @@ mod tests {
             degrees: vec![45.0],
         };
         assert!(
-            rectangle_warm_start(&job, 0, &Clock::new(Timing::Work, 30.0), 1.0)
+            rectangle_warm_start(&job, 0, &Clock::new(Timing::Work, 30.0), 1.0, 0.0)
                 .unwrap()
                 .is_none()
         );
         let expired = Clock::new(Timing::Work, 0.0);
         assert!(
-            rectangle_warm_start(&job, 0, &expired, 1.0)
+            rectangle_warm_start(&job, 0, &expired, 1.0, 5.0)
                 .unwrap()
                 .is_none()
         );
         assert_eq!(expired.counts().rect_operations, 0.0);
         job.version = 2;
-        assert!(rectangle_warm_start(&job, 0, &Clock::new(Timing::Work, 30.0), 1.0).is_err());
+        assert!(rectangle_warm_start(&job, 0, &Clock::new(Timing::Work, 30.0), 1.0, 0.0).is_err());
     }
 
     #[test]
@@ -1917,6 +1966,31 @@ mod tests {
             assert!(IMPORTS.get() > 0, "still runs the search, {timing:?}");
             assert!(result.validation.valid);
         }
+    }
+
+    #[test]
+    fn facing_pairs_can_meet_a_stock_limit_that_the_first_layout_exceeds() {
+        let mut job: Job =
+            serde_json::from_str(include_str!("../../../examples/taper-job.json")).unwrap();
+        job.stocks[0].count = Some(3);
+        let options = Options {
+            seconds: 3.0,
+            seed: 0,
+            quick_start: true,
+            timing: Timing::Wall,
+            ..Options::default()
+        };
+        let mut shown = Vec::new();
+        let result = optimize(&job, options, |event, layout| {
+            shown.push(event.sheets);
+            assert!(validate(&job, &layout().unwrap()).unwrap().valid);
+        })
+        .unwrap();
+        assert!(shown.contains(&3));
+        assert!(shown.iter().all(|&n| n <= 3));
+        assert_eq!(result.layout.placements.len(), 7);
+        assert_eq!(result.layout.sheets.len(), 3);
+        assert!(validate(&job, &result.layout).unwrap().valid);
     }
 
     #[test]
@@ -2307,6 +2381,90 @@ mod tests {
         }
     }
 
+    // 1480 mm inside the margins. A 1479.95 mm panel leaves 0.025 mm
+    // per side when centred, more than the requested 0.005 mm but less
+    // than the constructor's conservative collision guard. The other
+    // dimension rules out turning the panel lengthwise.
+    fn wide_panel() -> Job {
+        serde_json::from_str(include_str!("../../../examples/edge-fit-job.json")).unwrap()
+    }
+
+    #[test]
+    fn wide_panel_is_checked_against_the_requested_edge_clearance() {
+        for timing in [Timing::Work, Timing::Wall] {
+            let options = Options {
+                seconds: 0.1,
+                timing,
+                time_limit: Some(30.0),
+                ..Options::default()
+            };
+            for copies in [1, 2] {
+                let mut job = wide_panel();
+                job.parts.truncate(copies);
+                let mut first = 0;
+                let result = optimize(&job, options, |event, layout| {
+                    assert!(validate(&job, &layout().unwrap()).unwrap().valid);
+                    if event.stage == FIRST {
+                        first += 1;
+                    }
+                })
+                .unwrap();
+                assert_eq!(first, 1);
+                assert_eq!(result.layout.placements.len(), copies);
+                assert_eq!(result.layout.sheets.len(), 1);
+                assert!(validate(&job, &result.layout).unwrap().valid);
+                if timing == Timing::Work {
+                    assert!(result.repeatable && result.counts.rect_operations > 0.0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_rejected_panel_reports_the_size_in_the_jobs_own_units() {
+        for (units, unit) in [
+            (Units::Mm, " mm"),
+            (Units::Inch, " in"),
+            (Units::Unitless, ""),
+        ] {
+            let mut job = wide_panel();
+            job.units = units;
+            job.parts[0].geometry = free_rectangle("panel", 1479.991, 1720.0).geometry;
+            let err =
+                optimize(&job, Options::default(), |_, _| panic!("invalid preview")).unwrap_err();
+            let message = format!("{err:#}");
+            let unfit = err.downcast::<crate::construct::Unfit>().unwrap();
+            assert_eq!(unfit.part, "panel");
+            assert!(message.starts_with(&unfit.to_string()), "{message}");
+            for detail in [
+                format!("panel is 1479.991 × 1720.0{unit};"),
+                format!("0.005{unit} reserved at each edge"),
+                format!("1479.99 × 2979.99{unit} remain"),
+            ] {
+                assert!(message.contains(&detail), "{message}");
+            }
+        }
+    }
+
+    #[test]
+    fn wide_panel_still_respects_the_stock_edges_and_rotation_rule() {
+        let mut turned = wide_panel();
+        turned.parts[0].rotations = Rotations::List {
+            degrees: vec![90.0],
+        };
+        // 0.001 mm wider than the margin and edge allowances permit.
+        let mut too_wide = wide_panel();
+        too_wide.parts[0].geometry = free_rectangle("panel", 1479.991, 1720.0).geometry;
+        for job in [too_wide, turned] {
+            let err =
+                optimize(&job, Options::default(), |_, _| panic!("invalid preview")).unwrap_err();
+            assert_eq!(
+                err.downcast_ref::<crate::construct::Unfit>().unwrap().part,
+                "panel"
+            );
+        }
+    }
+
     #[test]
     fn a_free_part_that_fits_only_between_quarter_turns_nests() {
         // Issue #36: a 1020 x 10 strip on a 1000 x 300 sheet without margins
@@ -2599,6 +2757,7 @@ mod tests {
             )
             .expect_err(name);
             let message = format!("{error:#}");
+            assert!(message.contains(&format!("{name} is 90.0 ×")), "{message}");
             assert!(
                 message.starts_with(&format!(
                     "part {name} does not fit any sheet at its allowed rotations"

@@ -28,11 +28,15 @@ does not satisfy that promise: scheduling changes how many search steps finish.
   threaded with seeded streams, so the same inputs replay the same steps.
 
 A work budget converts `WORK_SHARE` (0.5) of `time_budget_s` to work. The full
-`time_budget_s` stays a hard real-time limit. If it arrives first, the search
-stops at a cooperative checkpoint, returns its best checked layout and reports
-`repeatable: false`; the MCP reply suggests a larger budget. The CLI's
-`--time-limit` raises that real-time limit (never below the budget) without
-changing the work, so a slower machine can still finish it and get the same layout.
+`time_budget_s` is the default real-time limit. If it arrives first, the search
+stops at a cooperative checkpoint. It returns the best checked layout with
+`repeatable: false` if one is available. Without a complete layout it can fail.
+The CLI's `--time-limit`, MCP's `time_limit_s` and the Rust option `time_limit`
+allow more time without changing the work. The limit must be at least the
+budget. From v0.6.4, the same choice is available in the JavaScript
+package (`timeLimitSeconds`) and browser app (**Advanced → Repeatable → Wait up to**).
+The app still takes the best checked layout across workers. The winner can
+change if any worker stops early, so replay requires all of them to finish.
 
 The opt-in `quick_start` request field (CLI `--quick-start`, browser **Quick
 initial layout**) tries the existing conservative rectangle packer before the
@@ -52,6 +56,29 @@ includes any reserved lead space. The result must pass the same geometry
 checks as other layouts. If that placement fails, the ordinary search
 still runs. Fill modes, parts grouped in holes, other angles and repeatable
 runs follow the existing search schedule.
+
+From v0.6.4, if the constructor's rounded collision outline
+cannot fit any sheet, both timings try the rectangle packer before
+returning the named part error, unless they already tried it. This needs
+one clear rectangular stock size and an allowed quarter turn for each
+requested part. A box that just spans the usable sheet can use the full
+distance between the requested edges. The inter-part gap stays unchanged.
+Only a complete layout that passes the independent check can start the
+sheet search. A short wall-clock search can use its remaining first-layout
+allowance for this attempt. The operation budget and work charges are the
+same as for `quick_start`. See the [example and release workaround](EMBEDDING.md#when-a-part-almost-spans-the-sheet).
+
+On `main` after v0.6.4, the wall-clock sheet search can also try
+[opposing tapers](EMBEDDING.md#when-two-tapers-can-share-a-sheet) after
+finding a complete layout. On one clear rectangular stock size, two
+copies of a long part may face opposite ends of the sheet. The packer
+can put their overlapping bounding boxes in a single narrower rectangle.
+For shorter parts it tries to extend the used length of a sheet as little
+as possible. The sheet count and trailing offcut still determine the score.
+It restores the individual placements and keeps the result only if it
+uses fewer sheets and passes the independent geometry check. If there
+is no time left for that attempt, the checked start stays available.
+The repeatable work schedule stays at version 7.
 
 While a browser search runs, one worker can show a checked layout before
 trying to fit smaller parts in holes. This preview has a tenth of the

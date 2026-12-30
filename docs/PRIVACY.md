@@ -1,8 +1,8 @@
 # Privacy
 
-Last updated 29 December 2026. This page covers Nestbolt v0.3.0 through v0.6.3 and `main`. Its GitHub history records earlier versions.
+Last updated 29 December 2026. This page covers Nestbolt v0.3.0 through v0.6.4 and `main`. Its GitHub history records earlier versions.
 
-Nestbolt is local software: a command-line tool (`nestbolt`), an MCP server for AI agents (`nestbolt-mcp`) and a browser app. It has no accounts, telemetry, analytics or update check, and it sends nothing to its maintainers. This page covers the files it reads and writes, what it keeps between runs, how to delete that, and what it sends over the network or shares.
+Nestbolt is local software: a command-line tool (`nestbolt`), an MCP server for AI agents (`nestbolt-mcp`) and a browser app. It has no accounts and no update check, and its maintainers never receive your drawings. The command-line tool, the MCP server, the one-file app and the Windows program have no telemetry or analytics and send nothing to Nestbolt's maintainers. The hosted browser app counts visits and four steps and reports errors without their messages, anonymously and without cookies ([what it sends](#what-is-sent-over-the-network-or-shared)). This page covers the files it reads and writes, what it keeps between runs, how to delete that, and what it sends over the network or shares.
 
 ## Files it reads and processes
 
@@ -50,6 +50,8 @@ The browser app keeps four things in your browser's storage for `skulitom.github
 - **Your shop pricing**, in localStorage under `nestbolt.shopPricing.v1`: sheet cost, offcut credit, cutting speed, pierce time, machine rate, setup cost and currency, saved when you edit a pricing field.
 - **Your choice of millimetres or inches**, in localStorage under `nestbolt.units.v1`.
 
+If you turn visit counts and error reports off on <https://skulitom.github.io/stats.html>, that page keeps your choice in localStorage under `stats`, for every project on `skulitom.github.io`.
+
 The one-file app keeps the same four things in the browser you open it with, but not under `skulitom.github.io`, so it does not see what you saved in the hosted app. Where it finds them again depends on the browser:
 
 - **Firefox** ties them to the file's name and folder. If you move or rename the file, or open a copy, it starts empty.
@@ -65,11 +67,11 @@ Nestbolt sets no expiry and never deletes anything by itself. What it stores sta
 
 Delete the command-line tool's output files and folders as you would any other file. For the MCP server, delete the `nestbolt` folder in its workspace and any other output file or folder you or your agent named there. To remove the programs, run `winget uninstall skulitom.Nestbolt` if you installed them with winget, delete `nestbolt` and `nestbolt-mcp` from `~/.local/bin` if you used the install script, or delete the folder you unzipped the release into; if you installed the Claude Desktop bundle, remove the Nestbolt extension in Claude Desktop.
 
-In the browser app, **Delete** removes the saved project whose name is in the project name box. The app has no control that removes a saved sheet preset, the pricing or the choice of units. To remove those and every saved project at once, clear the site data for `skulitom.github.io` in your browser's settings; that also clears what other pages on `skulitom.github.io` stored. In the one-file app **Delete** does the same; the rest goes when you clear the browser's stored site data as a whole. Deleting the file does not delete what the browser stored. For the Windows program, delete it and the folder `%LOCALAPPDATA%\Nestbolt`.
+In the browser app, **Delete** removes the saved project whose name is in the project name box. The app has no control that removes a saved sheet preset, the pricing or the choice of units. To remove those and every saved project at once, clear the site data for `skulitom.github.io` in your browser's settings; that also clears what other pages on `skulitom.github.io` stored, including the choice to turn visit counts and error reports off. In the one-file app **Delete** does the same; the rest goes when you clear the browser's stored site data as a whole. Deleting the file does not delete what the browser stored. For the Windows program, delete it and the folder `%LOCALAPPDATA%\Nestbolt`.
 
 ## What is sent over the network or shared
 
-`nestbolt` and `nestbolt-mcp` contain no telemetry, analytics, crash reporting or update check, and no third-party networking library. Nothing is sent to Nestbolt's maintainers, and nothing else leaves your device except as described on this page.
+`nestbolt` and `nestbolt-mcp` contain no telemetry, analytics, crash reporting or update check, and no third-party networking library. They send nothing to Nestbolt's maintainers. Nothing else leaves your device except as described on this page.
 
 `nestbolt-mcp` returns its tool results only to the AI app that started it. They include part sizes, import warnings, layout metrics, validation reports and file paths; its instructions and error messages also name the workspace folder's full path, which can include your Windows user name. An error about a missing file also names up to 20 drawings in that folder, and `show_layout` returns a picture of the layout. That app may send all of this to its model provider under the provider's terms; Nestbolt cannot see or control what the app does with it.
 
@@ -79,7 +81,20 @@ The install scripts (`scripts/install.sh` and `scripts/install.ps1`) download th
 
 Opening an SVG never fetches anything: links, scripts and external images in it are dropped, and only images embedded in the file are kept.
 
-The browser app is a static site on GitHub Pages. It loads only its own files and bundled examples from that site: no third-party script, font, analytics or tracking. Its links to other sites, such as GitHub, are followed only if you click them. Like every GitHub Pages site, GitHub logs the IP address of each visit for security, under the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+The browser app is a static site on GitHub Pages. It loads only files from `skulitom.github.io`: its own, the bundled examples and the script that counts visits and reports errors. It loads no script or font from anyone else.
+
+That script ([`stats.js`](https://github.com/skulitom/skulitom.github.io/blob/main/stats.js), since 29 December 2026) tells the maintainer how many people use the hosted app, and when it breaks. It sends to [PostHog](https://posthog.com/privacy), which stores what it gets in the EU:
+
+- that the app was opened, and for how long;
+- that a drawing was opened, an example was opened, a nest finished or a file was downloaded, and when. It never sends a drawing, a file name, a size, a quantity, a price or a layout;
+- when the app breaks, the kind of error, where in the app's own code it happened, and the app's version. It never sends the error's message, because that can quote a file name;
+- when a drawing cannot be opened, its file type, such as DXF or SVG;
+- the page's address without anything after `?` or `#`, the site you came from (from another page on `skulitom.github.io`, which page), and a campaign label if the link had one;
+- your browser and system, whether you use a phone, tablet or computer, and your language and time zone.
+
+It uses no cookies. To count each visitor once, PostHog turns your IP address and browser details into a code that changes every day; the IP address is not kept with them. Nothing is sent if your browser asks sites not to track you, or after you turn the counts and error reports off at <https://skulitom.github.io/stats.html>.
+
+The browser app's links to other sites, such as GitHub, are followed only if you click them. Like every GitHub Pages site, GitHub logs the IP address of each visit for security, under the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 
 The one-file app loads and sends nothing: everything it needs is in the file, and the file's own [content security policy](../web/offline/index.html) tells the browser to refuse every network request the page makes. Its links open in a new tab, only if you click them.
 

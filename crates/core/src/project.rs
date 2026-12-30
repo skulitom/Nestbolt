@@ -18,7 +18,6 @@ use crate::import::{Import, Options as ImportOptions, import_dxf, import_svg};
 
 mod anchor;
 mod cutting;
-mod explain;
 mod outcome;
 mod shorthand;
 

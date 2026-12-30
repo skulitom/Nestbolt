@@ -137,3 +137,141 @@ test('wheel zoom leaves the width field before an arrow key can clear an edited 
   await expect(scale).not.toHaveText(previous);
   await expect(tab).toBeFocused();
 });
+
+/** Wait until the sheet has been in one place for a while: the price and the reports come one after the other. */
+const still = (page: Page) => page.evaluate(() => new Promise<void>((done) => {
+  let last = NaN, since = performance.now();
+  const look = () => {
+    const y = document.querySelector('svg.sheet')?.getBoundingClientRect().y ?? NaN;
+    if (y !== last) { last = y; since = performance.now(); }
+    if (performance.now() - since > 400) done(); else requestAnimationFrame(look);
+  };
+  look();
+}));
+
+for (const [width, height, priced] of [[1366, 768, false], [1366, 768, true], [900, 700, true], [390, 844, false], [390, 844, true]] as const) {
+  test(`an edit leaves the sheet where it is on a ${width} × ${height} screen${priced ? ' with the price open' : ''}, also one that does not fit`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    // Its report is above the sheet, and is gone while an edit is checked.
+    await page.getByLabel('Lead-in allowances', { exact: true }).check();
+    await page.getByLabel('Lead kerf').fill('0.2');
+    await nest(page);
+    await expect(page.locator('.lead-report')).toHaveCount(1);
+    await expect(page.locator('.quote-report')).toBeVisible();
+    const tab = button(page, 'tab-1 #2');
+    const status = page.locator('.edit-status');
+    // Every answer of the engine comes late, so that each state in between is drawn; and larger letters break other lines.
+    await page.evaluate(() => {
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (this: Worker, ...message: unknown[]) {
+        setTimeout(() => (post as (...all: unknown[]) => void).apply(this, message), 150);
+      } as typeof post;
+    });
+    if (width === 900) await page.addStyleTag({ content: '.results *:not(svg *) { font-size: 15px !important; }' });
+    await still(page);
+    // With the price open the panel is longer than the screen, and is scrolled down to the sheet.
+    if (priced) await page.locator('.quote-report summary').click();
+    await still(page);
+    await tab.evaluate((copy) => copy.scrollIntoView({ block: 'center' }));
+    await still(page);
+    // Where the sheet is in every frame that is drawn.
+    await page.evaluate(() => {
+      const seen = new Set<number>();
+      Object.assign(window, { seen });
+      const look = () => { seen.add(Math.round(document.querySelector('svg.sheet')!.getBoundingClientRect().y)); requestAnimationFrame(look); };
+      look();
+    });
+    const places = () => page.evaluate(() => [...(window as unknown as { seen: Set<number> }).seen]);
+    const steady = async () => { const all = await places(); expect(Math.max(...all) - Math.min(...all), `the sheet was at ${all}`).toBeLessThanOrEqual(1); };
+    const from = await grip(tab), to = await grip(button(page, 'tab-1 #1'));
+    await drag(page, from, to.x - from.x, to.y - from.y);
+    await expect(status).toHaveText(/^\d problems?: tab-1 #.*Move the marked parts or press Undo/);
+    await steady();
+    // A second press at the same place takes the part that was dropped there.
+    expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)!.closest('.grip')!.getAttribute('aria-label'), to)).toBe('tab-1 #2');
+    await expect(page.locator('.violations')).toContainText('overlap');
+    await page.keyboard.press('Control+z');
+    await expect(status).toHaveText('');
+    await expect(page.locator('.lead-report')).toHaveCount(1);
+    await expect(page.locator('.quote-report')).toBeVisible();
+    await steady();
+  });
+}
+
+test('the sheet size link replaces the width with what is typed next', async ({ page }) => {
+  await button(page, 'New').click();
+  await page.locator('.drop input[type=file]').setInputFiles({ name: 'tab.svg', mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg width="150mm" height="90mm" viewBox="0 0 150 90"><rect width="150" height="90"/></svg>') });
+  await button(page, 'sheet size').click();
+  await page.keyboard.type('800');
+  await expect(page.locator('.sheet-row').first().getByLabel('Width')).toHaveValue('800');
+  await expect(page.locator('.ready')).toContainText('800 × 400 mm');
+});
+
+test('the room that an edit holds is no gap: the price stays open, and Help or another job gives the sheet its place back', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const top = async () => Math.round((await page.locator('svg.sheet').first().boundingBox())!.y);
+  const room = () => page.locator('.part-tools').evaluate((tools) => parseFloat(getComputedStyle(tools).marginTop));
+  const price = page.locator('.quote-report');
+  await expect(price).toBeVisible();
+  const [saved] = await Promise.all([page.waitForEvent('download'), button(page, 'Project ZIP').click()]);
+  const path = await saved.path();
+  const plain = await top();
+  const tab = button(page, 'tab-1 #1');
+
+  // An edit with the price open: the same price is there again, as open as it was.
+  await price.locator('summary').click();
+  await expect.poll(top).toBeGreaterThan(plain + 50);
+  const open = await top();
+  await tab.evaluate((copy) => (copy as SVGGElement).focus({ preventScroll: true }));
+  await page.keyboard.press('Shift+ArrowUp');
+  await expect(page.locator('.edit-status')).toHaveText('Edited layout: valid.');
+  await expect(price).toHaveAttribute('open', '');
+  await expect.poll(top).toBe(open);
+  await expect.poll(room).toBe(0);
+  await price.locator('summary').click();
+  await expect.poll(top).toBe(plain);
+
+  // Help opened, an edit that does not fit, and Help closed.
+  await button(page, 'Help').click();
+  await expect.poll(top).toBeGreaterThan(plain);
+  await drag(page, await grip(tab), -400, 0);
+  await expect(page.locator('.edit-status')).toContainText('problem');
+  await button(page, 'Help').click();
+  await expect(page.locator('#edit-help')).toHaveCount(0);
+  await expect.poll(top).toBeLessThanOrEqual(plain);
+
+  // The list lies over the tools until Escape or a press beside it.
+  const list = page.locator('.violations');
+  await page.locator('.all-problems summary').click();
+  await expect(list).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.all-problems')).toContainText('Move the marked parts or press Undo; downloads wait for a valid layout.');
+  await page.keyboard.press('Escape');
+  await expect(list).toBeHidden();
+  await page.locator('.all-problems summary').click();
+  await expect(list).toBeVisible();
+  await page.getByRole('heading', { name: 'Result' }).click();
+  await expect(list).toBeHidden();
+
+  // The price is closed over a new layout, which it would push out of view.
+  await button(page, 'Undo').click();
+  await price.locator('summary').click();
+  await expect(price).toHaveAttribute('open', '');
+  await nest(page);
+  await expect(price).toBeVisible();
+  await expect(price).not.toHaveAttribute('open', '');
+  await expect.poll(top).toBeLessThanOrEqual(plain);
+
+  // Another job starts without the room of this one.
+  await page.getByLabel('Lead-in allowances', { exact: true }).check();
+  await page.getByLabel('Lead kerf').fill('0.2');
+  await nest(page);
+  await tab.focus();
+  await page.keyboard.press('Shift+ArrowUp');
+  await expect(page.locator('.edit-status')).toHaveText('Edited layout: valid.');
+  await page.locator('input[accept=".zip"]').setInputFiles(path);
+  await expect(page.locator('.lead-report')).toHaveCount(0);
+  await expect(price).toBeVisible();
+  await expect.poll(room).toBe(0);
+  await expect.poll(top).toBeLessThanOrEqual(plain);
+});

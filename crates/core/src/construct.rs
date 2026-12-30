@@ -316,8 +316,8 @@ impl std::fmt::Display for Rejected {
 
 impl std::error::Error for Rejected {}
 
-/// A part whose collision outline fits no stock region at any angle the search
-/// may use (see [`PreparedJob::ensure_parts_fit`]): no budget can place it.
+/// A part whose collision outline fits no stock region at any angle the
+/// constructor may use (see [`PreparedJob::ensure_parts_fit`]).
 #[derive(Debug)]
 pub struct Unfit {
     /// The part's id.
@@ -1405,8 +1405,9 @@ impl<'a> PreparedJob<'a> {
     }
 
     /// Fail with [`Unfit`] when a part's collision outline fits no stock region
-    /// at any of its construction angles, so that no search can place it and an
-    /// all-parts job cannot be completed; fill modes leave such parts out.
+    /// at any of its construction angles. Fill modes leave such parts out.
+    /// [`crate::sheets::optimize`] may still place the original geometry with
+    /// the rectangle packer. Calling this check first would skip that fallback.
     /// The test uses the constructor's conservative outlines, separation and
     /// search bounds, so it keeps the edge spacing from the usable sheet edges,
     /// plus a rounding guard, and the larger spacing from a remnant's own edges.

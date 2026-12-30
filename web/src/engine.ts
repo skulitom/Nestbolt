@@ -1,6 +1,7 @@
 import type { CheckReport, ImportSelection, Layout, Library, LibraryPart, NestRequest, NestResult, OffcutOptions, OffcutReport, Pricing, Project, QuoteResult, Remnant, SheetImport } from './types';
-import { betterResult } from './scoring';
+import { bestCheckedResult } from './scoring';
 import type { ArchiveReport, CheckSource } from './check-archive';
+import { reportFault, unloaded } from './fault';
 
 type Progress = (t: number, material: number, layout?: Layout) => void;
 type Pending = { resolve: (v: string) => void; reject: (e: Error) => void; progress?: Progress };
@@ -25,10 +26,16 @@ class EngineWorker {
         this.pending.delete(id);
         this.memory = event.data.memory ?? this.memory;
         if (type === 'done') p.resolve(event.data.value);
-        else p.reject(new Error(event.data.message));
+        else {
+          reportFault(event.data.fault);
+          p.reject(new Error(event.data.message));
+        }
       }
     };
-    this.worker.onerror = (event) => this.terminate(event.message || 'engine worker failed');
+    this.worker.onerror = (event) => {
+      if (!event.message) reportFault(unloaded());
+      this.terminate(event.message || 'engine worker failed');
+    };
     this.worker.onmessageerror = () => this.terminate('The engine could not return its result.');
   }
 
@@ -123,24 +130,19 @@ export class Portfolio {
   private workers: EngineWorker[] = [];
 
   async run(library: Library, request: NestRequest,
-    options: { seconds: number; seed: number; workers: number; repeatable: boolean; live?: number },
+    options: { seconds: number; seed: number; workers: number; repeatable: boolean; timeLimitSeconds?: number; live?: number },
     onProgress: (worker: number, t: number, material: number, layout?: Layout) => void): Promise<NestResult> {
     this.workers = Array.from({ length: Math.max(1, options.workers) }, () => new EngineWorker());
     const lib = JSON.stringify(library);
     const req = JSON.stringify(request);
     const runs = this.workers.map((w, i) =>
       w.call('nest', { library: lib, request: req, seconds: options.seconds, seed: options.seed + i, repeatable: options.repeatable,
-        live: options.live ?? 0,
+        live: options.live ?? 0, timeLimitSeconds: options.timeLimitSeconds,
         // One worker spends a moment on a layout to look at; the others search from the start.
         firstLook: i === 0 && !!options.live }, (t, m, layout) => onProgress(i, t, m, layout)).then((v) => JSON.parse(v) as NestResult));
     const settled = await Promise.allSettled(runs);
     this.stop();
-    const ok = settled.flatMap((s) => (s.status === 'fulfilled' && s.value.validation.valid ? [s.value] : []));
-    if (!ok.length) {
-      const failure = settled.find((s) => s.status === 'rejected') as PromiseRejectedResult | undefined;
-      throw failure?.reason ?? new Error('no valid layout');
-    }
-    return ok.reduce((a, b) => betterResult(b, a, request.mode) ? b : a);
+    return bestCheckedResult(settled, request.mode);
   }
 
   stop() {
@@ -170,9 +172,15 @@ function archiveWorker<T extends Blob | ArchiveReport>(request: { project: Proje
         return;
       }
       if (event.data.type === 'done' && accepts(event.data.value)) resolve(event.data.value);
-      else reject(new Error(event.data.message?.replace(/^Error: /, '') || 'The archive worker returned no result.'));
+      else {
+        reportFault(event.data.fault);
+        reject(new Error(event.data.message?.replace(/^Error: /, '') || 'The archive worker returned no result.'));
+      }
     };
-    worker.onerror = event => reject(new Error(event.message || 'archive worker failed'));
+    worker.onerror = event => {
+      if (!event.message) reportFault(unloaded());
+      reject(new Error(event.message || 'archive worker failed'));
+    };
     worker.onmessageerror = () => reject(new Error('The archive worker could not return its result.'));
     worker.postMessage(request);
   }).finally(() => {

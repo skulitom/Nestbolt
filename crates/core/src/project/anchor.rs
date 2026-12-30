@@ -581,32 +581,38 @@ mod tests {
     fn narrow_sheet_clamps_x_with_either_constructor_and_anchor() {
         let tight = square();
         let fine = svg_with_tolerance(r#"<rect width="10" height="10"/>"#, 0.001);
-        for (lib, quick) in [(&tight, true), (&fine, false), (&fine, true)] {
-            let mut req = request(
-                json!({"sheets":[{"width_mm":10.010007,"height_mm":30}],"quick_start":quick}),
-            );
-            let (found, original) = run(&req.prepare(lib).unwrap(), 0);
-            for corner in CORNERS {
-                req.placement_anchor = corner;
-                let (result, report) = run(&req.prepare(lib).unwrap(), 0);
-                if lib.tolerance == tight.tolerance {
-                    assert_eq!(report.placement_anchor.as_ref().unwrap()[0].dx_mm, 0.0);
+        // With 0.005 mm required on each side, neither the exact fit nor
+        // the extra 0.000007 mm leaves room for the anchor's guard.
+        for (lib, width) in [(&tight, 10.01), (&tight, 10.010007), (&fine, 10.010007)] {
+            for quick in [false, true] {
+                let mut req = request(
+                    json!({"sheets":[{"width_mm":width,"height_mm":30}],"quick_start":quick}),
+                );
+                let (found, original) = run(&req.prepare(lib).unwrap(), 0);
+                for corner in CORNERS {
+                    req.placement_anchor = corner;
+                    let (result, report) = run(&req.prepare(lib).unwrap(), 0);
+                    if lib.tolerance == tight.tolerance {
+                        assert_eq!(report.placement_anchor.as_ref().unwrap()[0].dx_mm, 0.0);
+                    }
+                    assert_rigid(&found.layout, &result, &report);
+                    assert!(metrics(&report).material_area <= metrics(&original).material_area);
                 }
-                assert_rigid(&found.layout, &result, &report);
-                assert!(metrics(&report).material_area <= metrics(&original).material_area);
             }
         }
-        // At the default import tolerance the ordinary constructor needs at least
-        // 0.01 mm at EACH edge. It rejects this input before it offers a layout.
-        let mut req = request(json!({"sheets":[{"width_mm":10.010007,"height_mm":30}]}));
-        for corner in [PlacementAnchor::None, CORNERS[0], CORNERS[1]] {
-            req.placement_anchor = corner;
-            let err = req
-                .prepare(&tight)
-                .unwrap()
-                .optimize(options(0), |_, _| {})
-                .unwrap_err();
-            assert!(err.to_string().contains("does not fit any sheet"), "{err}");
+        // A sheet 0.001 mm narrower than the required width still fails.
+        for quick in [false, true] {
+            let mut req =
+                request(json!({"sheets":[{"width_mm":10.009,"height_mm":30}],"quick_start":quick}));
+            for corner in [PlacementAnchor::None, CORNERS[0], CORNERS[1]] {
+                req.placement_anchor = corner;
+                let err = req
+                    .prepare(&tight)
+                    .unwrap()
+                    .optimize(options(0), |_, _| {})
+                    .unwrap_err();
+                assert!(err.to_string().contains("does not fit any sheet"), "{err}");
+            }
         }
     }
 

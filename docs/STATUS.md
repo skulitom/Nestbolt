@@ -11,10 +11,10 @@ trial and superseded result up to 2026-11-27 is kept unchanged in the
 | --- | --- |
 | v1 (fixed-sheet nesting) | **Accepted** on 2026-10-13. Final run: 8.5% less material at the median at 60 s; the 60-second win-rate bar was missed |
 | v1.1 (real shop files) | **75% of milestone weight.** Five of six gates complete; import acceptance (H2) stays open |
-| Stable release | [v0.6.3](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.3), 2026-12-29, with [wheel zoom, panning and USB file checks](ORDERS.md) |
-| MCP Registry | [v0.5.0](https://github.com/skulitom/Nestbolt/actions/runs/51146855602), published separately on 2026-12-22 |
+| Stable release | [The newest release](https://github.com/skulitom/Nestbolt/releases/latest), with its date, notes and downloads |
+| MCP Registry | [Nestbolt's entry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.skulitom/nestbolt&version=latest), published separately, so it can name an older version |
 | Preview release | [v0.2.0-alpha.1](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0-alpha.1), 2026-10-16, superseded by v0.2.0 |
-| `main` | See [changes since v0.6.3](#on-main-since-v063). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
+| `main` | [Compare main with v0.6.4](https://github.com/skulitom/Nestbolt/compare/v0.6.4...main). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
 
 Progress counts completed milestone weights only. The published benchmark
 figures belong to the frozen build `75cbb32`; nothing on `main` makes a new
@@ -56,7 +56,20 @@ of cutting distance at 0.2 mm kerf and 13.101% at 1.5 mm. All 234 layouts
 validated, and every job stayed within +1% material of ordinary nesting.
 Common-line mode still reserves holes by default.
 
-## On main since v0.6.3
+<a id="on-main-since-v063"></a>
+
+## In v0.6.4 since v0.6.3
+
+The [release build](https://github.com/skulitom/Nestbolt/actions/runs/52543813167) used
+[`2c0e960e`](https://github.com/skulitom/Nestbolt/commit/2c0e960e55f8ccec6e4a989c22d1f2f8efe8fca0). All eight downloads passed
+[checksum](https://github.com/skulitom/Nestbolt/releases/download/v0.6.4/SHA256SUMS)
+and GitHub build provenance checks.
+
+[Edge on Windows](https://github.com/skulitom/Nestbolt/actions/runs/52552895784/job/162599665922) opened the
+released HTML offline. Both Ctrl+A in the native file dialog and folder
+selection imported all 24 synthetic DXFs. Moving and rotating one part
+left the other 23 cuts unchanged. **Check sheet files** matched the
+edited DXF and skipped a stale backup.
 
 - A [small slip while clicking](https://github.com/skulitom/Nestbolt/pull/143)
   now selects a part without moving it. Drag at least four screen pixels to
@@ -64,6 +77,16 @@ Common-line mode still reserves holes by default.
   takes keyboard focus out of form fields so the next arrow key cannot
   resize the sheet by accident. A selected part keeps its keyboard controls.
   See the [v0.6.3 workaround](ORDERS.md#zoom-anywhere-on-the-sheet).
+- The sheet search now tries a checked rectangle layout if its collision
+  guard rejects a near full-width panel. The [two-part example](EMBEDDING.md#when-a-part-almost-spans-the-sheet)
+  fits a 1479.95 mm panel on 1500 mm stock with 10 mm margins in both
+  wall-clock and repeatable searches. If the panel is too wide, the app
+  and the polygon job APIs show the width left after reserving clearance
+  at both edges.
+- Slower machines can [allow more time for the same search](ORDERS.md#repeating-a-search-on-a-slow-computer)
+  with **Wait up to** in the app or `timeLimitSeconds` in the JavaScript package.
+  The app warns if a repeatable search stopped early, even on a different
+  worker from the one whose layout it kept.
 
 <a id="on-main-since-v062"></a>
 
@@ -400,7 +423,7 @@ All of this is in v0.2.0.
   ([#13](https://github.com/skulitom/Nestbolt/issues/13)): the crates are not on
   crates.io. `nestbolt-core` depends on Sparrow from Git, which crates.io does
   not accept; `nestbolt-validator` has no such dependency.
-- **Releases:** v0.6.3 is the newest tagged build. The MCP Registry still lists v0.5.0. Releases and registry publication
+- **Releases:** see the [newest release](https://github.com/skulitom/Nestbolt/releases/latest). The MCP Registry can list an older one. Releases and registry publication
   happen on Artem's instruction; since 2026-12-15 that includes a weekly
   release when `main` is green and has user-facing changes.
 

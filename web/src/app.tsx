@@ -14,6 +14,7 @@ import type { SheetEdit } from './preview';
 import { createSheetViews, partScale, revealCopy } from './sheet-view';
 import { betterResult, missingCopies, replacesShown } from './scoring';
 import { boardStems, fileStem, isNested, UNTITLED } from './export-names';
+import { faultIn, reportFault } from './fault';
 import { fillCountBlocker, fillCountLine, fillQuantity, searchNote } from './fill-count';
 import { fitsNoSheet, quarterTurn, turnedSheets, partSize } from './fit';
 import { gapForAll, isLeftOut, leftOutPart, leftOutParts, leftOutText, plainReason, shortMessages } from './import-failures';
@@ -38,7 +39,8 @@ import { PartTools } from './part-tools';
 import { PartFinder, placedCopies } from './part-finder';
 import type { ListView } from './cutting-dialog';
 import type { CheckReport, OrderLine } from './types';
-import { alsoText, changesText, cutAcrossLayers, cutLayers, earlierIds, fingerprint, freedText, goneText, heldOn, joinBoards, namedSizes, outdated, ownIds, partsFor, restocked, secondRows, splitBoards, stillDrawn, stockId, strayText, withNewer, withSecondRows } from './boards';
+import { alsoText, awaited, changedParts, changedSaid, changesText, cutAcrossLayers, cutLayers, earlierIds, fingerprint, freedText, goneSaid, heldOn, joinBoards, namedSizes, outdated, ownIds, partsFor, restocked, secondRows, splitBoards, stillChanged, stillDrawn, stillGone, stockId, strayText, withNewer, withoutAwaited, withSecondRows } from './boards';
+import type { Said } from './boards';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
 import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
 import { canFinishOnPreview, defaultWorkers, workersFor } from './worker-policy';
@@ -47,6 +49,11 @@ import { areaText, cutLengthText, lengthText, nudgeStep, toMm, unitFromAddress, 
 import type { LengthLimits, Unit } from './units';
 import { checkedProject, readProjectZip, withCheck } from './project';
 
+/** What it costs to leave out drawings that Nest waits for. */
+function leaveOutText(waits: ReturnType<typeof awaited>[]) {
+  const files = [...new Set(waits.flatMap((w) => w.files))], copies = waits.reduce((n, w) => n + w.copies, 0);
+  return `${copies} ${copies === 1 ? 'copy' : 'copies'} from ${files.join(', ')} ${copies === 1 ? 'is' : 'are'} locked or already cut. Leaving ${files.length > 1 ? 'them' : 'it'} out gives up ${copies === 1 ? 'that place' : 'those places'}.`;
+}
 const copyCount = (parts: RequestPart[]) => parts.reduce((sum, p) => sum + p.quantity, 0);
 
 const ROTATIONS: { label: string; value: Rotations }[] = [
@@ -101,7 +108,7 @@ const emptyRequest = (sheet = blankSheet()): NestRequest => ({ parts: [], sheets
 type OtherBoard = Board & { inventory?: NonNullable<Library['imports']> };
 const NONE: Failed = { parts: [], asked: [] };
 
-function download(name: string, data: string | Uint8Array | Blob, type: string) {
+function saveFile(name: string, data: string | Uint8Array | Blob, type: string) {
   const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data as BlobPart], { type }));
   const a = document.createElement('a');
   a.href = url;
@@ -130,7 +137,12 @@ const engravable = (report: NonNullable<Library['imports']>[number]['report'], c
     ...(open && !layers.includes('open') ? [{ name: 'open', kind: 'open' as const }] : []),
   ];
 };
-const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** The words to show for an error that was caught. A fault of the app itself is reported as well. */
+const messageOf = (e: unknown) => {
+  reportFault(faultIn(e));
+  return e instanceof Error ? e.message : String(e);
+};
+const fileType = (name: string) => /\.(dxf|svg|lbrn2?)$/i.exec(name)?.[1].toLowerCase() ?? 'other';
 const num = (e: Event) => Number((e.target as HTMLInputElement).value);
 const cores = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2) - 1));
 const host = webToolHost(navigator.userAgent);
@@ -181,7 +193,11 @@ function Pending(props: { sheet: RequestSheet; label: ComponentChildren; batch?:
   );
 }
 
-export function App({ offlineUrl }: { offlineUrl?: string }) {
+export type Step = 'drawing_opened' | 'drawing_unreadable' | 'example_opened' | 'nest_finished' | 'file_downloaded';
+
+/** `onStep` hears that a step happened, never what was in it: of a drawing that did not open, its file type. Only the hosted app passes one (docs/PRIVACY.md). */
+export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (step: Step, fileType?: string) => void }) {
+  const download = (...file: Parameters<typeof saveFile>) => { saveFile(...file); onStep?.('file_downloaded'); };
   const [name, setName] = useState(UNTITLED);
   const [library, setLibrary] = useState<Library | null>(null);
   const [request, setRequest] = useState<NestRequest>(() => {
@@ -197,6 +213,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
   const [chosenWorkers, setWorkers] = useState<number>();
   const [seed, setSeed] = useState(0);
   const [repeatable, setRepeatable] = useState(false);
+  const [waitLimit, setWaitLimit] = useState<number>();
   const [busy, showBusy] = useState<string | null>(null);
   // A paste can arrive in the same event turn as a file hand-over, before the busy UI renders.
   const busyNow = useRef(false);
@@ -268,6 +285,14 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
   const [locked, setLocked] = useState<ReadonlySet<string>>(new Set());
   const [kept, setKept] = useState<Layout | null>(null);
   const [failed, setFailed] = useState<Failed>(NONE);
+  /** What imports said of parts that are gone, changed or freed: for each board, by its text among the import messages. Two
+   * boards can have one drawing, and say the same of parts with other quantities and settings. */
+  const said = useRef(new Map<string, Map<string, Said>>());
+  const saidHere = () => {
+    const at = board?.label ?? '';
+    if (!said.current.has(at)) said.current.set(at, new Map());
+    return said.current.get(at)!;
+  };
   /** Sheets marked as already cut. Their parts are always locked, and Nest adds nothing to them. */
   const [cut, setCut] = useState<ReadonlySet<string>>(new Set());
   /** The order when its first sheet was marked as cut: the quote says what changed since. */
@@ -279,6 +304,35 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
   const [selected, setSelected] = useState<string | null>(null);
   const views = useMemo(createSheetViews, []);
   const sheets = useRef<HTMLDivElement>(null);
+  /** The tools above the sheets, and where the sheets were when the layout was last edited: they stay there. */
+  const tools = useRef<HTMLDivElement>(null);
+  const editedAt = useRef<number | null>(null);
+  const resultBox = useRef<HTMLElement>(null);
+  /** For another layout, or when someone opens or closes something above the sheets. */
+  function releaseSheets() {
+    editedAt.current = null;
+    tools.current?.style.removeProperty('margin-top');
+    for (const held of ['--held-height', '--held-scroll', '--held-sheets', '--held-report']) resultBox.current?.style.removeProperty(held);
+  }
+  useEffect(() => {
+    // Nothing is where it was in a window of another width. On a phone the height changes with the address bar too.
+    let width = innerWidth;
+    const resized = () => { if (innerWidth !== width) { width = innerWidth; releaseSheets(); } };
+    addEventListener('resize', resized);
+    return () => removeEventListener('resize', resized);
+  }, []);
+  /** The price details stay open over an edit, but not over another layout: they would push it out of view. */
+  const [priceOpen, setPriceOpen] = useState(false);
+  const problemsBox = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    // The list of problems lies over the tools: Escape or a press beside it closes it.
+    const close = (e: Event) => {
+      const box = problemsBox.current;
+      if (box?.open && (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.contains(e.target as Node))) box.open = false;
+    };
+    for (const kind of ['pointerdown', 'keydown']) document.addEventListener(kind, close, true);
+    return () => { for (const kind of ['pointerdown', 'keydown']) document.removeEventListener(kind, close, true); };
+  }, []);
   const [undo, setUndo] = useState<Layout[]>([]);
   const [checking, setChecking] = useState(false);
   const [draft, setDraft] = useState<{ key: string; ok: boolean } | null>(null);
@@ -367,11 +421,13 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
   /** Drop the result of a request that changed. Locked parts stay, as the layout the next Nest builds on. */
   const setAside = () => {
     if (result && locked.size) setKept(keptLayout(result.layout, locked));
+    releaseSheets(); setPriceOpen(false);
     setResult(null); setSelected(null); setUndo([]); setEditNote(null); setDraft(null);
   };
   /** Drop the result and every lock: another project, or another drawing in place of this one. */
   const forget = () => {
     views.fit();
+    releaseSheets(); setPriceOpen(false);
     setResult(null); setKept(null); setFailed(NONE); setLocked(new Set()); setCut(new Set()); setBefore(undefined); setSelected(null); setUndo([]); setEditNote(null); setDraft(null);
   };
   const update = (change: Partial<NestRequest>) => { setRequest((r) => ({ ...r, ...change })); setAside(); };
@@ -405,7 +461,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
     if (lost.length) setFailed({ parts: [...failed.parts, ...lost], asked: [...failed.asked, ...request.parts.filter((p) => !ids.has(p.id))] });
     if (library) setLibrary({ ...library, parts: retained,
       sheet_outlines: (library.sheet_outlines ?? []).filter((s) => !dropped.has(drawingName(s, library))),
-      warnings: library.warnings.filter((w) => !files.some((f) => w.startsWith(`${f.name}:`))),
+      warnings: library.warnings.filter((w) => saidHere().has(w) || !files.some((f) => w.startsWith(`${f.name}:`))),
       imports: (library.imports ?? []).filter((r) => !dropped.has(r.file)) });
     update({ parts: request.parts.filter((p) => ids.has(p.id)) });
   }
@@ -541,8 +597,8 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
       const known = [...(library?.parts ?? []), ...failed.parts];
       const asked = [...request.parts, ...failed.asked];
       // The same drawing again keeps what was typed for its parts; engraving cannot be mirrored.
-      const typed = (parts: LibraryPart[], was: Map<string, string>): RequestPart[] => parts.map((p) => {
-        const before = asked.find((q) => q.id === was.get(p.id));
+      const typed = (parts: LibraryPart[], was: Map<string, string>, back?: Map<string, RequestPart>): RequestPart[] => parts.map((p) => {
+        const before = asked.find((q) => q.id === was.get(p.id)) ?? back?.get(p.id);
         return before ? { ...before, id: p.id, allow_mirror: before.allow_mirror && !p.artwork?.elements?.length }
           : { id: p.id, quantity: 1, rotations: ROTATIONS[0].value, allow_mirror: false, priority: 1 };
       });
@@ -550,13 +606,14 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
       const projectFiles = files.filter(f => /\.lbrn2?$/i.test(f.name));
       if (projectFiles.length) {
         if (files.length !== 1) throw new Error('Open one LightBurn project at a time.');
-        const next = await importFiles(files);
+        const next = await importFiles(files).catch((e) => { if (notes) onStep?.('drawing_unreadable', fileType(files[0].name)); throw e; });
         const was = earlierIds(next.parts, known);
         const now = stillDrawn(next.parts, known, was);
         if (held) next.warnings.unshift(...freedText(known.filter((p) => drawingName(p) === files[0].name), held, now, cut));
         setBoard(null); setBoards([]);
         setLibrary(next); setImportInventory([]); setCloseGaps(false); setLightburnOutline(true);
         setName(files[0].name.replace(/\.lbrn2?$/i, ''));
+        if (notes) onStep?.('drawing_opened');
         update({ parts: typed(next.parts, was) });
         follow(held, now); setFailed(NONE);
         return;
@@ -568,6 +625,8 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
       const named = [...files.map((f) => f.name), ...unread.map((f) => f.file)];
       const attempted = new Set(named);
       const isNamed = (p: LibraryPart | SheetOutline) => attempted.has(drawingName(p));
+      const news = saidHere();
+      const saidOf = (w: string, among: Iterable<string>) => news.has(w) && [...among].some((f) => w.startsWith(`${f}: `));
       let present = known;
       const importedFile = trackFiles('Importing parts', files.length);
       for (const file of files) {
@@ -582,6 +641,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
       // leave out a failed drawing. Retry only the files we still have.
       const previous = known.length || boards.length || !notes ? failures.filter(f => !attempted.has(f.file)) : [];
       setFailures([...previous, ...refused]);
+      if (notes) for (const { file } of refused) onStep?.('drawing_unreadable', fileType(file));
       // The parts of a drawing that failed wait, off the list, until it is opened again.
       const rejected = new Set(refused.map(f => f.file));
       const waiting = [...known.filter(p => rejected.has(drawingName(p))), ...failed.parts.filter((p) => !isNamed(p))];
@@ -590,6 +650,12 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
         sheet_outlines: imported.flatMap((r) => r.sheet_outlines ?? []),
         parts: imported.flatMap((r) => r.parts), warnings: imported.flatMap((r) => r.warnings), imports: imported.flatMap((r) => r.imports ?? [])
           .map((i) => ({ ...i, drawing: fingerprint(files.find((f) => f.name === i.file)!.text, choices[i.file]), ...applied(choices[i.file]) })) };
+      /** Put a message about parts before the engine's. It is said again while options are applied to this version. */
+      const say = (what: Said | null) => {
+        if (!what || merged.warnings.includes(what.text)) return;
+        news.set(what.text, what);
+        merged.warnings.unshift(what.text);
+      };
       if (notes) {
         merged.warnings.unshift(...notes.filter((n) => merged.imports!.some(({ file }) => n.startsWith(`${file}: `))));
         setImportChoices({ ...choices });
@@ -632,10 +698,17 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
       const was = earlierIds(merged.parts, drawn.filter((p) => !rows.has(p.id)), engravedAlike);
       merged.parts = withSecondRows(merged.parts, rows, was, retained);
       const found = new Set([...was.values()].flatMap((id) => [id, mirroredId(id)]));
+      // An answer or an option imports the same version again: what was said of it holds, but for the parts that are back.
+      const back = new Map<string, RequestPart>();
       for (const { file } of merged.imports!) {
+        const last = notes ? [] : (library?.warnings ?? []).filter((w) => saidOf(w, [file])).map((w) => news.get(w)!);
+        // Also once a repair lets in the version that the parts of the one before waited for.
+        if (notes || failed.parts.some((p) => drawingName(p) === file)) say(changedSaid(file, merged.parts, changedParts(merged.parts, drawn, was)));
+        else say(changedSaid(file, merged.parts, stillChanged(last.flatMap(({ changed }) => changed ?? []), merged.parts, was)));
         const gone = earlier.filter((p) => drawingName(p) === file && !found.has(p.id))
-          .flatMap((p) => asked.filter((q) => q.id === p.id).map(({ quantity }) => ({ part: p, quantity })));
-        if (gone.length) merged.warnings.unshift(goneText(file, gone));
+          .flatMap((p) => asked.filter((q) => q.id === p.id).map((q) => ({ part: p, quantity: q.quantity, asked: q })));
+        say(goneSaid(file, [...gone, ...stillGone(last.flatMap((s) => s.gone ?? []), merged.parts, earlier, was, back)]));
+        last.filter((s) => !s.gone && !s.changed).reverse().forEach(say);
       }
       // Mirror images were added in the app, so the drawing does not bring them back.
       for (const original of [...merged.parts]) {
@@ -650,14 +723,17 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
       // Locks, cut sheets and the order they were cut for name parts by their ids too.
       const others = [...retained, ...waiting];
       const now = stillDrawn([...others, ...merged.parts], known, new Map([...others.map((p) => [p.id, p.id] as const), ...was]), engravedAlike);
-      if (held) merged.warnings.unshift(...freedText(known, held, now, cut));
+      if (held) for (const text of freedText(known, held, now, cut)) say({ file: named.find((f) => text.startsWith(`${f}: `))!, text });
       const retainedIds = new Set(retained.map((p) => p.id));
       const next: Library = { version: 1, tolerance: merged.tolerance, parts,
         sheet_outlines: [...(library?.sheet_outlines ?? []).filter((s) => !isNamed(s)), ...(merged.sheet_outlines ?? [])],
-        warnings: [...(library?.warnings ?? []).filter((w) => !named.some((f) => w.startsWith(`${f}:`))), ...merged.warnings],
+        warnings: [...(library?.warnings ?? []).filter((w) => saidOf(w, rejected) || !named.some((f) => w.startsWith(`${f}:`))), ...merged.warnings],
         imports: [...(library?.imports ?? []).filter((r) => !attempted.has(r.file)), ...(merged.imports ?? [])] };
       setLibrary(next);
-      update({ parts: [...request.parts.filter((p) => retainedIds.has(p.id)), ...typed(merged.parts, was)] });
+      // Changing the options of a drawing that is already open does not open it again. A repair that lets one in does.
+      const open = [...known, ...boards.flatMap((b) => [...b.library?.parts ?? [], ...b.failed?.parts ?? []])];
+      if (notes || merged.imports!.some(({ file }) => !open.some((p) => drawingName(p) === file))) onStep?.('drawing_opened');
+      update({ parts: [...request.parts.filter((p) => retainedIds.has(p.id)), ...typed(merged.parts, was, back)] });
       follow(held, now);
       setFailed({ parts: waiting, asked: asked.filter((q) => waiting.some((p) => p.id === q.id)) });
     } catch (e) {
@@ -754,7 +830,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
     const done = keep?.sheets.filter((s) => cut.has(s.id)).map((s) => s.id) ?? [];
     const asked: NestRequest = keep?.placements.length ? { ...req, keep, ...(done.length ? { cut_sheets: done } : {}) } : req;
     setError(null);
-    setEditNote(null);
+    setEditNote(null); setPriceOpen(false);
     setResult(null); setSelected(null); setUndo([]); setDraft(null);
     setKept(asked.keep ?? null);
     if (keep) setLocked(new Set(keep.placements.map(placementKey)));
@@ -794,11 +870,12 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
           .finally(() => { checkingPreview = false; });
       }
     }, 250);
-    setSearchClock({ started, seconds: budget });
+    const timeLimitSeconds = repeatable && waitLimit !== undefined ? Math.max(budget, waitLimit) : undefined;
+    setSearchClock({ started, seconds: timeLimitSeconds ?? budget });
     setLive(null);
     keepShown.current = false;
     try {
-      const finished = await search.run(lib, asked, { seconds: budget, seed,
+      const finished = await search.run(lib, asked, { seconds: budget, seed, timeLimitSeconds,
         workers: workersFor(lib, req, chosenWorkers ?? defaultWorkers(req, cores)), repeatable, live: previewInterval },
         (worker, t, material, layout) => {
           // A fuller sheet uses more material, and a preview around locked parts or on a sheet to use first can lack
@@ -824,6 +901,10 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
       // Another worker may already have finished with a better checked layout.
       const r = checked && betterResult(checked, finished, asked.mode) ? checked : finished;
       if (r === checked) setEditNote('Time limit reached. The complete layout on screen passed the final check.');
+      if (repeatable && !r.repeatable) {
+        setEditNote('The layout passed its checks, but the repeatable search stopped early. Another run may differ.'
+          + (keepShown.current ? '' : ' To allow more time for the same search, raise Wait up to in Advanced.'));
+      }
       // Locked placements stay the objects the app holds: reading numbers back
       // from the engine can change a coordinate in its last binary digit.
       const own = new Map((asked.keep?.placements ?? []).map((p) => [placementKey(p), p]));
@@ -834,6 +915,10 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
         setEditNote('The search found no better layout around the locked parts, so the layout is unchanged.'
           + (r.unsupported ? ` ${searchNote(r.unsupported, r.algorithm)}` : ''));
       } else setResult(r);
+      onStep?.('nest_finished');
+      // What an import freed has its place in this layout. Its message goes with the next import, as it could be cut by then.
+      const news = saidHere();
+      for (const [text, { gone, changed }] of news) if (!gone && !changed) news.delete(text);
       setKept(null);
       setLocked(new Set((asked.keep?.placements ?? []).map(placementKey)));
       setCut(new Set(done));
@@ -881,6 +966,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
       };
       setName(`Example: ${example.title}`);
       setLibrary(lib);
+      onStep?.('example_opened');
       setRequest(req);
       forget(); setOrder(undefined); setOrderView(null); setPendingOrder(null);
       setBusy(null);
@@ -932,6 +1018,8 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
     const [first, ...others] = splitBoards(thisBoard())
       .map((b) => ({ ...b, choices: importChoices, inventory: importInventory }));
     if (order) setOrder(onBoards(order, [first, ...others]));
+    const news = saidHere();
+    said.current = new Map([first, ...others].map((b) => [b.label, new Map(news)]));
     showBoard(first, others);
   }
   function join() {
@@ -941,10 +1029,12 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
     for (const { file, options } of all.library.imports ?? []) if (options) choices[file] = options; else delete choices[file];
     setImportChoices(choices);
     if (order) setOrder(onBoards(order, [all]));
+    said.current = new Map([['', new Map([...said.current.values()].flatMap((news) => [...news]))]]);
     setBoard(null); setBoards([]); setLibrary(all.library); setRequest(all.request); restore(all);
   }
 
   function open(p: Project) {
+    said.current = new Map();
     setOrder(p.order); setOrderView(null); setPendingOrder(null);
     const others = p.boards ?? [];
     setBoards(others);
@@ -965,6 +1055,15 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
     setError(null);
   }
 
+  /** Leave out the drawings that were not opened. Their parts give up the places that Nest would wait for, on every board. */
+  function leaveOut() {
+    setFailures([]);
+    const here = { result, kept, locked: [...locked], cutSheets: [...cut], before, failed };
+    const next = withoutAwaited(here);
+    if (next !== here) { setKept(next.kept); setLocked(new Set(next.locked)); setCut(new Set(next.cutSheets)); setBefore(next.before); }
+    setBoards((all) => all.map(withoutAwaited));
+  }
+
   function applyOrder(lines: OrderLine[]) {
     const parts = quantitiesFor(request.parts, board?.label, lines);
     if (parts !== request.parts) update({ parts });
@@ -977,7 +1076,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
     if (!library || !result) return;
     const attempt = ++checkNumber.current;
     setChecking(true);
-    const edited = { ...result, layout, placement_anchor: null };
+    const edited = { ...result, layout, repeatable: layout === result.layout && result.repeatable, placement_anchor: null };
     setResult(withCheck(edited, { valid: false, metrics: null, violation_count: 0, violations: [] }));
     let report: CheckReport;
     try {
@@ -991,9 +1090,23 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
     setResult((r) => r?.layout === layout ? withCheck(r, report) : r);
   }
 
+  function holdSheets() {
+    editedAt.current = sheets.current?.offsetTop ?? null;
+    // The panel, the list of sheets, or on a small screen the page, would scroll by itself while it is shorter: an edit
+    // that is not checked yet has no price and no offcuts.
+    const box = resultBox.current;
+    box?.style.setProperty('--held-height', `${box.offsetHeight}px`);
+    box?.style.setProperty('--held-scroll', `${box.scrollHeight}px`);
+    if (sheets.current) box?.style.setProperty('--held-sheets', `${sheets.current.scrollHeight}px`);
+    // A report that comes back before the price, or with more lines, takes no more room than it had.
+    const report = box?.querySelector<HTMLElement>('.lead-report, .common-line-report');
+    if (report) box!.style.setProperty('--held-report', `${report.offsetHeight}px`);
+  }
+
   /** Replace the layout by an edited one, remembering the old one for Undo. */
   function edit(layout: Layout) {
     if (!result) return;
+    holdSheets();
     drafting.current.next = null;
     drafting.current.round++;
     setDraft(null);
@@ -1005,6 +1118,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
   function undoEdit() {
     const last = undo[undo.length - 1];
     if (!last || !result) return;
+    holdSheets();
     setUndo(undo.slice(0, -1));
     void check(last);
   }
@@ -1129,6 +1243,21 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
     document.addEventListener('keydown', fit);
     return () => document.removeEventListener('keydown', fit);
   }, [views]);
+  // An edit takes the notes, the price and the reports above the sheets away, some of them until it is checked. Their room
+  // stays, or the sheet moves under the pointer and a second press takes another part. Before the copy is revealed below,
+  // which needs the window's final size.
+  useLayoutEffect(() => {
+    const bar = tools.current;
+    if (!bar) releaseSheets();
+    else if (editedAt.current !== null) {
+      // Until it fits: where the panel is full, a report above gives way to a part of the room.
+      for (let room = 0, short = 0, i = 0; i < 8; i++) {
+        bar.style.marginTop = `${room = Math.max(0, room + short)}px`;
+        short = editedAt.current - sheets.current!.offsetTop;
+        if (Math.abs(short) < 1 || (!room && short < 0)) break;
+      }
+    }
+  }, [result, checking, quote, quoting, editNote, showHelp]);
   // Validation and the cut summary can each resize the fitted drawing
   // after an edit. At high zoom even one row can move the copy out of view.
   // Selection and live drag checks must not shift it under the pointer.
@@ -1156,6 +1285,10 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
     });
   }
   const issues = useMemo(() => (result && !result.validation.valid ? problems(result.validation.violations, result.layout, label) : []), [result, library]);
+  const problemList = <ul class="violations">
+    {issues.slice(0, 8).map((text) => <li key={text}>{text}</li>)}
+    {issues.length > 8 ? <li>and {issues.length - 8} more</li> : null}
+  </ul>;
   const sheetEdit: SheetEdit | undefined = result ? { selected, views, locked, bad, draft, onSelect: setSelected,
     onZoom: (sheet, scale) => {
       if (chosen && sheet !== chosen.sheet_id) setSelected(null);
@@ -1164,7 +1297,12 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
     onMove: (key, transform) => change(key, () => transform), onDraft: checkDraft, onKey: partKey } : undefined;
   const held = useMemo(() => heldOn({ result, locked: [...locked], kept }), [result, locked, kept]);
   const heldCounts = useMemo(() => copiesByPart(held), [held]);
-  const quantityError = quantityProblem(request.parts, heldCounts);
+  const waits = useMemo(() => awaited({ result, locked: [...locked], kept, failed }), [result, locked, kept, failed]);
+  const waitsAnywhere = useMemo(() => [{ ...waits, on: board?.label }, ...boards.map((b) => ({ ...awaited(b), on: b.label }))].filter(({ copies }) => copies), [board, boards, waits]);
+  // Nest waits for these too when no message names them any more: another import failed since, or a version before v0.6.3 saved the project.
+  const notOpened: (ImportFailure & { on?: string })[] = [...failures, ...waitsAnywhere.flatMap(({ files, on }) =>
+    files.filter((file) => !unopened.includes(file)).map((file) => ({ file, message: '', on })))];
+  const quantityError = quantityProblem(request.parts, heldCounts, waits);
   // Joining carries the quantities of temporarily unreadable drawings too. Nest can use only the listed parts.
   const joinError = board && quantityProblem([...request.parts, ...failed.asked], heldCounts);
   const otherError = useMemo(() => boards.find((b) =>
@@ -1271,6 +1409,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
   const needsChoices = (file: string, report: NonNullable<Library['imports']>[number]['report']) =>
     (!!report.units && !report.units.declared) || !library?.parts.some((p) => drawingName(p) === file);
   const canRun = !!library && request.parts.length > 0 && request.sheets.length > 0 && !busy && !checking && commonValid && leadValid && !quantityError && !differences;
+  const searchTimedOut = error && /allow more time|within \d+/i.test(error);
   const only = request.sheets.length === 1 ? request.sheets[0] : null;
   // A remnant from a drawing in pixels has a size like 264.583333 mm.
   const sizeOf = (s: RequestSheet) => { const [w, h] = [s.width_mm, s.height_mm].map((mm) => Math.round(mm * 100) / 100); return `${lengthText(w, unit)} × ${withUnit(h, unit)}`; };
@@ -1685,7 +1824,12 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
                 <label title="Complex drawings and large quantities use fewer workers to limit memory">Workers <NumberInput min={1} max={cores} value={workers} toValue={(t) => Math.min(cores, Math.max(1, Number(t)))} onValue={setWorkers} /></label>
                 <label>Seed <NumberInput min={0} value={seed} toValue={(t) => Math.max(0, Math.round(Number(t)))} onValue={setSeed} /></label>
                 <label class="check"><input type="checkbox" checked={repeatable} onChange={(e) => setRepeatable((e.target as HTMLInputElement).checked)} /> Repeatable</label>
+                {repeatable ? <label>Wait up to <NumberInput min={seconds} max={3600} placeholder={String(seconds)}
+                  value={waitLimit === undefined ? undefined : Math.max(seconds, waitLimit)}
+                  toValue={(t) => t === '' ? undefined : Math.min(3600, Math.max(seconds, Number(t)))}
+                  onValue={setWaitLimit} /> s</label> : null}
               </div>
+              {repeatable ? <p class="hint">Time sets the amount of work. A longer wait lets a slower computer finish the same search. Leave blank to use Time.</p> : null}
               {actualWorkers < workers ? <p class="hint">This drawing will use {actualWorkers} {actualWorkers === 1 ? 'worker' : 'workers'} to limit memory.</p> : null}
             </details>
           </section>
@@ -1697,29 +1841,33 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
           ) : null}
           </fieldset>
           <div class="run-bar">
-            {failures.length ? <div class="error-box" role="alert" ref={failureBox}>
-              {failures.map((f) => <div key={f.file} class="error"><strong>{f.file} was not opened.</strong> {f.message ? <>
+            {notOpened.length ? <div class="error-box" role={error && !failures.length ? undefined : 'alert'} ref={failureBox}>
+              {notOpened.map((f) => <div key={`${f.file} ${f.on}`} class="error"><strong>{f.file} was not opened{f.on ? ` on board ${f.on}` : ''}.</strong> {f.message ? <>
                 {plainReason(f, unit)} <details><summary>Details</summary>{f.message}{inMm(f.message) ? engineNote() : null}</details>
-              </> : 'Use Choose files to open it again and see what needs fixing.'}</div>)}
+              </> : `Use Choose files to open it again${f.on ? ' there' : ''} and see what needs fixing.`}</div>)}
+              {waitsAnywhere.length ? <p class="hint">{leaveOutText(waitsAnywhere)}</p> : null}
               <div class="choices">
                 {repairGap ? <button type="button" disabled={!!busy} onClick={() => {
                   setCloseGaps(true); setGapLimit(repairGap);
                   void importDrawings(lastFiles, importChoices, repairGap);
                 }}>Close gaps up to {withUnit(repairGap, unit)} and import again</button> : null}
-                {request.parts.length ? <button type="button" onClick={() => setFailures([])}>Leave {failures.length > 1 ? 'them' : 'it'} out</button> : null}
+                {request.parts.length || waitsAnywhere.length ? <button type="button" onClick={leaveOut}>Leave {notOpened.length > 1 ? 'them' : 'it'} out</button> : null}
               </div>
             </div> : null}
             {differences ? <div class="order-difference">
               <strong>{differences} {differences === 1 ? 'design differs' : 'designs differ'} from the order.</strong>{' '}
               <button type="button" class="link" disabled={!!busy || checking} onClick={() => setOrderView('check')}>Review differences</button>
             </div> : null}
-            {quantityError ? <p class="error" role={failures.length || error ? undefined : 'alert'}>
-              {quantityError} {heldCounts.size ? 'Check the locks and cut sheets.' : 'Use × to remove a part.'}
+            {quantityError ? <p class="error" role={notOpened.length || error ? undefined : 'alert'}>
+              {quantityError} {waits.copies ? '' : heldCounts.size ? 'Check the locks and cut sheets.' : 'Use × to remove a part.'}
             </p> : null}
             {error ? <div class="error-box" ref={errorBox}>
               <p class="error" role="alert">{error}</p>
               {inMm(error) ? engineNote() : null}
-              {!request.quick_start && !countSearch && /allow more time|within \d+/i.test(error) ? (
+              {repeatable && searchTimedOut ? (
+                <p class="hint">To give the same search longer, increase Wait up to in Advanced and press Nest again.</p>
+              ) : null}
+              {!request.quick_start && !countSearch && searchTimedOut ? (
                   <button type="button" disabled={!canRun} onClick={() => {
                   const next = { ...request, quick_start: true };
                   setRequest(next);
@@ -1741,21 +1889,26 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
             </div>
           </div>
         </aside>
-        <section class="results" aria-labelledby="results-title">
+        <section ref={resultBox} class="results" aria-labelledby="results-title">
           <div class="results-head">
             <h2 id="results-title">Result</h2>
             {!busy && result && library ? <div class="edit-actions" role="group" aria-label="Edit layout">
               <button type="button" disabled={locked.size === result.layout.placements.length} onClick={() => setLocked(new Set(result.layout.placements.map(placementKey)))}>Lock all</button>
               <button type="button" disabled={locked.size === keysOn(result.layout, cut).length} onClick={() => setLocked(new Set(keysOn(result.layout, cut)))}>Unlock all</button>
-              <button type="button" aria-expanded={showHelp} aria-controls="edit-help" onClick={() => setShowHelp(!showHelp)}>Help</button>
-              <span class={`edit-status${!checking && !result.validation.valid ? ' invalid' : ''}`} role="status">
+              <button type="button" aria-expanded={showHelp} aria-controls="edit-help" onClick={() => { releaseSheets(); setShowHelp(!showHelp); }}>Help</button>
+              <span class={`edit-status${checking || result.validation.valid ? '' : checkFailed ? ' invalid' : ' invalid one-line'}`} role="status"
+                title={!checking && !result.validation.valid && !checkFailed ? issues.slice(0, 8).join('\n') : undefined}>
                 {checking ? 'Checking the edited layout…'
                   : checkFailed ? <>Could not check this edit. Cutting downloads are disabled.{' '}
                     <button type="button" onClick={() => void check(result.layout)}>Retry check</button></>
-                  : !result.validation.valid ? `This layout has ${issues.length} problem${issues.length === 1 ? '' : 's'}. Move the marked parts or press Undo; downloads wait for a valid layout.`
+                  : !result.validation.valid ? `${issues.length} problem${issues.length === 1 ? '' : 's'}: ${issues[0] ?? 'the layout is not valid'}. Move the marked parts or press Undo; downloads wait for a valid layout.`
                   : undo.length ? 'Edited layout: valid.'
                   : locked.size ? `${locked.size} of ${result.layout.placements.length} parts locked.` : ''}
               </span>
+              {!checking && !result.validation.valid && !checkFailed ? <details class="all-problems" ref={problemsBox}>
+                <summary>{issues.length > 1 ? 'Show all' : 'Show'}</summary>
+                <div>{problemList}<p>Move the marked parts or press Undo; downloads wait for a valid layout.</p></div>
+              </details> : null}
             </div> : null}
           </div>
           {busy && !(busy === 'Nesting…' && live) ? (
@@ -1778,7 +1931,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
             onRestore={() => applyOrder(order)} onReview={() => setOrderView('check')} /> : null}
           {!result && !busy && !kept && !quantityError && !differences ? (library && request.parts.length ? (
             <div class="ready">
-              <p>{totalCopies.toLocaleString()} part{totalCopies === 1 ? '' : 's'} ready for {forSheets}. Check {request.parts.length === 1 ? 'its size' : 'their sizes'} and the <button type="button" class="link" onClick={() => sheetBox.current?.querySelector<HTMLInputElement>('.sheet-row input')?.focus()}>{only ? 'sheet size' : 'sheet sizes'}</button>, then press <strong>Nest</strong>.</p>
+              <p>{totalCopies.toLocaleString()} part{totalCopies === 1 ? '' : 's'} ready for {forSheets}. Check {request.parts.length === 1 ? 'its size' : 'their sizes'} and the <button type="button" class="link" onClick={() => { const width = sheetBox.current?.querySelector<HTMLInputElement>('.sheet-row input'); width?.focus(); width?.select(); }}>{only ? 'sheet size' : 'sheet sizes'}</button>, then press <strong>Nest</strong>.</p>
               <ul>
                 {request.parts.slice(0, 24).map((p) => {
                   const lp = part(p.id);
@@ -1795,7 +1948,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
           {!result && !busy && kept && library ? (
             <div class="kept">
               <p class="hint">{kept.placements.length} locked part{kept.placements.length === 1 ? ' is' : 's are'} kept in place.
-                {!differences ? ` Press Nest to place the remaining parts around ${kept.placements.length === 1 ? 'it' : 'them'}.` : ''}</p>
+                {!differences && !quantityError ? ` Press Nest to place the remaining parts around ${kept.placements.length === 1 ? 'it' : 'them'}.` : ''}</p>
               {kept.sheets.every((s) => cut.has(s.id)) ? null : <div class="edit-actions"><button type="button" onClick={() => {
                 const done = keptLayout(kept, new Set(keysOn(kept, cut)));
                 setKept(done.placements.length ? done : null); setLocked(new Set(keysOn(kept, cut)));
@@ -1818,7 +1971,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
                 <div title="Material used, in whole sheets: 1.25 is one sheet and a quarter of another"><dt>Material</dt><dd>{metrics ? metrics.normalized_material.toFixed(3) : '–'}</dd></div>
                 <div><dt>Utilisation</dt><dd>{metrics ? `${(metrics.utilization * 100).toFixed(1)}%` : '–'}</dd></div>
                 <div><dt>Placed</dt><dd>{metrics ? `${metrics.placed_parts}/${metrics.requested_parts}` : result.layout.placements.length}</dd></div>
-                <div><dt>Check</dt><dd>{checking ? 'checking…' : checkFailed ? 'not checked' : result.validation.valid ? 'valid' : 'invalid'}</dd></div>
+                <div class="check-figure"><dt>Check</dt><dd>{checking ? 'checking…' : checkFailed ? 'not checked' : result.validation.valid ? 'valid' : 'invalid'}</dd></div>
                 {result.parts_in_holes ? <div><dt>In holes</dt><dd>{result.parts_in_holes}</dd></div> : null}
               </dl>
               {review && !differences && !checking && result.validation.valid ? <div class={partial ? 'order-difference' : 'order-status'}>
@@ -1855,8 +2008,8 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
                 <button disabled={blocked} onClick={showList}>Cutting list</button>
                 <button disabled={blocked || review?.planned === 0} onClick={() => setCheckJob(project())}>Check sheet files</button>
                 {zipNotes.map((note) => <p key={note} class="left-out">{note}</p>)}
-                {quote ? <details class="quote-report">
-                  <summary>
+                {quote ? <details class="quote-report" open={priceOpen} onToggle={(e) => setPriceOpen(e.currentTarget.open)}>
+                  <summary onClick={releaseSheets}>
                     Cut summary &amp; quote — {cutLengthText(quote.quote.net_cut_length_mm, unit)} cut · {quote.quote.total_pierces} pierces
                     {quote.quote.estimated_cut_seconds ? ` · ${((quote.quote.estimated_cut_seconds + (quote.quote.estimated_mark_seconds ?? 0)) / 60).toFixed(1)} min` : ''}
                     {quote.quote.costs ? ` · ${quote.quote.costs.currency} ${quote.quote.costs.total_cost.toFixed(2)}` : ''}
@@ -1913,7 +2066,7 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
                 <span>DXF files in inches <small class="hint">for software that takes their numbers as inches. Otherwise they are in millimetres, and say so.</small></span></label> : null}
               {curved ? <label class="check sheet-marks"><input type="checkbox" checked={dxfArcs} onChange={(e) => setDxfArcs((e.target as HTMLInputElement).checked)} />
                 <span>Only lines and arcs in the DXF files <small class="hint">within 0.01 mm of the drawing, for software that can’t read splines or ellipses.</small></span></label> : null}
-              {showHelp || editNote || (!checking && !result.validation.valid) ? <div class="edit-bar">
+              {showHelp || editNote || (!checking && checkFailed) ? <div class="edit-bar">
                 {showHelp ? <p class="hint" id="edit-help">Click a name in Parts or select a copy on the sheet.
                   {result.layout.placements.length > 1 ? <> Use <strong>Find part</strong> to look up a filename, copy number or sheet.</> : null}
                   {' '}Use the wheel or <strong>+</strong> to zoom, <strong>Pan</strong> to look around and <strong>Fit sheet</strong> to return.
@@ -1921,17 +2074,14 @@ export function App({ offlineUrl }: { offlineUrl?: string }) {
                   {' '}Drag or use the arrow keys to move, R to rotate and L to lock. Escape cancels a drag and clears the selection.
                   Locked parts stay in place when you press Nest again. To add parts, lock all, change the parts list and press Nest.
                   Mark finished sheets <strong>Already cut</strong> to keep new parts off them and leave them out of the cutting ZIP.</p> : null}
-                {!checking && !result.validation.valid ? <ul class="violations">
-                  {issues.slice(0, 5).map((text) => <li key={text}>{text}</li>)}
-                  {issues.length > 5 ? <li>and {issues.length - 5} more</li> : null}
-                </ul> : null}
+                {!checking && checkFailed ? problemList : null}
                 {editNote ? <p class="hint" role="status">{editNote}</p> : null}
               </div> : null}
               {same.size ? <p class="hint same-sheets">
                 {cutFiles === 1 ? 'One cut file covers' : `${cutFiles} different cut files cover`} these {uncutSheets} sheets.
                 {' '}{[...same].slice(0, 6).map(([id, ids]) => `${id} × ${ids.length + 1}`).join(', ')}{same.size > 6 ? ' and others' : ''}.
               </p> : null}
-              <PartTools chosen={chosen} label={label} parts={request.parts} layout={result.layout} cut={cut} locked={locked}
+              <PartTools box={tools} chosen={chosen} label={label} parts={request.parts} layout={result.layout} cut={cut} locked={locked}
                 zoomToPart={() => { if (chosen) showCopy(chosen, true); }}
                 turn={turn} flip={flip} toggleLock={toggleLock} moveToSheet={moveToSheet} canUndo={!!undo.length} undo={undoEdit}>
                 {result.layout.placements.length > 1 ? <PartFinder library={library} copies={copies} chosen={chosen} label={label}

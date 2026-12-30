@@ -5,8 +5,8 @@ fixed sheets and offcuts: your program gives it SVG or DXF drawings, quantities 
 that an independent check has passed, with the place of every placed part, and each sheet as SVG or DXF. There are three
 ways to call it: run the [command line](#run-the-command-line) from any language, link the
 [Rust crates](#link-the-rust-crates), or load the WebAssembly build ([from Node](#webassembly-from-node), or
-[in a page or an add-on](#in-a-web-page-or-an-add-on-that-ships-it)). v0.6.3's
-[release](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.3) has all three, including the Rust source.
+[in a page or an add-on](#in-a-web-page-or-an-add-on-that-ships-it)). The
+[newest release](https://github.com/skulitom/Nestbolt/releases/latest) has all three, including the Rust source.
 Use the release downloads. These packages are unavailable on crates.io and npm.
 The Rust and WebAssembly functions can change between versions, so pin one.
 
@@ -50,10 +50,10 @@ number can be too low, except in a common-line job, where it counts every part i
 
 ### On a server or in a container
 
-Your own web service, or a job in your own container, can run the same command line. For Linux, v0.6.3's
-[release assets](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.3) include
-`nestbolt-v0.6.3-x86_64-unknown-linux-gnu.tar.gz`, the Linux x64 tools (a glibc build), and
-`nestbolt-v0.6.3-source.tar.gz`, the
+Your own web service, or a job in your own container, can run the same command line. For Linux, the
+[newest release's assets](https://github.com/skulitom/Nestbolt/releases/latest) include
+`nestbolt-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz` (`vX.Y.Z` is the release's version), the Linux x64 tools (a glibc build), and
+`nestbolt-vX.Y.Z-source.tar.gz`, the
 [source archive](../CONTRIBUTING.md#use-the-rust-crates-from-a-releases-source-archive), from which
 `cargo build --release -p nestbolt-cli -p nestbolt-mcp` builds them. The release workflow checks that both tools start on GitHub's Ubuntu
 runner; nothing on this page was measured on Linux or in a container.
@@ -100,7 +100,7 @@ On a small server:
   job. Floating-point libraries may differ between operating systems, so equal layouts across platforms are not
   promised.
 
-If you pinned v0.2.0 and move to a version from v0.3.0 through v0.6.3:
+If you pinned v0.2.0 and move to a version from v0.3.0 through v0.6.4:
 
 - `--seconds` (default 60), `--seed`, `--repeatable` and `--time-limit` mean the same across these versions. The repeatable work
   clock is `nestbolt-work-v5` up to v0.4.0, `nestbolt-work-v6` in v0.5.0 and `nestbolt-work-v7` since. New in v0.3.0: `--keep` and `--anchor`;
@@ -150,7 +150,7 @@ run of 60 seconds took 15 to 50 seconds of real time on the reference PC, so a s
 
 To let Cargo download v0.3.0's or v0.4.0's code without the benchmark history, replace the two
 `nestbolt-*` lines below with the [pinned Git dependencies](../CONTRIBUTING.md#pin-the-rust-crates-in-cargo).
-For local path dependencies as shown, extract the 735,448-byte v0.6.3
+For local path dependencies as shown, extract the 738,936-byte v0.6.4
 [source archive](../CONTRIBUTING.md#use-the-rust-crates-from-a-releases-source-archive)
 into `nestbolt-src` beside your application, or use a
 [sparse checkout](../CONTRIBUTING.md#use-the-rust-crates-from-a-small-checkout).
@@ -209,7 +209,7 @@ work take up to 60 seconds on a slower computer. Without it the example can
 hit a five-second deadline and report `repeatable: false` even when all 12
 parts fit and the layout is valid.
 
-Using the published v0.6.3 source archive on Linux with Rust 1.98.1,
+Using the published v0.6.4 source archive on Linux with Rust 1.98.1,
 the example printed the following output. Three runs produced identical
 SVG and DXF files.
 
@@ -234,22 +234,76 @@ nesting search sit behind the `search` feature.
 The [two-part example](../examples/edge-fit-job.json) has a 1479.95 mm panel
 on 1500 mm stock with 10 mm margins. Centring it leaves 0.025 mm inside
 each margin. The job requires 0.005 mm there and 4.01 mm between parts.
-The search can reject this panel because it adds a rounding guard to the
-collision shapes.
+The collision outlines include an extra rounding guard. From v0.6.4,
+when that guard rejects the panel, `sheets::optimize` tries a layout
+using the original bounding rectangles. It accepts a complete layout
+only after checking the original polygons and requested spacing.
 
-With v0.6.1 through v0.6.3, set `quick_start: true` in `sheets::Options`
-to try packing bounding rectangles first. These commands place both parts
-on one sheet and check the original polygons with the requested spacing.
+From the repository or extracted source archive, run
 
 ```sh
-nestbolt sheets --job examples/edge-fit-job.json --output layout.json --seconds 1 --quick-start
+nestbolt sheets --job examples/edge-fit-job.json --output layout.json --seconds 1
 nestbolt validate --job examples/edge-fit-job.json --layout layout.json
 ```
 
-This option needs one clear rectangular stock size, `mode: "all"` and a
-permitted multiple of 90° for each part. It can change the layout, so
-save the option with the job for [replay](SEARCH_CONTRACT.md#two-timings).
-Keep the actual margins and clearances in the job.
+Expect two parts on one sheet and a valid layout. To repeat the search,
+add `--repeatable --time-limit 30` to the first command. This gives a
+slower machine up to 30 seconds to complete the same one-second work
+budget. Check that the result says `"repeatable": true`.
+
+The panel width limit is 1479.990 mm after allowing for both edges.
+The search accepts that exact width and rejects 1479.991 mm. Keep the
+actual margins and clearances in the job.
+
+The rectangle layout needs one clear rectangular stock size, `mode: "all"`
+and a permitted multiple of 90° for each part. Call `sheets::optimize`
+directly. A separate `PreparedJob::ensure_parts_fit` pre-check tests only
+the conservative collision outlines and can reject a valid job early.
+
+**With v0.6.1 through v0.6.3**, add `--quick-start` to the first command
+or set `quick_start: true` in `sheets::Options`. This places the example
+on one sheet but can still reject the exact 1479.990 mm fit. It can
+change the layout, so save the option with the job for
+[replay](SEARCH_CONTRACT.md#two-timings).
+
+When a part is too wide, keep the original part id in the message you
+show the operator. Rust callers of `sheets::optimize` can read it from
+`error.downcast_ref::<nestbolt_core::construct::Unfit>()`. From v0.6.4,
+`format!("{error:#}")` also shows the part size before rotation,
+the largest available sheet inside its margins and the space left after
+edge clearance. `nestbolt sheets` and JavaScript's `nestJob` include the
+same detail. Measurements use the job's units. They give an upper bound
+on available space for a remnant or a sheet with defects.
+
+### When two tapers can share a sheet
+
+**On `main` after v0.6.4.** A tapered part can leave a strip of usable
+space beside its narrow end. If a second copy may turn 180°, the two
+can share that space without mirroring either part. The wall-clock
+search tries this automatically after finding a complete layout.
+It needs one clear rectangular stock size, `mode: "all"` and quarter-turn
+orientations that fit. The long parts must span more than half the usable
+length and be too long to fit across the sheet. For smaller pieces the
+packer checks the gaps on every sheet to preserve reusable end strips.
+
+![The same seven pieces on five sheets in v0.6.4 and three on main. Each pair of opposing tapers fits beside a rail.](images/opposing-tapers.svg)
+
+Both layouts above passed the v0.6.4 validator. The second layout
+uses the allowed half-turn on two copies and keeps every part face up.
+
+From a checkout of `main`, build the CLI and try the
+[seven-piece order](../examples/taper-job.json).
+
+```sh
+cargo build --locked --release -p nestbolt-cli --bin nestbolt
+target/release/nestbolt sheets --job examples/taper-job.json --output tapers.json --seconds 3 --seed 0
+target/release/nestbolt validate --job examples/taper-job.json --layout tapers.json
+```
+
+Look for three sheets. The wide panel takes one. Each remaining sheet
+holds two tapers and a rail. The first preview may still show five
+sheets. Wait for the final layout and check all seven placements.
+The `--repeatable` schedule skips this extra attempt.
 
 ## WebAssembly from Node
 
@@ -334,10 +388,14 @@ go on improving its layout, which can save material but is not promised; an easy
 
 - By default it is real time. The app starts at 30. Loading the engine and importing drawings are not part of it.
 - With `repeatable: true` it sets a fixed amount of work, half of `seconds` on the reference PC
-  ([search contract](SEARCH_CONTRACT.md#two-timings)), and the whole of `seconds` stays the real-time limit. If the
-  limit comes first, the result says `repeatable: false`; the package has no counterpart to the command line's
-  `--time-limit`. WebAssembly is slower than the native tools, so allow several seconds, more on a slower or busy
-  computer, and check `repeatable`. On one job (42 small copies on two sheets, `main` on 22 December 2026, Chromium 156,
+  ([search contract](SEARCH_CONTRACT.md#two-timings)). By default the real-time limit is `seconds`.
+  If the limit comes first, a returned layout has `repeatable: false`. From v0.6.4, both
+  `nest` and `nestJob` accept `{ seconds: 1, seed: 1, repeatable: true, timeLimitSeconds: 30 }` to
+  allow up to 30 real seconds for the same work. Keep `seconds` and `seed` fixed when retrying.
+  The optional limit ranges from `seconds` to 3600. With the raw WebAssembly bindings, it is the
+  last argument after `first_look` in `nest` and after `progress` in `nest_job`.
+  Versions through v0.6.3 have no separate limit in JavaScript. Check `repeatable` on every run.
+  On one job (42 small copies on two sheets, `main` on 22 December 2026, Chromium 156,
   that PC), 1 second was never enough, 2 not always and 6 were: the work took about 4.4 seconds, against 2.9 with the
   native command line.
 - If no complete layout is found in time, `nest` throws an `engine` error. From v0.6.0, a search in real time
@@ -377,6 +435,17 @@ upgrade" part) and nest a few of your own jobs again. GitHub also lists the rele
   checker against the polygons of your parts, sheets and spacing ([VALIDATION.md](VALIDATION.md)). That crate depends on
   anyhow, clipper2-rust, serde, serde_json and schemars, and on nothing from jagua-rs or Sparrow. `nestbolt validate --library` and
   `validate_layout` build the job from your library with `nestbolt-core` first, so they do not re-check the import. A layout that fails gets a list of violations and no score.
+- **Comparing versions on a shop order.** Run both builds on the same machine with
+  the same drawings, quantities, stock, spacing, rotations, mirror rules, seed
+  and search budget. Write to separate empty folders. If your app tries several
+  engines, record the Nestbolt result for each material and thickness before
+  choosing a layout. A successful export can hide a rejected candidate. Record
+  how many copies passed validation, how many sheets Nestbolt used, elapsed
+  time and which layout won. Check the exported contours against the original
+  drawings, including clearances on the curves your CAM software will read.
+  Rounded polygons and exported cuts can differ near a spacing limit.
+  Try the [three-DXF example](../examples/edge-fit-order) first. It checks a
+  near-full-width panel, four inserts inside frames and eight drill circles.
 - **Licence.** Nestbolt is MIT. `jagua-rs` 2.0.0 is used unmodified under MPL-2.0; Sparrow 0.3.0 (MIT) is linked unmodified
   in the default build, fetched from Git at a pinned commit, and the separator is adapted from it; `clipper2-rust` 1.2.0 is BSL-1.0. The versions and licences are in
   [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES). This page is not legal advice.

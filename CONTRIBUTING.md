@@ -29,6 +29,9 @@ Workflows and bundle scripts are ordinary source files. There is no extension
 allowlist; any future repository guard must allow `.github/workflows/*.yml`, MCPB
 scripts/manifests, schemas and notices. Never publish releases or registry entries
 without Artem's instruction. Do not add telemetry or remote geometry processing.
+The one exception is the hosted app's anonymous visit counts and error reports, which Artem
+approved on 29 December 2026: `docs/PRIVACY.md` lists all they send, and an error's message is
+never sent. Add nothing to them without his instruction, and keep them out of every other build.
 
 ## Pin the Rust crates in Cargo
 
@@ -65,23 +68,23 @@ only parent. Merging `main` into that branch would bring back the full history.
 
 ## Use the Rust crates from a release's source archive
 
-Download [nestbolt-v0.6.3-source.tar.gz](https://github.com/skulitom/Nestbolt/releases/download/v0.6.3/nestbolt-v0.6.3-source.tar.gz)
-(735,448 bytes) to the directory containing your application folder. This
+Download [nestbolt-v0.6.4-source.tar.gz](https://github.com/skulitom/Nestbolt/releases/download/v0.6.4/nestbolt-v0.6.4-source.tar.gz)
+(738,936 bytes) to the directory containing your application folder. This
 archive includes the Cargo workspace, lockfile, crates, examples and test
 datasets. It leaves out the benchmark evidence and Git history. Like the
 other assets, it has a build provenance attestation. GitHub's own tag archives
 also omit `benchmarks/` except for `benchmarks/datasets/B` from v0.3.0 onwards.
 
-Check the SHA-256 against [SHA256SUMS](https://github.com/skulitom/Nestbolt/releases/download/v0.6.3/SHA256SUMS)
-before extracting. The v0.6.3 source archive's digest is
-`27059a272d2a7ec7156408235429c7e88eb773c7a26a131f7c35d28b2201a074`.
-Use `Get-FileHash nestbolt-v0.6.3-source.tar.gz` in PowerShell or
-`sha256sum nestbolt-v0.6.3-source.tar.gz` on Linux. Extract into a new folder
+Check the SHA-256 against [SHA256SUMS](https://github.com/skulitom/Nestbolt/releases/download/v0.6.4/SHA256SUMS)
+before extracting. The v0.6.4 source archive's digest is
+`a7110ed0e53ef95407eec720efefcc11005b78495c541b3ec7b87d0c0365d21e`.
+Use `Get-FileHash nestbolt-v0.6.4-source.tar.gz` in PowerShell or
+`sha256sum nestbolt-v0.6.4-source.tar.gz` on Linux. Extract into a new folder
 beside your application.
 
 ```sh
 mkdir nestbolt-src
-tar -xzf nestbolt-v0.6.3-source.tar.gz --strip-components=1 -C nestbolt-src
+tar -xzf nestbolt-v0.6.4-source.tar.gz --strip-components=1 -C nestbolt-src
 ```
 
 Keep the workspace manifest in place. Add the crates you use to your

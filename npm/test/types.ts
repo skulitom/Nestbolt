@@ -9,7 +9,7 @@ function onProgress({ elapsedSeconds, material, layout }: Progress) {
   console.log(elapsedSeconds, material, layout?.placements.length);
 }
 try {
-  const result = nest(library, onePart, { seconds: 1, seed: 1, repeatable: true, liveIntervalSeconds: 0.1, onProgress });
+  const result = nest(library, onePart, { seconds: 1, seed: 1, repeatable: true, timeLimitSeconds: 30, liveIntervalSeconds: 0.1, onProgress });
   console.log(result.elapsed_seconds.toFixed(2), result.validation.valid);
   const sheetId = result.layout.sheets[0].id;
   const drawings: string[] = exportSheets(library, onePart, result.layout, [{ sheetId }, { sheetId, format: 'dxf' }]);
@@ -32,6 +32,8 @@ try {
 nest(library, request, { seconds: 1, seed: '1' });
 // @ts-expect-error A repeatable flag must be a boolean.
 nest(library, request, { seconds: 1, repeatable: 'true' });
+// @ts-expect-error The optional real-time limit is in seconds.
+nest(library, request, { seconds: 1, repeatable: true, timeLimitSeconds: '30' });
 // @ts-expect-error A request must be a document.
 nest(library, 17, { seconds: 1 });
 // @ts-expect-error A blocking search requires an explicit budget.

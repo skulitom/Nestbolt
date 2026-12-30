@@ -3,7 +3,7 @@
 use anyhow::{Result, ensure};
 use clipper2_rust::{
     ClipType, Clipper64, ClipperOffset, EndType, FillRule, JoinType, Path64, Paths64, Point64,
-    PolyTree64,
+    PolyTree64, get_bounds_path,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -320,6 +320,7 @@ impl Footprint {
         );
         let outer = make_ring(&polygon.outer, units, transform, true)?;
         let mut paths = vec![outer];
+        let mut hole_bounds = Vec::new();
         for points in &polygon.holes {
             let hole = make_ring(points, units, transform, false)?;
             ensure!(
@@ -334,16 +335,26 @@ impl Footprint {
                 boundary_distance(&vec![hole.clone()], &vec![paths[0].clone()]) > 0.0,
                 "hole touches its outer ring"
             );
-            for previous in paths.iter().skip(1) {
-                ensure!(
-                    area(&boolean(
-                        &vec![hole.clone()],
-                        &vec![previous.clone()],
-                        ClipType::Intersection
-                    )?) == 0.0
-                        && boundary_distance(&vec![hole.clone()], &vec![previous.clone()]) > 0.0,
-                    "holes overlap, touch or contain one another"
-                );
+            if polygon.holes.len() > 1 {
+                // Use the transformed integer rings. Intersecting bounds include
+                // edge and corner contact, even when rounding closed a small gap.
+                let bounds = get_bounds_path(&hole);
+                for (previous, previous_bounds) in paths[1..].iter().zip(&hole_bounds) {
+                    if !bounds.intersects(previous_bounds) {
+                        continue;
+                    }
+                    ensure!(
+                        area(&boolean(
+                            &vec![hole.clone()],
+                            &vec![previous.clone()],
+                            ClipType::Intersection
+                        )?) == 0.0
+                            && boundary_distance(&vec![hole.clone()], &vec![previous.clone()])
+                                > 0.0,
+                        "holes overlap, touch or contain one another"
+                    );
+                }
+                hole_bounds.push(bounds);
             }
             paths.push(hole);
         }

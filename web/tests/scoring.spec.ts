@@ -1,11 +1,25 @@
 import { expect, test } from '@playwright/test';
-import { betterResult, missingCopies, replacesShown } from '../src/scoring.js';
+import { bestCheckedResult, betterResult, missingCopies, replacesShown } from '../src/scoring.js';
 import type { Layout, Library, Mode, NestRequest, NestResult } from '../src/types.js';
 
 const result = (area: number, priority: number, material: number, sheets = 1): NestResult => ({
   layout: { version: 1, units: 'mm', sheets: [], placements: [] }, seed: 0, seconds: 1, repeatable: true, parts_in_holes: 0,
   validation: { valid: true, violation_count: 0, violations: [], metrics: { sheets_used: sheets, placed_parts: 1, requested_parts: 2,
     normalized_material: material / 100, utilization: area / material, material_area: material, placed_area: area, placed_priority: priority } },
+});
+
+test('a checked winner stays available but replay needs every worker to finish', () => {
+  const good = result(40, 1, 60);
+  const other = result(40, 1, 90);
+  const ok = (value: NestResult): PromiseFulfilledResult<NestResult> => ({ status: 'fulfilled', value });
+  const failed = { status: 'rejected', reason: new Error('out of time') } as const;
+  expect(bestCheckedResult([ok(other), ok(good)], 'all')).toBe(good);
+  for (const incomplete of [failed, ok({ ...other, repeatable: false }),
+    ok({ ...other, validation: { ...other.validation, valid: false } })]) {
+    expect(bestCheckedResult([ok(good), incomplete], 'all')).toEqual({ ...good, repeatable: false });
+  }
+  expect(good.repeatable).toBe(true);
+  expect(() => bestCheckedResult([failed], 'all')).toThrow('out of time');
 });
 
 test('portfolio uses the native area and priority objectives with material as the tie breaker', () => {

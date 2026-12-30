@@ -33,6 +33,13 @@ validator. Rebuild it with `python scripts/make_showcase.py --nest 120`.
 
 ## Versions
 
+- **[v0.6.4](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.4)** (2026-12-29)
+  places a [1479.95 mm panel and a small part](docs/EMBEDDING.md#when-a-part-almost-spans-the-sheet)
+  on the same 1500 mm sheet with 10 mm margins. The search checks
+  the original outlines at the requested clearances. On a slower computer,
+  [allow more time for the same search](docs/ORDERS.md#repeating-a-search-on-a-slow-computer).
+  Zooming or panning takes focus out of number fields, and a small slip
+  when selecting a part leaves the cut in place.
 - **[v0.6.3](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.3)** (2026-12-29)
   lets you [zoom in on any detail](docs/ORDERS.md#zoom-anywhere-on-the-sheet)
   with the wheel or the + and − buttons. Turn on **Pan** to look around without
@@ -40,8 +47,8 @@ validator. Rebuild it with `python scripts/make_showcase.py --nest 120`.
   a USB copy of a sheets ZIP or DXF folder with the open job offline.
   [Drawing warnings](docs/ORDERS.md#what-goes-to-the-workshop) travel with
   the cutting files and printed list.
-  After editing a number, [click **+** or **Pan** before using arrow keys](docs/ORDERS.md#zoom-anywhere-on-the-sheet)
-  so you don’t accidentally change the sheet size and clear the layout.
+  If you still use v0.6.3, [click **+** or **Pan** after editing a number](docs/ORDERS.md#zoom-anywhere-on-the-sheet)
+  so the arrow keys don’t change the sheet size and clear the layout.
 - **[v0.6.2](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.2)** (2026-12-29)
   adds [Find part and Zoom to part](docs/ORDERS.md#finding-a-copy).
   Review quantities from a spreadsheet in the same folder as the drawings,
@@ -56,7 +63,7 @@ validator. Rebuild it with `python scripts/make_showcase.py --nest 120`.
   Check ordered, already-cut and remaining copies for each design, then
   print a cutting list for the new sheets. A slow import now stays with its job.
 - **[Browser app](https://skulitom.github.io/Nestbolt/):** deployed manually from
-  `main`. Nothing is uploaded.
+  `main`. Your drawings are never uploaded.
 - **[v0.6.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.0)** (2026-12-28)
   adds a Windows app and a single HTML file for computers without a network.
   It also handles boards on separate layers, engraving, already-cut sheets, changes
@@ -273,13 +280,18 @@ selects Rust 1.98.1):
 cargo build --release -p nestbolt-cli -p nestbolt-mcp
 ```
 
-Nest a drawing on 600 × 400 mm sheets for 30 seconds, then price the result
-(from v0.5.0; `examples/box-99x63x45.svg` is the browser app's example box):
+Nest a drawing on 600 × 400 mm sheets for 30 seconds, then price the result with your own
+sheet price and hourly rate (from v0.5.0). Use a drawing of yours, or save
+[parts.svg](https://raw.githubusercontent.com/skulitom/Nestbolt/main/examples/parts.svg) in the folder you work in:
+the program archives don't include the [examples](examples).
 
 ```sh
-target/release/nestbolt nest examples/parts.svg --sheet 600x400 --quantity 4 --seconds 30
-target/release/nestbolt quote parts-nested --cut-speed 1200 --format markdown
+nestbolt nest parts.svg --sheet 600x400 --quantity 4 --seconds 30
+nestbolt quote parts-nested --cut-speed 1200 --sheet-cost 8 --machine-rate 40 --format markdown
 ```
+
+If you unpacked an archive yourself, open the terminal in that folder and write `.\nestbolt.exe` in PowerShell
+or `./nestbolt` on Linux and macOS. After `cargo build` it is `target/release/nestbolt`.
 
 `parts-nested/` holds one SVG and one DXF per sheet, and everything `quote`, `offcut`
 and `export` need. The defaults are a 5 mm margin and 1 mm between
@@ -291,11 +303,12 @@ parts. Set them with `--margin` and `--spacing`; `--sheet 24x12in` takes inches,
 (`--fill=frame` when the drawing has several).
 `nestbolt nest --help` lists the rest.
 
-For everything else, write a request file. In v0.4.0 and earlier this is the only way:
+For everything else, write a request file such as
+[nest-request.json](https://raw.githubusercontent.com/skulitom/Nestbolt/main/examples/nest-request.json). In v0.4.0 and earlier this is the only way:
 
 ```sh
-target/release/nestbolt import examples/parts.svg --output library.json
-target/release/nestbolt nest --library library.json --request examples/nest-request.json --out-dir run --seconds 30
+nestbolt import parts.svg --output library.json
+nestbolt nest --library library.json --request nest-request.json --out-dir run --seconds 30
 ```
 
 Engraved text and marks are left out of the exported DXF files, with a warning, unless you name their layer:
@@ -457,7 +470,7 @@ command above, then `cargo build --release --manifest-path desktop/Cargo.toml`.
 Register the MCP server with an absolute path, for example in Claude Code:
 
 ```sh
-claude mcp add --transport stdio --scope local nestbolt -- /path/to/target/release/nestbolt-mcp
+claude mcp add --transport stdio --scope local nestbolt -- /path/to/nestbolt-mcp
 ```
 
 The server reads and writes only inside its working directory (or

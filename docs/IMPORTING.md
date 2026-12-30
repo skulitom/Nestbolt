@@ -38,12 +38,18 @@ out, and why, until you repair it or choose **Leave it out**.
 *From v0.6.0.* Open a drawing again in the browser after a change, and each part whose outline is still in it keeps
 its quantity and settings, its locked places and its place on sheets already cut, wherever it is drawn now and whatever
 its number. A part with another outline, or another name in a DXF, is not the one that was cut or locked: the import
-messages name it, and its copies are nested as new ones. The same holds after a version that could not be imported, unless
-you nest in between: that forgets its locks. Parts with one outline, such as name tags, are told apart by their text and
+messages name it, and its copies are nested as new ones. The same holds after a version that could not be imported: **Nest**
+waits until the drawing is opened again or, *on main after v0.6.4*, until you choose **Leave it out**, which gives up the places
+of its parts; a sheet that was cut with nothing else counts as unused again, so lower its **Count** if you set one. Parts with one outline, such as name tags, are told apart by their text and
 engraving too, so a tag that is cut does not stand for one with another name in the same place. Text cannot be compared
 with the lines that engrave it: when you choose engraving, or take it back, for a drawing that is open, a part counts as
 the same one in its place in the drawing, or as the only one with its outline. The first text or engraving on a blank part
 is not noticed after a version that could not be imported, or in an older saved project: take its **Already cut** mark back.
+*On main after v0.6.4,* what the import messages say of parts that are gone, changed or no longer in place stays there while
+you answer a question or apply import options, until the drawing is opened again. They also name each part that has another
+outline than the one whose number and quantity it takes over, as when a drawing of the same name comes from another folder.
+A part that goes off the list with one of its layers has its quantity again once the layer is chosen again, unless the
+drawing was opened again in between.
 
 *From v0.6.0.* A drawing opened again also keeps the choices that its parts were imported with: engraving, cut
 layers and colours, and sheet layers. A kept pocket stays a pocket. The answer about its size holds while a part of the new

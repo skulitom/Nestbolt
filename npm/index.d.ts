@@ -276,6 +276,8 @@ export interface SearchOptions {
   seconds: number;
   seed?: number;
   repeatable?: boolean;
+  /** With repeatable: true, allow more real time for the same work. Defaults to seconds, maximum 3600. */
+  timeLimitSeconds?: number;
   onProgress?: (event: Progress) => void;
 }
 export interface NestOptions extends SearchOptions { liveIntervalSeconds?: number }

@@ -637,3 +637,139 @@ test('an answer about the size is confirmed by a part of another board, and by o
   await give(page, 'p.dxf', Buffer.from(file(8, 1.23456789).toString().replace(/\d+\.\d{5,}/g, (n) => Number(n).toFixed(4))));
   await listed(page).toEqual(['203.2 × 76.2 mm: 1']);
 });
+
+test('what an import says of parts that are gone or cut stays while a question is answered', async ({ page }) => {
+  await start(page);
+  const text = ['0', 'TEXT', '8', 'CUT', '10', '110', '20', '10', '40', '6', '1', 'LEFT'];
+  const three = (h: number, ...more: string[][]) => drawing(plate(100, 0, 60, 50), plate(0, 0, 60, h), text, ...more);
+  await give(page, 'job.dxf', three(40, plate(0, 90, 20, 21)));
+  await page.getByLabel('Quantity of job-3').fill('4');
+  await nest(page);
+  await page.getByLabel('Already cut').first().check();
+  await give(page, 'job.dxf', three(41));
+  const says = async () => {
+    await expect(page.locator('.warnings')).toContainText('job.dxf: these parts on sheets already cut are changed or gone in the drawing, so nothing on the list counts as cut for them: job-2 (60 × 40 mm)');
+    await expect(page.locator('.warnings')).toContainText('job.dxf: no part matches these of the earlier drawing any more, so they are off the list: job-2 (60 × 40 mm); job-3 (20 × 21 mm), 4 copies');
+  };
+  await says();
+  // The app asks for this one itself, and it imports the drawing once more.
+  await page.getByRole('button', { name: 'Engrave it' }).click();
+  await page.waitForTimeout(50);
+  await page.waitForFunction(() => !/Importing…/.test(document.body.innerText));
+  await expect(page.getByRole('button', { name: 'Engrave it' })).toHaveCount(0);
+  await says();
+  // Another version of the drawing has news of its own.
+  await give(page, 'job.dxf', three(41));
+  await expect(page.locator('.warnings')).not.toContainText('of the earlier drawing');
+  await expect(page.locator('.warnings')).not.toContainText('already cut');
+});
+
+test('a part whose layer is chosen again has its quantity again, and is not called missing any more', async ({ page }) => {
+  await start(page);
+  const both = drawing(on('PLATE', 0, 0, 60, 50), on('TABS', 100, 0, 20, 21), on('TABS', 150, 0, 22, 23));
+  await give(page, 'job.dxf', both);
+  await page.getByLabel('Quantity of job-2').fill('5');
+  const layer = page.getByLabel('Layer TABS in job.dxf', { exact: true });
+  await openChoices(page, 'job.dxf');
+  await layer.uncheck();
+  await apply(page);
+  await listed(page).toEqual(['60 × 50 mm: 1']);
+  await expect(changes(page)).toContainText('job-2 (20 × 21 mm), 5 copies; job-3 (22 × 23 mm)');
+  await openChoices(page, 'job.dxf');
+  await layer.check();
+  await apply(page);
+  await listed(page).toEqual(['20 × 21 mm: 5', '22 × 23 mm: 1', '60 × 50 mm: 1']);
+  await expect(changes(page)).toHaveCount(0);
+});
+
+test('of two alike plates, the one that is still drawn has its own quantity again', async ({ page }) => {
+  await start(page);
+  const plates = (...at: number[]) => drawing(on('TABS', 200, 0, 20, 21), ...at.map((x) => on('PLATE', x, 0, 60, 50)));
+  await give(page, 'job.dxf', plates(0, 100));
+  await page.getByLabel('Quantity of job-2').fill('2');
+  await page.getByLabel('Quantity of job-3').fill('9');
+  await give(page, 'job.dxf', plates(0));
+  await expect(changes(page)).toContainText('off the list: job-3 (60 × 50 mm), 9 copies');
+  for (const layer of ['off', 'on']) {
+    await openChoices(page, 'job.dxf');
+    await page.getByLabel('Layer PLATE in job.dxf', { exact: true }).setChecked(layer === 'on');
+    await apply(page);
+  }
+  await listed(page).toEqual(['20 × 21 mm: 1', '60 × 50 mm: 2']);
+  await expect(changes(page)).toHaveCount(1);
+  await expect(changes(page)).toContainText('off the list: job-3 (60 × 50 mm), 9 copies');
+});
+
+test('two alike plates on two layers keep each its own quantity, in whatever order their layers go and come back', async ({ page }) => {
+  await start(page);
+  await give(page, 'job.dxf', drawing(on('RED', 0, 0, 60, 50), on('BLUE', 100, 0, 60, 50), on('TABS', 200, 0, 20, 21)));
+  await page.getByLabel('Quantity of job-1').fill('5');
+  await page.getByLabel('Quantity of job-2').fill('2');
+  const all = ['60 × 50 mm: 2', '60 × 50 mm: 5'];
+  const layerOf = async () => (await page.locator('table.parts tbody tr').evaluateAll((rows) => rows.map((r) =>
+    `${/RED|BLUE/.exec(r.textContent!)?.[0]} ${r.querySelector<HTMLInputElement>('input[aria-label^="Quantity"]')!.value}`))).sort();
+  for (const [first, second] of [['RED', 'BLUE'], ['BLUE', 'RED']]) {
+    for (const [layer, checked] of [[first, false], [second, false], [first, true]] as const) {
+      await openChoices(page, 'job.dxf');
+      await page.getByLabel(`Layer ${layer} in job.dxf`, { exact: true }).setChecked(checked);
+      await apply(page);
+    }
+    await expect(changes(page)).toHaveCount(1);
+    await expect.poll(layerOf).toEqual([first === 'RED' ? 'RED 5' : 'BLUE 2', 'undefined 1'].sort());
+    await openChoices(page, 'job.dxf');
+    await page.getByLabel(`Layer ${second} in job.dxf`, { exact: true }).check();
+    await apply(page);
+    await listed(page).toEqual(['20 × 21 mm: 1', ...all]);
+    await expect.poll(layerOf).toEqual(['BLUE 2', 'RED 5', 'undefined 1']);
+    await expect(changes(page)).toHaveCount(0);
+  }
+});
+
+test('a board gives a part its own quantity and rotation back, not those of another board that said the same', async ({ page }) => {
+  await start(page);
+  await give(page, 'job.dxf', drawing(on('PLY18', 0, 0, 60, 50), on('PLY6', 100, 0, 60, 40)));
+  await page.getByRole('button', { name: 'Nest each layer on its own sheets' }).click();
+  const show = (label: string) => page.getByRole('group', { name: 'Boards', exact: true }).getByRole('button', { name: new RegExp(`^${label}`) }).click();
+  const knob = drawing(on('KNOB', 0, 0, 12, 12), on('RING', 50, 0, 20, 21));
+  const grain = { PLY18: '0/180° (grain)', PLY6: '90/270° (grain)' };
+  const ring = async (checked: boolean) => {
+    await openChoices(page, 'knob.dxf');
+    await page.getByLabel('Layer RING in knob.dxf', { exact: true }).setChecked(checked);
+    await apply(page);
+  };
+  for (const label of ['PLY18', 'PLY6'] as const) {
+    await show(label);
+    await give(page, 'knob.dxf', knob);
+    await page.getByLabel('Quantity of knob-2').fill('3');
+    await page.getByLabel('Rotations of knob-2').selectOption(grain[label]);
+    await ring(false);
+    await expect(changes(page)).toContainText('knob-2 (20 × 21 mm), 3 copies');
+  }
+  // The second board said the same last. The first one gets its own back.
+  await show('PLY18');
+  await ring(true);
+  await expect(page.getByLabel('Quantity of knob-2')).toHaveValue('3');
+  await expect(page.getByLabel('Rotations of knob-2')).toHaveValue(grain.PLY18);
+  await expect(changes(page)).toHaveCount(0);
+});
+
+test('a drawing of the same name from elsewhere is said to take the place of the one that was open', async ({ page }) => {
+  await start(page);
+  await give(page, 'plate.dxf', dxf([0, 0, 80, 40], [100, 0, 12, 12]));
+  await page.getByLabel('Quantity of plate-1').fill('4');
+  await give(page, 'plate.dxf', dxf([0, 0, 60, 50], [100, 0, 12, 12]));
+  await listed(page).toEqual(['12 × 12 mm: 1', '60 × 50 mm: 4']);
+  await expect(page.locator('.warnings')).toContainText('plate.dxf: this drawing takes the place of the one that was open: plate-1 is 60 × 50 mm and was 80 × 40 mm');
+  // The same drawing again says nothing.
+  await give(page, 'plate.dxf', dxf([0, 0, 60, 50], [100, 0, 12, 12]));
+  await expect(page.locator('.warnings')).not.toContainText('takes the place');
+  // One that needs a repair first says it once the repair lets it in.
+  const open = ['0', 'LWPOLYLINE', '8', 'CUT', '90', '5', '70', '0',
+    ...[[0, 0], [70, 0], [70, 30], [0, 30], [0, 0.1]].flatMap(([x, y]) => ['10', String(x), '20', String(y)])];
+  await give(page, 'solo.dxf', dxf([0, 0, 60, 50]));
+  await page.getByLabel('Quantity of solo-1').fill('4');
+  await give(page, 'solo.dxf', drawing(open));
+  await page.getByRole('button', { name: /^Close gaps up to/ }).click();
+  await listed(page).toEqual(['12 × 12 mm: 1', '60 × 50 mm: 4', '70 × 30 mm: 4']);
+  await expect(page.locator('.warnings')).toContainText('solo-1 is 70 × 30 mm and was 60 × 50 mm');
+});
