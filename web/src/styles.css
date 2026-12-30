@@ -140,6 +140,8 @@ button.link { background: none; border: none; padding: 0; color: var(--accent); 
 .summary { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0 0 8px; }
 .summary dt { color: var(--muted); font-size: 12px; }
 .summary dd { margin: 0; font-size: 20px; font-weight: 600; }
+/* As wide as "not checked" from the start, so that no answer of the check breaks the row. */
+.summary .check-figure dd { min-width: 6.2em; white-space: nowrap; }
 .sheets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; margin-top: 12px; }
 figure { margin: 0; }
 figcaption { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; font-size: 13px; }
