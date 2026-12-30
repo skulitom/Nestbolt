@@ -118,9 +118,9 @@ on each job, each with the better of its two settings.
 | 60 s | 375/375 | **8.5%** | 48 of 56 |
 | 300 s (long subset) | 60/60 | **9.6%** | 11 of 11 |
 
-At 60 s Nestbolt uses less material than Deepnest on all 55 jobs where Deepnest
-produced a layout (median 9.9%) and than SVGnest on all 36 (14.4%). Sparrow, which
-Nestbolt builds on, wins 8 jobs. Seven are one-sheet jobs that Nestbolt hands to
+At 60 s Nestbolt uses less material than Deepnest on 54 of the 55 jobs where Deepnest
+produced a layout and ties on the other (median 9.9%), and less than SVGnest on
+all 36 (14.4%). Sparrow, which Nestbolt builds on, wins 8 jobs. Seven are one-sheet jobs that Nestbolt hands to
 Sparrow itself after its own first layout, so Sparrow runs with slightly less time
 there; it is 0.03-2.4% better on them. The eighth (two sheets) is 0.34% better.
 That misses the project's own 60-second bar (wins or ties on 90% of jobs and never
@@ -258,15 +258,20 @@ Read [where saved projects live](docs/PRIVACY.md#what-it-keeps-between-runs) bef
 The install script picks the archive, checks it against the release's
 checksums and puts `nestbolt` and `nestbolt-mcp` in `~/.local/bin`.
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/skulitom/Nestbolt/main/scripts/install.sh | sh
-```
+On Windows, in PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/skulitom/Nestbolt/main/scripts/install.ps1 | iex
 ```
 
+On Linux x64 or macOS with Apple silicon:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/skulitom/Nestbolt/main/scripts/install.sh | sh
+```
+
 It changes nothing else; if the folder isn't on your PATH it says how to add it.
+Run the same line again to update. To remove Nestbolt, delete the two programs from the folder it names.
 Use `nestbolt.exe` in a terminal. For a window with buttons, open `nestbolt-app.exe` in the Windows app ZIP.
 On Linux the programs need glibc 2.28 or newer (Ubuntu 20.04, Debian 10, RHEL 8 and later);
 v0.2.0 to v0.4.0 needed 2.43. Each
