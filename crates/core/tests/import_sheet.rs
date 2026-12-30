@@ -333,3 +333,29 @@ fn a_drawn_sheet_can_be_turned_to_line_up_its_grain() {
         assert!(error.contains(why), "{error}");
     }
 }
+
+/// A library says once which holes come from another layer, with the file's
+/// name. In a sheet they are where no part may lie, whatever their layer.
+#[test]
+fn the_note_on_holes_from_another_layer_is_for_parts_and_not_for_a_sheet() {
+    use nestbolt_core::{import::Options, project::Library, project::SheetImport};
+    let square = |layer: &str, x: f64, side: f64| {
+        let (a, b) = (x, x + side);
+        format!(
+            "0\nLWPOLYLINE\n8\n{layer}\n90\n4\n70\n1\n10\n{a}\n20\n{a}\n10\n{b}\n20\n{a}\n10\n{b}\n20\n{b}\n10\n{a}\n20\n{b}\n"
+        )
+    };
+    let text = format!(
+        "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{}{}0\nENDSEC\n0\nEOF\n",
+        square("1", 0.0, 100.0),
+        square("2", 10.0, 20.0)
+    );
+    let options = Options::default();
+    let library = Library::import(&[("a.dxf".into(), text.clone())], &options).unwrap();
+    let note = "a.dxf: 1 closed outline on layer \"2\" is cut out of parts";
+    let said = library.warnings.iter().filter(|w| w.starts_with(note));
+    assert_eq!(said.count(), 1);
+    let sheet = SheetImport::read("a.dxf", &text, &options).unwrap();
+    assert!(!sheet.warnings.iter().any(|w| w.contains("closed outline")));
+    assert!(sheet.imports[0].report.holes_from_other_layers.is_none());
+}

@@ -159,8 +159,12 @@ the enclosing block placement to both. See Autodesk's
 [DXF vertex reference](https://help.autodesk.com/cloudhelp/2024/ENU/AutoCAD-DXF/files/GUID-0741E831-599E-4CBF-91E1-8ADBCFD6556D.htm).
 
 The UI, CLI and MCP decode the original file bytes with the same reader. Older
-DXFs use their `$DWGCODEPAGE` setting, defaulting to Windows-1252 when it is absent;
-DXF R2007 and later use UTF-8. DXF Unicode escapes are decoded too, so non-ASCII
+DXFs use their `$DWGCODEPAGE` setting, and Windows-1252 when it is absent;
+DXF R2007 and later use UTF-8. *On main after v0.6.4,* AutoCAD's older names `GB2312`, `BIG5`, `KSC5601` and `DOS932` are
+read too, and so is an older DXF in UTF-8 that names no code page, if it has Chinese, Japanese or Korean letters. In any
+other drawing without a code page such names come out as wrong letters. An import message then shows one name that has
+two letters in a row beyond ASCII, except in a drawing that also writes such letters as `\U+` escapes. If the name looks
+wrong, save the drawing as DXF 2007 or later. DXF Unicode escapes are decoded too, so non-ASCII
 layer names remain selectable. SVG follows its byte-order mark or XML encoding
 declaration. Invalid bytes or unsupported encodings give a re-export instruction;
 no replacement characters are silently inserted. These DXF rules follow the
@@ -223,7 +227,10 @@ none of them.
 
 The browser shows a per-file list of layers and colours with entity counts,
 including ignored entities. Automatic selection prefers layer names containing
-`cut`, `outline` or `profile`; otherwise it uses closed contours. Choose individual
+`cut`, `outline` or `profile`; otherwise it uses closed contours. *On main after v0.6.4,* when a DXF has no such name and
+closed outlines of one layer are cut out of parts drawn on another, a message names their layers, since they may be
+engraving or pockets. The browser asks, and offers **Keep … on the part** for a layer that no part is drawn on. Layers
+named for holes, such as `HOLES` or `INNER`, need no message. Choose individual
 layers or colours and press **Apply import options**. Choices apply per file;
 when both filters are set, an entity must match both. **Use automatic selection**
 clears the filters. The inventory is available even if every outline is open.

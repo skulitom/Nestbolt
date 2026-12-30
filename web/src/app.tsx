@@ -8,7 +8,7 @@ import { changeText, enginePricing, oneBox, onlyPrice, pricesWithout, sheetPrice
 import { exportFilename, exportOffcut, exportSheet, extractOffcuts, importFiles, importSheet, inspectFiles, mirroredId, mirrorPart, quoteLayout, readDrawingFile, validate, Portfolio } from './engine';
 import { SheetCanvas } from './canvas';
 import { ILLUSTRATOR_MM, PIXEL_MM, guessedSize, isUnitMessage, sizeQuestions, unitChosen, withSvgOrDxfUnit } from './drawing-size';
-import { describe, isCovered, unengraved, isLeftLayer, leftLayers, missingFrom } from './engraving';
+import { describe, isCovered, unengraved, isLeftLayer, inApp, isOtherHoles, leftLayers, missingFrom, otherHoles } from './engraving';
 import { PALETTE, PartThumb, SheetPreview, sheetUsage, stockOf } from './preview';
 import type { SheetEdit } from './preview';
 import { createSheetViews, partScale, revealCopy } from './sheet-view';
@@ -240,6 +240,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   const [failures, setFailures] = useState<ImportFailure[]>([]);
   const unopened = useMemo(() => failures.map(f => f.file), [failures]);
   const [lastFiles, setLastFiles] = useState<{ name: string; text: string }[]>([]);
+  /** The drawings, by their text, whose holes from other layers someone wants cut. */
+  const [holesToCut, setHolesToCut] = useState<string[]>([]);
   const repairGap = useMemo(() => gapForAll(failures.filter(f => lastFiles.some(g => g.name === f.file))), [failures, lastFiles]);
   const [importChoices, setImportChoices] = useState<Record<string, ImportSelection>>({});
   const [sheetMarks, setSheetMarks] = useState(false);
@@ -1043,7 +1045,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     // What was typed or picked for the last project, such as a file name, goes with it.
     setOpened((n) => n + 1);
     setLightburnOutline(p.lightburnOutline ?? true); setSheetMarks(p.sheetMarks ?? false); setDxfArcs(p.dxfArcs ?? false); setDxfInches(p.dxfInches ?? false);
-    setLastFiles([]); setFailures((p.unopened ?? []).map(file => ({ file, message: '' })));
+    setLastFiles([]); setHolesToCut([]); setFailures((p.unopened ?? []).map(file => ({ file, message: '' })));
     setImportChoices(p.choices ?? {}); setImportInventory([]);
     setSheetMessages([]);
     setCloseGaps(false);
@@ -1352,6 +1354,9 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   const oneWay = !!board && [thisBoard(), ...boards].some((b) => cutAcrossLayers(b).length);
   const leftOut = library?.lightburn ? [] : (library?.imports ?? []).filter(({ file }) => lastFiles.some((f) => f.name === file))
     .flatMap(({ file, report }) => leftLayers(file, report, importChoices[file]) ?? []);
+  const holed = library?.lightburn ? [] : (library?.imports ?? [])
+    .filter(({ file }) => lastFiles.some((f) => f.name === file && !holesToCut.includes(f.text)))
+    .flatMap(({ file, report }) => otherHoles(file, report) ?? []);
   // Asked only where the answer can be applied: the drawing itself is at hand.
   const sizes = library?.lightburn ? [] : (library?.imports ?? []).filter(({ file }) => lastFiles.some((f) => f.name === file))
     .flatMap(({ file, report }) => guessedSize(file, report, importChoices[file]) ?? []);
@@ -1382,8 +1387,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
         ...older.filter((n) => n.board === b.label).map((n) => (b.library!.parts.some((p) => drawingName(p) === n.file)
           ? `Board ${b.label} is in the ZIP as it was before ${n.file} changed.` : `Board ${b.label} is in the ZIP without its parts of ${n.file}.`))];
     })];
-  const importMessages = (library?.warnings ?? []).filter((w) => !isCovered(w, marks) && !isLeftOut(w, lostParts) && !isLeftLayer(w, leftOut) && !unitSettled.some((file) => isUnitMessage(w, file)));
-  const messages = shortMessages(importMessages);
+  const importMessages = (library?.warnings ?? []).filter((w) => !isCovered(w, marks) && !isLeftOut(w, lostParts) && !isLeftLayer(w, leftOut) && !isOtherHoles(w, holed) && !unitSettled.some((file) => isUnitMessage(w, file)));
+  const messages = shortMessages(importMessages).map(inApp);
   function settleUnit(files: string[], mm: number, apply: boolean) {
     const choices = { ...importChoices };
     for (const file of files) choices[file] = amended(choices[file], withSvgOrDxfUnit(file, undefined, mm));
@@ -1532,6 +1537,20 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
               <p><strong>{!board ? `The parts of board ${n.board} do` : `${n.board === board.label ? 'This board' : `Board ${n.board}`} does`} not match {n.file} as imported last.</strong> In
                 that drawing, {changesText(n, unit)}. {!board ? 'Open it once more to bring them up to date.' : `Open it ${n.board === board.label ? 'here' : 'there'} too.`}</p>
             </div>)}
+            {holed.map(({ file, holes, layers, shared }) => {
+              const one = holes === 1;
+              const own = layers.filter((name) => !shared.includes(name));
+              const text = lastFiles.find((f) => f.name === file)!.text;
+              return <div key={file} class="engrave" role="group" aria-label={`Holes from other layers in ${file}`}>
+                <p>{one ? 'One shape' : `${holes} shapes`} in {file} {one ? 'is' : 'are'} cut out of a part drawn on another layer, since no layer name settles what is cut. {one ? 'Is it a hole' : 'Are they holes'}, or engraving or a pocket to keep on the part?</p>
+                <ul class="left-layers">{own.slice(0, 8).map((name) => <li key={name}>
+                  <button disabled={!!busy} onClick={() => keepLayers(file, [name])}>Keep {name} on the part</button></li>)}
+                  <li><button disabled={!!busy} onClick={() => setHolesToCut([...holesToCut, text])}>Cut {one ? 'it' : 'them'} out</button></li></ul>
+                {shared.length ? <p class="hint">Parts are drawn on {shared.slice(0, 8).join(', ')}{shared.length > 8 ? ` and ${shared.length - 8} more` : ''} too. To keep engraving from there, give it a layer of its own in the drawing.</p> : null}
+                {own.length > 8 ? <p class="hint">And {own.length - 8} more under Layers and colours, below.</p> : null}
+                <small class="hint">If the parts are drawn inside a frame, choose the layers to cut under Layers and colours, below.</small>
+              </div>;
+            })}
             {leftOut.map(({ file, layers }) => <div key={file} class="engrave" role="group" aria-label={`Other layers in ${file}`}>
               <p>{layers.length === 1 ? 'One layer' : `${layers.length} layers`} in {file} {layers.length === 1 ? 'is' : 'are'} not cut, and will be missing from {missingFrom(file)}. Keep pockets, drilling and engraving:</p>
               <ul class="left-layers">{layers.slice(0, 8).map(({ name, count }) => <li key={name}>
@@ -1550,12 +1569,12 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
               <p>The parts are drawn on {layers.length} layers: {layers.map((l) => `${l.layer} (${l.parts})`).join(', ')}. Are they different boards, such as 18 mm and 6 mm?</p>
               <button type="button" disabled={!!busy || mixed.length > 0} onClick={split}>Nest each layer on its own sheets</button>
               {mixed.length ? <small class="hint"> {mixed.join(', ')} {mixed.length === 1 ? 'is' : 'are'} already cut with parts of several layers, so they stay one job.</small> : null}
-              {leftOut.length || marks.length ? <small class="hint"> Keep pockets and engraving first.</small> : null}
+              {holed.length || leftOut.length || marks.length ? <small class="hint"> Keep pockets and engraving first.</small> : null}
             </div> : null}
             {messages.length ? <ul class="warnings">{messages.slice(0, 5).map((w) => <li>{w}</li>)}</ul> : null}
             {library?.warnings.some((w) => inMm(w)) ? engineNote() : null}
             {importMessages.length > 5 || messages.length !== importMessages.length ? <details><summary>Show all import messages ({importMessages.length})</summary>
-              <ul class="warnings">{importMessages.map((w) => <li>{w}</li>)}</ul></details> : null}
+              <ul class="warnings">{importMessages.map((w) => <li>{inApp(w)}</li>)}</ul></details> : null}
             {request.parts.length ? <table class="parts">
               <thead><tr><th></th><th>Part</th><th>Qty</th><th>Rotation</th><th title="Lets the nest turn a part over. Only for parts whose two faces are alike; for a right side to a left one, use Add mirrored copy.">Mirror</th>{request.mode === 'fill_priority' ? <th>Priority</th> : null}<th></th></tr></thead>
               <tbody>

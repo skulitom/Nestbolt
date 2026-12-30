@@ -72,7 +72,7 @@ fn unmark_cut_colors(roles: &mut [artwork::Role], drawn: &mut [artwork::Item]) -
 
 /// Whether stock outlines are discovered on this layer: `Options::sheet_layers`,
 /// or SHEET by default, ignoring case.
-fn sheet_layer(options: &Options, name: &str) -> bool {
+pub(super) fn sheet_layer(options: &Options, name: &str) -> bool {
     options.sheet_layers.as_ref().map_or_else(
         || name.eq_ignore_ascii_case("SHEET"),
         |layers| layers.iter().any(|l| l.eq_ignore_ascii_case(name)),
@@ -92,6 +92,17 @@ pub(super) fn cut_name(name: &str) -> bool {
     ["cut", "outline", "profile"]
         .iter()
         .any(|s| name.contains(s))
+}
+
+/// Whether a layer's name says that its outlines are holes, so that nobody has
+/// to be told that they are cut out of the part. Whole words, so not `whole`,
+/// and not where another word says engraving: `ENGRAVE_INSIDE`.
+pub(super) fn hole_name(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    let words = || name.split(|c: char| !c.is_ascii_alphabetic());
+    let hole = ["hole", "holes", "inner", "inside", "interior", "internal"];
+    let mark = ["engrav", "etch", "pocket", "mark", "score"];
+    words().any(|w| hole.contains(&w)) && !words().any(|w| mark.iter().any(|m| w.starts_with(m)))
 }
 
 pub(super) fn ignored_layer(name: &str) -> bool {
@@ -221,6 +232,7 @@ impl Drawing {
                         &mut Diagnostics::default(),
                         &mut scratch,
                         true,
+                        false,
                     )
                     .unwrap_or_default();
                     let shapes: Vec<&[Piece]> = filled
@@ -408,6 +420,7 @@ impl Drawing {
                 &mut warnings,
                 &mut report,
                 self.artwork_rule == ArtworkRule::Svg || engraving::engraves_open(options),
+                self.artwork_rule == ArtworkRule::Dxf && !explicit && !named,
             )?
         };
         super::labels::name(&mut parts, &self.labels);

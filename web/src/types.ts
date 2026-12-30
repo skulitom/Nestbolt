@@ -35,6 +35,8 @@ export interface ImportReport {
   layers?: ImportChannel[];
   colors?: ImportChannel[];
   selection_mode?: string;
+  holes_from_other_layers?: { holes: number; layers: string[]; shared: string[] };
+  guessed_name?: string;
   cleanup?: { duplicate_segments_removed: number; zero_length_segments_removed: number; overlapping_segments_merged: number; closed_path_overlaps_preserved?: number };
   units?: { declared: boolean; mm_per_unit: number; largest_dimension_in_drawing_units: number | null; possible_inches: boolean; likely_mm_per_unit?: number | null } | null;
 }

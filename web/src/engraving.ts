@@ -32,6 +32,21 @@ export const isLeftLayer = (warning: string, left: LeftLayers[]): boolean => lef
     return warning.startsWith(head) && warning.includes(tail) && warning.endsWith(': excluded by cut selection');
   }));
 
+/** Closed outlines that were cut out of parts of another layer, though no layer name settles what is cut.
+ * `shared` are layers that parts are drawn on too: keeping one of them whole would lose a part. */
+export interface OtherHoles { file: string; holes: number; layers: string[]; shared: string[] }
+
+export const otherHoles = (file: string, report: ImportReport): OtherHoles | null =>
+  report.holes_from_other_layers ? { file, ...report.holes_from_other_layers } : null;
+
+/** The message about them names the command line's option; here the choice has a place of its own. */
+export const inApp = (warning: string) =>
+  warning.replace(' (--engrave-layers, or engrave_layers in MCP)', ' under “Layers and colours”');
+
+/** Whether an import message says only what `found` asks about. */
+export const isOtherHoles = (warning: string, found: OtherHoles[]): boolean => found.some(({ file }) =>
+  warning.startsWith(`${file}: `) && /^\d+ closed outlines? on layers? ".* cut out of parts drawn on another layer\. /.test(warning.slice(file.length + 2)));
+
 /** `chosen` are the file's engraving choices, as the engine's `engrave_layers`. */
 export function unengraved(file: string, report: ImportReport, chosen: string[] = []): Unengraved | null {
   const entries = report.entries ?? [];

@@ -61,6 +61,8 @@ function hasImports({ imports }: Library) {
     const { report, newer } = item;
     if (!report || typeof report !== 'object' || Array.isArray(report)) return false;
     if (report.entries !== undefined && !(Array.isArray(report.entries) && report.entries.every(hasEntry))) return false;
+    const holes = report.holes_from_other_layers;
+    if (holes !== undefined && !(strings(holes?.layers) && strings(holes.shared) && Number.isFinite(holes.holes))) return false;
     for (const list of [report.layers, report.colors]) {
       if (list !== undefined && !(Array.isArray(list) && list.every(c => typeof c?.name === 'string'))) return false;
     }

@@ -119,7 +119,11 @@ impl SheetImport {
                 options.layers = Some(layers);
             }
         }
-        let library = Library::read(&[(name.into(), text.into())], &options, false)?;
+        let mut library = Library::read(&[(name.into(), text.into())], &options, false)?;
+        for import in &mut library.imports {
+            // Holes in a sheet are where no part may lie, whatever their layer.
+            import.report.holes_from_other_layers = None;
+        }
         let mut outlines = vec![];
         for (i, part) in library.parts.iter().enumerate() {
             let stem = std::path::Path::new(name)

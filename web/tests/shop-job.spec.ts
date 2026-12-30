@@ -100,6 +100,42 @@ test('pockets, pin holes and grain are asked about before a cabinet is cut', asy
   await expect(rows).toHaveCount(0);
 });
 
+test('an engraving frame is asked about when no layer name settles what is cut', async ({ page }) => {
+  await page.goto('/');
+  const open = (name: string, ...entities: string[]) => page.locator('.drop input[type=file]').setInputFiles({ name, mimeType: 'image/vnd.dxf',
+    buffer: Buffer.from(['0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1021', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC',
+      '0', 'SECTION', '2', 'ENTITIES', ...entities, '0', 'ENDSEC', '0', 'EOF', ''].join('\n')) });
+  const question = (name: string) => page.getByRole('group', { name: `Holes from other layers in ${name}` });
+  const rings = (row: number) => page.locator('table.parts tbody tr').nth(row).locator('svg path').first()
+    .evaluate((e) => e.getAttribute('d')!.match(/M/g)!.length);
+  const inTheList = page.getByText('No layer name settles which lines are cut');
+
+  await open('支架.dxf', box('切割', 0, 0, 120, 80), entity('CIRCLE', '切割', [[10, 100], [20, 60], [40, 4]]), box('雕刻', 10, 10, 25, 20));
+  await expect(question('支架.dxf')).toContainText('One shape in 支架.dxf is cut out of a part drawn on another layer');
+  await expect(question('支架.dxf').getByRole('button')).toHaveText(['Keep 雕刻 on the part', 'Cut it out']);
+  await expect(inTheList).toHaveCount(0);
+  expect(await rings(0)).toBe(3);
+  await question('支架.dxf').getByRole('button', { name: 'Keep 雕刻 on the part' }).click();
+  await expect(question('支架.dxf')).toHaveCount(0);
+  await expect.poll(() => rings(0)).toBe(2);
+
+  // Another part is drawn on layer 2: keeping the layer would take that part off the list, so it is not offered.
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await open('two.dxf', box('1', 0, 0, 120, 80), box('2', 10, 10, 25, 20), box('2', 40, 10, 25, 20), box('2', 200, 0, 100, 80));
+  await expect(question('two.dxf')).toContainText('2 shapes in two.dxf are cut out of a part drawn on another layer');
+  await expect(question('two.dxf')).toContainText('Parts are drawn on 2 too.');
+  await expect(question('two.dxf').getByRole('button')).toHaveText(['Cut them out']);
+  // Answered, the question goes, the holes stay, and the message can still be read in the list.
+  await question('two.dxf').getByRole('button', { name: 'Cut them out' }).click();
+  await expect(question('two.dxf')).toHaveCount(0);
+  await expect(inTheList).toHaveCount(1);
+  await expect(inTheList).not.toContainText('--engrave-layers');
+  expect(await rings(0)).toBe(3);
+  // The answer is for that drawing, not for the next one of the same name.
+  await open('two.dxf', box('1', 0, 0, 120, 80), box('2', 10, 10, 26, 20), box('2', 40, 10, 25, 20), box('2', 200, 0, 100, 80));
+  await expect(question('two.dxf')).toContainText('2 shapes in two.dxf are cut out');
+});
+
 test('the questions can be read in a dark colour scheme', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('/');
