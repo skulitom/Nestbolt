@@ -55,16 +55,23 @@ That snapshot of [`f0a32baf`](https://github.com/skulitom/Nestbolt/commit/f0a32b
 has the same 218 files as the v0.4.0 source archive, with the same crates and
 examples. Only the version number in `Cargo.toml` and `Cargo.lock` (0.3.0 in the
 snapshot) and the wording of `README.md` and `llms.txt` differ (compared on 17 December 2026).
-v0.5.0 has no snapshot yet: use its [source archive](#use-the-rust-crates-from-a-releases-source-archive) or a
+v0.5.0 to v0.6.4 have no snapshot yet: use a release's
+[source archive](#use-the-rust-crates-from-a-releases-source-archive) or a
 [sparse checkout](#use-the-rust-crates-from-a-small-checkout).
+The release workflow adds one for each later release: find the commit named after the release in
+[`codex/rust-source`](https://github.com/skulitom/Nestbolt/commits/codex/rust-source)
+and set both revisions to its full hash. If a release has none there, use its source archive.
 Using the release tag or a commit from `main` directly in Cargo still pulls in
 the multi-gigabyte benchmark history. For other revisions, use a
 [sparse checkout](#use-the-rust-crates-from-a-small-checkout).
 
-Maintainers add snapshots to [`codex/rust-source`](https://github.com/skulitom/Nestbolt/tree/codex/rust-source)
-by hand. Copy the paths from the [source archive job](.github/workflows/release.yml),
-record the original commit in the message and use the previous snapshot as the
-only parent. Merging `main` into that branch would bring back the full history.
+The [release workflow](.github/workflows/release.yml) adds each release's snapshot
+to `codex/rust-source`, from the source archive it has published, with the
+previous snapshot as the only parent. To add an earlier release's by hand,
+download its source archive, check its SHA-256 and run
+`python scripts/rust_snapshot.py nestbolt-vX.Y.Z-source.tar.gz --push`. An archive
+whose files are already there adds nothing. Merging `main` into that branch would
+bring back the full history.
 
 ## Use the Rust crates from a release's source archive
 
