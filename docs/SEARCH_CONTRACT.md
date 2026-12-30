@@ -68,7 +68,7 @@ sheet search. A short wall-clock search can use its remaining first-layout
 allowance for this attempt. The operation budget and work charges are the
 same as for `quick_start`. See the [example and release workaround](EMBEDDING.md#when-a-part-almost-spans-the-sheet).
 
-On `main` after v0.6.4, the wall-clock sheet search can try two ways
+From v0.7.0, the wall-clock sheet search can try two ways
 to fit long parts with overlapping bounding boxes on a single size
 of clear rectangular stock. It can [stagger the arms of L sections](EMBEDDING.md#when-long-l-sections-can-share-a-row)
 or [face two tapers toward opposite ends of the sheet](EMBEDDING.md#when-two-tapers-can-share-a-sheet).

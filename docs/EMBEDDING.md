@@ -277,7 +277,7 @@ on available space for a remnant or a sheet with defects.
 
 ### When two tapers can share a sheet
 
-**On `main` after v0.6.4.** A tapered part can leave a strip of usable
+**From v0.7.0.** A tapered part can leave a strip of usable
 space beside its narrow end. If a second copy may turn 180°, the two
 can share that space without mirroring either part. The wall-clock
 search tries this automatically after finding a complete layout.
@@ -286,12 +286,12 @@ orientations that fit. The long parts must span more than half the usable
 length and be too long to fit across the sheet. For smaller pieces the
 packer checks the gaps on every sheet to preserve reusable end strips.
 
-![The same seven pieces on five sheets in v0.6.4 and three on main. Each pair of opposing tapers fits beside a rail.](images/opposing-tapers.svg)
+![The same seven pieces on five sheets in v0.6.4 and three in v0.7.0. Each pair of opposing tapers fits beside a rail.](images/opposing-tapers.svg)
 
 Both layouts above passed the v0.6.4 validator. The second layout
 uses the allowed half-turn on two copies and keeps every part face up.
 
-From a checkout of `main`, build the CLI and try the
+From a checkout of v0.7.0 or later, build the CLI and try the
 [seven-piece order](../examples/taper-job.json).
 
 ```sh
@@ -312,15 +312,15 @@ on its own. The order needs at least three sheets.
 
 ### When long L sections can share a row
 
-**On `main` after v0.6.4.** The [angle order](../examples/angle-job.json)
+**From v0.7.0.** The [angle order](../examples/angle-job.json)
 has 12 left angles, 6 right angles and 12 mounting tabs. The long legs
 fit side by side when each short arm sits a little higher or lower than
 the next. Turning a part 180° keeps the same face up. The example
 defines the left and right shapes separately.
 
-![The same thirty pieces on two sheets with v0.6.4 and one on main. The short arms step past each other and the tabs fill the spaces on both sides.](images/staggered-angles.svg)
+![The same thirty pieces on two sheets with v0.6.4 and one with v0.7.0. The short arms step past each other and the tabs fill the spaces on both sides.](images/staggered-angles.svg)
 
-From a checkout of `main`, run
+From a checkout of v0.7.0 or later, run
 
 ```sh
 cargo build --locked --release -p nestbolt-cli --bin nestbolt

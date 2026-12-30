@@ -168,7 +168,7 @@ or hold the middle mouse button and drag. On a crowded sheet, switch on
 **Pan** and drag anywhere, even over parts. Switch **Pan** off to move a
 part. Choose **Fit sheet** or press Escape to return to the whole sheet.
 
-On `main` after v0.6.4, a list of several sheets scrolls back up with the wheel
+From v0.7.0, a list of several sheets scrolls back up with the wheel
 too. While the top of the first sheet is out of view, turning the wheel up
 scrolls and does not zoom. To look closer at a sheet further down, press
 **+** above it: the wheel then zooms that sheet. When the first sheet is

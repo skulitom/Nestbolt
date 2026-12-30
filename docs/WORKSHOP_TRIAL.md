@@ -138,7 +138,7 @@ on disposable test desktops and still count as automated rehearsals.
 
 Both tests nest the job, drag one L-shaped bracket and rotate it 90°.
 They compare the exported DXFs to verify that the other 23 cuts stayed in place.
-On `main`, the folder test also saves that edited sheet beside a backup
+The folder test also saves that edited sheet beside a backup
 subfolder containing an older file of the same name. It uses **Check sheet
 files** and the Windows folder picker to verify the top-level DXF.
 No user drawings or physical USB drive are involved.
