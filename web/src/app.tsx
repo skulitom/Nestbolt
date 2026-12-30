@@ -304,6 +304,35 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   const [selected, setSelected] = useState<string | null>(null);
   const views = useMemo(createSheetViews, []);
   const sheets = useRef<HTMLDivElement>(null);
+  /** The tools above the sheets, and where the sheets were when the layout was last edited: they stay there. */
+  const tools = useRef<HTMLDivElement>(null);
+  const editedAt = useRef<number | null>(null);
+  const resultBox = useRef<HTMLElement>(null);
+  /** For another layout, or when someone opens or closes something above the sheets. */
+  function releaseSheets() {
+    editedAt.current = null;
+    tools.current?.style.removeProperty('margin-top');
+    for (const held of ['--held-height', '--held-scroll', '--held-sheets', '--held-report']) resultBox.current?.style.removeProperty(held);
+  }
+  useEffect(() => {
+    // Nothing is where it was in a window of another width. On a phone the height changes with the address bar too.
+    let width = innerWidth;
+    const resized = () => { if (innerWidth !== width) { width = innerWidth; releaseSheets(); } };
+    addEventListener('resize', resized);
+    return () => removeEventListener('resize', resized);
+  }, []);
+  /** The price details stay open over an edit, but not over another layout: they would push it out of view. */
+  const [priceOpen, setPriceOpen] = useState(false);
+  const problemsBox = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    // The list of problems lies over the tools: Escape or a press beside it closes it.
+    const close = (e: Event) => {
+      const box = problemsBox.current;
+      if (box?.open && (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.contains(e.target as Node))) box.open = false;
+    };
+    for (const kind of ['pointerdown', 'keydown']) document.addEventListener(kind, close, true);
+    return () => { for (const kind of ['pointerdown', 'keydown']) document.removeEventListener(kind, close, true); };
+  }, []);
   const [undo, setUndo] = useState<Layout[]>([]);
   const [checking, setChecking] = useState(false);
   const [draft, setDraft] = useState<{ key: string; ok: boolean } | null>(null);
@@ -392,11 +421,13 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   /** Drop the result of a request that changed. Locked parts stay, as the layout the next Nest builds on. */
   const setAside = () => {
     if (result && locked.size) setKept(keptLayout(result.layout, locked));
+    releaseSheets(); setPriceOpen(false);
     setResult(null); setSelected(null); setUndo([]); setEditNote(null); setDraft(null);
   };
   /** Drop the result and every lock: another project, or another drawing in place of this one. */
   const forget = () => {
     views.fit();
+    releaseSheets(); setPriceOpen(false);
     setResult(null); setKept(null); setFailed(NONE); setLocked(new Set()); setCut(new Set()); setBefore(undefined); setSelected(null); setUndo([]); setEditNote(null); setDraft(null);
   };
   const update = (change: Partial<NestRequest>) => { setRequest((r) => ({ ...r, ...change })); setAside(); };
@@ -799,7 +830,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     const done = keep?.sheets.filter((s) => cut.has(s.id)).map((s) => s.id) ?? [];
     const asked: NestRequest = keep?.placements.length ? { ...req, keep, ...(done.length ? { cut_sheets: done } : {}) } : req;
     setError(null);
-    setEditNote(null);
+    setEditNote(null); setPriceOpen(false);
     setResult(null); setSelected(null); setUndo([]); setDraft(null);
     setKept(asked.keep ?? null);
     if (keep) setLocked(new Set(keep.placements.map(placementKey)));
@@ -1059,9 +1090,23 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     setResult((r) => r?.layout === layout ? withCheck(r, report) : r);
   }
 
+  function holdSheets() {
+    editedAt.current = sheets.current?.offsetTop ?? null;
+    // The panel, the list of sheets, or on a small screen the page, would scroll by itself while it is shorter: an edit
+    // that is not checked yet has no price and no offcuts.
+    const box = resultBox.current;
+    box?.style.setProperty('--held-height', `${box.offsetHeight}px`);
+    box?.style.setProperty('--held-scroll', `${box.scrollHeight}px`);
+    if (sheets.current) box?.style.setProperty('--held-sheets', `${sheets.current.scrollHeight}px`);
+    // A report that comes back before the price, or with more lines, takes no more room than it had.
+    const report = box?.querySelector<HTMLElement>('.lead-report, .common-line-report');
+    if (report) box!.style.setProperty('--held-report', `${report.offsetHeight}px`);
+  }
+
   /** Replace the layout by an edited one, remembering the old one for Undo. */
   function edit(layout: Layout) {
     if (!result) return;
+    holdSheets();
     drafting.current.next = null;
     drafting.current.round++;
     setDraft(null);
@@ -1073,6 +1118,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   function undoEdit() {
     const last = undo[undo.length - 1];
     if (!last || !result) return;
+    holdSheets();
     setUndo(undo.slice(0, -1));
     void check(last);
   }
@@ -1197,6 +1243,21 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     document.addEventListener('keydown', fit);
     return () => document.removeEventListener('keydown', fit);
   }, [views]);
+  // An edit takes the notes, the price and the reports above the sheets away, some of them until it is checked. Their room
+  // stays, or the sheet moves under the pointer and a second press takes another part. Before the copy is revealed below,
+  // which needs the window's final size.
+  useLayoutEffect(() => {
+    const bar = tools.current;
+    if (!bar) releaseSheets();
+    else if (editedAt.current !== null) {
+      // Until it fits: where the panel is full, a report above gives way to a part of the room.
+      for (let room = 0, short = 0, i = 0; i < 8; i++) {
+        bar.style.marginTop = `${room = Math.max(0, room + short)}px`;
+        short = editedAt.current - sheets.current!.offsetTop;
+        if (Math.abs(short) < 1 || (!room && short < 0)) break;
+      }
+    }
+  }, [result, checking, quote, quoting, editNote, showHelp]);
   // Validation and the cut summary can each resize the fitted drawing
   // after an edit. At high zoom even one row can move the copy out of view.
   // Selection and live drag checks must not shift it under the pointer.
@@ -1224,6 +1285,10 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     });
   }
   const issues = useMemo(() => (result && !result.validation.valid ? problems(result.validation.violations, result.layout, label) : []), [result, library]);
+  const problemList = <ul class="violations">
+    {issues.slice(0, 8).map((text) => <li key={text}>{text}</li>)}
+    {issues.length > 8 ? <li>and {issues.length - 8} more</li> : null}
+  </ul>;
   const sheetEdit: SheetEdit | undefined = result ? { selected, views, locked, bad, draft, onSelect: setSelected,
     onZoom: (sheet, scale) => {
       if (chosen && sheet !== chosen.sheet_id) setSelected(null);
@@ -1824,21 +1889,26 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
             </div>
           </div>
         </aside>
-        <section class="results" aria-labelledby="results-title">
+        <section ref={resultBox} class="results" aria-labelledby="results-title">
           <div class="results-head">
             <h2 id="results-title">Result</h2>
             {!busy && result && library ? <div class="edit-actions" role="group" aria-label="Edit layout">
               <button type="button" disabled={locked.size === result.layout.placements.length} onClick={() => setLocked(new Set(result.layout.placements.map(placementKey)))}>Lock all</button>
               <button type="button" disabled={locked.size === keysOn(result.layout, cut).length} onClick={() => setLocked(new Set(keysOn(result.layout, cut)))}>Unlock all</button>
-              <button type="button" aria-expanded={showHelp} aria-controls="edit-help" onClick={() => setShowHelp(!showHelp)}>Help</button>
-              <span class={`edit-status${!checking && !result.validation.valid ? ' invalid' : ''}`} role="status">
+              <button type="button" aria-expanded={showHelp} aria-controls="edit-help" onClick={() => { releaseSheets(); setShowHelp(!showHelp); }}>Help</button>
+              <span class={`edit-status${checking || result.validation.valid ? '' : checkFailed ? ' invalid' : ' invalid one-line'}`} role="status"
+                title={!checking && !result.validation.valid && !checkFailed ? issues.slice(0, 8).join('\n') : undefined}>
                 {checking ? 'Checking the edited layout…'
                   : checkFailed ? <>Could not check this edit. Cutting downloads are disabled.{' '}
                     <button type="button" onClick={() => void check(result.layout)}>Retry check</button></>
-                  : !result.validation.valid ? `This layout has ${issues.length} problem${issues.length === 1 ? '' : 's'}. Move the marked parts or press Undo; downloads wait for a valid layout.`
+                  : !result.validation.valid ? `${issues.length} problem${issues.length === 1 ? '' : 's'}: ${issues[0] ?? 'the layout is not valid'}. Move the marked parts or press Undo; downloads wait for a valid layout.`
                   : undo.length ? 'Edited layout: valid.'
                   : locked.size ? `${locked.size} of ${result.layout.placements.length} parts locked.` : ''}
               </span>
+              {!checking && !result.validation.valid && !checkFailed ? <details class="all-problems" ref={problemsBox}>
+                <summary>{issues.length > 1 ? 'Show all' : 'Show'}</summary>
+                <div>{problemList}<p>Move the marked parts or press Undo; downloads wait for a valid layout.</p></div>
+              </details> : null}
             </div> : null}
           </div>
           {busy && !(busy === 'Nesting…' && live) ? (
@@ -1861,7 +1931,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
             onRestore={() => applyOrder(order)} onReview={() => setOrderView('check')} /> : null}
           {!result && !busy && !kept && !quantityError && !differences ? (library && request.parts.length ? (
             <div class="ready">
-              <p>{totalCopies.toLocaleString()} part{totalCopies === 1 ? '' : 's'} ready for {forSheets}. Check {request.parts.length === 1 ? 'its size' : 'their sizes'} and the <button type="button" class="link" onClick={() => sheetBox.current?.querySelector<HTMLInputElement>('.sheet-row input')?.focus()}>{only ? 'sheet size' : 'sheet sizes'}</button>, then press <strong>Nest</strong>.</p>
+              <p>{totalCopies.toLocaleString()} part{totalCopies === 1 ? '' : 's'} ready for {forSheets}. Check {request.parts.length === 1 ? 'its size' : 'their sizes'} and the <button type="button" class="link" onClick={() => { const width = sheetBox.current?.querySelector<HTMLInputElement>('.sheet-row input'); width?.focus(); width?.select(); }}>{only ? 'sheet size' : 'sheet sizes'}</button>, then press <strong>Nest</strong>.</p>
               <ul>
                 {request.parts.slice(0, 24).map((p) => {
                   const lp = part(p.id);
@@ -1901,7 +1971,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                 <div title="Material used, in whole sheets: 1.25 is one sheet and a quarter of another"><dt>Material</dt><dd>{metrics ? metrics.normalized_material.toFixed(3) : '–'}</dd></div>
                 <div><dt>Utilisation</dt><dd>{metrics ? `${(metrics.utilization * 100).toFixed(1)}%` : '–'}</dd></div>
                 <div><dt>Placed</dt><dd>{metrics ? `${metrics.placed_parts}/${metrics.requested_parts}` : result.layout.placements.length}</dd></div>
-                <div><dt>Check</dt><dd>{checking ? 'checking…' : checkFailed ? 'not checked' : result.validation.valid ? 'valid' : 'invalid'}</dd></div>
+                <div class="check-figure"><dt>Check</dt><dd>{checking ? 'checking…' : checkFailed ? 'not checked' : result.validation.valid ? 'valid' : 'invalid'}</dd></div>
                 {result.parts_in_holes ? <div><dt>In holes</dt><dd>{result.parts_in_holes}</dd></div> : null}
               </dl>
               {review && !differences && !checking && result.validation.valid ? <div class={partial ? 'order-difference' : 'order-status'}>
@@ -1938,8 +2008,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                 <button disabled={blocked} onClick={showList}>Cutting list</button>
                 <button disabled={blocked || review?.planned === 0} onClick={() => setCheckJob(project())}>Check sheet files</button>
                 {zipNotes.map((note) => <p key={note} class="left-out">{note}</p>)}
-                {quote ? <details class="quote-report">
-                  <summary>
+                {quote ? <details class="quote-report" open={priceOpen} onToggle={(e) => setPriceOpen(e.currentTarget.open)}>
+                  <summary onClick={releaseSheets}>
                     Cut summary &amp; quote — {cutLengthText(quote.quote.net_cut_length_mm, unit)} cut · {quote.quote.total_pierces} pierces
                     {quote.quote.estimated_cut_seconds ? ` · ${((quote.quote.estimated_cut_seconds + (quote.quote.estimated_mark_seconds ?? 0)) / 60).toFixed(1)} min` : ''}
                     {quote.quote.costs ? ` · ${quote.quote.costs.currency} ${quote.quote.costs.total_cost.toFixed(2)}` : ''}
@@ -1996,7 +2066,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                 <span>DXF files in inches <small class="hint">for software that takes their numbers as inches. Otherwise they are in millimetres, and say so.</small></span></label> : null}
               {curved ? <label class="check sheet-marks"><input type="checkbox" checked={dxfArcs} onChange={(e) => setDxfArcs((e.target as HTMLInputElement).checked)} />
                 <span>Only lines and arcs in the DXF files <small class="hint">within 0.01 mm of the drawing, for software that can’t read splines or ellipses.</small></span></label> : null}
-              {showHelp || editNote || (!checking && !result.validation.valid) ? <div class="edit-bar">
+              {showHelp || editNote || (!checking && checkFailed) ? <div class="edit-bar">
                 {showHelp ? <p class="hint" id="edit-help">Click a name in Parts or select a copy on the sheet.
                   {result.layout.placements.length > 1 ? <> Use <strong>Find part</strong> to look up a filename, copy number or sheet.</> : null}
                   {' '}Use the wheel or <strong>+</strong> to zoom, <strong>Pan</strong> to look around and <strong>Fit sheet</strong> to return.
@@ -2004,17 +2074,14 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                   {' '}Drag or use the arrow keys to move, R to rotate and L to lock. Escape cancels a drag and clears the selection.
                   Locked parts stay in place when you press Nest again. To add parts, lock all, change the parts list and press Nest.
                   Mark finished sheets <strong>Already cut</strong> to keep new parts off them and leave them out of the cutting ZIP.</p> : null}
-                {!checking && !result.validation.valid ? <ul class="violations">
-                  {issues.slice(0, 5).map((text) => <li key={text}>{text}</li>)}
-                  {issues.length > 5 ? <li>and {issues.length - 5} more</li> : null}
-                </ul> : null}
+                {!checking && checkFailed ? problemList : null}
                 {editNote ? <p class="hint" role="status">{editNote}</p> : null}
               </div> : null}
               {same.size ? <p class="hint same-sheets">
                 {cutFiles === 1 ? 'One cut file covers' : `${cutFiles} different cut files cover`} these {uncutSheets} sheets.
                 {' '}{[...same].slice(0, 6).map(([id, ids]) => `${id} × ${ids.length + 1}`).join(', ')}{same.size > 6 ? ' and others' : ''}.
               </p> : null}
-              <PartTools chosen={chosen} label={label} parts={request.parts} layout={result.layout} cut={cut} locked={locked}
+              <PartTools box={tools} chosen={chosen} label={label} parts={request.parts} layout={result.layout} cut={cut} locked={locked}
                 zoomToPart={() => { if (chosen) showCopy(chosen, true); }}
                 turn={turn} flip={flip} toggleLock={toggleLock} moveToSheet={moveToSheet} canUndo={!!undo.length} undo={undoEdit}>
                 {result.layout.placements.length > 1 ? <PartFinder library={library} copies={copies} chosen={chosen} label={label}
