@@ -125,6 +125,70 @@ fn a_part_skipped_at_import_is_named_in_the_last_line_and_the_report() {
     assert!(report.get("skipped_at_import").is_none() && !summary.contains("NOT IN"));
 }
 
+/// What a missing block held is unknown: the last line and the report name it, each name once.
+#[test]
+fn a_block_that_a_drawing_lacks_is_named_in_the_last_line_and_the_report() {
+    let plate = ("CUT", [0.0, 0.0, 80.0, 60.0]);
+    let insert = |name: &str| format!("0\nINSERT\n8\nCUT\n2\n{name}\n10\n100\n20\n0\n");
+    let inserts = insert("BRACKET") + &insert("BRACKET") + &insert("Lasche #2");
+    let ending = "0\nENDSEC\n0\nEOF";
+    let whole = dxf(&[plate]);
+    let at = whole.rfind(ending).unwrap();
+    let lacking = format!("{}{inserts}{}", &whole[..at], &whole[at..]);
+    let symbol = r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200mm" height="100mm" viewBox="0 0 200 100"><rect width="80" height="60"/><use xlink:href="#clip" x="100"/><use/></svg>"##;
+    let folder = Folder::new(
+        "undefined",
+        &[
+            ("plate.dxf", lacking),
+            ("lid.svg", symbol.to_owned()),
+            ("tray.dxf", whole),
+        ],
+    );
+    let all = ["plate.dxf", "lid.svg", "tray.dxf", "--sheet", "600x400"];
+    let (report, summary) = folder.nest(3, &all);
+    assert_eq!(
+        report["undefined_blocks"],
+        json!([{"file": "plate.dxf", "names": ["BRACKET", "Lasche #2"]}, {"file": "lid.svg", "names": ["#clip"]}])
+    );
+    assert!(
+        summary.starts_with("All 3 parts are on 1 sheet")
+            && summary.contains(
+                " CHECK FOR MISSING PARTS: a drawing uses blocks or symbols that it does not define, so nothing \
+                 of them is nested: \"BRACKET\", \"Lasche #2\" in plate.dxf; \"#clip\" in lid.svg. If they hold \
+                 parts, add them to the drawing and nest it again."
+            ),
+        "{summary}"
+    );
+    let (report, summary) = folder.nest(1, &["tray.dxf", "--sheet", "600x400"]);
+    assert!(report.get("undefined_blocks").is_none() && !summary.contains("CHECK FOR"));
+}
+
+/// Kept copies count towards the quantity: fewer than are kept is refused, and nothing is written.
+#[test]
+fn fewer_copies_than_are_kept_are_refused_by_name() {
+    let plate = dxf(&[("CUT", [0.0, 0.0, 80.0, 60.0])]);
+    let folder = Folder::new("kept", &[("plate.dxf", plate)]);
+    let args = ["plate.dxf", "--sheet", "600x400"];
+    folder.nest(1, &[&args[..], &["--quantity", "3"]].concat());
+    fs::rename(folder.0.join("run/layout.json"), folder.0.join("kept.json")).unwrap();
+    let kept = [&args[..], &["--keep", "kept.json"]].concat();
+    folder.nest(1, &[&kept[..], &["--quantity", "4"]].concat());
+    let out = Command::new(env!("CARGO_BIN_EXE_nestbolt"))
+        .arg("nest")
+        .args(&kept)
+        .args(["--quantity", "2", "--seconds", "1", "--out-dir", "fewer"])
+        .current_dir(&folder.0)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    let refused = "keep has 3 copies of plate-1, but the request asks for 2; quantities include the kept copies";
+    assert!(
+        !out.status.success() && stderr.contains(refused),
+        "{stderr}"
+    );
+    assert!(!folder.0.join("fewer").exists());
+}
+
 #[test]
 fn every_sheet_file_holds_the_copies_placed_on_it() {
     let frame = [

@@ -917,6 +917,25 @@
       ],
       "type": "string"
     },
+    "UndefinedBlocks": {
+      "description": "The names of the blocks (DXF) or references (SVG) that a drawing lacks.",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "names": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "file",
+        "names"
+      ],
+      "type": "object"
+    },
     "Units": {
       "enum": [
         "mm",
@@ -1054,6 +1073,13 @@
     "time_budget_s": {
       "format": "double",
       "type": "number"
+    },
+    "undefined_blocks": {
+      "description": "Blocks and symbols that a drawing uses and does not define. What they\nheld is not nested, and may have been parts.",
+      "items": {
+        "$ref": "#/$defs/UndefinedBlocks"
+      },
+      "type": "array"
     },
     "unsupported": {
       "description": "Why the fixed-sheet search did not apply; the general search ran instead.",

@@ -717,6 +717,10 @@ parts beside the drawing and again beside the result. From v0.6.3, `nest`
 of the command line and the MCP server also counts them for each drawing, in the
 summary and in the report's `skipped_at_import`.
 
+*On main after v0.7.0,* they also name the blocks (DXF) and the `<use>` references (SVG) that a drawing uses and does
+not define, in the summary and in the report's `undefined_blocks`. Whether such a block held parts cannot be known. A
+CAD program leaves them out when a drawing refers to another file: bind the reference, or explode the block, and export again.
+
 Sources refer to the effective DXF layer or SVG group. A single SVG entity can
 also carry its original `id`. Grouped warnings carry a count. For a joined
 contour, the source follows its first contributing piece. Retained overlap
