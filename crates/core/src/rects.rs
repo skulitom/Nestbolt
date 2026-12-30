@@ -369,6 +369,12 @@ fn prepare(job: &Job, budget: u64) -> Option<(Packer<'_>, [f64; 2], f64)> {
     Some((packer, [x0, y0], height))
 }
 
+/// Whether each part can fit individually at an allowed quarter turn.
+/// Use the same margins and edge clearance as the rectangle start.
+pub(crate) fn each_fits(job: &Job) -> bool {
+    prepare(job, 0).is_some()
+}
+
 /// The best rectangle layout found within `budget` operations, and the
 /// operations used. Single-stock, all-parts jobs on full rectangles only; `None`
 /// when the job is outside this model, a part fits no sheet, stock runs out, or

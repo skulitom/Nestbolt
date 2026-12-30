@@ -1,5 +1,5 @@
 //! Says what to change when a search fails, with the sizes and areas that
-//! decide it. The search's own message comes first and stays as it is.
+//! decide it. Keep fit errors for parts that really do not fit.
 use crate::construct::Unfit;
 use nestbolt_validator::{
     Units,
@@ -85,6 +85,51 @@ fn sizes(job: &Job, unfit: &Unfit) -> Option<String> {
     ))
 }
 
+/// Compare a lower bound on the parts' area with an upper bound
+/// on usable stock. Allow for roundoff before raising the minimum
+/// sheet count. An unlimited size rules out this diagnosis.
+fn area_shortage(job: &Job) -> Option<anyhow::Error> {
+    if job.mode != Mode::All {
+        return None;
+    }
+    let largest = area(largest(job)?);
+    let (given, sheets) = job.stocks.iter().try_fold((0.0, 0_u64), |(sum, n), s| {
+        s.count
+            .map(|c| (sum + f64::from(c) * area(usable(s)), n + u64::from(c)))
+    })?;
+    let needed: f64 = job
+        .parts
+        .iter()
+        .map(|p| f64::from(p.quantity) * least_area(p))
+        .sum();
+    let lower = needed * (1.0 - 1e-9);
+    if lower - given <= 1e-6 {
+        return None;
+    }
+    let unit = match job.units {
+        Units::Mm => "mm²",
+        Units::Inch => "in²",
+        Units::Unitless => "square units",
+    };
+    let minimum = (lower / largest).ceil();
+    let plural = if sheets == 1 { "" } else { "s" };
+    Some(anyhow::anyhow!(
+        "insufficient stock. The parts need at least {} {unit}. With {sheets} sheet{plural}, \
+         at most {} {unit} is available inside the margins. More time will not help. \
+         Supply at least {minimum:.0} sheets of the largest size or request fewer parts",
+        dimension(needed),
+        dimension(given)
+    ))
+}
+
+/// Collision outlines can reject a part that fits the exact frame.
+/// Only replace that error when every part has a permitted orientation
+/// inside the same stock's margins and edge clearance.
+fn fit_shortage(job: &Job) -> Option<anyhow::Error> {
+    let shortage = area_shortage(job)?;
+    crate::rects::each_fits(job).then_some(shortage)
+}
+
 /// Keep the typed fit error and its short Display text for Rust callers.
 /// The CLI, JS and integrators printing the full chain get the sizes too.
 pub(crate) fn sheet_failure(job: &Job, error: anyhow::Error) -> anyhow::Error {
@@ -96,6 +141,9 @@ pub(crate) fn sheet_failure(job: &Job, error: anyhow::Error) -> anyhow::Error {
         Ok(unfit) => unfit,
         Err(other) => return other,
     };
+    if let Some(reason) = fit_shortage(job) {
+        return reason;
+    }
     match sizes(job, &unfit) {
         Some(detail) => anyhow::anyhow!(detail).context(unfit),
         None => unfit.into(),
@@ -105,36 +153,16 @@ pub(crate) fn sheet_failure(job: &Job, error: anyhow::Error) -> anyhow::Error {
 /// Project requests and their areas are always in millimetres.
 pub(crate) fn failure(job: &Job, error: anyhow::Error) -> anyhow::Error {
     if let Some(unfit) = error.downcast_ref::<Unfit>() {
+        if let Some(reason) = fit_shortage(job) {
+            return reason;
+        }
         return match sizes(job, unfit) {
             Some(detail) => anyhow::anyhow!("{error:#}. {detail}"),
             None => error,
         };
     }
-    let Some(largest) = largest(job) else {
-        return error;
-    };
-    let needed: f64 = job
-        .parts
-        .iter()
-        .map(|p| f64::from(p.quantity) * least_area(p))
-        .sum();
-    // None when any size is unlimited.
-    let given = job.stocks.iter().try_fold((0.0, 0), |(sum, n), s| {
-        s.count
-            .map(|c| (sum + f64::from(c) * area(usable(s)), n + c))
-    });
-    if job.mode == Mode::All
-        && let Some((given, sheets)) = given
-        && needed > given
-    {
-        return anyhow::anyhow!(
-            "the parts cannot fit: they cover {needed:.0} mm² and the {sheets} sheet{} given {} {given:.0} mm² \
-             inside the margins, so more time will not help. At least {:.0} sheets of the largest size are needed; \
-             add sheets or ask for fewer parts",
-            if sheets == 1 { "" } else { "s" },
-            if sheets == 1 { "has" } else { "have" },
-            (needed / area(largest)).ceil()
-        );
+    if let Some(reason) = area_shortage(job) {
+        return reason;
     }
     if let Some(incomplete) = error.downcast_ref::<crate::sheets::Incomplete>()
         && !incomplete.placed.is_empty()
@@ -159,6 +187,64 @@ pub(crate) fn failure(job: &Job, error: anyhow::Error) -> anyhow::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn too_few_sheets_do_not_make_the_panel_oversize() {
+        let mut job: Job =
+            serde_json::from_str(include_str!("../../../examples/taper-job.json")).unwrap();
+        job.stocks[0].count = Some(2);
+        for (units, suffix) in [
+            (Units::Mm, "mm²"),
+            (Units::Inch, "in²"),
+            (Units::Unitless, "square units"),
+        ] {
+            job.units = units;
+            let error = crate::sheets::optimize(&job, Default::default(), |_, _| {
+                panic!("impossible preview")
+            })
+            .unwrap_err();
+            let msg = error.to_string();
+            assert!(
+                msg.contains("insufficient stock")
+                    && msg.contains(&format!("110200.0 {suffix}"))
+                    && msg.contains("at least 3 sheets"),
+                "{msg}"
+            );
+            assert!(!error.is::<Unfit>());
+            let panel = Unfit {
+                part: "panel".into(),
+            };
+            assert_eq!(failure(&job, panel.into()).to_string(), msg);
+        }
+        job.stocks[0].count = Some(3);
+        assert!(fit_shortage(&job).is_none());
+        job.stocks[0].count = Some(2);
+        job.parts[0].geometry = vec![nestbolt_validator::job::rectangle(0.0, 0.0, 189.991, 230.0)];
+        let error =
+            crate::sheets::optimize(&job, Default::default(), |_, _| panic!("invalid preview"))
+                .unwrap_err();
+        assert_eq!(error.downcast_ref::<Unfit>().unwrap().part, "panel");
+    }
+
+    #[test]
+    fn area_does_not_override_rotation_permissions_or_partial_orders() {
+        let mut job: Job =
+            serde_json::from_str(include_str!("../../../examples/taper-job.json")).unwrap();
+        assert!(area_shortage(&job).is_none());
+        job.stocks[0].count = Some(2);
+        job.mode = Mode::FillArea;
+        assert!(area_shortage(&job).is_none());
+        job.mode = Mode::All;
+        job.parts[0].rotations = nestbolt_validator::job::Rotations::List {
+            degrees: vec![90.0],
+        };
+        assert!(area_shortage(&job).is_some());
+        let panel = Unfit {
+            part: "panel".into(),
+        };
+        let error = sheet_failure(&job, panel.into());
+        assert!(error.is::<Unfit>());
+    }
 
     #[test]
     fn a_near_miss_shows_the_actual_width_and_the_allowance_at_both_edges() {
