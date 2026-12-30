@@ -913,6 +913,13 @@ fn a_layer_that_parts_are_drawn_on_too_is_not_offered_for_engraving() {
     let gapped = dxf_with_layers("", &gapped, "");
     assert_eq!(import_dxf(&gapped, &close).unwrap().parts.len(), 1);
     assert_eq!(other_holes(&gapped, &close), some(1, "2", "2"));
+    // A line on layer 1 doubles a stretch of the plate's edge, so the outline is read as layer 1's.
+    let doubled =
+        line("1", [20.0, 0.0, 60.0, 0.0]) + &rectangle("2", PLATE) + &rectangle("2", FRAME);
+    assert_eq!(
+        other_holes(&dxf_with_layers("", &doubled, ""), &automatic),
+        some(1, "2", "2")
+    );
     // The tenth layer with a hole draws a plate too.
     let names: Vec<String> = (0..10).map(|i| format!("L{i}")).collect();
     let mut entities = vec![("0", PLATE), ("L9", second)];

@@ -242,7 +242,8 @@ pub struct OtherLayerHoles {
     /// The layers of these outlines.
     pub layers: Vec<String>,
     /// Those of `layers` that parts are drawn on too: engraving all of such a
-    /// layer would lose or open a part's outline.
+    /// layer would lose or open a part's outline. After twenty layers that need
+    /// a full check, the others that do are listed unchecked.
     pub shared: Vec<String>,
 }
 
@@ -981,6 +982,9 @@ fn assemble(
             }
         }
         found.layers.sort();
+        // A full check chains the drawing once more. Hardly a drawing has this
+        // many layers that need one; the rest are not offered for engraving.
+        let mut checks = 20;
         for name in &found.layers {
             // An outline inside one of the layer's own holes belongs to that
             // drawing, such as the inner line of a double frame.
@@ -989,24 +993,30 @@ fn assemble(
                     && same(layer(i), name)
                     && !parent[i].is_some_and(|p| same(layer(p), name))
             });
-            if draws_a_part || {
-                // Do the other layers' outlines still close without this one?
-                // Only lines and arcs that are loose in the drawing can be shared.
-                let (own, rest): (Vec<Piece>, Vec<Piece>) =
-                    (original.iter().cloned()).partition(|p| same(&p.source.location.layer, name));
-                own.iter().any(|p| dist(p.start, p.end()) > SILENT_JOIN_MM) && {
-                    let mut scratch = ImportReport::new(options)?;
-                    let rest = cleanup::clean(rest, &mut scratch.cleanup, &mut vec![]);
-                    let (mut closed, mut open) = chain(rest, SILENT_JOIN_MM, &mut scratch);
-                    if let Some(limit) = options.close_gaps_mm.filter(|v| *v > SILENT_JOIN_MM) {
-                        let (repaired, remaining) = chain(open, limit, &mut scratch);
-                        closed.extend(repaired);
-                        open = remaining;
-                    }
-                    let others = |on: &[String]| on.iter().filter(|l| !same(l, name)).count();
-                    closed.len() < others(&closed_on) || open.len() > others(&open_on)
-                }
-            } {
+            // Without doubled edges, only loose lines and arcs can belong to an
+            // outline that is on another layer.
+            let own = |p: &Piece| same(&p.source.location.layer, name);
+            let loose = |p: &Piece| dist(p.start, p.end()) > SILENT_JOIN_MM;
+            let whole = report.cleanup == Cleanup::default()
+                && !original.iter().any(|p| own(p) && loose(p));
+            let shared = draws_a_part
+                || !whole
+                    && (checks == 0 || {
+                        checks -= 1;
+                        // Do the other layers' outlines still close without this one?
+                        let rest = original.iter().filter(|p| !own(p)).cloned().collect();
+                        let mut scratch = ImportReport::new(options)?;
+                        let rest = cleanup::clean(rest, &mut scratch.cleanup, &mut vec![]);
+                        let (mut closed, mut open) = chain(rest, SILENT_JOIN_MM, &mut scratch);
+                        if let Some(limit) = options.close_gaps_mm.filter(|v| *v > SILENT_JOIN_MM) {
+                            let (repaired, remaining) = chain(open, limit, &mut scratch);
+                            closed.extend(repaired);
+                            open = remaining;
+                        }
+                        let others = |on: &[String]| on.iter().filter(|l| !same(l, name)).count();
+                        closed.len() < others(&closed_on) || open.len() > others(&open_on)
+                    });
+            if shared {
                 found.shared.push(name.clone());
             }
         }
