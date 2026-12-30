@@ -43,6 +43,8 @@ class Snapshot(unittest.TestCase):
         """Commit the working tree and pack it as the release workflow does."""
         self.git('add', '--all')
         if executable:
+            # Windows keeps the bit in Git's index only; elsewhere Git compares the file's own mode too.
+            (self.work/executable).chmod(0o755)
             self.git('update-index', '--chmod=+x', executable)
         self.git('commit', '--quiet', '-m', version)
         self.git('tag', version)
@@ -77,7 +79,7 @@ class Snapshot(unittest.TestCase):
         self.assertEqual(self.git('ls-tree', '-r', revision), self.git('ls-tree', '-r', version, '--', *PATHS))
 
     def test_each_release_is_one_commit_with_the_archives_files(self):
-        first = self.snapshot('--push')
+        first = self.snapshot('--push', '--start')
         self.assert_holds(first, 'v1.0.0')
         self.assertIn('100755', self.git('ls-tree', first, 'crates/core/run.sh'))
         message = self.git('show', '--no-patch', '--format=%B', first)
@@ -93,7 +95,7 @@ class Snapshot(unittest.TestCase):
         self.assertEqual(self.branch(), [second, first])
 
     def test_a_repeated_run_keeps_the_first_commit(self):
-        first = self.snapshot('--push')
+        first = self.snapshot('--push', '--start')
         self.write('Cargo.toml', b'[workspace]\nmembers = []\n')
         self.release('v1.1.0')
         second = self.snapshot('--push')
@@ -105,6 +107,13 @@ class Snapshot(unittest.TestCase):
         self.assert_holds(self.snapshot(), 'v1.0.0')
         self.assertEqual(self.branch(), [])
         self.assertEqual(self.git('status', '--porcelain'), '')
+
+    def test_a_missing_branch_is_not_started_again(self):
+        done = self.run_script('--push')
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('has no codex/rust-source branch', done.stderr)
+        self.assertEqual(done.stdout, '')
+        self.assertEqual(self.branch(), [])
 
     def test_another_archive_is_refused(self):
         self.archive = self.tmp/'other.tar.gz'

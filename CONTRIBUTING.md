@@ -58,9 +58,9 @@ snapshot) and the wording of `README.md` and `llms.txt` differ (compared on 17 D
 v0.5.0 to v0.6.4 have no snapshot yet: use a release's
 [source archive](#use-the-rust-crates-from-a-releases-source-archive) or a
 [sparse checkout](#use-the-rust-crates-from-a-small-checkout).
-Every later release has one: find the commit named after the release in
+The release workflow adds one for each later release: find the commit named after the release in
 [`codex/rust-source`](https://github.com/skulitom/Nestbolt/commits/codex/rust-source)
-and set both revisions to its full hash.
+and set both revisions to its full hash. If a release has none there, use its source archive.
 Using the release tag or a commit from `main` directly in Cargo still pulls in
 the multi-gigabyte benchmark history. For other revisions, use a
 [sparse checkout](#use-the-rust-crates-from-a-small-checkout).
@@ -68,7 +68,7 @@ the multi-gigabyte benchmark history. For other revisions, use a
 The [release workflow](.github/workflows/release.yml) adds each release's snapshot
 to `codex/rust-source`, from the source archive it has published, with the
 previous snapshot as the only parent. To add an earlier release's by hand,
-download its source archive and run
+download its source archive, check its SHA-256 and run
 `python scripts/rust_snapshot.py nestbolt-vX.Y.Z-source.tar.gz --push`. An archive
 whose files are already there adds nothing. Merging `main` into that branch would
 bring back the full history.

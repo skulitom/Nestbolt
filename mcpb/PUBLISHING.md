@@ -43,6 +43,11 @@ never replace assets. Tags with a prerelease suffix produce a GitHub prerelease
 and never become Latest. Only the highest stable tag becomes Latest. A rerun
 refuses to change an existing release's preview status.
 
+Once the release is out, the run's last job, **Cargo snapshot**, adds the source archive's files as one
+commit to the branch `codex/rust-source`, for applications that pin the Rust crates (see
+[CONTRIBUTING.md](../CONTRIBUTING.md#pin-the-rust-crates-in-cargo)). If only that job is red, the release itself is
+complete: use **Re-run failed jobs**. A second run for the same release adds nothing.
+
 Pull requests that touch the distribution workflows, `mcpb/` or `server.json`,
 and manual Release runs with an empty tag, run the same builds and checks as a
 dry run, without attestation or release:

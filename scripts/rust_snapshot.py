@@ -61,13 +61,16 @@ def commit(message, parent, files):
     return made
 
 
-def snapshot(path, remote='origin', push=False):
+def snapshot(path, remote='origin', push=False, start=False):
     """The commit that holds the archive's files, made now unless the branch already has it."""
     version, source, files = read(path)
     parent = None
     if git('ls-remote', '--heads', remote, f'refs/heads/{BRANCH}'):
         git('fetch', '--quiet', '--no-tags', remote, f'refs/heads/{BRANCH}')
         parent = git('rev-parse', 'FETCH_HEAD')
+    elif push and not start:
+        # A new first commit would hide that the branch, and the snapshots applications pin, went missing.
+        sys.exit(f'{remote} has no {BRANCH} branch: restore it, or start a new one with --start')
     digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
     made = commit(f'Rust workspace from Nestbolt {version}\n\nSource: {source}\n'
                   f'Matches all files in {Path(path).name} (SHA-256 {digest}).\n', parent, files)
@@ -89,8 +92,9 @@ def main():
     parser.add_argument('archive', type=Path, help='nestbolt-vX.Y.Z-source.tar.gz')
     parser.add_argument('--remote', default='origin', help='Remote with the branch (default: origin)')
     parser.add_argument('--push', action='store_true', help='Add the commit to the branch on the remote')
+    parser.add_argument('--start', action='store_true', help='With --push, start the branch when the remote has none')
     args = parser.parse_args()
-    revision = snapshot(args.archive, args.remote, args.push)
+    revision = snapshot(args.archive, args.remote, args.push, args.start)
     for crate in ('nestbolt-core', 'nestbolt-validator'):
         print(f'{crate} = {{ git = "https://github.com/skulitom/Nestbolt.git", rev = "{revision}" }}')
 

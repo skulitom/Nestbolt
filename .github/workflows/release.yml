@@ -497,6 +497,10 @@ jobs:
     needs: release
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Two releases close together take turns: each snapshot goes on top of the one before.
+    concurrency:
+      group: rust-source
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
