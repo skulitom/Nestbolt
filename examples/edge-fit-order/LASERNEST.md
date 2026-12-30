@@ -78,6 +78,10 @@ and rerun the practice order.
 | Bundled v0.6.1 | 9 | 5 | 4 | Envelope with holes |
 | v0.6.4 | 9 | 5 | 4 | Nestbolt |
 
+For a job with curves, use the same v0.6.4 build to try the
+[nine JPL rover plates](../rover-order). It checks what happens to
+the clear end of a blank when both engines use the same sheet count.
+
 ## Check a real order privately
 
 Repeat the practice command with `--source` pointing to a copy of the

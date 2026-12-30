@@ -482,6 +482,9 @@ upgrade" part) and nest a few of your own jobs again. GitHub also lists the rele
   Rounded polygons and exported cuts can differ near a spacing limit.
   Try the [three-DXF example](../examples/edge-fit-order) first. It checks a
   near-full-width panel, four inserts inside frames and eight drill circles.
+  The [rover order](../examples/rover-order) uses seven public DXFs to
+  compare two LaserNest exports with the same sheet count. Check how the
+  arcs were exported and how much of the second blank stays clear.
 - **Licence.** Nestbolt is MIT. `jagua-rs` 2.0.0 is used unmodified under MPL-2.0; Sparrow 0.3.0 (MIT) is linked unmodified
   in the default build, fetched from Git at a pinned commit, and the separator is adapted from it; `clipper2-rust` 1.2.0 is BSL-1.0. The versions and licences are in
   [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES). This page is not legal advice.
