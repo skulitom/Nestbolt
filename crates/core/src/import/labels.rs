@@ -85,25 +85,34 @@ pub(super) fn name(parts: &mut [ImportedPart], labels: &[Label]) {
     }
 }
 
-/// An id with the characters that Illustrator and CorelDRAW write as `_x3C_` or
-/// `_x0020_` as spaces.
-fn readable(id: &str) -> String {
+/// An id as it was typed: Illustrator and CorelDRAW write a character that an id
+/// cannot have by its number, `side_x5F_left`, `R_xFC_ckwand`, `Layer_x0020_1`.
+fn typed(id: &str) -> String {
     let mut parts = id.split("_x");
     let mut text = parts.next().unwrap_or_default().to_owned();
     for part in parts {
-        match part.split_once('_') {
-            Some((code, rest))
-                if (2..=4).contains(&code.len()) && u32::from_str_radix(code, 16).is_ok() =>
-            {
-                text.push(' ');
+        let coded = part.split_once('_').and_then(|(code, rest)| {
+            let number = u32::from_str_radix(code, 16).ok()?;
+            let c = char::from_u32(number)
+                .filter(|c| (2..=5).contains(&code.len()) && !c.is_control())?;
+            // An id can have these, so nobody writes them so: plate_x41_b.
+            (!c.is_ascii_alphanumeric()).then_some((c, rest))
+        });
+        match coded {
+            Some((c, rest)) => {
+                text.push(c);
                 text.push_str(rest);
             }
-            _ => {
+            None => {
                 text.push_str("_x");
                 text.push_str(part);
             }
         }
     }
+    text
+}
+
+fn single_spaced(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -112,9 +121,9 @@ fn readable(id: &str) -> String {
 fn is_given(name: &str) -> bool {
     const OTHER: &str = " a artboard artwork background body calque camada capa circle clip clone combined \
         component compound contour copy curve curves cut cutout cutouts cuts cutting design drawing ebene \
-        ellipse feature g graphic group groupe grupo gruppe hole holes image inner inside interior internal \
-        isolation laag lager layer line lines livello mode object outline outlines oval page path pfad polygon \
-        polyline profile profiles rechteck rect rectangle root rounded shape sheet sketch spline subtract svg \
+        ellipse engrave engraving feature g graphic group groupe grupo gruppe hole holes image inner inside interior internal \
+        isolation laag lager laser layer line lines livello mode object outer outline outlines oval page path pfad polygon \
+        polyline profile profiles rechteck rect rectangle root rounded shape sheet sketch spline stroke subtract svg \
         svggroup svgid svgjsg symbol text through trace tracé tspan union use vector vrstva warstwa xmlid \
         zeichenfläche слой グループ レイヤー 图层 圖層 레이어 cm in mm ";
     let numbered = name.contains(|c: char| c.is_ascii_digit());
@@ -147,8 +156,12 @@ struct SvgOutline {
 
 /// A name that a person gave, with single spaces.
 fn chosen(name: &str) -> Option<String> {
-    let name = readable(name);
-    is_given(&name).then_some(name)
+    is_given(name).then(|| single_spaced(name))
+}
+
+/// The name in an id, for a group or an outline that a person named.
+fn chosen_id(node: roxmltree::Node) -> Option<String> {
+    chosen(&typed(node.attribute("id")?))
 }
 
 fn inkscape_label<'a>(node: roxmltree::Node<'a, '_>) -> Option<&'a str> {
@@ -160,7 +173,7 @@ impl SvgNames {
     pub fn enter(&mut self, around: Option<usize>, node: roxmltree::Node) -> Option<usize> {
         let name = inkscape_label(node)
             .and_then(chosen)
-            .or_else(|| chosen(node.attribute("id")?));
+            .or_else(|| chosen_id(node));
         self.groups.push((around, name));
         Some(self.groups.len() - 1)
     }
@@ -169,9 +182,9 @@ impl SvgNames {
         let outline = SvgOutline {
             // Inkscape labels layers by itself, but never a shape.
             label: inkscape_label(node)
-                .map(readable)
+                .map(single_spaced)
                 .filter(|l| l.contains(char::is_alphanumeric) && l.chars().count() <= 60),
-            named: node.attribute("id").is_some_and(|id| chosen(id).is_some()),
+            named: chosen_id(node).is_some(),
             group,
         };
         self.outlines

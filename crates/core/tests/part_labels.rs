@@ -459,6 +459,9 @@ fn a_group_names_no_part_when_it_holds_several_or_a_program_named_it() {
         "Zeichenfläche 1",
         "グループ 1",
         "CUT 3 mm",
+        "LASER_CUT",
+        "Outer cut",
+        "Engrave",
         "SVGID_1_",
         "SvgjsG1001",
         "Group-Path_4",
@@ -473,6 +476,12 @@ fn a_group_names_no_part_when_it_holds_several_or_a_program_named_it() {
     for (id, name) in [
         ("cutting board", "cutting board"),
         ("side_x0020_left", "side left"),
+        ("side_x5F_left", "side_left"),
+        ("R_xFC_ckwand", "Rückwand"),
+        ("T_xFC_r", "Tür"),
+        ("plate_x10_left", "plate_x10_left"),
+        ("plate_x41_b", "plate_x41_b"),
+        ("plate_xyz_b", "plate_xyz_b"),
         ("frame", "frame"),
         ("shelf_2", "shelf_2"),
     ] {

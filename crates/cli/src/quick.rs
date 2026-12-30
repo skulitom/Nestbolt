@@ -428,7 +428,7 @@ fn find(library: &Library, id: &str) -> Result<usize> {
             .collect()
     };
     let named = called(&|part| match svg_element(part) {
-        Some(element) => element == id,
+        Some(element) => element == id && !id.is_empty(),
         None => drawn_name(library, part) == Some(id),
     });
     let found = if named.is_empty() {
