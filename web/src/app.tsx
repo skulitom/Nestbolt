@@ -298,7 +298,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   function releaseSheets() {
     editedAt.current = null;
     tools.current?.style.removeProperty('margin-top');
-    for (const held of ['--held-height', '--held-scroll']) resultBox.current?.style.removeProperty(held);
+    for (const held of ['--held-height', '--held-scroll', '--held-sheets', '--held-report']) resultBox.current?.style.removeProperty(held);
   }
   useEffect(() => {
     // Nothing is where it was in a window of another width. On a phone the height changes with the address bar too.
@@ -1047,10 +1047,15 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
 
   function holdSheets() {
     editedAt.current = sheets.current?.offsetTop ?? null;
-    // The panel, or on a small screen the page, would scroll by itself while it is shorter.
+    // The panel, the list of sheets, or on a small screen the page, would scroll by itself while it is shorter: an edit
+    // that is not checked yet has no price and no offcuts.
     const box = resultBox.current;
     box?.style.setProperty('--held-height', `${box.offsetHeight}px`);
     box?.style.setProperty('--held-scroll', `${box.scrollHeight}px`);
+    if (sheets.current) box?.style.setProperty('--held-sheets', `${sheets.current.scrollHeight}px`);
+    // A report that comes back before the price, or with more lines, takes no more room than it had.
+    const report = box?.querySelector<HTMLElement>('.lead-report, .common-line-report');
+    if (report) box!.style.setProperty('--held-report', `${report.offsetHeight}px`);
   }
 
   /** Replace the layout by an edited one, remembering the old one for Undo. */

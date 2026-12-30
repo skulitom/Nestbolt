@@ -160,6 +160,14 @@ for (const [width, height, priced] of [[1366, 768, false], [1366, 768, true], [9
     await expect(page.locator('.quote-report')).toBeVisible();
     const tab = button(page, 'tab-1 #2');
     const status = page.locator('.edit-status');
+    // Every answer of the engine comes late, so that each state in between is drawn; and larger letters break other lines.
+    await page.evaluate(() => {
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (this: Worker, ...message: unknown[]) {
+        setTimeout(() => (post as (...all: unknown[]) => void).apply(this, message), 150);
+      } as typeof post;
+    });
+    if (width === 900) await page.addStyleTag({ content: '.results *:not(svg *) { font-size: 15px !important; }' });
     await still(page);
     // With the price open the panel is longer than the screen, and is scrolled down to the sheet.
     if (priced) await page.locator('.quote-report summary').click();
