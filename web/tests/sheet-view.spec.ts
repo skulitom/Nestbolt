@@ -342,6 +342,24 @@ for (const [width, height, priced] of [[1366, 768, false], [1366, 768, true], [9
   });
 }
 
+test('a report that a low window squeezed away is back after an edit once the window is taller', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 520 });
+  await page.getByLabel('Lead-in allowances', { exact: true }).check();
+  await page.getByLabel('Lead kerf').fill('0.2');
+  await nest(page);
+  const report = page.locator('.lead-report');
+  const hidden = () => report.evaluate((box) => box.scrollHeight - box.clientHeight);
+  await expect(report).toHaveCount(1);
+  await still(page);
+  expect(await hidden()).toBeGreaterThan(20);
+  await button(page, 'tab-1 #1').evaluate((copy) => (copy as SVGGElement).focus({ preventScroll: true }));
+  await page.keyboard.press('Shift+ArrowUp');
+  await expect(page.locator('.edit-status')).toHaveText('Edited layout: valid.');
+  await expect(report).toHaveCount(1);
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await expect.poll(hidden).toBeLessThanOrEqual(1);
+});
+
 test('the sheet size link replaces the width with what is typed next', async ({ page }) => {
   await button(page, 'New').click();
   await page.locator('.drop input[type=file]').setInputFiles({ name: 'tab.svg', mimeType: 'image/svg+xml',

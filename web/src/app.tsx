@@ -317,9 +317,13 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     for (const held of ['--held-height', '--held-scroll', '--held-sheets', '--held-report']) resultBox.current?.style.removeProperty(held);
   }
   useEffect(() => {
-    // Nothing is where it was in a window of another width. On a phone the height changes with the address bar too.
-    let width = innerWidth;
-    const resized = () => { if (innerWidth !== width) { width = innerWidth; releaseSheets(); } };
+    // Nothing is where it was in a window of another size: a report that a low window had squeezed away would stay hidden in
+    // a taller one. On a small screen, where the page scrolls, the height changes with the address bar too.
+    let width = innerWidth, height = innerHeight;
+    const resized = () => {
+      if (innerWidth !== width || (innerHeight !== height && matchMedia('(min-width: 861px)').matches)) releaseSheets();
+      width = innerWidth; height = innerHeight;
+    };
     addEventListener('resize', resized);
     return () => removeEventListener('resize', resized);
   }, []);
