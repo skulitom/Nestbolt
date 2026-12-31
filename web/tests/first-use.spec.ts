@@ -133,7 +133,7 @@ test('with lead-ins or common lines just switched on, the page names the number 
     await expect(bar).not.toContainText('Enter a');
     await page.getByLabel(option, { exact: true }).uncheck();
   }
-  // A lead that cannot be cut, in either unit.
+  // A lead that cannot be cut. Then the kerf line in inches.
   await page.getByLabel('Lead-in allowances', { exact: true }).check();
   await page.getByLabel('Lead kerf').fill('0.2');
   for (const [box, wrong, right] of [['Lead length', '60', '3'], ['Outer lead angle', '95', '45'], ['Hole lead angle', '-5', '90'], ['Lead kerf', '1001', '0.2']]) {
