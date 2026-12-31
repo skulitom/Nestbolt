@@ -21,6 +21,8 @@ test.beforeEach(async ({ page }) => {
   await page.getByText('Advanced', { exact: true }).click();
   await page.getByLabel('Workers').fill('1');
   await page.getByLabel('Repeatable', { exact: true }).check();
+  // On a busy computer the same search takes longer. Stopped early, it would put a note of two lines above the sheet.
+  await page.getByLabel('Wait up to').fill('60');
   await nest(page);
 });
 
