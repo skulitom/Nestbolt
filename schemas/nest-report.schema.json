@@ -247,7 +247,7 @@
     "Line": {
       "properties": {
         "gap_mm": {
-          "description": "The distance kept: the one asked for, or the part spacing if that is more.",
+          "description": "The distance kept: the one asked for, or the part spacing or kerf if that is more.",
           "format": "double",
           "type": "number"
         },
@@ -387,12 +387,12 @@
       "oneOf": [
         {
           "const": "too_small",
-          "description": "Less than 50 mm of the sheet is left on every side.",
+          "description": "No piece at least 50 mm wide and high would come off, after the distance.",
           "type": "string"
         },
         {
           "const": "remnant",
-          "description": "The sheet is a remnant with an outline of its own.",
+          "description": "The sheet is a remnant with an outline that is no rectangle.",
           "type": "string"
         }
       ]

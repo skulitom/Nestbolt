@@ -2928,7 +2928,7 @@ fn an_offcut_line_separates_what_is_left() {
 
     // Another line for the same layout, without a new nest.
     let again = dir.join("again");
-    run(&[
+    let out = run(&[
         "export",
         &path(&nested),
         "--out-dir",
@@ -2936,24 +2936,47 @@ fn an_offcut_line_separates_what_is_left() {
         "--offcut-line",
         "straight",
     ]);
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(said.contains("The offcut line leaves 300 × "), "{said}");
     let dxf = fs::read_to_string(again.join("sheet-0.dxf")).unwrap();
     assert_eq!(
         dxf.matches("AcDbLine\n").count(),
         1,
         "the plates are polylines"
     );
-    let told: Value = serde_json::from_slice(
-        &run(&[
-            "offcut",
-            &path(&nested),
-            "--out-dir",
-            &path(&dir.join("left")),
-        ])
-        .stdout,
-    )
-    .unwrap();
-    let piece = &told["report"]["remnants"][0];
-    assert_eq!(piece["height_mm"], line["pieces"][0]["height_mm"]);
+    // The offcut file is what the run's own line cuts off, or the one of that export.
+    let offcut = |to: &str, more: &[&str]| -> Value {
+        let to = path(&dir.join(to));
+        let nested = path(&nested);
+        let args = [&["offcut", &nested, "--out-dir", &to], more].concat();
+        let told: Value = serde_json::from_slice(&run(&args).stdout).unwrap();
+        told["report"]["remnants"][0]["area_mm2"].clone()
+    };
+    let near = |a: &Value, b: f64| (a.as_f64().unwrap() - b).abs() < 1.0;
+    let own = line["pieces"][0]["area_mm2"].as_f64().unwrap();
+    assert!(near(&offcut("left", &[]), own));
+    let exported: Value = serde_json::from_str(said.lines().last().unwrap()).unwrap();
+    let straight = &exported["offcut_lines"][0]["pieces"][0]["area_mm2"];
+    let flags = ["--offcut-line", "straight"];
+    assert!(near(
+        &offcut("left-straight", &flags),
+        straight.as_f64().unwrap()
+    ));
+    assert!(!near(straight, own));
+    let cut = |more: &[&str]| {
+        let quote = run(&[&["quote", &path(&nested)], more].concat());
+        let quote: Value = serde_json::from_slice(&quote.stdout).unwrap();
+        quote["quote"]["net_cut_length_mm"]
+            .as_f64()
+            .or(quote["net_cut_length_mm"].as_f64())
+            .unwrap()
+    };
+    let lengths = [
+        &line["length_mm"],
+        &exported["offcut_lines"][0]["length_mm"],
+    ];
+    let [stepped, straight] = lengths.map(|v| v.as_f64().unwrap());
+    assert!((cut(&[]) - cut(&flags) - stepped + straight).abs() < 1e-3);
 
     let refused = nestbolt(&[
         "export".as_ref(),

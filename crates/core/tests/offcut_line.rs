@@ -89,6 +89,10 @@ fn a_straight_line_stands_on_its_own_layer_and_changes_nothing_else() {
     let [line] = report.offcut_lines.as_deref().unwrap() else {
         panic!("one sheet, one line");
     };
+    // The same from the job alone, as a program without the search gets it.
+    let (job, _) = with.job(&library).unwrap();
+    let alone = nestbolt_core::offcut_line::plan(&job, &layout, Default::default()).unwrap();
+    assert_eq!(json!(alone), json!([line]));
     // The big plate ends at 85 mm; the default distance is 5 mm.
     assert_eq!(line.paths_mm, [[[0.0, 90.0], [300.0, 90.0]]]);
     assert_eq!(
@@ -150,10 +154,10 @@ fn a_stepped_line_follows_the_plates() {
     assert_eq!(line.length_mm, 125.0 + 50.0 + 65.0 + 55.0);
     let area = 300.0 * 400.0 - 125.0 * 105.0 - 65.0 * 55.0;
     assert!((line.pieces[0].area_mm2 - area).abs() < 1e-6);
-    assert_eq!(
-        lines_on(&file(&library, &with, &layout, "dxf"), "OFFCUT").len(),
-        4
-    );
+    // One polyline, so that a machine pierces once and cuts it in one go.
+    let dxf = file(&library, &with, &layout, "dxf");
+    assert!(lines_on(&dxf, "OFFCUT").is_empty());
+    assert_eq!(dxf.matches("\n8\nOFFCUT\n").count(), 1);
 }
 
 /// OFFCUT has "cut" in its name, by which the importer finds cut layers.
@@ -224,6 +228,30 @@ fn leads_and_a_wider_part_spacing_push_the_line_away() {
         .map(|p| p.bounds_mm[3])
         .fold(85.0, f64::max);
     assert!((y(led) - highest - 5.0).abs() < 0.01);
+    // A kerf that the request names keeps the cut off the finished part.
+    let wide = json!({"offcut_line": {"gap_mm": 0.1}, "common_line": {"kerf_mm": 1.5}});
+    assert!((86.5..86.52).contains(&y(wide)));
+}
+
+/// An engraving layer of that name would be cut, or the line engraved.
+#[test]
+fn an_engraving_layer_called_offcut_is_refused_before_the_search() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="100mm" height="80mm" viewBox="0 0 100 80">
+<g inkscape:groupmode="layer" inkscape:label="CUT"><path d="M0 0H100V80H0Z"/></g>
+<g inkscape:groupmode="layer" inkscape:label="Offcut"><path d="M10 10H50" stroke="black"/></g></svg>"#;
+    let options = Options {
+        engrave_layers: Some(vec!["Offcut".into()]),
+        ..Options::default()
+    };
+    let library = Library::import(&[("plate.svg".into(), svg.into())], &options).unwrap();
+    assert!(request(json!({})).job(&library).is_ok());
+    let why = request(json!({"offcut_line": {}}))
+        .job(&library)
+        .unwrap_err();
+    assert!(
+        why.to_string().contains("rename the engraving layer"),
+        "{why}"
+    );
 }
 
 #[test]
@@ -250,6 +278,10 @@ fn a_sheet_without_a_line_says_why() {
     let outline = json!([{"outer": [[0, 0], [300, 0], [300, 200], [150, 400], [0, 400]]}]);
     let remnant = json!({"width_mm": 300, "height_mm": 400, "outline_mm": outline});
     assert_eq!(why(remnant), Some(NoLine::Remnant));
+    // The rectangle that an earlier line left is a sheet like any other.
+    let whole = json!([{"outer": [[0, 0], [300, 0], [300, 400], [0, 400]]}]);
+    let leftover = json!({"width_mm": 300, "height_mm": 400, "outline_mm": whole});
+    assert_eq!(why(leftover), None);
     // A damaged corner in the way: the line passes above it.
     let defect = json!([{"outer": [[250, 60], [290, 60], [290, 130], [250, 130]]}]);
     let damaged = json!({"width_mm": 300, "height_mm": 400, "defects_mm": defect});

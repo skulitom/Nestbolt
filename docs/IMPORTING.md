@@ -227,7 +227,7 @@ none of them.
 
 The browser shows a per-file list of layers and colours with entity counts,
 including ignored entities. Automatic selection prefers layer names containing
-`cut`, `outline` or `profile`, but not `offcut`; otherwise it uses closed contours. *From v0.7.0,* when a DXF has no such name and
+`cut`, `outline` or `profile`, but not a layer called `OFFCUT`; otherwise it uses closed contours. *From v0.7.0,* when a DXF has no such name and
 closed outlines of one layer are cut out of parts drawn on another, a message names their layers, since they may be
 engraving or pockets. The browser asks, and offers **Keep … on the part** for a layer that no part is drawn on. Layers
 named for holes, such as `HOLES` or `INNER`, need no message. Choose individual

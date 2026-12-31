@@ -998,19 +998,21 @@ pub fn dxf_with_review_paths(
             w.path("CUT", c, cuts.is_none_or(|p| p[index].closed))?;
         }
     }
-    // The offcut line comes last: it lets the sheet move.
-    for (name, paths) in [
-        (Layer::Common.name(), &review.common),
-        (Layer::Leadin.name(), &review.leadin),
-        (OFFCUT.0, &review.offcut),
+    for (layer, paths) in [
+        (Layer::Common, &review.common),
+        (Layer::Leadin, &review.leadin),
     ] {
         for path in paths {
             let mut from = path.start;
             for segment in &path.segments {
-                w.segment(name, from, segment);
+                w.segment(layer.name(), from, segment);
                 from = segment.end();
             }
         }
+    }
+    // Last, since it lets the sheet move, and in one piece, to be cut in one go.
+    for path in &review.offcut {
+        w.path(OFFCUT.0, path, false)?;
     }
     w.pair(0, "ENDSEC");
     Ok(w.finish(layer_count, &layers))

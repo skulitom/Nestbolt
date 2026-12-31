@@ -547,7 +547,8 @@ test('an offcut line goes into the files, the price and the saved job, and chang
   await page.getByLabel('Line shape').selectOption('stepped');
   await expect(page.locator('.sheets figcaption .usage')).toContainText('offcut up to 300 × ');
   const zip = await save('Download all sheets (ZIP)');
-  expect(layer(zipEntry(zip, /sheet-0\.dxf$/))).toBeGreaterThan(1);
+  expect(zipEntry(zip, /sheet-0\.dxf$/)).toContain('\nLWPOLYLINE\n');
+  expect(layer(zipEntry(zip, /sheet-0\.dxf$/))).toBe(1);
   expect(zipEntry(zip, /sheet-0\.svg$/)).toContain('<g id="OFFCUT"');
   // The files on the stick match the job with its line, and the ones without it do not.
   await page.getByRole('button', { name: 'Check sheet files' }).click();
@@ -579,7 +580,7 @@ test('a sheet without room for an offcut line says so, and a LightBurn project h
   await setUp(page, [example('parts.svg')], { 'parts-1': 1 }, 96, 76, 1);
   await nest(page);
   await page.getByLabel(/^Offcut line/).check();
-  await expect(page.locator('.sheets figcaption .usage')).toHaveText('No offcut line: less than 50 mm is left.');
+  await expect(page.locator('.sheets figcaption .usage')).toHaveText('No offcut line: no piece of at least 50 mm would come off.');
   await expect(page.locator('.offcut-line')).toHaveCount(0);
 
   page.on('dialog', (dialog) => dialog.accept());

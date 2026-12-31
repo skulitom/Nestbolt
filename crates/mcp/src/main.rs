@@ -86,12 +86,12 @@ struct NestParams {
     time_budget_s: Option<f64>,
     /// Real-time limit in seconds, up to 600, for a slower computer to finish the same work.
     time_limit_s: Option<f64>,
-    /// Random seed (default 0). The same inputs, budget, seed and threads repeat exactly.
+    /// Random seed (default 0).
     seed: Option<u64>,
     /// Searches run at the same time, each with its own seed; the best layout is kept
     /// (default: half the threads, at most 4; 1 gives the same layout on any computer).
     threads: Option<u32>,
-    /// New output directory; by default `nestbolt/runs/` and the request's name, or the time without one.
+    /// New output directory (default: a new one in `nestbolt/runs/`).
     out_dir: Option<String>,
     /// An earlier run's layout.json: its placements stay where they are and the
     /// request's other copies are nested around them, on the same sheets too. Quantities include the kept copies.
@@ -103,7 +103,7 @@ struct NestParams {
     /// Draw the sheet's edge on a SHEET layer of the cut files, not to be cut (default false for
     /// SVG/DXF). For software that places a file by its bounding box, which else shifts the parts.
     sheet_outline: Option<bool>,
-    /// Also return a picture of the layout (default false). `preview.png` is written either way.
+    /// Also return a picture of the layout (default false).
     show_layout: Option<bool>,
 }
 
@@ -125,6 +125,8 @@ struct OffcutParams {
     min_area_mm2: Option<f64>,
     /// Least width and height in mm (default 25).
     min_dimension_mm: Option<f64>,
+    /// As in export_layout.
+    offcut_line: Option<OffcutLine>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -135,6 +137,8 @@ struct QuoteParams {
     library_path: Option<String>,
     /// Only with library_path.
     request: Option<SameAsk>,
+    /// As in export_layout.
+    offcut_line: Option<OffcutLine>,
     #[serde(default)]
     pricing: nestbolt_core::quote::Pricing,
     /// An earlier layout of this order, to also price the change since.
@@ -750,9 +754,10 @@ impl Nestbolt {
         (|| -> Result<CallToolResult> {
             let Finished {
                 library,
-                request,
+                mut request,
                 layout,
             } = self.finished(&p.layout_path, p.library_path.as_deref(), p.request)?;
+            request.offcut_line = p.offcut_line.map(|l| l.0).or(request.offcut_line);
             let defaults = nestbolt_core::offcut::Options::default();
             let options = nestbolt_core::offcut::Options {
                 mode: p.mode.unwrap_or(defaults.mode),
@@ -827,9 +832,10 @@ impl Nestbolt {
         (|| -> Result<CallToolResult> {
             let Finished {
                 library,
-                request,
+                mut request,
                 layout,
             } = self.finished(&p.layout_path, p.library_path.as_deref(), p.request)?;
+            request.offcut_line = p.offcut_line.map(|l| l.0).or(request.offcut_line);
             let mut quote =
                 nestbolt_core::quote::for_request(&request, &library, &layout, &p.pricing)?;
             ensure!(
@@ -1053,7 +1059,8 @@ impl Nestbolt {
                 + &nestbolt_core::project::guessed_sizes_note(&report.guessed_sizes)
                 + &cut_note
                 + &nestbolt_core::offcut_line::note(
-                    report.offcut_lines.as_deref().unwrap_or_default()
+                    report.offcut_lines.as_deref().unwrap_or_default(),
+                    &cut_sheets,
                 )
                 + &engraving.unwrap_or_default()
         );

@@ -24,7 +24,7 @@ pub enum OffcutMode {
     /// Slab above the highest part (+ edge clearance + top margin), or what `offcut_line` cuts off.
     #[default]
     Rectangular,
-    /// Stock outline without defects and without every part and its clearance.
+    /// The sheet without defects, parts and their clearance.
     Exact,
 }
 

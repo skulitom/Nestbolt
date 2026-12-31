@@ -361,14 +361,14 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   const line = useMemo(() => (offcutLine && offcutLine.gap_mm >= 0.1 && offcutLine.gap_mm <= 1000 && takesOffcutLine(library, request) ? offcutLine : undefined),
     [offcutLine, library, request.lead_in]);
   const withLine = (r: NestRequest) => forFiles(library, r, { offcutLine: line });
-  const [offcutLines, setOffcutLines] = useState<OffcutLine[]>([]);
+  const [offcutLines, setOffcutLines] = useState<OffcutLine[] | null>(null);
   useEffect(() => {
-    if (!line || !library || !result?.validation.valid || checking) { setOffcutLines([]); return; }
+    if (!line || !library || !result?.validation.valid || checking) { setOffcutLines(null); return; }
     let cancelled = false;
     // The last distance typed, not each one on the way to it.
     const wait = setTimeout(() => {
-      validate(library, withLine(request), result.layout).then((r) => { if (!cancelled) setOffcutLines(r.offcut_lines ?? []); })
-        .catch((e) => { if (!cancelled) { setOffcutLines([]); setError(messageOf(e)); } });
+      validate(library, withLine(request), result.layout).then((r) => { if (!cancelled) setOffcutLines(r.offcut_lines ?? null); })
+        .catch((e) => { if (!cancelled) { setOffcutLines(null); setError(messageOf(e)); } });
     }, 150);
     return () => { cancelled = true; clearTimeout(wait); };
   }, [line, library, request, result, checking]);
@@ -2121,7 +2121,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
               {!library?.lightburn ? <label class="check sheet-marks"><input type="checkbox" checked={sheetMarks} onChange={(e) => setSheetMarks((e.target as HTMLInputElement).checked)} />
                 <span>Draw the sheet{request.sheets.some((s) => s.defects_mm.length) ? ' and its defects' : ''} in the files too <small class="hint">on layer{request.sheets.some((s) => s.defects_mm.length) ? 's SHEET and DEFECT' : ' SHEET'}, to line up by. Don’t cut {request.sheets.some((s) => s.defects_mm.length) ? 'them' : 'it'}.</small></span></label> : null}
               {takesOffcutLine(library, request) ? <>
-                <label class="check sheet-marks"><input type="checkbox" checked={!!offcutLine} onChange={(e) => setOffcutLine((e.target as HTMLInputElement).checked ? { shape: 'straight', gap_mm: 5 } : undefined)} />
+                <label class="check sheet-marks"><input type="checkbox" checked={!!offcutLine} onChange={(e) => setOffcutLine((e.target as HTMLInputElement).checked ? { shape: 'straight', gap_mm: unit === 'in' ? 5.08 : 5 } : undefined)} />
                   <span>Offcut line <small class="hint">cuts off the unused part of each sheet, on layer OFFCUT. Cut it last.</small></span></label>
                 {offcutLine ? <div class="offcut-line-options">
                   <label>Line shape <select value={offcutLine.shape} onChange={(e) => setOffcutLine({ ...offcutLine, shape: e.currentTarget.value as OffcutLineOptions['shape'] })}>
@@ -2159,7 +2159,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
               <div ref={sheets} class="sheets" onWheel={views.scrolled} onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && letterOf(e) === 'z') { e.preventDefault(); undoEdit(); } }}>
                 {result.layout.sheets.map((s) => (
                   <figure key={s.id}>
-                    <SheetPreview library={library} request={request} layout={result.layout} sheet={s.id} unit={unit} leads={result.lead_in ?? undefined} line={offcutLines.find((l) => l.sheet_id === s.id)} edit={sheetEdit} />
+                    <SheetPreview library={library} request={request} layout={result.layout} sheet={s.id} unit={unit} leads={result.lead_in ?? undefined} line={offcutLines?.find((l) => l.sheet_id === s.id)} edit={sheetEdit} />
                     <figcaption>
                       {s.id} <span class="size">{sizeOf(stockOf(request, result.layout, s.id))}</span>
                       {same.has(s.id) ? <strong title={`Also for ${same.get(s.id)!.join(', ')}`}>file for {same.get(s.id)!.length + 1} sheets</strong> : null}
@@ -2168,16 +2168,16 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                         checked={cut.has(s.id)} disabled={blocked && !cut.has(s.id)} onChange={() => toggleCut(s.id)} /> Already cut</label>
                       {(() => {
                         const u = sheetUsage(library, request, result.layout, s.id, result.lead_in ?? undefined);
-                        const cutOff = offcutLines.find((l) => l.sheet_id === s.id);
+                        const cutOff = offcutLines?.find((l) => l.sheet_id === s.id);
                         const left = cutOff?.pieces.length ? cutOff.pieces.reduce((a, b) => (b.area_mm2 > a.area_mm2 ? b : a)) : null;
-                        if (cutOff?.no_line) return <span class="usage">{cutOff.no_line === 'remnant' ? 'No offcut line: this sheet has an outline of its own.' : `No offcut line: less than ${withUnit(50, unit)} is left.`}</span>;
+                        if (cutOff?.no_line) return <span class="usage">{cutOff.no_line === 'remnant' ? 'No offcut line: this sheet has an outline of its own.' : `No offcut line: no piece of at least ${withUnit(50, unit)} would come off.`}</span>;
                         return left || (u && u.offcut > 0.01 * u.height)
                           ? <>
                               {left && left.outline_mm.length > 4
                                 ? <span class="usage" title="What the offcut line cuts off">offcut up to {lengthText(left.width_mm, unit, 0)} × {withUnit(left.height_mm, unit, 0)}</span>
                                 : <span class="usage" title={left ? 'What the offcut line cuts off' : 'Clear material above the placed parts'}>offcut {lengthText(left?.width_mm ?? u!.width, unit, 0)} × {withUnit(left?.height_mm ?? u!.offcut, unit, 0)}</span>}
-                              <button type="button" disabled={blocked} title="Download reusable straight-cut offcut on the SHEET layer" onClick={guarded(() => downloadOffcut(s.id, 'rectangular', 'svg'))}>Offcut SVG</button>
-                              <button type="button" disabled={blocked} title="Download reusable straight-cut offcut DXF on the SHEET layer" onClick={guarded(() => downloadOffcut(s.id, 'rectangular', 'dxf'))}>Offcut DXF</button>
+                              <button type="button" disabled={blocked} title="Download the offcut as a sheet for a later job, on layer SHEET" onClick={guarded(() => downloadOffcut(s.id, 'rectangular', 'svg'))}>Offcut SVG</button>
+                              <button type="button" disabled={blocked} title="Download the offcut as a sheet for a later job, as DXF on layer SHEET" onClick={guarded(() => downloadOffcut(s.id, 'rectangular', 'dxf'))}>Offcut DXF</button>
                             </>
                           : null;
                       })()}

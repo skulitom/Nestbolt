@@ -167,6 +167,8 @@ enum Command {
         /// Export format: both SVG and DXF, or one of them.
         #[arg(long, default_value = "both", value_parser = ["both", "svg", "dxf"])]
         format: String,
+        #[command(flatten)]
+        offcut_line: OffcutLine,
     },
     /// Compute exact curve cut lengths, pierces, offcut area and optional shop job quote.
     Quote {
@@ -214,6 +216,8 @@ enum Command {
         /// prices of this one do not say.
         #[arg(long = "since-stock-cost", value_name = "ID=COST", value_parser = stock_cost, requires = "since")]
         since_stock_costs: Vec<(String, f64)>,
+        #[command(flatten)]
+        offcut_line: OffcutLine,
         /// Output format: json, csv or markdown.
         #[arg(long, default_value = "json", value_parser = ["json", "csv", "markdown"])]
         format: String,
@@ -405,14 +409,15 @@ fn write_new(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// The cut that separates a sheet's leftover, for `nest` and `export`.
+/// The cut that separates a sheet's leftover, for `nest` and for what follows it.
 #[derive(clap::Args)]
 struct OffcutLine {
     /// Add a cut on layer OFFCUT that separates the unused part of each sheet: one straight
-    /// cut, or one that follows the parts in steps.
+    /// cut, or one that follows the parts in steps. Without it: as the run was nested.
     #[arg(long, value_name = "SHAPE", value_parser = ["straight", "stepped"])]
     offcut_line: Option<String>,
-    /// Distance of that cut from the parts in mm, at least the part spacing [default: 5].
+    /// Distance of that cut from the parts in mm, at least the part spacing and the kerf
+    /// [default: 5].
     #[arg(long, value_name = "MM", requires = "offcut_line")]
     offcut_gap: Option<f64>,
 }
@@ -700,6 +705,7 @@ fn run() -> Result<()> {
             let summary = summary
                 + &nestbolt_core::offcut_line::note(
                     report.offcut_lines.as_deref().unwrap_or_default(),
+                    &request.cut_sheets,
                 )
                 + &nestbolt_core::project::guessed_sizes_note(&report.guessed_sizes)
                 + &engraving.as_ref().map(|e| e.note()).unwrap_or_default();
@@ -744,6 +750,13 @@ fn run() -> Result<()> {
             );
             fs::create_dir_all(&out_dir)?;
             let files = exports(&library, &request, &layout, &out_dir, sheet_outline)?;
+            if let Some(lines) = request.cutting_report(&library, &layout)?.offcut_lines {
+                let told = nestbolt_core::offcut_line::note(&lines, &request.cut_sheets);
+                note(
+                    &serde_json::json!({"offcut_lines": lines, "summary": told.trim()}),
+                    || told.trim().to_owned(),
+                );
+            }
             println!(
                 "{}",
                 serde_json::to_string_pretty(&serde_json::json!({"files": files}))?
@@ -757,8 +770,10 @@ fn run() -> Result<()> {
             min_area,
             min_dimension,
             format,
+            offcut_line,
         } => {
-            let (library, request, layout) = run.open()?;
+            let (library, mut request, layout) = run.open()?;
+            offcut_line.apply(&mut request);
             let report = nestbolt_core::offcut::for_request(
                 &request,
                 &library,
@@ -826,9 +841,11 @@ fn run() -> Result<()> {
             currency,
             since,
             since_stock_costs,
+            offcut_line,
             format,
         } => {
-            let (library, request, layout) = run.open()?;
+            let (library, mut request, layout) = run.open()?;
+            offcut_line.apply(&mut request);
             let (job, _) = request.job(&library)?;
             for (id, _) in &stock_costs {
                 ensure!(

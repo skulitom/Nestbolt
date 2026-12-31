@@ -318,6 +318,11 @@ async fn common_line_parameter_controls_spacing_and_export_report() {
         assert_eq!(lined["offcut_lines"][0]["gap_mm"], 8.0);
         let svg = std::fs::read_to_string(workspace.join(lined["files"][0].as_str().unwrap())).unwrap();
         assert!(svg.contains(r#"<g id="OFFCUT""#));
+        let left = call("export_offcut", json!({"layout_path":nested["layout_path"],"out_dir":"roomy-left",
+            "offcut_line":{"gap_mm":8}})).await.unwrap().structured_content.unwrap();
+        let piece = &lined["offcut_lines"][0]["pieces"][0];
+        let area = |v: &Value| v["area_mm2"].as_f64().unwrap();
+        assert!((area(&left["remnants"][0]) - area(piece)).abs() < 1.0, "{left}");
         client.cancel().await.unwrap();
     }).await.unwrap();
 }

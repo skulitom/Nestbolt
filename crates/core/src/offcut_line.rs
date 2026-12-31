@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BinaryHeap};
 use anyhow::{Context, Result, ensure};
 use nestbolt_validator::{
     Footprint, Polygon, RigidTransform, Units,
-    job::{Job, Layout, rectangle},
+    job::{Job, Layout, rectangle, validate},
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -39,7 +39,8 @@ pub enum Shape {
 #[serde(default, deny_unknown_fields)]
 pub struct Options {
     pub shape: Shape,
-    /// Distance from parts, leads and defects in mm, 0.1 to 1000. Never less than the part spacing.
+    /// Distance from parts, leads and defects in mm, 0.1 to 1000. Never less than the part
+    /// spacing or the kerf of `lead_in` and `common_line`.
     pub gap_mm: f64,
 }
 
@@ -66,9 +67,9 @@ impl Options {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum NoLine {
-    /// Less than 50 mm of the sheet is left on every side.
+    /// No piece at least 50 mm wide and high would come off, after the distance.
     TooSmall,
-    /// The sheet is a remnant with an outline of its own.
+    /// The sheet is a remnant with an outline that is no rectangle.
     Remnant,
 }
 
@@ -87,7 +88,7 @@ pub struct Line {
     pub sheet_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub no_line: Option<NoLine>,
-    /// The distance kept: the one asked for, or the part spacing if that is more.
+    /// The distance kept: the one asked for, or the part spacing or kerf if that is more.
     pub gap_mm: f64,
     /// Cuts from sheet edge to sheet edge, as corners in mm, Y up.
     pub paths_mm: Vec<Vec<Point>>,
@@ -96,7 +97,8 @@ pub struct Line {
 }
 
 impl Line {
-    pub(crate) fn contours(&self) -> impl Iterator<Item = Contour> {
+    /// The cuts as open contours in mm, for `export::ReviewPaths::offcut`.
+    pub fn contours(&self) -> impl Iterator<Item = Contour> {
         self.paths_mm.iter().map(|points| Contour {
             start: points[0],
             segments: points[1..].iter().map(|&to| Segment::Line { to }).collect(),
@@ -104,15 +106,17 @@ impl Line {
     }
 }
 
-/// One sentence for a person: what the lines leave, and which sheets have none.
-pub fn note(lines: &[Line]) -> String {
+/// One sentence for a person: what the lines leave, and which sheets have none. Sheets that
+/// are already cut get no files, and no word here.
+pub fn note(lines: &[Line], cut: &[String]) -> String {
+    let lines = || lines.iter().filter(|l| !cut.contains(&l.sheet_id));
     let size = |v: f64| format!("{}", (v * 10.0).round() / 10.0);
     let shown = |mut list: Vec<String>| {
         let more = list.len().saturating_sub(6);
         list.truncate(6);
         list.join(", ") + if more > 0 { " and others" } else { "" }
     };
-    let left: Vec<_> = (lines.iter())
+    let left: Vec<_> = lines()
         .filter(|l| l.no_line.is_none())
         .map(|l| {
             let pieces = l.pieces.iter();
@@ -130,10 +134,13 @@ pub fn note(lines: &[Line]) -> String {
         note += &format!(" The offcut line leaves {}.", shown(left));
     }
     for (why, reason) in [
-        (NoLine::TooSmall, "less than 50 mm is left"),
+        (
+            NoLine::TooSmall,
+            "no piece of at least 50 mm would come off",
+        ),
         (NoLine::Remnant, "the sheet has an outline of its own"),
     ] {
-        let none = lines.iter().filter(|l| l.no_line == Some(why));
+        let none = lines().filter(|l| l.no_line == Some(why));
         let none: Vec<_> = none.map(|l| l.sheet_id.clone()).collect();
         if !none.is_empty() {
             note += &format!(" No offcut line on {}: {reason}.", shown(none));
@@ -172,6 +179,21 @@ impl Keepout {
 struct Cuts {
     paths: Vec<Vec<[Um; 2]>>,
     pieces: Vec<Vec<[Um; 2]>>,
+}
+
+impl Cuts {
+    /// What is left, by the shoelace formula: twice its size.
+    fn area(&self) -> i128 {
+        let wide = i128::from;
+        let around = |p: &Vec<[Um; 2]>| -> i128 {
+            let next = p.iter().cycle().skip(1);
+            let sum: i128 = (p.iter().zip(next))
+                .map(|(a, b)| wide(a[0]) * wide(b[1]) - wide(b[0]) * wide(a[1]))
+                .sum();
+            sum.abs()
+        };
+        self.pieces.iter().map(around).sum()
+    }
 }
 
 fn straight(parts: &[Keepout], defects: &[Keepout], [w, h]: [Um; 2]) -> Cuts {
@@ -268,8 +290,7 @@ fn skyline(keepouts: &[Keepout], [w, h]: [Um; 2]) -> Vec<Step> {
 /// Leave out steps that are too narrow or too low to be of use. Heights only rise, so the
 /// line never comes nearer to a part.
 fn simplify(steps: &mut Vec<Step>, sheet_width: Um) {
-    // Between two higher steps, or beside the sheet's edge, a narrow stretch would hang on
-    // the leftover as a tongue.
+    // Between two higher steps a narrow stretch would hang on the leftover as a tongue.
     let notch = MIN.max(sheet_width / 8);
     loop {
         steps.dedup_by(|b, a| {
@@ -299,7 +320,9 @@ fn simplify(steps: &mut Vec<Step>, sheet_width: Um) {
             if tread {
                 (pad < MIN).then_some((i, to.height, to.low, pad))
             } else {
-                (width < notch).then_some((i, to.height, to.low, to.pad))
+                let between = sides.iter().flatten().count() > 1;
+                let least = if between { notch } else { MIN };
+                (width < least).then_some((i, to.height, to.low, to.pad))
             }
         });
         if let Some((i, height, low, pad)) = narrow {
@@ -326,7 +349,32 @@ fn simplify(steps: &mut Vec<Step>, sheet_width: Um) {
     }
 }
 
+/// Along the upper side of the parts, or along the lower one if that leaves more, as after
+/// parts were moved up by hand.
 fn stepped(parts: &[Keepout], defects: &[Keepout], sheet: [Um; 2]) -> Cuts {
+    let h = sheet[1];
+    let turned = |list: &[Keepout]| -> Vec<Keepout> {
+        let flip = |k: &Keepout| Keepout {
+            x: k.x,
+            y: [h - k.y[1], h - k.y[0]],
+        };
+        list.iter().map(flip).collect()
+    };
+    let above = steps_above(parts, defects, sheet);
+    let mut below = steps_above(&turned(parts), &turned(defects), sheet);
+    if below.area() <= above.area() {
+        return above;
+    }
+    for corner in (below.paths.iter_mut().chain(&mut below.pieces)).flatten() {
+        corner[1] = h - corner[1];
+    }
+    below
+}
+
+fn steps_above(parts: &[Keepout], defects: &[Keepout], sheet: [Um; 2]) -> Cuts {
+    if sheet[0] < MIN {
+        return Cuts::default();
+    }
     let mut keepouts = parts.to_vec();
     let mut around: Vec<Keepout> = defects.to_vec();
     loop {
@@ -375,18 +423,31 @@ fn follow(steps: &[Step], h: Um) -> Cuts {
     cuts
 }
 
-/// One entry for each sheet of a valid layout, in its order. `leads` are footprints in mm
-/// that a sheet keeps clear besides its parts.
-pub(crate) fn plan(
+/// One entry for each sheet of a valid layout, in its order. A request with leads takes
+/// them into account by itself (`offcut_line`); here there are none.
+pub fn plan(job: &Job, layout: &Layout, options: Options) -> Result<Vec<Line>> {
+    let report = validate(job, layout)?;
+    ensure!(
+        report.valid,
+        "cannot separate the offcuts of an invalid layout: {:?}",
+        report.violations
+    );
+    plan_checked(job, layout, options, 0.0, &BTreeMap::new())
+}
+
+/// `leads` are footprints that a sheet keeps clear besides its parts, and `kerf_mm` is the
+/// width of the cut where the request says it.
+pub(crate) fn plan_checked(
     job: &Job,
     layout: &Layout,
     options: Options,
+    kerf_mm: f64,
     leads: &BTreeMap<&str, Vec<Footprint>>,
 ) -> Result<Vec<Line>> {
     options.validate()?;
     let parts: BTreeMap<_, _> = job.parts.iter().map(|p| (p.id.as_str(), p)).collect();
     let scale = job.units.to_mm();
-    let gap_mm = options.gap_mm.max(job.clearance * scale);
+    let gap_mm = options.gap_mm.max(job.clearance * scale).max(kerf_mm);
     let mut lines = vec![];
     for sheet in &layout.sheets {
         let stock = (job.stocks.iter().find(|s| s.id == sheet.stock_id))
@@ -399,7 +460,13 @@ pub(crate) fn plan(
             length_mm: 0.0,
             pieces: vec![],
         };
-        if !stock.outline.is_empty() {
+        // A leftover that is a whole rectangle, as an earlier line leaves it, is a plain sheet.
+        let whole = |outline: &[Polygon]| -> Result<bool> {
+            let drawn = Footprint::from_polygons(outline, job.units, RigidTransform::default())?;
+            let area = stock.width * stock.height * scale * scale;
+            Ok((area - drawn.area()).abs() <= NOISE_MM * (stock.width + stock.height) * scale)
+        };
+        if !stock.outline.is_empty() && !whole(&stock.outline)? {
             line.no_line = Some(NoLine::Remnant);
             lines.push(line);
             continue;
@@ -444,7 +511,8 @@ pub(crate) fn plan(
             line.no_line = Some(NoLine::TooSmall);
         }
         check(&line, shapes.iter().chain(&defects))?;
-        line.length_mm = line.contours().map(|c| c.length()).sum();
+        // An empty sum is -0.0.
+        line.length_mm = line.contours().map(|c| c.length()).sum::<f64>() + 0.0;
         for outline_mm in cuts.pieces.into_iter().map(mm) {
             let piece = Footprint::new(
                 &Polygon {
@@ -467,7 +535,7 @@ pub(crate) fn plan(
     Ok(lines)
 }
 
-/// The finished line against the shapes themselves, with the independent geometry kernel:
+/// The finished line against the footprints themselves, with the independent geometry kernel:
 /// a band as wide as the distance on both sides of every cut has to be empty.
 fn check<'a>(line: &Line, shapes: impl Iterator<Item = &'a Footprint> + Clone) -> Result<()> {
     let reach = line.gap_mm - NOISE_MM;
@@ -535,6 +603,35 @@ mod tests {
         );
         assert_eq!(stepped(&[mm(0, 0, 951, 1951)], &[], SHEET), Cuts::default());
         assert_eq!(straight(&[mm(0, 0, 951, 1950)], &[], SHEET).paths.len(), 1);
+        // A strip beside the parts counts from 50 mm on, a gap between them from an eighth.
+        let strip = stepped(&[mm(0, 0, 900, 1990)], &[], SHEET);
+        assert_eq!(paths(&strip), [[[900, 2000], [900, 0]]]);
+        let gap = [mm(0, 0, 450, 1990), mm(550, 0, 1000, 1990)];
+        assert_eq!(stepped(&gap, &[], SHEET), Cuts::default());
+        let narrow = [45_000, 2_000_000];
+        assert_eq!(stepped(&[mm(0, 0, 45, 700)], &[], narrow), Cuts::default());
+    }
+
+    #[test]
+    fn a_line_too_near_to_a_part_is_refused() {
+        let plate = Footprint::new(
+            &rectangle(10.0, 10.0, 80.0, 50.0),
+            Units::Mm,
+            RigidTransform::default(),
+        )
+        .unwrap();
+        let line = |y: f64| Line {
+            sheet_id: "sheet-0".into(),
+            no_line: None,
+            gap_mm: 5.0,
+            paths_mm: vec![vec![[0.0, y], [100.0, y]]],
+            length_mm: 100.0,
+            pieces: vec![],
+        };
+        assert!(check(&line(65.0), [&plate].into_iter()).is_ok());
+        let near = check(&line(64.9), [&plate].into_iter()).unwrap_err();
+        assert!(near.to_string().contains("comes too near"), "{near}");
+        assert!(check(&line(30.0), [&plate].into_iter()).is_err());
     }
 
     #[test]
@@ -605,6 +702,12 @@ mod tests {
             ]
         );
         assert_eq!(cuts.pieces.len(), 2);
+        // Moved up by hand: the room is below them.
+        let up = [mm(0, 1200, 500, 2000), mm(500, 600, 1000, 2000)];
+        assert_eq!(
+            paths(&stepped(&up, &[], SHEET)),
+            [[[0, 1200], [500, 1200], [500, 600], [1000, 600]]]
+        );
     }
 
     #[test]

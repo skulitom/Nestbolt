@@ -1238,6 +1238,15 @@ impl Request {
                 library.lightburn.is_none() || self.lead_in.is_some(),
                 "the offcut line goes into SVG and DXF files, and a LightBurn project is written as lbrn2; add the line in LightBurn"
             );
+            let engraves = |p: &LibraryPart| {
+                let elements = p.artwork.iter().flat_map(|a| &a.elements);
+                let mut layers = elements.filter_map(|e| e.layer.as_deref());
+                layers.any(|l| l.eq_ignore_ascii_case("offcut"))
+            };
+            ensure!(
+                !library.parts.iter().any(engraves),
+                "exports write the offcut line on layer OFFCUT; rename the engraving layer of that name, or leave offcut_line out"
+            );
         }
         ensure!(!self.sheets.is_empty(), "add at least one sheet size");
         ensure!(

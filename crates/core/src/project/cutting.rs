@@ -176,7 +176,10 @@ impl PreparedRequest {
             .offcut_line
             .map(|options| {
                 let leads = report.lead_footprints(layout)?;
-                crate::offcut_line::plan(&self.job, layout, options, &leads)
+                let kerf = |kerf: Option<f64>| kerf.unwrap_or(0.0);
+                let kerf = kerf(self.lead_options.map(|o| o.kerf_mm))
+                    .max(kerf(self.common_options.map(|o| o.kerf_mm)));
+                crate::offcut_line::plan_checked(&self.job, layout, options, kerf, &leads)
             })
             .transpose()?;
         Ok(report)
