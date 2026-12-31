@@ -19,7 +19,7 @@ async function importAndConfigure(page: Page) {
   await page.getByLabel('Workers').fill('1');
 }
 
-test('import, nest, export and keep the main thread responsive', async ({ page }) => {
+test('import, nest, export and keep the main thread responsive', { tag: '@deploy' }, async ({ page }) => {
   await page.addInitScript(() => {
     (window as unknown as { longTasks: number[] }).longTasks = [];
     new PerformanceObserver((list) => {
@@ -70,7 +70,7 @@ test("a loading state, then a live view in the sheet's proportions, in a window 
   await expect(page.getByLabel('Time')).toBeEnabled();
 });
 
-test('projects save to the browser and to a ZIP', async ({ page }) => {
+test('projects save to the browser and to a ZIP', { tag: '@deploy' }, async ({ page }) => {
   await importAndConfigure(page);
   await page.getByLabel('Project name').fill('Bracket run');
   await page.getByRole('button', { name: 'Save', exact: true }).click();

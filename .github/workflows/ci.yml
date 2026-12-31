@@ -135,6 +135,8 @@ jobs:
         run: python scripts/check.py --part builds
 
   web:
+    # Pages asks for the check called "web" and then leaves most browser tests out. A workshop run has none of them.
+    name: ${{ inputs.windows_workshop && 'web (workshop kit, no tests)' || 'web' }}
     if: ${{ !inputs.windows_picker || inputs.windows_workshop }}
     runs-on: ubuntu-latest
     timeout-minutes: 30

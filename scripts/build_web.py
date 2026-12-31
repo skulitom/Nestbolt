@@ -3,6 +3,8 @@
 --offline also folds the app into one HTML file that works from disk with no
 network, target/offline-app/nestbolt-app.html.
 --workshop adds the offline trial ZIP and a separate HTML report viewer.
+--deploy-test runs only the browser tests tagged @deploy, on the bundle for the site.
+The Pages workflow uses it for a commit that has passed --test already.
 
 Requires Rust with the wasm32-unknown-unknown target, `wasm-bindgen-cli` matching
 the locked wasm-bindgen version, Node.js and the npm packages in `web/`.
@@ -78,7 +80,10 @@ def main():
     parser.add_argument('--offline', action='store_true', help='also build the app as one HTML file')
     parser.add_argument('--workshop', action='store_true', help='also build the offline workshop trial ZIP and report viewer')
     parser.add_argument('--test', action='store_true', help='test the npm package, then both forms of the app in Chromium and Firefox')
+    parser.add_argument('--deploy-test', action='store_true', help='test only the bundle for the site, with the tests tagged @deploy')
     args = parser.parse_args()
+    if args.deploy_test and (args.skip_bundle or args.test):
+        parser.error('--deploy-test tests the bundle for the site, and is a part of --test')
     lock = (ROOT/'Cargo.lock').read_text(encoding='utf-8')
     version = re.search(r'name = "wasm-bindgen"\nversion = "([^"]+)"', lock).group(1)
     installed = subprocess.run(['wasm-bindgen', '--version'], capture_output=True, text=True).stdout.split()[-1]
@@ -104,6 +109,8 @@ def main():
         npm_package.test()
         run(['npx', 'tsc', '-p', 'tsconfig.tests.json'], cwd=ROOT/'web')
         run(['npx', 'playwright', 'test'], cwd=ROOT/'web')
+    elif args.deploy_test:
+        run(['npx', 'playwright', 'test', '--grep', '@deploy'], cwd=ROOT/'web')
 
 
 if __name__ == '__main__':
