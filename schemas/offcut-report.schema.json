@@ -4,12 +4,12 @@
       "oneOf": [
         {
           "const": "rectangular",
-          "description": "Clean straight-cut slab above the highest placed part (+ edge clearance + top margin).",
+          "description": "Slab above the highest part (+ edge clearance + top margin), or what `offcut_line` cuts off.",
           "type": "string"
         },
         {
           "const": "exact",
-          "description": "True-shape reusable remnant: stock outline (minus defects) minus every\nplaced part inflated by part clearance, filtered by minimum size.",
+          "description": "Stock outline without defects and without every part and its clearance.",
           "type": "string"
         }
       ]

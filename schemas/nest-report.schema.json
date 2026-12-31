@@ -244,6 +244,62 @@
       ],
       "type": "object"
     },
+    "Line": {
+      "properties": {
+        "gap_mm": {
+          "description": "The distance kept: the one asked for, or the part spacing if that is more.",
+          "format": "double",
+          "type": "number"
+        },
+        "length_mm": {
+          "format": "double",
+          "type": "number"
+        },
+        "no_line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NoLine"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "paths_mm": {
+          "description": "Cuts from sheet edge to sheet edge, as corners in mm, Y up.",
+          "items": {
+            "items": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "pieces": {
+          "items": {
+            "$ref": "#/$defs/Piece"
+          },
+          "type": "array"
+        },
+        "sheet_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sheet_id",
+        "gap_mm",
+        "paths_mm",
+        "length_mm",
+        "pieces"
+      ],
+      "type": "object"
+    },
     "Metrics": {
       "properties": {
         "full_stock_area": {
@@ -325,6 +381,21 @@
         "last_sheet_used_height"
       ],
       "type": "object"
+    },
+    "NoLine": {
+      "description": "Why a sheet has no offcut line.",
+      "oneOf": [
+        {
+          "const": "too_small",
+          "description": "Less than 50 mm of the sheet is left on every side.",
+          "type": "string"
+        },
+        {
+          "const": "remnant",
+          "description": "The sheet is a remnant with an outline of its own.",
+          "type": "string"
+        }
+      ]
     },
     "Options": {
       "additionalProperties": false,
@@ -432,6 +503,43 @@
           "type": "object"
         }
       ]
+    },
+    "Piece": {
+      "description": "The leftover behind a line, in sheet coordinates.",
+      "properties": {
+        "area_mm2": {
+          "format": "double",
+          "type": "number"
+        },
+        "height_mm": {
+          "format": "double",
+          "type": "number"
+        },
+        "outline_mm": {
+          "description": "Corners in mm, Y up.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "width_mm": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "width_mm",
+        "height_mm",
+        "area_mm2",
+        "outline_mm"
+      ],
+      "type": "object"
     },
     "PlacedPartPlan": {
       "properties": {
@@ -1062,6 +1170,16 @@
         "type": "string"
       },
       "type": "array"
+    },
+    "offcut_lines": {
+      "description": "The cut that separates each sheet's leftover, when one was requested.",
+      "items": {
+        "$ref": "#/$defs/Line"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
     },
     "parts_in_holes": {
       "description": "Copies placed inside the holes of other parts.",

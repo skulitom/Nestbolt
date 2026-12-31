@@ -807,6 +807,10 @@ pub struct NestReport {
     pub common_line: Option<Vec<crate::common_line::Report>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lead_in: Option<crate::lead_in::LayoutPlan>,
+    /// The cut that separates each sheet's leftover, when one was requested.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(default)]
+    pub offcut_lines: Option<Vec<crate::offcut_line::Line>>,
     /// Applied translations in layout sheet order, when a placement anchor was requested.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub placement_anchor: Option<Vec<AnchorMove>>,
@@ -939,6 +943,7 @@ impl NestReport {
             validation: result.validation,
             common_line: None,
             lead_in: None,
+            offcut_lines: None,
             placement_anchor: None,
             engraving: None,
             guessed_sizes: vec![],
@@ -1056,6 +1061,11 @@ pub struct Request {
     /// Reserve cutting leads, choose contour starts and export LEADIN for review.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lead_in: Option<crate::lead_in::Options>,
+    /// Add a cut that separates the unused part of each sheet, on layer OFFCUT of the
+    /// SVG and DXF files. It changes no placement. Releases up to v0.7.0 refuse this
+    /// field as unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offcut_line: Option<crate::offcut_line::Options>,
     /// Minimum gap between parts and the sheet edge or a defect.
     #[serde(default)]
     pub edge_spacing_mm: f64,
@@ -1220,6 +1230,13 @@ impl Request {
             ensure!(
                 library.lightburn.is_none(),
                 "common-line toolpaths use SVG/DXF cutting outlines; export the cuts from LightBurn as SVG/DXF and import them here. Editable project exports retain their original layers and settings"
+            );
+        }
+        if let Some(options) = self.offcut_line {
+            options.validate()?;
+            ensure!(
+                library.lightburn.is_none() || self.lead_in.is_some(),
+                "the offcut line goes into SVG and DXF files, and a LightBurn project is written as lbrn2; add the line in LightBurn"
             );
         }
         ensure!(!self.sheets.is_empty(), "add at least one sheet size");

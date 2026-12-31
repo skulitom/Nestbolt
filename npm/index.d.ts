@@ -184,6 +184,24 @@ export interface NestRequest {
   dxf_arcs?: boolean;
   /** DXF files in inches instead of millimetres. */
   dxf_inches?: boolean;
+  /** Add a cut on layer OFFCUT that separates each sheet's unused part. */
+  offcut_line?: OffcutLineOptions | null;
+}
+export interface OffcutLineOptions {
+  /** One straight cut (default), or one that follows the parts in steps. */
+  shape?: 'straight' | 'stepped';
+  /** Distance from the parts, at least the part spacing (default 5). */
+  gap_mm?: number;
+}
+/** The cut that separates one sheet's leftover, or why it has none. */
+export interface OffcutLine {
+  sheet_id: string;
+  no_line?: 'too_small' | 'remnant';
+  gap_mm: number;
+  /** Corners in mm, Y up. */
+  paths_mm: Point[][];
+  length_mm: number;
+  pieces: { width_mm: number; height_mm: number; area_mm2: number; outline_mm: Point[] }[];
 }
 export type PlacementAnchor = 'none' | 'bottom-left' | 'bottom-right';
 /** The translation applied to one layout sheet by a placement anchor, or why it stayed. */
@@ -240,6 +258,7 @@ export interface ValidationReport {
   /** Cutting reports can accompany an independent check with these features enabled. */
   common_line?: CommonLineReport[];
   lead_in?: LeadReport;
+  offcut_lines?: OffcutLine[];
 }
 export interface CommonLineReport {
   sheet_id: string;
@@ -295,6 +314,8 @@ export interface NestResult {
   parts_in_holes: number;
   common_line: CommonLineReport[] | null;
   lead_in: LeadReport | null;
+  /** Present when the request asked for an offcut line. */
+  offcut_lines?: OffcutLine[];
   /** Present when the request asked for a placement anchor, in layout sheet order. */
   placement_anchor?: AnchorMove[];
   /** The search that produced the layout, as `report.json` names it: `nestbolt-fill-count-v1` for "as many as fit". */

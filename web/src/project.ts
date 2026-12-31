@@ -119,9 +119,12 @@ function hasBoardList({ board, boards }: Project): boolean {
 }
 
 export function withCheck(result: NestResult, report: CheckReport): NestResult {
-  const { common_line = null, lead_in = null, ...validation } = report;
+  const { common_line = null, lead_in = null, offcut_lines: _, ...validation } = report;
   return { ...result, validation, common_line, lead_in };
 }
+
+const hasOffcutLine = (line: Project['offcutLine']) => !!line && ['straight', 'stepped'].includes(line.shape)
+  && typeof line.gap_mm === 'number' && line.gap_mm >= 0.1 && line.gap_mm <= 1000;
 
 type Check = (library: Library, request: NestRequest, layout: Layout) => Promise<CheckReport>;
 
@@ -129,6 +132,7 @@ export async function checkedProject(value: unknown, check: Check): Promise<Proj
   const p = value as Project;
   if (p?.version !== 1 || typeof p.name !== 'string' || !hasJob(p)
     || [p.dxfInches, p.dxfArcs, p.sheetMarks, p.lightburnOutline].some(v => v !== undefined && typeof v !== 'boolean')
+    || (p.offcutLine !== undefined && !hasOffcutLine(p.offcutLine))
     || (p.unopened !== undefined && (!Array.isArray(p.unopened) || !p.unopened.every(f => typeof f === 'string' && f.length)))) {
     throw new Error('This is an incomplete or unsupported Nestbolt project. Your current job is unchanged.');
   }

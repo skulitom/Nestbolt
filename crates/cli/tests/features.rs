@@ -2861,3 +2861,110 @@ fn a_leftover_is_filled_first_and_can_be_free() {
         assert!(!ok && stderr.contains(reason), "{wrong}: {stderr}");
     }
 }
+
+/// `--offcut-line` on nest and export: its own layer, the report, the summary, and an offcut
+/// file that is what the line cuts off. A part larger than the sheet's rest gets no line.
+#[test]
+fn an_offcut_line_separates_what_is_left() {
+    let dir = temp("offcut-line");
+    fs::write(
+        dir.join("plate.svg"),
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100"><path id="plate" d="M0 0H200V100H0Z"/></svg>"#,
+    )
+    .unwrap();
+    let library = import(&dir, &[dir.join("plate.svg")]);
+    let request = dir.join("request.json");
+    fs::write(
+        &request,
+        json!({"parts": [{"id": "plate-1", "quantity": 2, "rotations": {"kind": "list", "degrees": [0]}}],
+            "sheets": [{"width_mm": 300, "height_mm": 500}], "spacing_mm": 2, "edge_spacing_mm": 1})
+        .to_string(),
+    )
+    .unwrap();
+    let nested = dir.join("nested");
+    let run = |args: &[&str]| {
+        let args: Vec<&std::ffi::OsStr> = args.iter().map(|a| a.as_ref()).collect();
+        let out = nestbolt(&args);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out
+    };
+    let path = |p: &Path| p.to_str().unwrap().to_owned();
+    let out = run(&[
+        "nest",
+        "--library",
+        &path(&library),
+        "--request",
+        &path(&request),
+        "--out-dir",
+        &path(&nested),
+        "--seconds",
+        "1",
+        "--threads",
+        "1",
+        "--offcut-line",
+        "stepped",
+        "--offcut-gap",
+        "10",
+    ]);
+    let report: Value =
+        serde_json::from_slice(&fs::read(nested.join("report.json")).unwrap()).unwrap();
+    let line = &report["offcut_lines"][0];
+    assert_eq!(line["gap_mm"], 10.0);
+    assert!(line["paths_mm"][0].as_array().unwrap().len() >= 2, "{line}");
+    let told = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(told.contains("The offcut line leaves"), "{told}");
+    let saved: Value =
+        serde_json::from_slice(&fs::read(nested.join("request.json")).unwrap()).unwrap();
+    assert_eq!(
+        saved["offcut_line"],
+        json!({"shape": "stepped", "gap_mm": 10.0})
+    );
+    let svg = fs::read_to_string(nested.join("sheet-0.svg")).unwrap();
+    assert!(svg.contains(r#"<g id="OFFCUT""#));
+
+    // Another line for the same layout, without a new nest.
+    let again = dir.join("again");
+    run(&[
+        "export",
+        &path(&nested),
+        "--out-dir",
+        &path(&again),
+        "--offcut-line",
+        "straight",
+    ]);
+    let dxf = fs::read_to_string(again.join("sheet-0.dxf")).unwrap();
+    assert_eq!(
+        dxf.matches("AcDbLine\n").count(),
+        1,
+        "the plates are polylines"
+    );
+    let told: Value = serde_json::from_slice(
+        &run(&[
+            "offcut",
+            &path(&nested),
+            "--out-dir",
+            &path(&dir.join("left")),
+        ])
+        .stdout,
+    )
+    .unwrap();
+    let piece = &told["report"]["remnants"][0];
+    assert_eq!(piece["height_mm"], line["pieces"][0]["height_mm"]);
+
+    let refused = nestbolt(&[
+        "export".as_ref(),
+        nested.as_os_str(),
+        "--out-dir".as_ref(),
+        dir.join("no").as_os_str(),
+        "--offcut-line".as_ref(),
+        "straight".as_ref(),
+        "--offcut-gap".as_ref(),
+        "0".as_ref(),
+    ]);
+    assert!(!refused.status.success() && !dir.join("no").exists());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("from 0.1 to 1000 mm"));
+}

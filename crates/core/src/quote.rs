@@ -108,6 +108,7 @@ pub struct SheetQuote {
     pub hole_contours: usize,
     pub open_contours: usize,
     pub pierce_count: usize,
+    /// Every outline, with the leads and the offcut line if the request has them.
     pub gross_cut_length_mm: f64,
     pub common_line_saved_mm: f64,
     pub net_cut_length_mm: f64,
@@ -274,6 +275,8 @@ pub fn compute(
 struct SheetCuts {
     saved_mm: f64,
     lead_mm: f64,
+    /// The offcut line: its length, and its paths to pierce.
+    offcut_line: (f64, usize),
     /// Paths to pierce when the export replaces the part outlines, as with
     /// tool-path common lines; otherwise one per contour.
     pierces: Option<usize>,
@@ -398,8 +401,9 @@ fn compute_checked(
         let sheet_cuts = sheet_cuts(&sheet.id);
         let pierce_count = sheet_cuts
             .pierces
-            .unwrap_or(outer_contours + hole_contours + open_contours);
-        gross_cut += sheet_cuts.lead_mm;
+            .unwrap_or(outer_contours + hole_contours + open_contours)
+            + sheet_cuts.offcut_line.1;
+        gross_cut += sheet_cuts.lead_mm + sheet_cuts.offcut_line.0;
         let saved = sheet_cuts.saved_mm.clamp(0.0, gross_cut);
         let net_cut = (gross_cut - saved).max(0.0);
 
@@ -641,6 +645,9 @@ pub fn for_request(
         |sheet| SheetCuts {
             saved_mm: common.get(sheet).map_or(0.0, |r| r.saved_length_mm),
             lead_mm: lead_lengths.get(sheet).copied().unwrap_or(0.0),
+            offcut_line: (report.offcut_lines.iter().flatten())
+                .find(|l| l.sheet_id == sheet)
+                .map_or((0.0, 0), |l| (l.length_mm, l.paths_mm.len())),
             pierces: common
                 .get(sheet)
                 .filter(|_| tool_paths)

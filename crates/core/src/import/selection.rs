@@ -89,7 +89,8 @@ pub(super) fn listed_layer(options: &Options, name: &str) -> bool {
 }
 
 pub(super) fn cut_name(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
+    // The line that separates a leftover is a cut, but no part's outline.
+    let name = name.to_ascii_lowercase().replace("offcut", "");
     ["cut", "outline", "profile"]
         .iter()
         .any(|s| name.contains(s))

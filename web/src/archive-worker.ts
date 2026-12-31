@@ -58,7 +58,7 @@ self.onmessage = async (event: MessageEvent<{ project: Project; includeProject: 
       // placements together and release the WASM data before the next board.
       let checked: SheetExport | undefined;
       try {
-        checked = new SheetExport(JSON.stringify(library), JSON.stringify(forFiles(request, project)), JSON.stringify(result.layout));
+        checked = new SheetExport(JSON.stringify(library), JSON.stringify(forFiles(library, request, project)), JSON.stringify(result.layout));
         for (const sheet of sheets) {
           for (const { format, name } of sheet.files) {
             if (folder && format !== 'dxf') continue;

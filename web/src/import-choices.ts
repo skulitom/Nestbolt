@@ -1,7 +1,7 @@
 import type { ImportChannel, ImportReport, ImportSelection, Library } from './types.js';
 
 /** Lines that Nestbolt writes itself are never cut outlines of a drawing. */
-const WRITTEN = ['COMMON', 'LEADIN', 'SHEET', 'DEFECT'];
+const WRITTEN = ['COMMON', 'LEADIN', 'OFFCUT', 'SHEET', 'DEFECT'];
 const isColour = (name: string) => /^(#[0-9a-f]{6}|aci:\d+)$/i.test(name);
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 

@@ -263,6 +263,10 @@ those of the turned sheet (from v0.6.0).
 An offcut is always kept at the top of a sheet. For one across the short side of a long sheet, give the sheet upright:
 `width_mm` the short side, `height_mm` the long one, with the rotations of parts that follow the grain turned to match.
 
+`"offcut_line": {"shape": "straight", "gap_mm": 5}` in a request, or as an argument of `export_layout`, adds a cut on layer OFFCUT that
+separates that offcut; `"stepped"` follows the parts. `offcut_lines` in the replies has the cuts and the sizes, or why a sheet has none
+(*on main after v0.7.0*). See [offcut line](OFFCUT_LINE.md).
+
 The search uses the least material overall and ignores the order of the sheets. To use up a leftover
 first, give its request sheet a `count` and `"use_first": true`: it is filled before the other sheets, which take the rest. In `quote_layout`,
 `"pricing": {"sheet_cost": 38, "stock_costs": {"leftover": 0}}` keeps a leftover with the request `id`

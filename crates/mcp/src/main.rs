@@ -111,7 +111,7 @@ struct NestParams {
 struct OffcutParams {
     /// The run's `layout.json`, or its folder.
     layout_path: String,
-    /// Only for a layout that `nest` did not write: the library it was made from.
+    /// Its library, only for a layout that `nest` did not write.
     library_path: Option<String>,
     /// Only with library_path.
     request: Option<SameAsk>,
@@ -119,11 +119,11 @@ struct OffcutParams {
     out_dir: String,
     /// Only this sheet; omit for every sheet.
     sheet_id: Option<String>,
-    /// `rectangular` (guillotine slab, default) or `exact` (true-shape subtraction).
+    /// Default rectangular.
     mode: Option<nestbolt_core::offcut::OffcutMode>,
-    /// Minimum remnant area in mm² (default 2500).
+    /// Least area in mm² (default 2500).
     min_area_mm2: Option<f64>,
-    /// Minimum remnant bounding dimension in mm (default 25).
+    /// Least width and height in mm (default 25).
     min_dimension_mm: Option<f64>,
 }
 
@@ -131,7 +131,7 @@ struct OffcutParams {
 struct QuoteParams {
     /// The run's `layout.json`, or its folder.
     layout_path: String,
-    /// Only for a layout that `nest` did not write: the library it was made from.
+    /// Its library, only for a layout that `nest` did not write.
     library_path: Option<String>,
     /// Only with library_path.
     request: Option<SameAsk>,
@@ -148,7 +148,7 @@ struct QuoteParams {
 struct LayoutParams {
     /// The run's `layout.json`, or its folder.
     layout_path: String,
-    /// Only for a layout that `nest` did not write: the library it was made from.
+    /// Its library, only for a layout that `nest` did not write.
     library_path: Option<String>,
     /// Only with library_path.
     request: Option<SameAsk>,
@@ -158,7 +158,7 @@ struct LayoutParams {
 struct ExportParams {
     /// The run's `layout.json`, or its folder.
     layout_path: String,
-    /// Only for a layout that `nest` did not write: the library it was made from.
+    /// Its library, only for a layout that `nest` did not write.
     library_path: Option<String>,
     /// Only with library_path.
     request: Option<SameAsk>,
@@ -172,6 +172,24 @@ struct ExportParams {
     dxf_arcs: Option<bool>,
     /// The same.
     dxf_inches: Option<bool>,
+    /// The same.
+    offcut_line: Option<OffcutLine>,
+}
+
+/// As in a request, whose schema has its fields.
+#[derive(Debug, Deserialize)]
+struct OffcutLine(nestbolt_core::offcut_line::Options);
+
+impl JsonSchema for OffcutLine {
+    fn inline_schema() -> bool {
+        true
+    }
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "OffcutLine".into()
+    }
+    fn json_schema(_: &mut rmcp::schemars::SchemaGenerator) -> rmcp::schemars::Schema {
+        rmcp::schemars::json_schema!({"type": "object"})
+    }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -609,6 +627,9 @@ impl Nestbolt {
             let mut reply = Self::summary(&report.validation);
             reply["common_line"] = serde_json::to_value(report.common_line)?;
             reply["lead_in"] = serde_json::to_value(report.lead_in)?;
+            if let Some(lines) = report.offcut_lines {
+                reply["offcut_lines"] = serde_json::to_value(lines)?;
+            }
             Ok(CallToolResult::structured(reply))
         })()
         .or_else(refused)
@@ -620,8 +641,7 @@ impl Nestbolt {
             destructive_hint = false,
             open_world_hint = false
         ),
-        description = "Write per-sheet SVG/DXF or preserving LBRN2 for a valid layout, transforming \
-        the original curves (arcs and splines stay curves). Refuses invalid layouts."
+        description = "Write per-sheet SVG/DXF or preserving LBRN2 for a valid layout. Arcs and splines stay curves."
     )]
     async fn export_layout(
         &self,
@@ -635,6 +655,7 @@ impl Nestbolt {
             } = self.finished(&p.layout_path, p.library_path.as_deref(), p.request)?;
             request.dxf_arcs = p.dxf_arcs.unwrap_or(request.dxf_arcs);
             request.dxf_inches = p.dxf_inches.unwrap_or(request.dxf_inches);
+            request.offcut_line = p.offcut_line.map(|l| l.0).or(request.offcut_line);
             let (job, _) = request.job(&library)?;
             let report = nestbolt_validator::job::validate(&job, &layout)?;
             ensure!(
@@ -649,9 +670,14 @@ impl Nestbolt {
                 &dir,
                 (p.format.as_deref(), p.sheet_outline),
             )?;
-            Ok(CallToolResult::structured(json!({"files": files,
-                "common_line":request.common_line_reports(&library,&layout)?,
-                "lead_in":request.cutting_report(&library,&layout)?.lead_in})))
+            let cutting = request.cutting_report(&library, &layout)?;
+            let mut reply = json!({"files": files,
+                "common_line": request.common_line_reports(&library, &layout)?,
+                "lead_in": cutting.lead_in});
+            if let Some(lines) = cutting.offcut_lines {
+                reply["offcut_lines"] = json!(lines);
+            }
+            Ok(CallToolResult::structured(reply))
         })()
         .or_else(refused)
     }
@@ -713,9 +739,9 @@ impl Nestbolt {
             destructive_hint = false,
             open_world_hint = false
         ),
-        description = "Extract rectangular (guillotine) or exact (true-shape) leftovers \
-        from a valid layout and write SHEET-layer SVG/DXF files ready to re-import as \
-        stock outlines in future jobs. The cut that separates a leftover is not in the sheet's cut file: tell the user where it goes."
+        description = "Write a valid layout's rectangular or true-shape leftovers as SHEET-layer SVG/DXF files, \
+        to import as sheets of later jobs. The cut that separates a leftover is in the sheet's cut file only with \
+        offcut_line: otherwise tell the user where it goes."
     )]
     async fn export_offcut(
         &self,
@@ -976,6 +1002,7 @@ impl Nestbolt {
         report.searches = searches as u32;
         report.common_line = cutting.common_line;
         report.lead_in = cutting.lead_in;
+        report.offcut_lines = cutting.offcut_lines;
         report.placement_anchor = cutting.placement_anchor;
         report.engraving = library.engraving(&request, &layout);
         let engraving = report.engraving.as_ref().map(|e| e.note());
@@ -1025,6 +1052,9 @@ impl Nestbolt {
                 + &left_out
                 + &nestbolt_core::project::guessed_sizes_note(&report.guessed_sizes)
                 + &cut_note
+                + &nestbolt_core::offcut_line::note(
+                    report.offcut_lines.as_deref().unwrap_or_default()
+                )
                 + &engraving.unwrap_or_default()
         );
         // Which of the engine's searches ran means nothing to a caller; report.json has it.

@@ -188,6 +188,8 @@ button.link { display: block; padding: 2px 0; border: none; background: none; co
 .sheet .margin { fill: none; stroke: var(--margin); stroke-dasharray: 4 3; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .sheet .defect { fill: var(--danger); opacity: 0.35; }
 .sheet .offcut { fill: var(--offcut); }
+.sheet .offcut-line { fill: none; stroke: #c00000; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.offcut-line-options { display: flex; flex-wrap: wrap; gap: 6px 14px; padding-left: 22px; }
 .sheet .grip { outline: none; touch-action: none; }
 .sheet .grip[aria-pressed=false]:focus-visible { outline: 1px dashed var(--text); outline-offset: 3px; }
 .engraving { fill: none; stroke: #1a1a1a; stroke-width: 1; pointer-events: none; }

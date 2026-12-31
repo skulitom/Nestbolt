@@ -2,7 +2,7 @@ import { partGeometry } from './types';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fitting, keptLayout, keysOn, nextRotation, placementKey, problems, renamed, reoriented, usedSheets, violating, withTransform } from './edit';
-import { forFiles, hasFreeCurves } from './curves';
+import { forFiles, hasFreeCurves, takesOffcutLine } from './curves';
 import { sameSheets } from './same-sheets';
 import { changeText, enginePricing, oneBox, onlyPrice, pricesWithout, sheetPrice, sheetSizes, sizeKey } from './pricing';
 import { exportFilename, exportOffcut, exportSheet, extractOffcuts, importFiles, importSheet, inspectFiles, mirroredId, mirrorPart, quoteLayout, readDrawingFile, validate, Portfolio } from './engine';
@@ -46,7 +46,7 @@ import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPri
 import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
 import { canFinishOnPreview, defaultWorkers, workersFor } from './worker-policy';
 import { TranslationNote } from './translation-note';
-import type { Failed, Board, Example, ImportSelection, Layout, Library, LibraryPart, Mode, NestRequest, NestResult, OffcutMode, Placement, Project, QuoteResult, RequestPart, RequestSheet, Rotations, SheetOutline, SheetPreset, ShopPricing, Transform } from './types';
+import type { Failed, Board, Example, ImportSelection, Layout, Library, LibraryPart, Mode, NestRequest, NestResult, OffcutLine, OffcutLineOptions, OffcutMode, Placement, Project, QuoteResult, RequestPart, RequestSheet, Rotations, SheetOutline, SheetPreset, ShopPricing, Transform } from './types';
 import { areaText, cutLengthText, lengthText, nudgeStep, toMm, unitFromAddress, withUnit } from './units';
 import type { LengthLimits, Unit } from './units';
 import { checkedProject, readProjectZip, withCheck } from './project';
@@ -97,6 +97,7 @@ const LIMITS = {
   kerf: { mm: { min: 0.05, step: 0.05 }, in: { min: 0.002, step: 0.001 } },
   leadKerf: { mm: { min: 0.001, max: 1000, step: 0.05 }, in: { min: 0.0001, max: 39.37, step: 0.001 } },
   leadLength: { mm: { min: 0.5, max: 50, step: 0.1 }, in: { min: 0.02, max: 1.968, step: 0.005 } },
+  offcutGap: { mm: { min: 0.1, max: 1000, step: 1 }, in: { min: 0.004, max: 39.37, step: 0.05 } },
   gap: { mm: { min: 0, max: 1, step: 0.005 }, in: { min: 0, max: 0.0393, step: 0.0002 } },
   speed: { mm: { min: 1, step: 100 }, in: { min: 0.04, step: 5 } },
 } satisfies Record<string, LengthLimits>;
@@ -249,6 +250,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   const [sheetMarks, setSheetMarks] = useState(false);
   const [dxfArcs, setDxfArcs] = useState(false);
   const [dxfInches, setDxfInches] = useState(false);
+  const [offcutLine, setOffcutLine] = useState<OffcutLineOptions>();
   const [opened, setOpened] = useState(0);
   /** A job with parts for several boards shows one of them; the others wait here, with what is only in this tab. */
   const [board, setBoard] = useState<{ label: string; at: number } | null>(null);
@@ -355,20 +357,35 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   useEffect(() => {
     fetch('./examples/examples.json').then((r) => r.json()).then(setExamples).catch(() => setExamples([]));
   }, []);
+  /** The offcut line while its distance is one that the engine takes. */
+  const line = useMemo(() => (offcutLine && offcutLine.gap_mm >= 0.1 && offcutLine.gap_mm <= 1000 && takesOffcutLine(library, request) ? offcutLine : undefined),
+    [offcutLine, library, request.lead_in]);
+  const withLine = (r: NestRequest) => forFiles(library, r, { offcutLine: line });
+  const [offcutLines, setOffcutLines] = useState<OffcutLine[]>([]);
+  useEffect(() => {
+    if (!line || !library || !result?.validation.valid || checking) { setOffcutLines([]); return; }
+    let cancelled = false;
+    // The last distance typed, not each one on the way to it.
+    const wait = setTimeout(() => {
+      validate(library, withLine(request), result.layout).then((r) => { if (!cancelled) setOffcutLines(r.offcut_lines ?? []); })
+        .catch((e) => { if (!cancelled) { setOffcutLines([]); setError(messageOf(e)); } });
+    }, 150);
+    return () => { cancelled = true; clearTimeout(wait); };
+  }, [line, library, request, result, checking]);
   useEffect(() => {
     if (!result?.validation.valid || !library || checking) { setQuote(null); return; }
     let cancelled = false;
     setQuoting(true);
     const prices = enginePricing(pricing, request);
-    const alone = () => quoteLayout(library, request, result.layout, prices);
+    const alone = () => quoteLayout(library, withLine(request), result.layout, prices);
     // A design deleted since the first sheet was cut can't be priced any more: then without the comparison.
     (before && before.layout !== result.layout
-      ? quoteLayout(library, request, result.layout, prices, { ...before, pricing: enginePricing(pricing, before.request, request) }).catch(alone)
+      ? quoteLayout(library, withLine(request), result.layout, prices, { ...before, request: withLine(before.request), pricing: enginePricing(pricing, before.request, request) }).catch(alone)
       : alone())
       .then((q) => { if (!cancelled) { setQuote(q); setQuoting(false); } })
       .catch(() => { if (!cancelled) { setQuote(null); setQuoting(false); } });
     return () => { cancelled = true; };
-  }, [library, request, result, pricing, checking, before]);
+  }, [library, request, result, pricing, checking, before, line]);
 
   const updatePricing = (patch: Partial<ShopPricing>) => {
     setPricing((current) => {
@@ -406,7 +423,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   };
   async function downloadOffcut(sheetId: string, mode: OffcutMode, format: 'svg' | 'dxf') {
     if (!library || !result) return;
-    const report = await extractOffcuts(library, request, result.layout, sheetId, { mode });
+    const report = await extractOffcuts(library, withLine(request), result.layout, sheetId, { mode });
     if (!report.remnants.length) {
       throw new Error(`No usable ${mode === 'exact' ? 'exact' : 'rectangular'} offcut left on ${sheetId} (minimum ${lengthText(50, unit)}×${withUnit(50, unit)} area and ${withUnit(25, unit)} width/height).`);
     }
@@ -989,7 +1006,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   const project = (): Project => ({ lightburnOutline, version: 1, name, library, request, result, ...(order ? { order } : {}), ...(!result && kept ? { kept } : {}), ...(failed.parts.length ? { failed, choices: allAsChosen(importChoices) } : {}),
     ...(unopened.length ? { unopened } : {}),
     ...((result || kept) && locked.size ? { locked: [...locked] } : {}),
-    ...((result || kept) && cut.size ? { cutSheets: [...cut], ...(before ? { before } : {}) } : {}), savedAt: new Date().toISOString(), ...(sheetMarks ? { sheetMarks } : {}), ...(dxfArcs ? { dxfArcs } : {}), ...(dxfInches ? { dxfInches } : {}),
+    ...((result || kept) && cut.size ? { cutSheets: [...cut], ...(before ? { before } : {}) } : {}), savedAt: new Date().toISOString(), ...(sheetMarks ? { sheetMarks } : {}), ...(dxfArcs ? { dxfArcs } : {}), ...(dxfInches ? { dxfInches } : {}), ...(line ? { offcutLine: line } : {}),
     ...(board ? { board: board.label, boards: boards.map(({ choices, inventory: _, ...b }) => (b.failed?.parts.length ? { ...b, choices: allAsChosen(choices ?? {}) } : b)) } : {}) });
 
   /** The board on screen, to put it with the others. */
@@ -1050,7 +1067,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       ? { label: p.board, at: [...others.keys(), others.length].find((at) => !others.some((b) => b.at === at)) ?? 0 } : null);
     // What was typed or picked for the last project, such as a file name, goes with it.
     setOpened((n) => n + 1);
-    setLightburnOutline(p.lightburnOutline ?? true); setSheetMarks(p.sheetMarks ?? false); setDxfArcs(p.dxfArcs ?? false); setDxfInches(p.dxfInches ?? false);
+    setLightburnOutline(p.lightburnOutline ?? true); setSheetMarks(p.sheetMarks ?? false); setDxfArcs(p.dxfArcs ?? false); setDxfInches(p.dxfInches ?? false); setOffcutLine(p.offcutLine);
     setLastFiles([]); setHolesToCut([]); setFailures((p.unopened ?? []).map(file => ({ file, message: '' })));
     setImportChoices(p.choices ?? {}); setImportInventory([]);
     setSheetMessages([]);
@@ -2103,6 +2120,16 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
               </div>
               {!library?.lightburn ? <label class="check sheet-marks"><input type="checkbox" checked={sheetMarks} onChange={(e) => setSheetMarks((e.target as HTMLInputElement).checked)} />
                 <span>Draw the sheet{request.sheets.some((s) => s.defects_mm.length) ? ' and its defects' : ''} in the files too <small class="hint">on layer{request.sheets.some((s) => s.defects_mm.length) ? 's SHEET and DEFECT' : ' SHEET'}, to line up by. Don’t cut {request.sheets.some((s) => s.defects_mm.length) ? 'them' : 'it'}.</small></span></label> : null}
+              {takesOffcutLine(library, request) ? <>
+                <label class="check sheet-marks"><input type="checkbox" checked={!!offcutLine} onChange={(e) => setOffcutLine((e.target as HTMLInputElement).checked ? { shape: 'straight', gap_mm: 5 } : undefined)} />
+                  <span>Offcut line <small class="hint">cuts off the unused part of each sheet, on layer OFFCUT. Cut it last.</small></span></label>
+                {offcutLine ? <div class="offcut-line-options">
+                  <label>Line shape <select value={offcutLine.shape} onChange={(e) => setOffcutLine({ ...offcutLine, shape: e.currentTarget.value as OffcutLineOptions['shape'] })}>
+                    <option value="straight">Straight</option><option value="stepped">Stepped, along the parts</option></select></label>
+                  <label>Distance from parts <LengthInput limits={LIMITS.offcutGap} unit={unit} required mm={offcutLine.gap_mm} onMm={(v) => setOffcutLine({ ...offcutLine, gap_mm: v })} /> {unit}</label>
+                  {!line ? <p class="error">Enter a distance from {lengthText(0.1, unit)} to {withUnit(1000, unit)}.</p> : null}
+                </div> : null}
+              </> : null}
               {unit === 'in' || dxfInches ? <label class="check sheet-marks"><input type="checkbox" checked={dxfInches} onChange={(e) => setDxfInches((e.target as HTMLInputElement).checked)} />
                 <span>DXF files in inches <small class="hint">for software that takes their numbers as inches. Otherwise they are in millimetres, and say so.</small></span></label> : null}
               {curved ? <label class="check sheet-marks"><input type="checkbox" checked={dxfArcs} onChange={(e) => setDxfArcs((e.target as HTMLInputElement).checked)} />
@@ -2132,7 +2159,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
               <div ref={sheets} class="sheets" onWheel={views.scrolled} onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && letterOf(e) === 'z') { e.preventDefault(); undoEdit(); } }}>
                 {result.layout.sheets.map((s) => (
                   <figure key={s.id}>
-                    <SheetPreview library={library} request={request} layout={result.layout} sheet={s.id} unit={unit} leads={result.lead_in ?? undefined} edit={sheetEdit} />
+                    <SheetPreview library={library} request={request} layout={result.layout} sheet={s.id} unit={unit} leads={result.lead_in ?? undefined} line={offcutLines.find((l) => l.sheet_id === s.id)} edit={sheetEdit} />
                     <figcaption>
                       {s.id} <span class="size">{sizeOf(stockOf(request, result.layout, s.id))}</span>
                       {same.has(s.id) ? <strong title={`Also for ${same.get(s.id)!.join(', ')}`}>file for {same.get(s.id)!.length + 1} sheets</strong> : null}
@@ -2141,9 +2168,14 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                         checked={cut.has(s.id)} disabled={blocked && !cut.has(s.id)} onChange={() => toggleCut(s.id)} /> Already cut</label>
                       {(() => {
                         const u = sheetUsage(library, request, result.layout, s.id, result.lead_in ?? undefined);
-                        return u && u.offcut > 0.01 * u.height
+                        const cutOff = offcutLines.find((l) => l.sheet_id === s.id);
+                        const left = cutOff?.pieces.length ? cutOff.pieces.reduce((a, b) => (b.area_mm2 > a.area_mm2 ? b : a)) : null;
+                        if (cutOff?.no_line) return <span class="usage">{cutOff.no_line === 'remnant' ? 'No offcut line: this sheet has an outline of its own.' : `No offcut line: less than ${withUnit(50, unit)} is left.`}</span>;
+                        return left || (u && u.offcut > 0.01 * u.height)
                           ? <>
-                              <span class="usage" title="Clear material above the placed parts">offcut {lengthText(u.width, unit, 0)} × {withUnit(u.offcut, unit, 0)}</span>
+                              {left && left.outline_mm.length > 4
+                                ? <span class="usage" title="What the offcut line cuts off">offcut up to {lengthText(left.width_mm, unit, 0)} × {withUnit(left.height_mm, unit, 0)}</span>
+                                : <span class="usage" title={left ? 'What the offcut line cuts off' : 'Clear material above the placed parts'}>offcut {lengthText(left?.width_mm ?? u!.width, unit, 0)} × {withUnit(left?.height_mm ?? u!.offcut, unit, 0)}</span>}
                               <button type="button" disabled={blocked} title="Download reusable straight-cut offcut on the SHEET layer" onClick={guarded(() => downloadOffcut(s.id, 'rectangular', 'svg'))}>Offcut SVG</button>
                               <button type="button" disabled={blocked} title="Download reusable straight-cut offcut DXF on the SHEET layer" onClick={guarded(() => downloadOffcut(s.id, 'rectangular', 'dxf'))}>Offcut DXF</button>
                             </>
@@ -2152,8 +2184,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                       <button type="button" disabled={blocked} title="Download exact true-shape leftover remnant on the SHEET layer" onClick={guarded(() => downloadOffcut(s.id, 'exact', 'svg'))}>Remnant SVG</button>
                       {library.lightburn && !cut.has(s.id) ? <button disabled={blocked} onClick={guarded(async () => download(exportFilename(library, result.layout, s.id, 'lbrn2'), await exportSheet(library, request, result.layout, s.id, 'lbrn2', lightburnOutline), 'application/xml'))}>LightBurn</button> : null}
                       {(!library.lightburn || lead) && !cut.has(s.id) ? <>
-                        <button disabled={blocked} onClick={guarded(async () => download(cutName(s.id, 'svg'), await exportSheet(library, request, result.layout, s.id, 'svg', sheetMarks), 'image/svg+xml'))}>{library.lightburn ? 'Cutting SVG' : 'SVG'}</button>
-                        <button disabled={blocked} onClick={guarded(async () => download(cutName(s.id, 'dxf'), await exportSheet(library, forFiles(request, { dxfArcs, dxfInches }), result.layout, s.id, 'dxf', sheetMarks), 'application/dxf'))}>{library.lightburn ? 'Cutting DXF' : 'DXF'}</button>
+                        <button disabled={blocked} onClick={guarded(async () => download(cutName(s.id, 'svg'), await exportSheet(library, withLine(request), result.layout, s.id, 'svg', sheetMarks), 'image/svg+xml'))}>{library.lightburn ? 'Cutting SVG' : 'SVG'}</button>
+                        <button disabled={blocked} onClick={guarded(async () => download(cutName(s.id, 'dxf'), await exportSheet(library, forFiles(library, request, { dxfArcs, dxfInches, offcutLine: line }), result.layout, s.id, 'dxf', sheetMarks), 'application/dxf'))}>{library.lightburn ? 'Cutting DXF' : 'DXF'}</button>
                       </> : null}
                     </figcaption>
                   </figure>
