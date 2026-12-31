@@ -119,6 +119,22 @@ test('an open outline is repaired from the error itself', async ({ page }) => {
   await expect(page.getByLabel('Close larger gaps')).toBeChecked();
 });
 
+test('with lead-ins or common lines just switched on, the page names the number that Nest waits for', async ({ page }) => {
+  await page.goto('/');
+  await give(page, 'plate.svg', drawing('<rect width="120" height="50"/>'));
+  const nest = page.getByRole('button', { name: 'Nest', exact: true }), bar = page.locator('.run-bar');
+  await expect(nest).toBeEnabled();
+  for (const [option, box, said] of [['Common-line cutting', 'Kerf', 'Enter a Kerf of at least 0.05 mm'], ['Lead-in allowances', 'Lead kerf', 'Enter a Lead kerf']]) {
+    await page.getByLabel(option, { exact: true }).check();
+    await expect(nest).toBeDisabled();
+    await expect(bar).toContainText(said);
+    await page.getByLabel(box).fill('0.2');
+    await expect(nest).toBeEnabled();
+    await expect(bar).not.toContainText('Enter a');
+    await page.getByLabel(option, { exact: true }).uncheck();
+  }
+});
+
 test('the search clock advances before the first placement and clears on cancel', async ({ page }) => {
   await page.goto('/');
   await give(page, 'plate.svg', drawing('<rect width="40" height="30"/>'));

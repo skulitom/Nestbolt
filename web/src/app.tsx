@@ -1890,6 +1890,10 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
               <strong>{differences} {differences === 1 ? 'design differs' : 'designs differ'} from the order.</strong>{' '}
               <button type="button" class="link" disabled={!!busy || checking} onClick={() => setOrderView('check')}>Review differences</button>
             </div> : null}
+            {/* Both start at 0, which nests nothing. The other ways to be wrong are told beside their boxes. */}
+            {request.parts.length && common && !toolPaths && !library?.lightburn && !commonValid
+              ? <p class="hint">Enter a Kerf of at least {withUnit(0.05, unit)} to nest with common lines.</p>
+              : request.parts.length && lead && !(lead.kerf_mm > 0) ? <p class="hint">Enter a Lead kerf to nest with lead-ins.</p> : null}
             {quantityError ? <p class="error" role={notOpened.length || error ? undefined : 'alert'}>
               {quantityError} {waits.copies ? '' : heldCounts.size ? 'Check the locks and cut sheets.' : 'Use × to remove a part.'}
             </p> : null}

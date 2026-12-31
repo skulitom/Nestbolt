@@ -10,7 +10,7 @@ const chinese: Table = { ...table('zh'), ...table('zh-engine') };
 
 test('a sentence is found with its values, in the order that Chinese wants', () => {
   const say = translator({
-    'Nest': '套料', 'part': '零件', 'folder': '文件夹',
+    'Nest': '排样', 'part': '零件', 'folder': '文件夹',
     '{} part{|s} on {} sheet{|s}': '{3} 张板材上有 {1} 个零件',
     'Order {}{ ({} rows)|}': '订单 {1}{2?（{3} 行）}',
     'This {folder|ZIP} is empty.': '此 {1} 是空的。',
@@ -21,8 +21,8 @@ test('a sentence is found with its values, in the order that Chinese wants', () 
     '{} {sheet|sheets}': '{1} 张板材',
     'Choose a file.{{}| Use whole numbers.}': '选择文件。{2?{2}}{1?}',
   });
-  expect(say('Nest')).toBe('套料');
-  expect(say(' Nest ')).toBe(' 套料 ');
+  expect(say('Nest')).toBe('排样');
+  expect(say(' Nest ')).toBe(' 排样 ');
   expect(say('3 parts on 1 sheet')).toBe('1 张板材上有 3 个零件');
   expect(say('Order A7 (12 rows)')).toBe('订单 A7（12 行）');
   expect(say('Order A7')).toBe('订单 A7');
@@ -56,7 +56,7 @@ test('the engine says in Chinese why a nest failed', () => {
   const time = 'could not place every part in 5 s: allow more time, more sheets or fewer parts';
   expect(say(time)).toBe('5 秒内未能排入全部零件：请增加时间、增加板材或减少零件');
   expect(say(`${time}. The best layout found holds 7 of 12 parts; at that rate all of them take about 4 sheets`))
-    .toBe('5 秒内未能排入全部零件：请增加时间、增加板材或减少零件。找到的最佳套料结果排入了 12 件中的 7 件；按此计算，全部零件约需 4 张板材');
+    .toBe('5 秒内未能排入全部零件：请增加时间、增加板材或减少零件。找到的最佳排样结果排入了 12 件中的 7 件；按此计算，全部零件约需 4 张板材');
   // Inside another message as well.
   expect(say(`Could not check this edit. Cutting downloads are disabled. ${fits + sizes}`)).not.toMatch(/time will not help|largest sheet/);
   expect(say(`board Cut: ${time}`)).toBe('材料 Cut：5 秒内未能排入全部零件：请增加时间、增加板材或减少零件');
@@ -71,8 +71,8 @@ test('messages that are put together stay readable', () => {
   expect(say('3 sheets')).toBe('3 张板材');
   expect(say('plate-1 #1 and plate-1 #2 overlap')).toBe('plate-1 #1 与 plate-1 #2 重叠');
   expect(say('Enter a whole number from 1 to 10,000. Use × to remove a part.')).toMatch(/^输入 1 到 10,000 之间的整数。[^A-Za-z]*$/);
-  expect(say('Not in this layout: 2 parts of lid.dxf, 1 part of box.svg.')).toBe('不在此套料结果中：2 个零件（lid.dxf）, 1 个零件（box.svg）。');
-  expect(say('Not in this layout: Sheet 3 of 5.dxf.')).toBe('不在此套料结果中：Sheet 3 of 5.dxf。');
+  expect(say('Not in this layout: 2 parts of lid.dxf, 1 part of box.svg.')).toBe('不在此排样结果中：2 个零件（lid.dxf）, 1 个零件（box.svg）。');
+  expect(say('Not in this layout: Sheet 3 of 5.dxf.')).toBe('不在此排样结果中：Sheet 3 of 5.dxf。');
   expect(say('2 parts of lid.dxf were left out.')).toBe('2 个零件（lid.dxf）已跳过。');
   expect(say(`Found no room for ${Array.from({ length: 90 }, (_, i) => `bracket left (parts-${i}) × 2`).join(', ')}.`)).toMatch(/^未找到空间排入/);
   expect(say('Changes in lid.dxf')).toBe('lid.dxf 的更改');
@@ -117,7 +117,7 @@ const drawing = { name: 'plates.dxf', mimeType: 'image/vnd.dxf', buffer: Buffer.
   '0', 'ENDSEC', '0', 'EOF', ''].join('\n')) };
 
 const words = { en: { nest: 'Nest', valid: 'valid', list: 'Cutting list', csv: 'Cutting list CSV', time: 'Time' },
-  zh: { nest: '套料', valid: '有效', list: '切割清单', csv: chinese['Cutting list CSV'], time: '排样时间' } };
+  zh: { nest: '排样', valid: '有效', list: '切割清单', csv: chinese['Cutting list CSV'], time: '排样时间' } };
 
 async function job(page: Page, lang: 'en' | 'zh') {
   const say = words[lang], button = (name: string) => page.getByRole('button', { name, exact: true });
@@ -185,7 +185,7 @@ test('an English page does not load the Chinese words', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Nest', exact: true })).toBeVisible();
   expect(scripts).toEqual([]);
   await page.goto('/?lang=zh');
-  await expect(page.getByRole('button', { name: '套料', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '排样', exact: true })).toBeVisible();
   expect(scripts).toHaveLength(1);
 });
 
@@ -227,7 +227,7 @@ test('names stay as they are in the parts, the order and the printed list', asyn
   await expect(page.locator('.import-channels summary').first()).toContainText(name);
   await page.locator('header input').first().fill(job);
   await page.getByLabel('排样时间').fill('1');
-  await page.getByRole('button', { name: '套料', exact: true }).click();
+  await page.getByRole('button', { name: '排样', exact: true }).click();
   await expect(page.locator('.summary')).toContainText('有效', { timeout: 90_000 });
   await page.getByRole('button', { name: '切割清单', exact: true }).click();
   await expect(page.getByRole('dialog').locator('h3').first()).toHaveText(job);
