@@ -36,6 +36,7 @@ pub struct PreparedRequest {
     leads: Option<crate::lead_in::Prepared>,
     lead_options: Option<crate::lead_in::Options>,
     common_options: Option<crate::common_line::Options>,
+    offcut_line: Option<crate::offcut_line::Options>,
     quick_start: bool,
     pub(super) placement_anchor: PlacementAnchor,
     keep: Option<Layout>,
@@ -55,6 +56,8 @@ pub struct CuttingReport {
     pub common_line: Option<Vec<crate::common_line::Report>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lead_in: Option<crate::lead_in::LayoutPlan>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offcut_lines: Option<Vec<crate::offcut_line::Line>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub placement_anchor: Option<Vec<AnchorMove>>,
     #[serde(skip)]
@@ -106,6 +109,7 @@ impl Request {
             leads,
             lead_options: self.lead_in,
             common_options: self.common_line,
+            offcut_line: self.offcut_line,
             quick_start: self.quick_start,
             placement_anchor: self.placement_anchor,
             keep,
@@ -133,6 +137,7 @@ impl PreparedRequest {
                 validation,
                 common_line: None,
                 lead_in: None,
+                offcut_lines: None,
                 placement_anchor: None,
                 sources: None,
             });
@@ -159,13 +164,25 @@ impl PreparedRequest {
         if let Some(leads) = &lead_in {
             validation.metrics = leads.validation.metrics.clone();
         }
-        Ok(CuttingReport {
+        let mut report = CuttingReport {
             validation,
             common_line,
             lead_in,
+            offcut_lines: None,
             placement_anchor: None,
             sources: self.cutting_sidecars.then(|| self.sources.clone()),
-        })
+        };
+        report.offcut_lines = self
+            .offcut_line
+            .map(|options| {
+                let leads = report.lead_footprints(layout)?;
+                let kerf = |kerf: Option<f64>| kerf.unwrap_or(0.0);
+                let kerf = kerf(self.lead_options.map(|o| o.kerf_mm))
+                    .max(kerf(self.common_options.map(|o| o.kerf_mm)));
+                crate::offcut_line::plan_checked(&self.job, layout, options, kerf, &leads)
+            })
+            .transpose()?;
+        Ok(report)
     }
 
     pub fn optimize(
@@ -395,6 +412,34 @@ impl PreparedRequest {
 }
 
 impl CuttingReport {
+    /// The space that placed leads take, by sheet, in the layout's own coordinates.
+    pub(crate) fn lead_footprints<'a>(
+        &self,
+        layout: &'a Layout,
+    ) -> Result<std::collections::BTreeMap<&'a str, Vec<nestbolt_validator::Footprint>>> {
+        let mut footprints = std::collections::BTreeMap::new();
+        let Some(leads) = &self.lead_in else {
+            return Ok(footprints);
+        };
+        let placements: HashMap<_, _> = (layout.placements.iter())
+            .map(|p| ((p.part_id.as_str(), p.copy_index), p))
+            .collect();
+        for allowance in leads.allowances() {
+            let placed = placements[&(allowance.part_id.as_str(), allowance.copy_index)];
+            let paths = (allowance.paths.iter())
+                .map(|path| path.transformed(placed.transform, layout.units))
+                .collect::<Result<Vec<_>>>()?;
+            footprints
+                .entry(placed.sheet_id.as_str())
+                .or_insert_with(Vec::new)
+                .push(nestbolt_validator::leads::footprint(
+                    &paths,
+                    allowance.kerf_mm,
+                )?);
+        }
+        Ok(footprints)
+    }
+
     pub fn review(&self, layout: &Layout, sheet_id: &str) -> Result<crate::export::ReviewPaths> {
         ensure!(
             self.validation.valid,
@@ -418,6 +463,8 @@ impl CuttingReport {
             }
         }
         review.outlines_on_cut = self.common_line.is_some() || self.lead_in.is_some();
+        let line = (self.offcut_lines.iter().flatten()).find(|l| l.sheet_id == sheet_id);
+        review.offcut = line.map(|l| l.contours().collect()).unwrap_or_default();
         if let Some(sources) = &self.sources {
             for p in layout.placements.iter().filter(|p| p.sheet_id == sheet_id) {
                 let source = sources

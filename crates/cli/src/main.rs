@@ -124,6 +124,8 @@ enum Command {
         lead_outer_angle: f64,
         #[arg(long, requires = "lead_in", default_value_t = 90.0)]
         lead_hole_angle: f64,
+        #[command(flatten)]
+        offcut_line: OffcutLine,
     },
     /// Write per-sheet SVG/DXF or preserving .lbrn2 files for an existing layout.
     Export {
@@ -140,6 +142,8 @@ enum Command {
         out_dir: PathBuf,
         #[arg(long, num_args = 0..=1, default_missing_value = "true")]
         sheet_outline: Option<bool>,
+        #[command(flatten)]
+        offcut_line: OffcutLine,
     },
     /// Extract reusable rectangular or true-shape offcut remnants on the SHEET layer.
     Offcut {
@@ -163,6 +167,8 @@ enum Command {
         /// Export format: both SVG and DXF, or one of them.
         #[arg(long, default_value = "both", value_parser = ["both", "svg", "dxf"])]
         format: String,
+        #[command(flatten)]
+        offcut_line: OffcutLine,
     },
     /// Compute exact curve cut lengths, pierces, offcut area and optional shop job quote.
     Quote {
@@ -210,6 +216,8 @@ enum Command {
         /// prices of this one do not say.
         #[arg(long = "since-stock-cost", value_name = "ID=COST", value_parser = stock_cost, requires = "since")]
         since_stock_costs: Vec<(String, f64)>,
+        #[command(flatten)]
+        offcut_line: OffcutLine,
         /// Output format: json, csv or markdown.
         #[arg(long, default_value = "json", value_parser = ["json", "csv", "markdown"])]
         format: String,
@@ -401,6 +409,37 @@ fn write_new(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// The cut that separates a sheet's leftover, for `nest` and for what follows it.
+#[derive(clap::Args)]
+struct OffcutLine {
+    /// Add a cut on layer OFFCUT that separates the unused part of each sheet: one straight
+    /// cut, or one that follows the parts in steps. After a nest, for a line other than the
+    /// run's own; `offcut` and `quote` then go by that line.
+    #[arg(long, value_name = "SHAPE", value_parser = ["straight", "stepped"])]
+    offcut_line: Option<String>,
+    /// Distance of that cut from the parts in mm, at least the part spacing and the kerf
+    /// [default: 5].
+    #[arg(long, value_name = "MM", requires = "offcut_line")]
+    offcut_gap: Option<f64>,
+}
+
+impl OffcutLine {
+    fn apply(self, request: &mut nestbolt_core::project::Request) {
+        use nestbolt_core::offcut_line::{Options, Shape};
+        let Some(shape) = self.offcut_line else {
+            return;
+        };
+        request.offcut_line = Some(Options {
+            shape: if shape == "stepped" {
+                Shape::Stepped
+            } else {
+                Shape::Straight
+            },
+            gap_mm: self.offcut_gap.unwrap_or(Options::default().gap_mm),
+        });
+    }
+}
+
 fn exports(
     library: &nestbolt_core::project::Library,
     request: &nestbolt_core::project::Request,
@@ -508,6 +547,7 @@ fn run() -> Result<()> {
             lead_style,
             lead_outer_angle,
             lead_hole_angle,
+            offcut_line,
         } => {
             let library_path = source.library().map(PathBuf::from);
             let fills = source.fills();
@@ -516,6 +556,7 @@ fn run() -> Result<()> {
             request.quick_start |= quick_start;
             request.dxf_arcs |= dxf_arcs;
             request.dxf_inches |= dxf_inches;
+            offcut_line.apply(&mut request);
             if let Some(keep) = keep {
                 ensure!(
                     request.keep.is_none(),
@@ -656,12 +697,17 @@ fn run() -> Result<()> {
             report.searches = searches as u32;
             report.common_line = cutting.common_line;
             report.lead_in = cutting.lead_in;
+            report.offcut_lines = cutting.offcut_lines;
             report.placement_anchor = cutting.placement_anchor;
             report.guessed_sizes = library.guessed_sizes(&request);
             report.left_out = left_out;
             report.skipped_at_import = skipped;
             report.undefined_blocks = undefined;
             let summary = summary
+                + &nestbolt_core::offcut_line::note(
+                    report.offcut_lines.as_deref().unwrap_or_default(),
+                    &request.cut_sheets,
+                )
                 + &nestbolt_core::project::guessed_sizes_note(&report.guessed_sizes)
                 + &engraving.as_ref().map(|e| e.note()).unwrap_or_default();
             report.engraving = engraving;
@@ -690,10 +736,12 @@ fn run() -> Result<()> {
             dxf_arcs,
             dxf_inches,
             sheet_outline,
+            offcut_line,
         } => {
             let (library, mut request, layout) = run.open()?;
             request.dxf_arcs |= dxf_arcs;
             request.dxf_inches |= dxf_inches;
+            offcut_line.apply(&mut request);
             let (job, _) = request.job(&library)?;
             let report = nestbolt_validator::job::validate(&job, &layout)?;
             ensure!(
@@ -703,6 +751,13 @@ fn run() -> Result<()> {
             );
             fs::create_dir_all(&out_dir)?;
             let files = exports(&library, &request, &layout, &out_dir, sheet_outline)?;
+            if let Some(lines) = request.cutting_report(&library, &layout)?.offcut_lines {
+                let told = nestbolt_core::offcut_line::note(&lines, &request.cut_sheets);
+                note(
+                    &serde_json::json!({"offcut_lines": lines, "summary": told.trim()}),
+                    || told.trim().to_owned(),
+                );
+            }
             println!(
                 "{}",
                 serde_json::to_string_pretty(&serde_json::json!({"files": files}))?
@@ -716,8 +771,10 @@ fn run() -> Result<()> {
             min_area,
             min_dimension,
             format,
+            offcut_line,
         } => {
-            let (library, request, layout) = run.open()?;
+            let (library, mut request, layout) = run.open()?;
+            offcut_line.apply(&mut request);
             let report = nestbolt_core::offcut::for_request(
                 &request,
                 &library,
@@ -785,9 +842,11 @@ fn run() -> Result<()> {
             currency,
             since,
             since_stock_costs,
+            offcut_line,
             format,
         } => {
-            let (library, request, layout) = run.open()?;
+            let (library, mut request, layout) = run.open()?;
+            offcut_line.apply(&mut request);
             let (job, _) = request.job(&library)?;
             for (id, _) in &stock_costs {
                 ensure!(

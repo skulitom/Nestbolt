@@ -99,6 +99,9 @@ impl Layer {
 /// Damaged areas, in the colour of LightBurn's tool layer T2, which has no output.
 /// Only drawings that show one have this layer.
 const DEFECT: (&str, u8, u32) = ("DEFECT", 150, 0x0c96d9);
+/// The offcut line, in LightBurn's C10, which engraving never gets. Only drawings with
+/// such a line have this layer.
+const OFFCUT: (&str, u8, u32) = ("OFFCUT", 12, 0xa00000);
 
 /// Optional toolpaths in sheet coordinates, in millimetres, computed by the
 /// caller: the exporter never generates compensation, leads or cut order.
@@ -108,6 +111,8 @@ const DEFECT: (&str, u8, u32) = ("DEFECT", 150, 0x0c96d9);
 pub struct ReviewPaths {
     pub common: Vec<Contour>,
     pub leadin: Vec<Contour>,
+    /// The cut that separates the sheet's leftover, on OFFCUT.
+    pub offcut: Vec<Contour>,
     /// Exact start overrides in contour order (outer, then holes), keyed by
     /// `part_id#copy_index`. None retains that contour's original start.
     /// Overrides for placements on other sheets are ignored.
@@ -513,29 +518,23 @@ pub fn svg_with_review_paths(
     for (id, a, outline, part_id, contours) in groups {
         write_part_group(&mut out, &id, &a, outline, &checked[part_id], contours)?;
     }
-    for (layer, paths) in [
-        (Layer::Common, &review.common),
-        (Layer::Leadin, &review.leadin),
+    let named = |layer: Layer| (layer.name(), layer.rgb());
+    for ((name, rgb), paths) in [
+        (named(Layer::Common), &review.common),
+        (named(Layer::Leadin), &review.leadin),
+        ((OFFCUT.0, OFFCUT.2), &review.offcut),
     ] {
         if paths.is_empty() {
             continue;
         }
         writeln!(
             out,
-            r##"<g id="{}" fill="none" stroke="#{:06x}" stroke-width="0.1">"##,
-            layer.name(),
-            layer.rgb()
+            r##"<g id="{name}" fill="none" stroke="#{rgb:06x}" stroke-width="0.1">"##,
         )?;
         for (i, path) in paths.iter().enumerate() {
             let mut d = String::new();
             svg_path(&path.transformed(&flip), &mut d, false);
-            writeln!(
-                out,
-                r#"<path id="{}-{}" d="{}"/>"#,
-                layer.name(),
-                i + 1,
-                d.trim_end()
-            )?;
+            writeln!(out, r#"<path id="{name}-{}" d="{}"/>"#, i + 1, d.trim_end())?;
         }
         out.push_str("</g>\n");
     }
@@ -932,7 +931,14 @@ pub fn dxf_with_review_paths(
     };
     // An engraving layer of that name has its own record.
     let defect_layer = !defects.is_empty() && !engraving_layers.contains_key("defect");
-    let layer_count = LAYER_RECORDS + engraving_layers.len() + usize::from(defect_layer);
+    ensure!(
+        review.offcut.is_empty() || !engraving_layers.contains_key("offcut"),
+        "exports write the offcut line on layer OFFCUT; rename the engraving layer of that name"
+    );
+    let layer_count = LAYER_RECORDS
+        + engraving_layers.len()
+        + usize::from(defect_layer)
+        + usize::from(!review.offcut.is_empty());
     let mut w = Dxf {
         arcs: options.dxf_arcs,
         inches: options.dxf_inches,
@@ -948,6 +954,9 @@ pub fn dxf_with_review_paths(
     }
     if defect_layer {
         w.layer(DEFECT.0, DEFECT.1, DEFECT.2);
+    }
+    if !review.offcut.is_empty() {
+        w.layer(OFFCUT.0, OFFCUT.1, OFFCUT.2);
     }
     let layers = std::mem::take(&mut w.text);
     for (code, value) in [(0, "SECTION"), (2, "ENTITIES")] {
@@ -1000,6 +1009,10 @@ pub fn dxf_with_review_paths(
                 from = segment.end();
             }
         }
+    }
+    // Last, since it lets the sheet move, and in one piece, to be cut in one go.
+    for path in &review.offcut {
+        w.path(OFFCUT.0, path, false)?;
     }
     w.pair(0, "ENDSEC");
     Ok(w.finish(layer_count, &layers))

@@ -227,7 +227,7 @@ none of them.
 
 The browser shows a per-file list of layers and colours with entity counts,
 including ignored entities. Automatic selection prefers layer names containing
-`cut`, `outline` or `profile`; otherwise it uses closed contours. *From v0.7.0,* when a DXF has no such name and
+`cut`, `outline` or `profile`, but not a layer called `OFFCUT`; otherwise it uses closed contours. *From v0.7.0,* when a DXF has no such name and
 closed outlines of one layer are cut out of parts drawn on another, a message names their layers, since they may be
 engraving or pockets. The browser asks, and offers **Keep … on the part** for a layer that no part is drawn on. Layers
 named for holes, such as `HOLES` or `INNER`, need no message. Choose individual
@@ -541,10 +541,12 @@ SVG groups and DXF layers use the locally verified LightBurn palette:
 | CUT | C00 | `#000000` | 7 |
 | COMMON | C01 | `#0000ff` | 5 |
 | LEADIN | C02 | `#ff0000` | 1 |
+| OFFCUT | C10 | `#a00000` | 12 |
 | SHEET | T1 | `#f36926` | 30 |
 | DEFECT | T2 | `#0c96d9` | 150 |
 
-SHEET, and DEFECT for a sheet's damaged areas (from v0.6.0), are only drawn when the sheet outline is asked for.
+SHEET, and DEFECT for a sheet's damaged areas (from v0.6.0), are only drawn when the sheet outline is asked for, and OFFCUT
+(after v0.7.0) with an [offcut line](OFFCUT_LINE.md).
 
 *From v0.6.0.* An outline of lines and circular arcs is one polyline (`LWPOLYLINE`), so CAM software does not
 have to join its edges, and a full circle is one `CIRCLE`. Outlines with splines or elliptical arcs are still written

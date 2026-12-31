@@ -132,6 +132,15 @@ impl JsonSchema for Ask {
                         "hole_angle_degrees": {"type": "number", "default": 90}
                     }
                 },
+                "offcut_line": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "description": "Cut off each sheet's unused part, on layer OFFCUT.",
+                    "properties": {
+                        "shape": {"enum": ["straight", "stepped"]},
+                        "gap_mm": {"type": "number", "default": 5}
+                    }
+                },
                 "keep": {"type": "object", "description": "Placements that must stay, with their sheets, as in layout.json. For a whole layout or cut sheets, use keep_layout_path."},
                 "cut_sheets": {"type": "array", "items": {"type": "string"}, "description": "Set by the cut_sheets argument beside keep_layout_path."},
                 "dxf_arcs": {"type": "boolean", "default": false, "description": "DXF splines and ellipses as arcs, for software that needs it."},
@@ -197,13 +206,14 @@ mod tests {
             .filter(|(name, _)| name.starts_with("Options"))
             .map(|(_, schema)| keys(&schema["properties"]))
             .collect();
-        for name in ["common_line", "lead_in"] {
+        for name in ["common_line", "lead_in", "offcut_line"] {
             assert!(options.contains(&keys(&own[name]["properties"])), "{name}");
         }
         for (name, choices) in [
             ("Mode", &own["mode"]["enum"]),
             ("PlacementAnchor", &own["placement_anchor"]["enum"]),
             ("Style", &own["lead_in"]["properties"]["style"]["enum"]),
+            ("Shape", &own["offcut_line"]["properties"]["shape"]["enum"]),
         ] {
             let schema = full["$defs"][name].to_string();
             for choice in choices.as_array().unwrap() {

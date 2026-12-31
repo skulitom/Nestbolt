@@ -124,6 +124,22 @@
       ],
       "type": "object"
     },
+    "Options3": {
+      "additionalProperties": false,
+      "properties": {
+        "gap_mm": {
+          "default": 5.0,
+          "description": "Distance from parts, leads and defects in mm, 0.1 to 1000. Never less than the part\nspacing or the kerf of `lead_in` and `common_line`.",
+          "format": "double",
+          "type": "number"
+        },
+        "shape": {
+          "$ref": "#/$defs/Shape",
+          "default": "straight"
+        }
+      },
+      "type": "object"
+    },
     "Placement": {
       "additionalProperties": false,
       "properties": {
@@ -403,6 +419,20 @@
         }
       ]
     },
+    "Shape": {
+      "oneOf": [
+        {
+          "const": "straight",
+          "description": "One straight cut across the sheet, so that the leftover is a rectangle.\nOf the four sides, the one with the largest leftover.",
+          "type": "string"
+        },
+        {
+          "const": "stepped",
+          "description": "Follow the last parts in steps, across the sheet's width; the leftover is larger.",
+          "type": "string"
+        }
+      ]
+    },
     "Sheet": {
       "additionalProperties": false,
       "properties": {
@@ -502,6 +532,17 @@
         "string",
         "null"
       ]
+    },
+    "offcut_line": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Options3"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Add a cut that separates the unused part of each sheet, on layer OFFCUT of the\nSVG and DXF files. It changes no placement. Releases up to v0.7.0 refuse this\nfield as unknown."
     },
     "parts": {
       "default": [],

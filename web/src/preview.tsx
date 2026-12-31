@@ -3,7 +3,7 @@ import { placementKey } from './edit';
 import { engravedPaths } from './engraving';
 import { layoutBounds, previewParts, svgMatrix } from './preview-geometry';
 import { SheetView, type SheetViews } from './sheet-view';
-import type { Layout, LeadReport, Library, LibraryPart, NestRequest, Placement, Point, Polygon, Transform } from './types';
+import type { Layout, LeadReport, Library, LibraryPart, NestRequest, OffcutLine, Placement, Point, Polygon, Transform } from './types';
 import { lengthText, withUnit } from './units';
 import type { Unit } from './units';
 
@@ -72,9 +72,9 @@ export interface SheetEdit {
 }
 
 /** Geometry stays in millimetres; `unit` (default mm) is only for the tooltips. */
-export function SheetPreview(props: { library: Library; request: NestRequest; layout: Layout; sheet: string; leads?: LeadReport; edit?: SheetEdit; unit?: Unit }) {
+export function SheetPreview(props: { library: Library; request: NestRequest; layout: Layout; sheet: string; leads?: LeadReport; line?: OffcutLine; edit?: SheetEdit; unit?: Unit }) {
   const id = useId();
-  const { library, request, layout, sheet, leads, edit, unit = 'mm' } = props;
+  const { library, request, layout, sheet, leads, line, edit, unit = 'mm' } = props;
   // A drag lives here until it ends, so only this sheet redraws while it moves.
   const [drag, setDrag] = useState<{ key: string; transform: Transform } | null>(null);
   const grip = useRef<{ key: string; pointer: number; at: Point; from: Point; origin: Point; moved: boolean } | null>(null);
@@ -181,7 +181,9 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
       {(m.left || m.right || m.top || m.bottom) ? (
         <rect x={m.left} y={m.top} width={width - m.left - m.right} height={height - m.top - m.bottom} class="margin" />
       ) : null}
-      {usage && usage.offcut > 0.01 * height ? (
+      {line?.pieces.length ? line.pieces.map((piece, i) => (
+        <path key={`left${i}`} d={pathData({ outer: piece.outline_mm, holes: [] }, null, height)} class="offcut"><title>{`Offcut ${lengthText(piece.width_mm, unit, 0)} × ${withUnit(piece.height_mm, unit, 0)}`}</title></path>
+      )) : usage && usage.offcut > 0.01 * height ? (
         <rect x={0} y={0} width={width} height={usage.offcut} class="offcut"><title>{`Offcut ${lengthText(width, unit, 0)} × ${withUnit(usage.offcut, unit, 0)}`}</title></rect>
       ) : null}
       {stock.defects_mm.map((d, i) => <path key={`d${i}`} d={pathData(d, null, height)} class="defect" />)}
@@ -223,6 +225,9 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
           </polyline>;
         });
       })}
+      {line?.paths_mm.map((path, i) => (
+        <polyline key={`cut${i}`} class="offcut-line" points={path.map(([x, y]) => `${x},${height - y}`).join(' ')}><title>Offcut line, on layer OFFCUT</title></polyline>
+      ))}
       {usage ? (
         <rect x={usage.box[0]} y={height - usage.box[3]} width={usage.box[2] - usage.box[0]} height={usage.box[3] - usage.box[1]}
           class="extent"><title>Bounding box of the placed parts</title></rect>

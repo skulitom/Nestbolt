@@ -21,11 +21,10 @@ use crate::export::{remnant_dxf, remnant_svg};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum OffcutMode {
-    /// Clean straight-cut slab above the highest placed part (+ edge clearance + top margin).
+    /// Slab above the highest part (+ edge clearance + top margin), or what `offcut_line` cuts off.
     #[default]
     Rectangular,
-    /// True-shape reusable remnant: stock outline (minus defects) minus every
-    /// placed part inflated by part clearance, filtered by minimum size.
+    /// The sheet without defects, parts and their clearance.
     Exact,
 }
 
@@ -139,7 +138,15 @@ pub fn extract(
     options: Options,
 ) -> Result<OffcutReport> {
     let check = validate(job, layout)?;
-    extract_checked(job, layout, sheet_id, options, &check, &BTreeMap::new())
+    extract_checked(
+        job,
+        layout,
+        sheet_id,
+        options,
+        &check,
+        &BTreeMap::new(),
+        &[],
+    )
 }
 
 /// Use the finalized cutting reservations for each placed copy.
@@ -153,28 +160,7 @@ pub fn for_request(
 ) -> Result<OffcutReport> {
     let prepared = request.prepare(library)?;
     let report = prepared.report(layout)?;
-    let mut cuts = BTreeMap::new();
-    if let Some(leads) = report.lead_in {
-        let placements: BTreeMap<_, _> = layout
-            .placements
-            .iter()
-            .map(|p| ((p.part_id.as_str(), p.copy_index), p))
-            .collect();
-        for allowance in leads.allowances() {
-            let placed = placements[&(allowance.part_id.as_str(), allowance.copy_index)];
-            let paths = allowance
-                .paths
-                .iter()
-                .map(|path| path.transformed(placed.transform, layout.units))
-                .collect::<Result<Vec<_>>>()?;
-            cuts.entry(placed.sheet_id.as_str())
-                .or_insert_with(Vec::new)
-                .push(nestbolt_validator::leads::footprint(
-                    &paths,
-                    allowance.kerf_mm,
-                )?);
-        }
-    }
+    let cuts = report.lead_footprints(layout)?;
     extract_checked(
         &prepared.job,
         layout,
@@ -182,6 +168,7 @@ pub fn for_request(
         options,
         &report.validation,
         &cuts,
+        report.offcut_lines.as_deref().unwrap_or_default(),
     )
 }
 
@@ -192,6 +179,7 @@ fn extract_checked(
     options: Options,
     check: &nestbolt_validator::job::Report,
     cuts: &BTreeMap<&str, Vec<Footprint>>,
+    lines: &[crate::offcut_line::Line],
 ) -> Result<OffcutReport> {
     options.validate()?;
     ensure!(
@@ -243,7 +231,22 @@ fn extract_checked(
             }
         }
 
+        let line = lines.iter().find(|l| l.sheet_id == sheet.id);
         let leftover = match options.mode {
+            // What the offcut line cuts off, as the machine leaves it.
+            OffcutMode::Rectangular if line.is_some_and(|l| !l.pieces.is_empty()) => {
+                let corners = |[x, y]: [f64; 2]| [x / scale, y / scale];
+                let pieces = line.into_iter().flat_map(|l| &l.pieces);
+                let pieces: Vec<_> = pieces
+                    .map(|p| Polygon {
+                        outer: p.outline_mm.iter().copied().map(corners).collect(),
+                        holes: vec![],
+                    })
+                    .collect();
+                let behind =
+                    Footprint::from_polygons(&pieces, job.units, RigidTransform::default())?;
+                base.intersection(&behind)?
+            }
             OffcutMode::Rectangular => {
                 // Match `nestbolt_validator::job::validate`: round the straight cut line
                 // upward to the validator grid so cutting geometry stays strictly below it.

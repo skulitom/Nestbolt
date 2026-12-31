@@ -55,6 +55,7 @@ pub mod lightburn;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod lightburn_api;
 pub mod offcut;
+pub mod offcut_line;
 #[cfg(feature = "search")]
 pub mod optimize;
 #[cfg(feature = "search")]

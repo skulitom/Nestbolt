@@ -523,3 +523,75 @@ test('shop quote, offcut remnant round-trip, saved sheet presets, and large-job 
   await nest(page);
   await expect(page.locator('.summary')).toContainText('4/4');
 });
+
+test('an offcut line goes into the files, the price and the saved job, and changes no placement', async ({ page }) => {
+  await setUp(page, [example('parts.svg')], { 'parts-1': 2 }, 300, 400, 1);
+  await nest(page);
+  const save = async (name: string) => {
+    const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name, exact: true }).click()]);
+    return file.path();
+  };
+  const layer = (dxf: string) => dxf.split('\n8\nOFFCUT\n').length - 1;
+  const line = page.locator('.sheets polyline.offcut-line'), summary = page.locator('.quote-report summary');
+  await expect(summary).toContainText('4 pierces');
+  const before = readFileSync(await save('DXF'), 'utf8'), plain = await project(page);
+  expect(layer(before)).toBe(0);
+  expect(plain).not.toHaveProperty('offcutLine');
+
+  await page.getByLabel(/^Offcut line/).check();
+  await expect(line).toHaveCount(1);
+  await expect(summary).toContainText('5 pierces');
+  await expect(page.locator('.sheets figcaption .usage')).toHaveText('offcut 300 × 329 mm');
+  expect(layer(readFileSync(await save('DXF'), 'utf8'))).toBe(1);
+  await page.getByLabel('Distance from parts').fill('12');
+  await page.getByLabel('Line shape').selectOption('stepped');
+  await expect(page.locator('.sheets figcaption .usage')).toContainText('offcut up to 300 × ');
+  const zip = await save('Download all sheets (ZIP)');
+  expect(zipEntry(zip, /sheet-0\.dxf$/)).toContain('\nLWPOLYLINE\n');
+  expect(layer(zipEntry(zip, /sheet-0\.dxf$/))).toBe(1);
+  expect(zipEntry(zip, /sheet-0\.svg$/)).toContain('<g id="OFFCUT"');
+  // The files on the stick match the job with its line, and the ones without it do not.
+  await page.getByRole('button', { name: 'Check sheet files' }).click();
+  await page.getByRole('dialog').getByLabel('Sheets ZIP', { exact: true }).setInputFiles(zip);
+  await expect(page.getByRole('dialog')).toContainText('files match');
+  await page.keyboard.press('Escape');
+
+  const archive = await save('Project ZIP');
+  const saved: Project & ProjectFile = JSON.parse(zipEntry(archive, 'project.json'));
+  expect(saved.offcutLine).toEqual({ shape: 'stepped', gap_mm: 12 });
+  expect(saved.request).toEqual(plain.request);
+  expect(saved.result.layout).toEqual(plain.result.layout);
+  // A distance that no file can have is refused beside its box, and the files are without the line.
+  await page.getByLabel('Distance from parts').fill('0');
+  await expect(page.locator('.offcut-line-options .error')).toHaveText('Enter a distance from 0.1 to 1000 mm.');
+  await expect(line).toHaveCount(0);
+  await page.getByLabel(/^Offcut line/).uncheck();
+  expect(readFileSync(await save('DXF'), 'utf8')).toBe(before);
+
+  page.on('dialog', (dialog) => dialog.accept());
+  await page.locator('input[accept=".zip"]').setInputFiles(archive);
+  await expect(page.getByLabel(/^Offcut line/)).toBeChecked();
+  await expect(page.getByLabel('Line shape')).toHaveValue('stepped');
+  await expect(line).toHaveCount(1);
+});
+
+test('a sheet without room for an offcut line says so, and a LightBurn project has none', async ({ page }) => {
+  // One 80 x 60 frame fills the sheet but for its margins.
+  await setUp(page, [example('parts.svg')], { 'parts-1': 1 }, 96, 76, 1);
+  await nest(page);
+  await page.getByLabel(/^Offcut line/).check();
+  await expect(page.locator('.sheets figcaption .usage')).toHaveText('No offcut line: no piece of at least 50 mm would come off.');
+  await expect(page.locator('.offcut-line')).toHaveCount(0);
+
+  page.on('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.locator('.drop input[type=file]').setInputFiles(fileURLToPath(new URL('../../crates/core/tests/fixtures/roundtrip.lbrn2', import.meta.url)));
+  await expect(page.locator('table.parts tbody tr').first()).toBeVisible();
+  await page.getByLabel('Time').fill('1');
+  await nest(page);
+  await expect(page.getByRole('button', { name: 'LightBurn', exact: true })).toBeVisible();
+  await expect(page.getByLabel(/^Offcut line/)).toHaveCount(0);
+  // The choice made before does not stand in the way of the project's own file.
+  const [zip] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download all sheets (ZIP)' }).click()]);
+  expect(zipEntry(await zip.path(), /\.lbrn2$/)).not.toContain('OFFCUT');
+});

@@ -108,6 +108,8 @@ export interface NestRequest {
   /** Splines and ellipses in DXF files as circular arcs, within 0.01 mm. Set for exports only. */
   dxf_arcs?: boolean;
   dxf_inches?: boolean;
+  /** A cut on layer OFFCUT that separates each sheet's unused part. Set for files, prices and the view only. */
+  offcut_line?: OffcutLineOptions;
   /** Placements that stay where they are; the remaining copies are nested around them. */
   keep?: Layout;
   /** Ids of sheets in `keep` that are already cut: nothing is added to them. */
@@ -130,8 +132,19 @@ export interface Metrics {
   placed_by_priority?: { priority: number; placed: number; requested: number }[];
 }
 export interface Report { valid: boolean; violation_count: number; violations: { code: string; message: string; placements?: number[] }[]; metrics: Metrics | null }
+export interface OffcutLineOptions { shape: 'straight' | 'stepped'; gap_mm: number }
+/** The cut that separates one sheet's leftover, or why it has none. */
+export interface OffcutLine {
+  sheet_id: string;
+  no_line?: 'too_small' | 'remnant';
+  gap_mm: number;
+  /** Corners in mm, Y up. */
+  paths_mm: Point[][];
+  length_mm: number;
+  pieces: { width_mm: number; height_mm: number; area_mm2: number; outline_mm: Point[] }[];
+}
 /** What `validate` returns: the check, with the cutting reports of a valid layout. */
-export type CheckReport = Report & { common_line?: CommonLineReport[] | null; lead_in?: LeadReport | null };
+export type CheckReport = Report & { common_line?: CommonLineReport[] | null; lead_in?: LeadReport | null; offcut_lines?: OffcutLine[] };
 export interface CommonLineReport { sheet_id: string; kerf_mm: number; shared_length_mm: number; saved_length_mm: number; saved_fraction: number; cut_length_without_common_mm: number; cut_length_with_common_mm: number; contours_without_common: number; paths_with_common: number }
 export interface LeadOptions { kerf_mm: number; length_mm: number; style: 'line' | 'arc'; outer_angle_degrees: number; hole_angle_degrees: number }
 export type LeadPath = { kind: 'line'; from_mm: Point; to_mm: Point } | { kind: 'arc'; center_mm: Point; radius_mm: number; start_radians: number; sweep_radians: number };
@@ -199,6 +212,8 @@ export interface Project { lightburnOutline?: boolean;
   dxfArcs?: boolean;
   /** DXF files are in inches, not mm. */
   dxfInches?: boolean;
+  /** Cutting files separate each sheet's unused part. */
+  offcutLine?: OffcutLineOptions;
   /** With parts for several boards: the label of the one above, and the others. */
   board?: string;
   boards?: Board[];

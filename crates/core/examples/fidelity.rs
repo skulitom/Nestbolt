@@ -147,6 +147,7 @@ fn measure(task: &Task) -> Result<serde_json::Value> {
         cut_sheets: vec![],
         dxf_arcs: false,
         dxf_inches: false,
+        offcut_line: None,
         quick_start: false,
         placement_anchor: Default::default(),
         lead_in: None,

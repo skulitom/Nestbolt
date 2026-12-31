@@ -90,9 +90,11 @@ pub(super) fn listed_layer(options: &Options, name: &str) -> bool {
 
 pub(super) fn cut_name(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
-    ["cut", "outline", "profile"]
-        .iter()
-        .any(|s| name.contains(s))
+    // The line that separates a leftover, as exports name it, is no part's outline.
+    name != "offcut"
+        && ["cut", "outline", "profile"]
+            .iter()
+            .any(|s| name.contains(s))
 }
 
 /// Whether a layer's name says that its outlines are holes, so that nobody has
