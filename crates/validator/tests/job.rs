@@ -233,6 +233,20 @@ fn fill_modes_allow_missing_parts_but_never_extra_copies() {
             .placed_priority,
         7.0
     );
+    // One line for each priority, the highest first, also where nothing is placed.
+    let mut two = job.clone();
+    two.parts.push(two.parts[0].clone());
+    two.parts[1].id = "important".into();
+    two.parts[1].priority = 9.0;
+    let m = validate(&two, &layout).unwrap().metrics.unwrap();
+    let levels = m.placed_by_priority.iter();
+    let levels: Vec<_> = levels
+        .map(|l| (l.priority, l.placed, l.requested))
+        .collect();
+    assert_eq!(levels, [(9.0, 0, 2), (7.0, 1, 2)]);
+    two.mode = Mode::FillArea;
+    let m = validate(&two, &layout).unwrap().metrics.unwrap();
+    assert!(m.placed_by_priority.is_empty());
     layout.placements[0].copy_index = 2;
     assert!(has(&validate(&job, &layout).unwrap(), "copy"));
     layout.placements.clear();

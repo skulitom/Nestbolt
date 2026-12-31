@@ -45,8 +45,17 @@ unitless academic jobs. Only valid layouts receive metrics.
 ## Fill and strip jobs
 
 Fill permits missing copies but prohibits duplicate, unknown or excess copies.
-`fill_area` is scored by net placed area. `fill_priority` is scored by the sum of
-placed-copy priorities. Both still report material and utilisation; an empty fill
+`fill_area` is scored by net placed area. `fill_priority` places parts with a
+higher `priority` first and fills the space that is left with the others.
+*On main after v0.7.0,* one more copy of a higher priority counts for more than
+any number of copies of a lower one: layouts are compared by the copies placed at
+the highest priority, then at the next, then by net placed area. The report's
+`placed_by_priority` lists the copies placed and asked for at each priority. Up
+to v0.7.0 the priorities of all placed copies were added up, so many small parts
+could take the place of a more important one; give the important parts a number
+larger than the priorities of all other copies together there. Without a `count`
+on the sheets, parts of a low priority also go on further sheets.
+Both modes still report material and utilisation; an empty fill
 layout has zero area/priority/material. A validity pass alone says nothing about
 the quality of that empty solution.
 

@@ -976,6 +976,8 @@ pub struct RequestPart {
     /// elements (scores, engraves, text), which would be written reversed.
     #[serde(default)]
     pub allow_mirror: bool,
+    /// In mode `fill_priority`, a copy with a higher number goes before any
+    /// number of copies with a lower one. Not used in the other modes.
     #[serde(default = "default_priority")]
     pub priority: f64,
 }

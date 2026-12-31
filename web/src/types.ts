@@ -126,6 +126,8 @@ export interface Metrics {
   material_area: number;
   placed_area: number;
   placed_priority: number;
+  /** In a fill by priority: the copies of each priority, the highest first. */
+  placed_by_priority?: { priority: number; placed: number; requested: number }[];
 }
 export interface Report { valid: boolean; violation_count: number; violations: { code: string; message: string; placements?: number[] }[]; metrics: Metrics | null }
 /** What `validate` returns: the check, with the cutting reports of a valid layout. */
