@@ -31,7 +31,7 @@ for (const { title } of examples) {
   });
 }
 
-test('the Web Tool guide publishes the setup address and is listed in the site indexes', async ({ page, request }) => {
+test('the Web Tool guide publishes the setup address and is listed in the site indexes', { tag: '@deploy' }, async ({ page, request }) => {
   const base = 'https://skulitom.github.io/Nestbolt/';
   const guide = base + 'lightburn-web-tool/';
   await page.goto('/lightburn-web-tool/');

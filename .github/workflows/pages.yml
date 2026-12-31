@@ -28,7 +28,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          passed=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=web&filter=latest" --jq \
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=web&filter=latest&per_page=100" --jq \
             '[.check_runs[] | select(.app.slug == "github-actions") | .conclusion] | length > 0 and all(. == "success")') || passed=
           if [[ $passed == true ]]; then tests=--deploy-test; else tests=--test; fi
           echo "web check passed on $GITHUB_SHA: ${passed:-no answer}. Tests: build_web.py $tests"
@@ -58,7 +58,7 @@ jobs:
       - name: Build the browser app and run Chromium and Firefox tests
         env:
           CI: 'true'
-        run: python scripts/build_web.py ${{ steps.web.outputs.tests }}
+        run: python scripts/build_web.py ${{ steps.web.outputs.tests || '--test' }}
       # Anonymous visit counts and error reports (docs/PRIVACY.md), only on the published page: the site root serves
       # /stats.js. The first line keeps the page's errors until that file has loaded.
       - name: Add the visit counter and error reports to the published page
