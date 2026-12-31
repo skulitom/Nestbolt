@@ -33,7 +33,7 @@ const applyOptions = async (page: Page) => {
   await expect(page.getByRole('button', { name: 'Nest', exact: true })).toBeEnabled();
 };
 
-test('the visit counter hears four steps and never what was in them', async ({ page }) => {
+test('the visit counter hears four steps and never what was in them', { tag: '@deploy' }, async ({ page }) => {
   await listen(page);
   await page.goto('/');
   await give(page, 'secret-plate.svg', '<rect width="120" height="50"/>');

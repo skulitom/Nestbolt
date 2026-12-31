@@ -129,7 +129,7 @@ async function job(page: Page, lang: 'en' | 'zh') {
   return { csv, rotations, layers };
 }
 
-test('the Chinese page nests, chooses rotations and writes the same files as the English one', async ({ page }) => {
+test('the Chinese page nests, chooses rotations and writes the same files as the English one', { tag: '@deploy' }, async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const english = await job(page, 'en');

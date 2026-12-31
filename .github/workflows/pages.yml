@@ -16,10 +16,30 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      checks: read
     steps:
+      # The web check (ci.yml) builds this app from the same commit and runs every browser test on it. Only when each web
+      # check on exactly this commit ended well does the short part do here. No check, one that still runs, one that was
+      # cancelled or failed, or no answer from GitHub: every test runs here, as before.
+      - name: Ask GitHub whether the web check passed on this commit
+        id: web
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=web&filter=latest" --jq \
+            '[.check_runs[] | select(.app.slug == "github-actions") | .conclusion] | length > 0 and all(. == "success")') || passed=
+          if [[ $passed == true ]]; then tests=--deploy-test; else tests=--test; fi
+          echo "web check passed on $GITHUB_SHA: ${passed:-no answer}. Tests: build_web.py $tests"
+          echo "tests=$tests" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/benchmarks/results/**/*.zip
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.13'
@@ -38,7 +58,7 @@ jobs:
       - name: Build the browser app and run Chromium and Firefox tests
         env:
           CI: 'true'
-        run: python scripts/build_web.py --test
+        run: python scripts/build_web.py ${{ steps.web.outputs.tests }}
       # Anonymous visit counts and error reports (docs/PRIVACY.md), only on the published page: the site root serves
       # /stats.js. The first line keeps the page's errors until that file has loaded.
       - name: Add the visit counter and error reports to the published page

@@ -6,7 +6,7 @@ import { expect, test } from '@playwright/test';
 test.describe('without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
 
-  test('the home page has a heading, a description and working links to the site pages', async ({ page, request }) => {
+  test('the home page has a heading, a description and working links to the site pages', { tag: '@deploy' }, async ({ page, request }) => {
     await page.goto('/');
     await expect(page.locator('h1')).toHaveCount(1);
     await expect(page.locator('h1')).toContainText('Nestbolt');
@@ -49,7 +49,7 @@ test.describe('without JavaScript, in a dark colour scheme', () => {
   });
 });
 
-test('the app still fills a wide window, with the text in the page but out of sight', async ({ page }) => {
+test('the app still fills a wide window, with the text in the page but out of sight', { tag: '@deploy' }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await expect(page.locator('.app header h1')).toHaveText('Nestbolt');
