@@ -590,6 +590,8 @@ fn reserved_metrics(
         .context("reserved lead geometry has no metrics")?;
     metrics.requested_parts = original_metrics.requested_parts;
     metrics.placed_area = original_metrics.placed_area;
+    // The copy above is checked in another mode, which has no priorities.
+    metrics.placed_by_priority = original_metrics.placed_by_priority.clone();
     metrics.utilization = if metrics.material_area > 0.0 {
         metrics.placed_area / metrics.material_area
     } else {
