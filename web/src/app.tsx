@@ -51,6 +51,8 @@ import { areaText, cutLengthText, lengthText, nudgeStep, toMm, unitFromAddress, 
 import type { LengthLimits, Unit } from './units';
 import { checkedProject, readProjectZip, withCheck } from './project';
 
+/** The names of files that can be imported. */
+const DRAWING = /\.(svg|dxf|lbrn2?)$/i;
 /** What it costs to leave out drawings that Nest waits for. */
 function leaveOutText(waits: ReturnType<typeof awaited>[]) {
   const files = [...new Set(waits.flatMap((w) => w.files))], copies = waits.reduce((n, w) => n + w.copies, 0);
@@ -483,12 +485,15 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     const retained = (library?.parts ?? []).filter((p) => !dropped.has(drawingName(p, library)));
     const ids = new Set(retained.map((p) => p.id));
     const lost = (library?.parts ?? []).filter((p) => !ids.has(p.id));
-    if (lost.length) setFailed({ parts: [...failed.parts, ...lost], asked: [...failed.asked, ...request.parts.filter((p) => !ids.has(p.id))] });
+    const before = (library?.imports ?? []).filter((r) => dropped.has(r.file));
+    if (lost.length || before.length) setFailed({ parts: [...failed.parts, ...lost], asked: [...failed.asked, ...request.parts.filter((p) => !ids.has(p.id))],
+      imports: [...(failed.imports ?? []).filter((r) => !before.some((b) => b.file === r.file)), ...before] });
     if (library) setLibrary({ ...library, parts: retained,
       sheet_outlines: (library.sheet_outlines ?? []).filter((s) => !dropped.has(drawingName(s, library))),
       warnings: library.warnings.filter((w) => saidHere().has(w) || !files.some((f) => w.startsWith(`${f.name}:`))),
       imports: (library.imports ?? []).filter((r) => !dropped.has(r.file)) });
-    update({ parts: request.parts.filter((p) => ids.has(p.id)) });
+    // The layout stays when no part of it went. One that was taken off the list before is not in it.
+    if (request.parts.some((p) => !ids.has(p.id))) update({ parts: request.parts.filter((p) => ids.has(p.id)) });
   }
 
   async function onFiles(list: FileList | File[] | null) {
@@ -523,14 +528,24 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     }
   }
 
+  /** What the version before held, also once a version that could not be read took it off the list. */
+  const reportBefore = (file: string) => [...library?.imports ?? [], ...failed.imports ?? []].find((i) => i.file === file)?.report;
+
   async function readDrawings(list: File[]) {
     setError(null); setBusy('Importing…');
     // A drawing opened again starts with the choices that its parts were imported with, also after a version that failed.
     const choices: Record<string, ImportSelection> = {};
     for (const { file, options, chosen = options } of library?.imports ?? []) if (chosen) choices[file] = chosen;
-    for (const [file, choice] of Object.entries(importChoices)) if (failed.parts.some((p) => drawingName(p) === file)) choices[file] = asChosen(choice);
+    for (const [file, choice] of Object.entries(importChoices)) {
+      const before = failed.imports?.find((i) => i.file === file);
+      if (!before && !failed.parts.some((p) => drawingName(p) === file)) continue;
+      const { layers, colors } = asChosen(choice);
+      // Boxes that left nothing to cut were refused, so the last choice that let the drawing in holds. A saved project has no reasons.
+      const nothing = layers?.length === 0 || colors?.length === 0 || failures.some((f) => f.file === file && /no cutting geometry selected/.test(f.message));
+      const last = nothing ? before?.chosen ?? before?.options : asChosen(choice);
+      if (last) choices[file] = last;
+    }
     const notes: string[] = [];
-    setAside(); setLastFiles([]); setImportChoices({ ...choices }); setImportInventory([]);
     try {
       const files: { name: string; text: string }[] = [];
       const unread: ImportFailure[] = [];
@@ -539,15 +554,24 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
         try { files.push(await readDrawingFile(file)); } catch (e) { unread.push({ file: file.name, message: messageOf(e) }); }
         read();
       }
-      setLastFiles(files);
-      if (!files.some(f => /\.lbrn2?$/i.test(f.name))) {
+      // Files of which none can be read leave the other drawings as they are, with their layers. The version before of one that
+      // was open must not come back with the next change to the options.
+      const readable = files.some((f) => DRAWING.test(f.name));
+      if (readable) { setLastFiles(files); setImportChoices({ ...choices }); setImportInventory([]); }
+      else {
+        const other = (name: string) => !list.some((f) => f.name === name);
+        setLastFiles((now) => now.filter((f) => other(f.name))); setImportInventory((now) => now.filter((r) => other(r.file)));
+        // Boxes that were ticked and not applied are forgotten, as when a version that can be read is refused.
+        setImportChoices((now) => ({ ...Object.fromEntries(Object.entries(now).filter(([name]) => other(name))), ...Object.fromEntries(list.flatMap(({ name }) => choices[name] ? [[name, choices[name]]] : [])) }));
+      }
+      if (readable && !files.some(f => /\.lbrn2?$/i.test(f.name))) {
         // A file that cannot be listed cannot be imported either, which says why.
         const inspected = trackFiles('Checking layers', files.length);
         const listed = (await Promise.all(files.map((f) => inspectFiles([f]).catch(() => []).finally(inspected)))).flat();
         setImportInventory(listed);
         for (const { file, report } of listed) {
           if (!choices[file]) continue;
-          const next = carriedOver(file, choices[file], report, library?.imports?.find((i) => i.file === file)?.report);
+          const next = carriedOver(file, choices[file], report, reportBefore(file));
           choices[file] = next.choice;
           notes.push(...next.notes);
         }
@@ -615,8 +639,16 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     unread: ImportFailure[] = [],
     // For drawings that are opened, not for options that are applied: what is said of the choices carried over to them.
     notes?: string[]) {
-    setError(null); setFailures([]);
-    setAside();
+    const named = [...files.map((f) => f.name), ...unread.map((f) => f.file)];
+    const attempted = new Set(named);
+    // Another batch or a change to import options is not a decision to leave out a failed drawing. A file that is none, tried
+    // before anything was open, is forgotten.
+    const started = !!library?.parts.length || !!failed.parts.length || !!failed.imports?.length || !!boards.length || !notes;
+    const last = new Map(failures.map((f) => [f.file, f]));
+    /** A drawing that fails once more is still what it was when it failed first. */
+    const refusal = ({ file, message }: ImportFailure): ImportFailure => ({ file, message, beforeSplit: last.get(file)?.beforeSplit });
+    const previous = failures.filter((f) => !attempted.has(f.file) && (started || DRAWING.test(f.file)));
+    setError(null); setFailures(previous);
     setBusy('Importing…');
     try {
       const known = [...(library?.parts ?? []), ...failed.parts];
@@ -637,18 +669,16 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
         if (held) next.warnings.unshift(...freedText(known.filter((p) => drawingName(p) === files[0].name), held, now, cut));
         setBoard(null); setBoards([]);
         setLibrary(next); setImportInventory([]); setCloseGaps(false); setLightburnOutline(true);
-        setName(files[0].name.replace(/\.lbrn2?$/i, ''));
+        setName(files[0].name.replace(/\.lbrn2?$/i, '')); setFailures(unread);
         if (notes) onStep?.('drawing_opened');
         update({ parts: typed(next.parts, was) });
         follow(held, now); setFailed(NONE);
         return;
       }
-      if (library?.lightburn) throw new Error('Choose New before importing SVG/DXF parts into a separate project.');
+      if (library?.lightburn && files.length) throw new Error('Choose New before importing SVG/DXF parts into a separate project.');
       // Part ids are `<file stem>-<n>`: importing a file again replaces its parts.
       const imported: Library[] = [];
       const refused = [...unread];
-      const named = [...files.map((f) => f.name), ...unread.map((f) => f.file)];
-      const attempted = new Set(named);
       const isNamed = (p: LibraryPart | SheetOutline) => attempted.has(drawingName(p));
       const news = saidHere();
       const saidOf = (w: string, among: Iterable<string>) => news.has(w) && [...among].some((f) => w.startsWith(`${f}: `));
@@ -662,10 +692,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
         } catch (e) { refused.push({ file: file.name, message: messageOf(e) }); }
         importedFile();
       }
-      // Another batch or a change to import options is not a decision to
-      // leave out a failed drawing. Retry only the files we still have.
-      const previous = known.length || boards.length || !notes ? failures.filter(f => !attempted.has(f.file)) : [];
-      setFailures([...previous, ...refused]);
+      setFailures([...previous, ...refused.map(refusal)]);
       if (notes) for (const { file } of refused) onStep?.('drawing_unreadable', fileType(file));
       // The parts of a drawing that failed wait, off the list, until it is opened again.
       const rejected = new Set(refused.map(f => f.file));
@@ -691,7 +718,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       // The same drawing again brings back this board's parts only; the other boards say what it changes for them.
       if (board) {
         const shares = merged.imports!.map(({ file }) => ({ file,
-          ...partsFor({ ...board, library, request, result }, boards, file, merged.parts.filter((p) => drawingName(p) === file)) }));
+          ...partsFor({ ...board, library, request, result, failed }, boards, file, merged.parts.filter((p) => drawingName(p) === file), last.get(file)?.beforeSplit) }));
         for (const { file, stray, also } of shares) {
           if (stray.length) merged.warnings.unshift(strayText(file, stray, board.label));
           if (also.parts.length) merged.warnings.unshift(alsoText(file, also.parts, also.boards));
@@ -726,14 +753,15 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       // An answer or an option imports the same version again: what was said of it holds, but for the parts that are back.
       const back = new Map<string, RequestPart>();
       for (const { file } of merged.imports!) {
-        const last = notes ? [] : (library?.warnings ?? []).filter((w) => saidOf(w, [file])).map((w) => news.get(w)!);
-        // Also once a repair lets in the version that the parts of the one before waited for.
-        if (notes || failed.parts.some((p) => drawingName(p) === file)) say(changedSaid(file, merged.parts, changedParts(merged.parts, drawn, was)));
-        else say(changedSaid(file, merged.parts, stillChanged(last.flatMap(({ changed }) => changed ?? []), merged.parts, was)));
+        const told = notes ? [] : (library?.warnings ?? []).filter((w) => saidOf(w, [file])).map((w) => news.get(w)!);
+        // Also once a repair lets in the version that the parts of the one before waited for. Of the others, what was said holds.
+        const since = notes || failed.parts.some((p) => drawingName(p) === file) ? changedSaid(file, merged.parts, changedParts(merged.parts, drawn, was))?.changed ?? [] : [];
+        const still = stillChanged(told.flatMap(({ changed }) => changed ?? []), merged.parts, was);
+        say(changedSaid(file, merged.parts, [...since, ...still.filter(({ id }) => !since.some((s) => s.id === id))]));
         const gone = earlier.filter((p) => drawingName(p) === file && !found.has(p.id))
           .flatMap((p) => asked.filter((q) => q.id === p.id).map((q) => ({ part: p, quantity: q.quantity, asked: q })));
-        say(goneSaid(file, [...gone, ...stillGone(last.flatMap((s) => s.gone ?? []), merged.parts, earlier, was, back)]));
-        last.filter((s) => !s.gone && !s.changed).reverse().forEach(say);
+        say(goneSaid(file, [...gone, ...stillGone(told.flatMap((s) => s.gone ?? []), merged.parts, earlier, was, back)]));
+        told.filter((s) => !s.gone && !s.changed).reverse().forEach(say);
       }
       // Mirror images were added in the app, so the drawing does not bring them back.
       for (const original of [...merged.parts]) {
@@ -760,9 +788,12 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       if (notes || merged.imports!.some(({ file }) => !open.some((p) => drawingName(p) === file))) onStep?.('drawing_opened');
       update({ parts: [...request.parts.filter((p) => retainedIds.has(p.id)), ...typed(merged.parts, was, back)] });
       follow(held, now);
-      setFailed({ parts: waiting, asked: asked.filter((q) => waiting.some((p) => p.id === q.id)) });
+      setFailed({ parts: waiting, asked: asked.filter((q) => waiting.some((p) => p.id === q.id)),
+        imports: [...(library?.imports ?? []).filter((r) => rejected.has(r.file)), ...(failed.imports ?? []).filter((r) => !merged.imports!.some((i) => i.file === r.file))] });
     } catch (e) {
       discardFailedImport(files);
+      // A project that was named stays named when it fails in another way.
+      setFailures([...previous, ...[...unread, ...files.filter((f) => last.has(f.name)).map((f) => ({ file: f.name, message: messageOf(e) }))].map(refusal)]);
       setError(`${messageOf(e)}. No parts from this import were kept. Correct the drawing or options and apply again.`);
     } finally {
       setBusy(null);
@@ -789,7 +820,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       choices[file.name] = withoutUnit(choices[file.name]);
       next = await read();
     }
-    const outside = outsideNote(file.name, choices[file.name], next.imports![0].report, library?.imports?.find((i) => i.file === file.name)?.report);
+    const outside = outsideNote(file.name, choices[file.name], next.imports![0].report, reportBefore(file.name));
     if (outside) notes.push(outside);
     return next;
   }
@@ -1003,11 +1034,11 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     }
   }
 
-  const project = (): Project => ({ lightburnOutline, version: 1, name, library, request, result, ...(order ? { order } : {}), ...(!result && kept ? { kept } : {}), ...(failed.parts.length ? { failed, choices: allAsChosen(importChoices) } : {}),
+  const project = (): Project => ({ lightburnOutline, version: 1, name, library, request, result, ...(order ? { order } : {}), ...(!result && kept ? { kept } : {}), ...(failed.parts.length || failed.imports?.length ? { failed, choices: allAsChosen(importChoices) } : {}),
     ...(unopened.length ? { unopened } : {}),
     ...((result || kept) && locked.size ? { locked: [...locked] } : {}),
     ...((result || kept) && cut.size ? { cutSheets: [...cut], ...(before ? { before } : {}) } : {}), savedAt: new Date().toISOString(), ...(sheetMarks ? { sheetMarks } : {}), ...(dxfArcs ? { dxfArcs } : {}), ...(dxfInches ? { dxfInches } : {}), ...(line ? { offcutLine: line } : {}),
-    ...(board ? { board: board.label, boards: boards.map(({ choices, inventory: _, ...b }) => (b.failed?.parts.length ? { ...b, choices: allAsChosen(choices ?? {}) } : b)) } : {}) });
+    ...(board ? { board: board.label, boards: boards.map(({ choices, inventory: _, ...b }) => (b.failed?.parts.length || b.failed?.imports?.length ? { ...b, choices: allAsChosen(choices ?? {}) } : b)) } : {}) });
 
   /** The board on screen, to put it with the others. */
   const thisBoard = (): OtherBoard => ({ ...board!, library, request, result, locked: [...locked], cutSheets: [...cut], before,
@@ -1043,6 +1074,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     const [first, ...others] = splitBoards(thisBoard())
       .map((b) => ({ ...b, choices: importChoices, inventory: importInventory }));
     if (order) setOrder(onBoards(order, [first, ...others]));
+    setFailures((all) => all.map((f) => ({ ...f, beforeSplit: true })));
     const news = saidHere();
     said.current = new Map([first, ...others].map((b) => [b.label, new Map(news)]));
     showBoard(first, others);

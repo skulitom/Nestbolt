@@ -53,7 +53,7 @@ function hasEntry(e: ImportEntry) {
   }
 }
 
-function hasImports({ imports }: Library) {
+function hasImports({ imports }: Pick<Library, 'imports'>) {
   if (imports === undefined) return true;
   if (!Array.isArray(imports)) return false;
   for (const item of imports) {
@@ -96,7 +96,7 @@ function hasJob(b: Project | Board) {
     && (!b.kept || hasLayout(b.kept))
     && (!b.before || (hasRequest(b.before.request) && hasLayout(b.before.layout)))
     && (!b.failed || (Array.isArray(b.failed.parts) && b.failed.parts.every(p => typeof p?.id === 'string' && typeof p.source === 'string')
-      && Array.isArray(b.failed.asked) && b.failed.asked.every(p => typeof p?.id === 'string')))
+      && Array.isArray(b.failed.asked) && b.failed.asked.every(p => typeof p?.id === 'string') && hasImports(b.failed)))
     && (!b.choices || Object.values(b.choices).every(hasSelection))
     && (b.locked === undefined || strings(b.locked)) && hasCutSheets(b);
 }
