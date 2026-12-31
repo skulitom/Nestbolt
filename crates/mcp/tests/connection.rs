@@ -697,6 +697,10 @@ async fn export_offcut_and_quote_layout_work_end_to_end_over_stdio() {
         assert!(quoted["quote"]["net_cut_length_mm"].as_f64().unwrap() > 100.0);
         assert!(quoted["quote"]["costs"]["total_cost"].as_f64().unwrap() > 5.0);
         assert!(quoted["markdown"].as_str().unwrap().contains("# Nestbolt Job Quote"));
+        assert!(quoted.get("note").is_none());
+        let no_speed = call("quote_layout", json!({"layout_path": "nested", "pricing": {"machine_rate_per_hour": 60}}))
+            .await.unwrap().structured_content.unwrap();
+        assert!(no_speed["note"].as_str().unwrap().contains("give cut_speed_mm_per_min"));
         // Nothing changed since the layout itself.
         let same = call("quote_layout", json!({"layout_path": "nested", "since_layout_path": "nested",
             "pricing": {"sheet_cost": 20, "passes": 2}})).await.unwrap().structured_content.unwrap();

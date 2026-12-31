@@ -283,6 +283,8 @@ pub struct JobQuote {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
     pub sheets: Vec<SheetQuote>,
+    #[serde(skip)]
+    cut_uncounted: bool,
 }
 
 /// Compute exact cutting lengths, pierce counts, material utilization and
@@ -627,6 +629,9 @@ fn compute_checked(
         change: None,
         warnings,
         sheets,
+        cut_uncounted: pricing.cut_speed_mm_per_min.is_none()
+            && total_net_cut > 0.0
+            && (pricing.machine_rate_per_hour.is_some() || pricing.pierce_seconds > 0.0),
     })
 }
 
@@ -975,6 +980,12 @@ impl JobQuote {
         out
     }
 
+    /// A machine rate or a pierce time was given without a `cut_speed_mm_per_min`:
+    /// the cut length is in no time and no cost of this quote.
+    pub fn cut_uncounted(&self) -> bool {
+        self.cut_uncounted
+    }
+
     /// Clean Markdown summary suitable for shop job sheets, PRs or agent replies.
     pub fn to_markdown(&self) -> String {
         let mut out = String::new();
@@ -997,10 +1008,15 @@ impl JobQuote {
         );
         let _ = writeln!(
             out,
-            "- **Cut length:** {:.2} m net ({:.2} m gross, {:.2} m saved via common-line) | **Pierces:** {} ({} outer, {} holes, {} open)",
+            "- **Cut length:** {:.2} m net ({:.2} m gross, {:.2} m saved via common-line){} | **Pierces:** {} ({} outer, {} holes, {} open)",
             self.net_cut_length_mm / 1000.0,
             self.gross_cut_length_mm / 1000.0,
             self.common_line_saved_mm / 1000.0,
+            if self.cut_uncounted {
+                ", not in the time or the cost: give cut_speed_mm_per_min"
+            } else {
+                ""
+            },
             self.total_pierces,
             self.outer_contours,
             self.hole_contours,
@@ -1016,9 +1032,11 @@ impl JobQuote {
                     None => "not in the time or the cost: give mark_speed_mm_per_min".into(),
                 }
             );
-            if let (Some(cut), Some(mark)) =
-                (self.estimated_cut_seconds, self.estimated_mark_seconds)
-            {
+            if let (Some(cut), Some(mark), false) = (
+                self.estimated_cut_seconds,
+                self.estimated_mark_seconds,
+                self.cut_uncounted,
+            ) {
                 let _ = writeln!(
                     out,
                     "- **Machine time, both together:** {:.1} min",
@@ -1031,7 +1049,7 @@ impl JobQuote {
                 "- **Change since the earlier layout:** {:+} sheets, {:+} parts",
                 change.sheets, change.placed_parts
             );
-            if let Some(seconds) = change.estimated_seconds {
+            if let Some(seconds) = change.estimated_seconds.filter(|_| !self.cut_uncounted) {
                 let _ = write!(text, ", {:+.1} min", seconds / 60.0);
             }
             if let (Some(cost), Some(costs)) = (change.total_cost, &self.costs) {
@@ -1041,6 +1059,7 @@ impl JobQuote {
         }
         if let Some(left) = &self.to_cut {
             let time = (left.estimated_cut_seconds)
+                .filter(|_| !self.cut_uncounted)
                 .map(|s| s + left.estimated_mark_seconds.unwrap_or(0.0));
             let _ = writeln!(
                 out,
@@ -1067,9 +1086,14 @@ impl JobQuote {
         if let Some(secs) = self.estimated_cut_seconds {
             let _ = writeln!(
                 out,
-                "- **Estimated cutting time:** {:.1} min ({:.0} s)",
+                "- **Estimated cutting time:** {:.1} min ({:.0} s){}",
                 secs / 60.0,
-                secs
+                secs,
+                if self.cut_uncounted {
+                    ", the pierces alone"
+                } else {
+                    ""
+                }
             );
         }
         if let Some(c) = &self.costs {

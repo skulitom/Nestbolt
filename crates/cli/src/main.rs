@@ -917,6 +917,14 @@ fn run() -> Result<()> {
             for warning in &quote.warnings {
                 note(&serde_json::json!({"warning": warning}), || warning.clone());
             }
+            if quote.cut_uncounted() {
+                note(
+                    &serde_json::json!({"warning": "cut length not in the time or the cost", "change_with": "--cut-speed MM_PER_MIN"}),
+                    || {
+                        "the cut length is not in the time or the cost; give the speed with --cut-speed".into()
+                    },
+                );
+            }
             match format.as_str() {
                 "csv" => print!("{}", quote.to_csv()),
                 "markdown" => print!("{}", quote.to_markdown()),

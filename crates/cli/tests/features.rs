@@ -2273,6 +2273,9 @@ fn drawings_nest_in_one_step_and_the_run_folder_is_enough() {
 
     let (quote, _) = done(&["quote", "parts-nested"]);
     assert!(serde_json::from_str::<Value>(&quote).unwrap().is_object());
+    // A machine rate without a cutting speed prices no cutting, and that is said.
+    let (_, stderr) = done(&["quote", "parts-nested", "--machine-rate", "60"]);
+    assert!(stderr.contains("--cut-speed MM_PER_MIN"), "{stderr}");
     // From three washers to all eleven parts, at one price.
     let prices = ["--cut-speed", "600", "--machine-rate", "60"];
     let quoted = |more: &[&str]| -> Value {

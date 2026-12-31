@@ -114,6 +114,29 @@ fn each_design_and_each_sheet_size_has_its_own_price() {
     };
     assert!(for_request(&request, &library, &layout, &none).is_err());
 
+    // Without a cutting speed the cuts are neither timed nor priced, and the quote says so.
+    // The pierces' time stands on its own line only, never as the time of the job.
+    let mut one_cut = request.clone();
+    one_cut.keep = Some(layout.clone());
+    one_cut.cut_sheets = ["sheet-0".to_owned()].into();
+    let no_speed = |pierce_seconds| {
+        let pricing = Pricing {
+            cut_speed_mm_per_min: None,
+            pierce_seconds,
+            ..pricing.clone()
+        };
+        let quote = for_request(&one_cut, &library, &layout, &pricing).unwrap();
+        quote.clone().since(&quote).to_markdown()
+    };
+    let unsaid = "not in the time or the cost: give cut_speed_mm_per_min";
+    assert!(no_speed(0.0).contains(unsaid));
+    assert!(no_speed(1.0).contains(unsaid));
+    assert!(no_speed(1.0).contains("(3 s), the pierces alone"));
+    assert!(!no_speed(1.0).contains("both together"));
+    assert!(no_speed(1.0).contains("2 pierces. The other figures"));
+    assert!(no_speed(1.0).contains("+0 parts, USD +0.00\n"));
+    assert!(!all.to_markdown().contains("cut_speed_mm_per_min"));
+
     // Without the second small part: a sheet and its half minute less to pay before.
     let mut before: nestbolt_validator::job::Layout = layout.clone();
     before.sheets.pop();

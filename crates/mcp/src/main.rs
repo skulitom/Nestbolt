@@ -856,14 +856,23 @@ impl Nestbolt {
                 quote = quote.since(&before);
             }
             let markdown = quote.to_markdown();
+            let mut notes = Vec::new();
+            if quote.cut_uncounted() {
+                notes.push(
+                    "the cut length is not in the time or the cost: give cut_speed_mm_per_min",
+                );
+            }
             let mut reply = json!({"quote": quote, "markdown": markdown});
             if let Some(engraving) = library.engraving(&request, &layout)
                 && !engraving.layers.is_empty()
             {
                 reply["engraving"] = json!(engraving);
                 if p.pricing.mark_speed_mm_per_min.is_none() {
-                    reply["note"] = json!("engraving is not timed or priced: give mark_speed_mm_per_min, or use setup_cost");
+                    notes.push("engraving is not timed or priced: give mark_speed_mm_per_min, or use setup_cost");
                 }
+            }
+            if !notes.is_empty() {
+                reply["note"] = json!(notes.join("; "));
             }
             Ok(CallToolResult::structured(reply))
         })()
