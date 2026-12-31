@@ -60,6 +60,10 @@ Common-line mode still reserves holes by default.
 
 ## In v0.7.0 since v0.6.4
 
+The [release build](https://github.com/skulitom/Nestbolt/actions/runs/52870610806) used
+[`c4be6575`](https://github.com/skulitom/Nestbolt/commit/c4be65755dd5aa43051527ac349a031ccea0c74c). GitHub's digests
+of all eight downloads match [SHA256SUMS](https://github.com/skulitom/Nestbolt/releases/download/v0.7.0/SHA256SUMS).
+
 - **Long tapers and L sections.** The search on the clock can turn every second
   [tapered part](EMBEDDING.md#when-two-tapers-can-share-a-sheet) by 180° or
   [stagger L sections](EMBEDDING.md#when-long-l-sections-can-share-a-row), and

@@ -1471,8 +1471,12 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       <p class="privacy">
         {language === 'zh' ? <TranslationNote /> : null}
         <span>Free, open-source sheet nesting. Everything runs in this browser. Files are never uploaded.</span>
-        {offlineUrl && !host ? <a href={offlineUrl} target="_blank" rel="noreferrer"
-          title="Open the HTML file in Chrome, Edge or Firefox. To take this job too, save a Project ZIP and use Open ZIP in the offline app.">Download offline app (HTML)</a> : null}
+        <span class="links">
+          <a href="https://github.com/skulitom/Nestbolt/blob/main/docs/PRIVACY.md" target="_blank" rel="noreferrer">Privacy</a>
+          <a href="https://github.com/skulitom/Nestbolt" target="_blank" rel="noreferrer">Source code</a>
+          {offlineUrl && !host ? <a href={offlineUrl} target="_blank" rel="noreferrer"
+            title="Open the HTML file in Chrome, Edge or Firefox. To take this job too, save a Project ZIP and use Open ZIP in the offline app.">Download offline app (HTML)</a> : null}
+        </span>
       </p>
       <main>
         <aside>

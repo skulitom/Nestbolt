@@ -57,6 +57,13 @@ test('the app still fills a wide window, with the text in the page but out of si
   await expect(page.locator('.about')).toBeHidden();
   const app = (await page.locator('.app').boundingBox())!;
   expect([app.y, app.height]).toEqual([0, 800]);
+  // That text has these two links as well, so the app needs its own.
+  for (const [name, address] of [['Privacy', 'https://github.com/skulitom/Nestbolt/blob/main/docs/PRIVACY.md'], ['Source code', 'https://github.com/skulitom/Nestbolt']]) {
+    const link = page.locator('.app').getByRole('link', { name, exact: true });
+    await expect(link).toBeInViewport();
+    await expect(link).toHaveAttribute('href', address);
+    await expect(link).toHaveAttribute('target', '_blank');
+  }
 });
 
 // The wheel does not move the page in a wide window, so it cannot bring back a header that has slid out.
