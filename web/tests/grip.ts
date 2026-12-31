@@ -5,7 +5,14 @@ import type { Locator } from '@playwright/test';
  * a hole or lie outside a curved outline, and browsers round mouse positions.
  */
 export async function grip(part: Locator): Promise<{ x: number; y: number }> {
-  const point = await part.evaluate((element) => {
+  const point = await part.evaluate(async (element) => {
+    // An arrow key scrolls a panel that is higher than its window, and glides: wait until the part stands still.
+    for (let still = 0, last = ''; still < 6;) {
+      await new Promise(requestAnimationFrame);
+      const { x, y, width, height } = element.getBoundingClientRect(), now = [x, y, width, height].join();
+      still = now === last ? still + 1 : 0;
+      last = now;
+    }
     const box = element.getBoundingClientRect();
     const on = (x: number, y: number) => element.contains(document.elementFromPoint(x, y));
     for (let i = 1; i < 16; i++) for (let j = 1; j < 16; j++) {
