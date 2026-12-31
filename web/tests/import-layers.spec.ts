@@ -177,6 +177,7 @@ test('a sheet marked Use first gets a count and is filled before the others', as
   await second.getByLabel('Height').fill('60');
   await second.getByLabel('Use sheet size 2 first').check();
   await expect(second.getByLabel('Count')).toHaveValue('1');
+  await page.getByLabel('Time').fill('2');
   await page.getByRole('button', { name: 'Nest', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Project ZIP' })).toBeEnabled({ timeout: 60_000 });
   await expect(async () => {

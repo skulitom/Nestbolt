@@ -5,6 +5,9 @@ use tokio::{process::Command, time::timeout};
 
 #[path = "../../core/tests/support/count.rs"]
 mod count;
+#[path = "../../core/tests/support/folder.rs"]
+mod folder;
+use folder::Folder;
 
 fn args(value: Value) -> serde_json::Map<String, Value> {
     value.as_object().unwrap().clone()
@@ -20,15 +23,7 @@ fn refusal<E: std::fmt::Debug>(reply: Result<rmcp::model::CallToolResult, E>) ->
 
 #[tokio::test(flavor = "current_thread")]
 async fn standalone_lightburn_open_lines_nest_and_export_over_stdio() {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let workspace = std::env::temp_dir().join(format!(
-        "nestbolt-mcp-open-lines-{}-{stamp}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&workspace).unwrap();
+    let workspace = Folder::new("mcp-open-lines");
     let source = include_str!("../../core/tests/fixtures/open-lines.lbrn2");
     std::fs::write(workspace.join("open-lines.lbrn2"), source).unwrap();
     timeout(Duration::from_secs(90), async {
@@ -75,15 +70,7 @@ async fn standalone_lightburn_open_lines_nest_and_export_over_stdio() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn lightburn_repair_prerequisites_are_explicit_over_stdio() {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let workspace = std::env::temp_dir().join(format!(
-        "nestbolt-mcp-repair-{}-{stamp}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&workspace).unwrap();
+    let workspace = Folder::new("mcp-repair");
     timeout(Duration::from_secs(60), async {
         let mut command = Command::new(env!("CARGO_BIN_EXE_nestbolt-mcp"));
         command.env("NESTBOLT_WORKSPACE", &workspace);
@@ -140,13 +127,7 @@ async fn lightburn_repair_prerequisites_are_explicit_over_stdio() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn quick_start_request_nests_revalidates_and_exports_over_stdio() {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let workspace =
-        std::env::temp_dir().join(format!("nestbolt-mcp-quick-{}-{stamp}", std::process::id()));
-    std::fs::create_dir_all(&workspace).unwrap();
+    let workspace = Folder::new("mcp-quick");
     std::fs::write(
         workspace.join("panel.svg"),
         include_str!("../../core/tests/fixtures/common-panels.svg"),
@@ -179,15 +160,7 @@ async fn quick_start_request_nests_revalidates_and_exports_over_stdio() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn lightburn_lead_sidecars_keep_the_editable_project_and_revalidate() {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let workspace = std::env::temp_dir().join(format!(
-        "nestbolt-mcp-lead-group-{}-{stamp}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&workspace).unwrap();
+    let workspace = Folder::new("mcp-lead-group");
     std::fs::write(
         workspace.join("lead-group.lbrn2"),
         include_str!("../../core/tests/fixtures/lead-group.lbrn2"),
@@ -224,13 +197,7 @@ async fn lightburn_lead_sidecars_keep_the_editable_project_and_revalidate() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn lead_allowances_report_flags_and_revalidate_identically() {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let workspace =
-        std::env::temp_dir().join(format!("nestbolt-mcp-leads-{}-{stamp}", std::process::id()));
-    std::fs::create_dir_all(&workspace).unwrap();
+    let workspace = Folder::new("mcp-leads");
     std::fs::write(
         workspace.join("leads.svg"),
         include_str!("../../core/tests/fixtures/leads.svg"),
@@ -270,15 +237,7 @@ async fn lead_allowances_report_flags_and_revalidate_identically() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn common_line_parameter_controls_spacing_and_export_report() {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let workspace = std::env::temp_dir().join(format!(
-        "nestbolt-mcp-common-{}-{stamp}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&workspace).unwrap();
+    let workspace = Folder::new("mcp-common");
     std::fs::write(
         workspace.join("panel.svg"),
         include_str!("../../core/tests/fixtures/common-panels.svg"),
@@ -353,15 +312,7 @@ async fn common_line_parameter_controls_spacing_and_export_report() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn lightburn_units_nest_and_export_without_losing_project_settings() {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let workspace = std::env::temp_dir().join(format!(
-        "nestbolt-mcp-lightburn-{}-{stamp}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&workspace).unwrap();
+    let workspace = Folder::new("mcp-lightburn");
     std::fs::write(
         workspace.join("roundtrip.lbrn2"),
         include_str!("../../core/tests/fixtures/roundtrip.lbrn2"),
@@ -426,9 +377,7 @@ async fn lightburn_units_nest_and_export_without_losing_project_settings() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn tools_import_nest_validate_export_and_estimate_inside_the_workspace() {
-    let workspace = std::env::temp_dir().join(format!("nestbolt-mcp-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&workspace);
-    std::fs::create_dir_all(&workspace).unwrap();
+    let workspace = Folder::new("mcp");
     std::fs::copy(
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/parts.svg"),
         workspace.join("parts.svg"),
@@ -591,20 +540,11 @@ async fn tools_import_nest_validate_export_and_estimate_inside_the_workspace() {
     })
     .await
     .expect("MCP session timed out");
-    let _ = std::fs::remove_dir_all(&workspace);
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn lightburn_import_diagnostics_reach_mcp_and_saved_library() {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let workspace = std::env::temp_dir().join(format!(
-        "nestbolt-mcp-diagnostics-{}-{stamp}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&workspace).unwrap();
+    let workspace = Folder::new("mcp-diagnostics");
     let source = include_str!("../../core/tests/fixtures/native-diagnostics.lbrn2");
     std::fs::write(workspace.join("native-diagnostics.lbrn2"), source).unwrap();
     timeout(Duration::from_secs(30), async {
@@ -674,13 +614,7 @@ async fn lightburn_import_diagnostics_reach_mcp_and_saved_library() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn export_offcut_and_quote_layout_work_end_to_end_over_stdio() {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let workspace =
-        std::env::temp_dir().join(format!("nestbolt-mcp-shop-{}-{stamp}", std::process::id()));
-    std::fs::create_dir_all(&workspace).unwrap();
+    let workspace = Folder::new("mcp-shop");
     std::fs::write(
         workspace.join("panel.svg"),
         include_str!("../../core/tests/fixtures/common-panels.svg"),
@@ -800,15 +734,7 @@ async fn export_offcut_and_quote_layout_work_end_to_end_over_stdio() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn placement_anchor_nests_revalidates_and_exports_over_stdio() {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let workspace = std::env::temp_dir().join(format!(
-        "nestbolt-mcp-anchor-{}-{stamp}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&workspace).unwrap();
+    let workspace = Folder::new("mcp-anchor");
     std::fs::write(
         workspace.join("panel.svg"),
         include_str!("../../core/tests/fixtures/common-panels.svg"),
@@ -849,13 +775,7 @@ async fn placement_anchor_nests_revalidates_and_exports_over_stdio() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn kept_placements_stay_while_more_parts_are_nested_over_stdio() {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let workspace =
-        std::env::temp_dir().join(format!("nestbolt-mcp-keep-{}-{stamp}", std::process::id()));
-    std::fs::create_dir_all(&workspace).unwrap();
+    let workspace = Folder::new("mcp-keep");
     std::fs::write(
         workspace.join("panel.svg"),
         include_str!("../../core/tests/fixtures/common-panels.svg"),
@@ -968,10 +888,7 @@ async fn kept_placements_stay_while_more_parts_are_nested_over_stdio() {
 /// say what to change, and follow-up calls that need only the layout's path.
 #[tokio::test(flavor = "current_thread")]
 async fn an_agent_needs_few_words_for_an_ordinary_job() {
-    let workspace =
-        std::env::temp_dir().join(format!("nestbolt-mcp-first-use-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&workspace);
-    std::fs::create_dir_all(&workspace).unwrap();
+    let workspace = Folder::new("mcp-first-use");
     std::fs::copy(
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/parts.svg"),
         workspace.join("parts.svg"),
@@ -1049,16 +966,12 @@ async fn an_agent_needs_few_words_for_an_ordinary_job() {
     })
     .await
     .expect("MCP session timed out");
-    let _ = std::fs::remove_dir_all(&workspace);
 }
 
 /// A crossing outline is in no library, so the reply of `nest` is the last place to name it.
 #[tokio::test(flavor = "current_thread")]
 async fn a_part_skipped_at_import_is_named_in_the_reply_of_nest() {
-    let workspace =
-        std::env::temp_dir().join(format!("nestbolt-mcp-skipped-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&workspace);
-    std::fs::create_dir_all(&workspace).unwrap();
+    let workspace = Folder::new("mcp-skipped");
     // A frame with a window, a plate, and two outlines that cross themselves.
     let panel = r##"<svg xmlns="http://www.w3.org/2000/svg" width="300mm" height="200mm" viewBox="0 0 300 200"><g fill="none" stroke="#000"><rect width="80" height="60"/><rect x="10" y="10" width="60" height="40"/><rect x="100" width="50" height="30"/><path d="M160 0L200 30V0L160 30Z"/><path d="M210 0L250 30V0L210 30Z"/></g><use href="#clip"/></svg>"##;
     let tray = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><rect width="45" height="25" fill="none" stroke="#000"/></svg>"##;
@@ -1109,7 +1022,6 @@ async fn a_part_skipped_at_import_is_named_in_the_reply_of_nest() {
     })
     .await
     .expect("MCP session timed out");
-    let _ = std::fs::remove_dir_all(&workspace);
 }
 
 #[test]

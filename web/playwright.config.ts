@@ -4,6 +4,9 @@ import { defineConfig, devices } from '@playwright/test';
 export default defineConfig({
   testDir: 'tests',
   timeout: 180_000,
+  // Most tests wait for a search to use up its time, so GitHub's 4 processors take 3 at once, not the usual 2. With 4,
+  // some searches of 3 seconds get too little done.
+  workers: process.env.CI ? 3 : undefined,
   reporter: [['list']],
   use: {
     baseURL: 'http://127.0.0.1:4173',

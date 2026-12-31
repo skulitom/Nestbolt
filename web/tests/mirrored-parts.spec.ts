@@ -21,6 +21,7 @@ test('a left side gives the right one, which stays when the drawing is opened ag
   await open();
   await expect(rows).toHaveCount(2);
   await expect(page.getByLabel('Quantity of side-1-mirrored')).toHaveValue('2');
+  await page.getByLabel('Time').fill('1');
   await page.getByRole('button', { name: 'Nest', exact: true }).click();
   await expect(page.locator('.summary')).toContainText('5/5', { timeout: 60_000 });
   await page.getByRole('button', { name: 'Remove side-1-mirrored' }).click();

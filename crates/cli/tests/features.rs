@@ -6,10 +6,13 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 use serde_json::{Value, json};
+
+#[path = "../../core/tests/support/folder.rs"]
+mod folder;
+use folder::Folder;
 
 fn example(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -17,17 +20,8 @@ fn example(name: &str) -> PathBuf {
         .join(name)
 }
 
-fn temp(name: &str) -> PathBuf {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let dir = std::env::temp_dir().join(format!(
-        "nestbolt-feature-{name}-{}-{stamp}",
-        std::process::id()
-    ));
-    fs::create_dir_all(&dir).unwrap();
-    dir
+fn temp(name: &str) -> Folder {
+    Folder::new(&format!("feature-{name}"))
 }
 
 fn nestbolt(args: &[&std::ffi::OsStr]) -> std::process::Output {
@@ -1450,7 +1444,8 @@ fn svg_and_dxf_in_curves_out_and_re_export() {
     assert_eq!(fs::read_to_string(again.join("sheet-0.svg")).unwrap(), svg);
     assert_eq!(fs::read_to_string(again.join("sheet-0.dxf")).unwrap(), dxf);
     // The exported drawing imports again with every part.
-    let back = import(&temp("formats-back"), &[run.dir.join("sheet-0.svg")]);
+    let back_dir = temp("formats-back");
+    let back = import(&back_dir, &[run.dir.join("sheet-0.svg")]);
     let back: Value = serde_json::from_slice(&fs::read(back).unwrap()).unwrap();
     assert_eq!(
         back["parts"].as_array().unwrap().len() as u64,
@@ -2374,7 +2369,6 @@ fn drawings_nest_in_one_step_and_the_run_folder_is_enough() {
         !dir.join("parts-nested-3").exists(),
         "a refused nest leaves no folder"
     );
-    fs::remove_dir_all(dir).unwrap();
 }
 
 /// PowerShell and cmd pass `*.svg` on as it is, and a shop with one part in each file knows it by
@@ -2476,7 +2470,6 @@ fn drawings_are_named_by_a_pattern_and_their_only_part_by_the_file() {
         let (ok, errors) = nest(&[pattern], &[]);
         assert!(!ok && errors.contains(reason), "{errors}");
     }
-    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -2508,7 +2501,6 @@ fn fill_places_as_many_copies_as_fit() {
     // 105 x 63 mm is left inside the margins: five by three squares, 1 mm apart.
     assert_eq!(report["validation"]["metrics"]["placed_parts"], 15);
     assert_eq!(report["validation"]["metrics"]["sheets_used"], 1);
-    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -2591,7 +2583,6 @@ fn parts_go_by_their_names_in_the_drawing_and_a_failure_says_how_many_fit() {
         !ok && errors.contains("already holds sheet-0.svg") && !errors.contains("warm"),
         "{errors}"
     );
-    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -2727,7 +2718,6 @@ fn a_run_folder_repeats_the_layout_nested_from_the_drawing() {
         let read = |run: &std::path::Path| fs::read(run.join(file)).unwrap();
         assert!(read(&first) == read(&second), "{file} differs");
     }
-    fs::remove_dir_all(dir).unwrap();
 }
 
 /// A leftover drawn on SHEET, filled first and then kept beside full sheets, and not charged for.
