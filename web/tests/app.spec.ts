@@ -51,14 +51,6 @@ test('import, nest, export and keep the main thread responsive', async ({ page }
   expect(longest).toBeLessThan(200);
 });
 
-test('the example boxes import and nest in one click', async ({ page }) => {
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Try an example: two finger-jointed boxes' }).click();
-  await expect(page.locator('table.parts tbody tr')).toHaveCount(6);
-  await expect(page.locator('.summary')).toContainText('12/12', { timeout: 60_000 });
-  await expect(page.locator('.summary')).toContainText('valid');
-});
-
 test("a loading state, then a live view in the sheet's proportions, in a window that does not scroll", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');

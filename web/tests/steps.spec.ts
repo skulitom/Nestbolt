@@ -146,11 +146,14 @@ test('a drawing counts once it opens, also after a repair, and a LightBurn proje
   expect(await heard(page)).toEqual([['drawing_opened']]);
 });
 
-test('an example counts as an example, and the app works with no counter or a broken one', async ({ page }) => {
+test('an example nests in one click and counts as an example, and the app works with no counter or a broken one', async ({ page }) => {
   await listen(page);
   await page.goto('/');
-  await page.locator('.examples .example').first().click();
+  await page.getByRole('button', { name: 'Try an example: two finger-jointed boxes' }).click();
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(6);
   await expect.poll(() => heard(page), { timeout: 90_000 }).toEqual([['example_opened'], ['nest_finished']]);
+  await expect(page.locator('.summary')).toContainText('12/12');
+  await expect(page.locator('.summary')).toContainText('valid');
   await page.evaluate(() => { delete (window as unknown as Counted).countStep; });
   await saveSvg(page);
   await page.evaluate(() => { (window as unknown as Counted).countStep = () => { throw new Error('broken counter'); }; });
