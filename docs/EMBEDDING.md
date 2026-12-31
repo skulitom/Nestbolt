@@ -148,9 +148,9 @@ run of 60 seconds took 15 to 50 seconds of real time on the reference PC, so a s
 
 ## Link the Rust crates
 
-To let Cargo download v0.3.0's or v0.4.0's code without the benchmark history, replace the two
+To let Cargo download v0.3.0's, v0.4.0's or v0.7.0's code without the benchmark history, replace the two
 `nestbolt-*` lines below with the [pinned Git dependencies](../CONTRIBUTING.md#pin-the-rust-crates-in-cargo).
-For local path dependencies as shown, extract the 738,936-byte v0.6.4
+For local path dependencies as shown, extract the 768,038-byte v0.7.0
 [source archive](../CONTRIBUTING.md#use-the-rust-crates-from-a-releases-source-archive)
 into `nestbolt-src` beside your application, or use a
 [sparse checkout](../CONTRIBUTING.md#use-the-rust-crates-from-a-small-checkout).
@@ -209,9 +209,9 @@ work take up to 60 seconds on a slower computer. Without it the example can
 hit a five-second deadline and report `repeatable: false` even when all 12
 parts fit and the layout is valid.
 
-Using the published v0.6.4 source archive on Linux with Rust 1.98.1,
-the example printed the following output. Three runs produced identical
-SVG and DXF files.
+Using [v0.7.0's snapshot](../CONTRIBUTING.md#pin-the-rust-crates-in-cargo) on Linux
+with Rust 1.98.1 (31 December 2026), the example printed the following output.
+Three runs produced identical SVG and DXF files.
 
 ```text
 valid: true, placed: 12 of 12, repeatable: true

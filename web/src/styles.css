@@ -40,6 +40,7 @@ header .name { flex: 1 1 180px; min-width: 0; }
 fieldset.job-fields { display: contents; }
 .privacy { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin: 0 0 12px; color: var(--muted); font-size: 13px; }
 .privacy a { color: var(--accent); }
+.privacy .links { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .translation-note { flex-basis: 100%; color: var(--text); }
 main { display: grid; grid-template-columns: min(48%, 520px) minmax(0, 1fr); gap: 16px; align-items: start; }
 @media (max-width: 860px) { main { grid-template-columns: 1fr; } }

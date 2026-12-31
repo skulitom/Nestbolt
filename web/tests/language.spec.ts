@@ -76,6 +76,10 @@ test('messages that are put together stay readable', () => {
   expect(say('2 parts of lid.dxf were left out.')).toBe('2 个零件（lid.dxf）已跳过。');
   expect(say(`Found no room for ${Array.from({ length: 90 }, (_, i) => `bracket left (parts-${i}) × 2`).join(', ')}.`)).toMatch(/^未找到空间排入/);
   expect(say('Changes in lid.dxf')).toBe('lid.dxf 的更改');
+  // A word that changed on the page changes in the messages that send people to it.
+  const locked = say('What is locked or already cut does not fit the settings any more: x. Set the spacing, margins, sheet sizes and rotations as they were for it, or take its Already cut mark back and unlock it.');
+  for (const setting of ['Edge spacing {} {}', 'Part spacing {} {}', 'Margin {} {}']) expect(locked).toContain(chinese[setting].split(' ')[0]);
+  expect(say('The layout passed its checks, but the repeatable search stopped early. Another run may differ. To allow more time for the same search, raise Wait up to in Advanced.')).not.toMatch(/[A-Za-z]/);
   // The engine's own warnings have no entry: the drawing's name stays with them, whatever it begins with.
   for (const name of ['Sheet 3 of 5.dxf', 'Count down.dxf', 'Setup jig.dxf', 'Keep out left.dxf']) {
     expect(say(name)).toBe(name);
@@ -96,6 +100,15 @@ test('every Chinese sentence uses only values that the English one has', () => {
   }
 });
 
+test('no two settings have the same name in Chinese', () => {
+  const settings = ['Margin {} {}', 'Part spacing {} {}', 'Edge spacing {} {}', 'Kerf {} {}', '{} Close larger gaps', 'Close gaps up to ({}){}',
+    'Time {} s', 'Wait up to {} s', 'Workers {}', 'Seed {}', '{} Repeatable', '{} Quick initial layout',
+    '{} Lead-in allowances', 'Lead kerf {} {}', 'Lead length {} {}', 'Lead style {}', 'Outer lead angle {} °', 'Hole lead angle {} °'];
+  const names = settings.map((key) => (chinese[key] ?? key).replace(/（?\{\d+\}）?|秒|°/g, '').trim());
+  for (const name of names) expect(name).toMatch(/^[\u4e00-\u9fff]+$/);
+  expect(names.filter((name, i) => names.indexOf(name) !== i)).toEqual([]);
+});
+
 /** Two parts in one DXF drawing, on layers whose names are also words of the app. */
 const drawing = { name: 'plates.dxf', mimeType: 'image/vnd.dxf', buffer: Buffer.from(['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4',
   '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES',
@@ -104,7 +117,7 @@ const drawing = { name: 'plates.dxf', mimeType: 'image/vnd.dxf', buffer: Buffer.
   '0', 'ENDSEC', '0', 'EOF', ''].join('\n')) };
 
 const words = { en: { nest: 'Nest', valid: 'valid', list: 'Cutting list', csv: 'Cutting list CSV', time: 'Time' },
-  zh: { nest: '套料', valid: '有效', list: '切割清单', csv: chinese['Cutting list CSV'], time: '时间' } };
+  zh: { nest: '套料', valid: '有效', list: '切割清单', csv: chinese['Cutting list CSV'], time: '排样时间' } };
 
 async function job(page: Page, lang: 'en' | 'zh') {
   const say = words[lang], button = (name: string) => page.getByRole('button', { name, exact: true });
@@ -138,6 +151,8 @@ test('the Chinese page nests, chooses rotations and writes the same files as the
   const translated = await job(page, 'zh');
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
   await expect(page.locator('.translation-note')).toContainText('中文预览版');
+  await expect(page.getByRole('link', { name: '隐私说明', exact: true })).toBeInViewport();
+  await expect(page.getByRole('link', { name: '源代码', exact: true })).toBeInViewport();
   expect(translated.csv).toEqual(english.csv);
   // The menu's text is Chinese, and its value is the one the code knows.
   expect(translated.rotations).toBe(english.rotations);
@@ -211,7 +226,7 @@ test('names stay as they are in the parts, the order and the printed list', asyn
   await page.keyboard.press('Escape');
   await expect(page.locator('.import-channels summary').first()).toContainText(name);
   await page.locator('header input').first().fill(job);
-  await page.getByLabel('时间').fill('1');
+  await page.getByLabel('排样时间').fill('1');
   await page.getByRole('button', { name: '套料', exact: true }).click();
   await expect(page.locator('.summary')).toContainText('有效', { timeout: 90_000 });
   await page.getByRole('button', { name: '切割清单', exact: true }).click();
