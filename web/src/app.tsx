@@ -12,7 +12,7 @@ import { describe, isCovered, unengraved, isLeftLayer, inApp, isOtherHoles, left
 import { PALETTE, PartThumb, SheetPreview, sheetUsage, stockOf } from './preview';
 import type { SheetEdit } from './preview';
 import { createSheetViews, partScale, revealCopy } from './sheet-view';
-import { betterResult, missingCopies, replacesShown } from './scoring';
+import { betterResult, missingCopies, replacesShown, withoutRoom } from './scoring';
 import { boardStems, fileStem, isNested, UNTITLED } from './export-names';
 import { faultIn, reportFault } from './fault';
 import { fillCountBlocker, fillCountLine, fillQuantity, searchNote } from './fill-count';
@@ -1369,6 +1369,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   // Parts of a drawing that is on no board's list any more are not missed, and another board names its own.
   const isListed = (file: string) => [{ library, request }, ...boards].some((b) =>
     b.library?.parts.some((p) => drawingName(p) === file && b.request.parts.some(({ id }) => p.id === id)));
+  const noRoom = result?.validation.valid ? withoutRoom(result.layout, request) : [];
   const lostParts = (library?.imports ?? []).flatMap(({ file, report }) => leftOutParts(file, report) ?? [])
     .map((lost) => ({ ...lost, parts: lost.parts.filter((p) => !boards.some((b) => b.label === p.layer)
       // A part on no board's layer goes to the board that the corrected drawing is opened on.
@@ -1797,6 +1798,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
               </select></label>
               <label>Time <NumberInput min={1} max={300} value={seconds} toValue={(t) => Math.min(300, Math.max(1, Number(t)))} onValue={setSeconds} /> s</label>
             </div>
+            {request.mode === 'fill_priority' ? <p class="hint">Parts with a higher number go first. The others fill the space that is left.{request.sheets.some((s) => s.count == null) ? ' Set Count under Sheets, or they go on more sheets too.' : ''}</p> : null}
             {!common && library && !library.lightburn ? <p class="hint">Beam or bit width: parts are cut as drawn. Without an offset for it in your laser or CAM program they come out a little smaller, so set that there, and keep the spacing wider than the cut.</p> : null}
             {request.parts.length === 1 ? <p class="fill-count-action">
               <button type="button" aria-describedby="fill-count-hint" disabled={!!busy || !!fillBlocker} onClick={asManyAsFit}>As many as fit</button>
@@ -2007,6 +2009,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                 <button class="link" onClick={() => setOrderView('check')}>Counts by design</button>
               </div> : null}
               {fillLine ? <p class="fill-count-result" role="status">{fillLine}</p> : null}
+              {noRoom.length ? <p class="left-out" role="status"><strong>Found no room for {noRoom.map((p) => `${label(p.id)} × ${p.missing}`).join(', ')}.</strong> More Time or another sheet can help.{locked.size ? ' Locked parts keep their place.' : ''}</p> : null}
               <DrawingWarnings compact checks={checks} summary={lostParts.length ? `Not in this layout: ${lostParts.map(leftOutText).join(', ')}.` : undefined} />
               {older.map((n) => (n.added.length && (!board || n.board === board.label)
                 ? <p class="left-out">Not in this layout: {namedSizes(n.added, unit)}, new in {n.file} as imported last.</p> : null))}

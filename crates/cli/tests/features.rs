@@ -1382,6 +1382,13 @@ fn fill_modes_place_the_most_area_or_priority() {
     );
     assert_eq!(priority.placements(BRACKET).len(), 2);
     assert!(priority.metrics()["placed_priority"].as_f64().unwrap() >= 20.0);
+    let levels = &priority.metrics()["placed_by_priority"];
+    assert_eq!(
+        levels[0],
+        json!({"priority": 10.0, "placed": 2, "requested": 2})
+    );
+    assert_eq!(levels[1]["requested"], 40);
+    assert!(area.metrics().get("placed_by_priority").is_none());
 }
 
 #[test]

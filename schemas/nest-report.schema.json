@@ -275,13 +275,20 @@
           "format": "double",
           "type": "number"
         },
+        "placed_by_priority": {
+          "description": "In a `fill_priority` job, the copies placed and asked for at each\npriority, the highest first. Layouts are compared in this order. Empty,\nand omitted from JSON, in the other modes.",
+          "items": {
+            "$ref": "#/$defs/PriorityLevel"
+          },
+          "type": "array"
+        },
         "placed_parts": {
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "placed_priority": {
-          "description": "Sum of per-copy priorities, not an area-weighted score.",
+          "description": "Sum of per-copy priorities, not an area-weighted score. No layout is\nchosen by it: see `placed_by_priority`.",
           "format": "double",
           "type": "number"
         },
@@ -475,6 +482,31 @@
         "contour_count",
         "reservations",
         "flags"
+      ],
+      "type": "object"
+    },
+    "PriorityLevel": {
+      "description": "The copies of one priority in a `fill_priority` job.",
+      "properties": {
+        "placed": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "priority": {
+          "format": "double",
+          "type": "number"
+        },
+        "requested": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "priority",
+        "placed",
+        "requested"
       ],
       "type": "object"
     },

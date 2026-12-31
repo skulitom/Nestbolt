@@ -1,5 +1,6 @@
 //! Deterministic repacking search over the shared prepared geometry. This is the
 //! first improvement stage; fixed passes are explicit experimental work budgets.
+use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use anyhow::{Result, ensure};
@@ -107,12 +108,17 @@ pub(crate) fn better(candidate: &Metrics, incumbent: &Metrics, mode: Mode) -> bo
                 || (candidate.placed_area == incumbent.placed_area
                     && candidate.material_area < incumbent.material_area)
         }
+        // One more copy of a higher priority is worth more than any number of
+        // lower ones, so a crowd of small fillers never displaces it.
         Mode::FillPriority => {
-            candidate.placed_priority > incumbent.placed_priority
-                || (candidate.placed_priority == incumbent.placed_priority
-                    && (candidate.placed_area > incumbent.placed_area
-                        || (candidate.placed_area == incumbent.placed_area
-                            && candidate.material_area < incumbent.material_area)))
+            let placed = |metrics: &Metrics| -> Vec<u32> {
+                let levels = metrics.placed_by_priority.iter();
+                levels.map(|level| level.placed).collect()
+            };
+            match placed(candidate).cmp(&placed(incumbent)) {
+                Ordering::Equal => better(candidate, incumbent, Mode::FillArea),
+                other => other == Ordering::Greater,
+            }
         }
     }
 }
@@ -368,7 +374,7 @@ pub(crate) fn optimize_controlled_scored(
                 .into_iter()
                 .flat_map(|index| (0..job.parts[index].quantity).map(move |copy| (index, copy)))
                 .collect();
-            let order = if interleaved_copies {
+            let mut order: Vec<_> = if interleaved_copies {
                 shuffled_order(grouped.len(), trial_seed ^ 0xd1b54a32d192ed03)
                     .into_iter()
                     .map(|index| grouped[index])
@@ -376,6 +382,12 @@ pub(crate) fn optimize_controlled_scored(
             } else {
                 grouped
             };
+            // Shuffled within each priority: a trial that places fillers first
+            // has no room for the rest and is only thrown away.
+            if job.mode == Mode::FillPriority {
+                let priority = |copy: &(usize, u32)| job.parts[copy.0].priority;
+                order.sort_by(|a, b| priority(b).total_cmp(&priority(a)));
+            }
             prepared
                 .construct_ordered(
                     ConstructOptions {
@@ -487,8 +499,76 @@ pub(crate) fn optimize_controlled_scored(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nestbolt_validator::Units;
-    use nestbolt_validator::job::{Margins, Part, Rotations, Stock, rectangle};
+    use nestbolt_validator::job::{
+        Layout, Margins, Part, Placement, Rotations, Sheet, Stock, rectangle,
+    };
+    use nestbolt_validator::{RigidTransform, Units};
+
+    #[test]
+    fn one_copy_of_a_higher_priority_outweighs_any_number_of_lower_ones() {
+        let square = |id: &str, side: f64, quantity, priority| Part {
+            id: id.into(),
+            quantity,
+            geometry: vec![rectangle(0.0, 0.0, side, side)],
+            rotations: Rotations::List { degrees: vec![0.0] },
+            allow_mirror: false,
+            priority,
+        };
+        let job = Job {
+            version: 1,
+            name: "levels".into(),
+            units: Units::Mm,
+            clearance: 0.0,
+            edge_clearance: 0.0,
+            mode: Mode::FillPriority,
+            parts: vec![square("filler", 2.0, 9, 1.0), square("needed", 1.0, 2, 5.0)],
+            stocks: vec![Stock {
+                id: "sheet".into(),
+                width: 40.0,
+                height: 10.0,
+                count: Some(1),
+                margins: Margins::default(),
+                outline: vec![],
+                defects: vec![],
+            }],
+        };
+        // The copies stand in a row, `gap` apart.
+        let metrics = |needed: u32, filler: u32, gap: f64| {
+            let copies = (0..needed).map(|n| ("needed", n));
+            let copies = copies.chain((0..filler).map(|n| ("filler", n)));
+            let placements = copies.enumerate().map(|(i, (id, copy_index))| Placement {
+                part_id: id.into(),
+                copy_index,
+                sheet_id: "s".into(),
+                transform: RigidTransform {
+                    translation: [i as f64 * 3.0, i as f64 * gap],
+                    rotation_radians: 0.0,
+                    mirrored: false,
+                },
+            });
+            let layout = Layout {
+                version: 1,
+                units: Units::Mm,
+                sheets: vec![Sheet {
+                    id: "s".into(),
+                    stock_id: "sheet".into(),
+                }],
+                placements: placements.collect(),
+            };
+            validate(&job, &layout).unwrap().metrics.unwrap()
+        };
+        let beats = |a: &Metrics, b: &Metrics| {
+            assert!(!(better(a, b, job.mode) && better(b, a, job.mode)));
+            better(a, b, job.mode)
+        };
+        // Nine fillers add up to 9, more area and a higher sum than one needed part's 5.
+        assert!(beats(&metrics(1, 0, 0.0), &metrics(0, 9, 0.0)));
+        assert!(beats(&metrics(2, 0, 0.0), &metrics(1, 9, 0.0)));
+        // The same at the top: the next priority decides, then the material.
+        assert!(beats(&metrics(1, 3, 0.0), &metrics(1, 2, 0.0)));
+        assert!(beats(&metrics(1, 2, 0.0), &metrics(1, 2, 0.5)));
+        assert!(!beats(&metrics(1, 2, 0.0), &metrics(1, 2, 0.0)));
+    }
 
     #[test]
     fn a_part_that_holds_others_counts_for_all_of_them() {

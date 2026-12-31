@@ -210,6 +210,7 @@
         },
         "priority": {
           "default": 1.0,
+          "description": "In mode `fill_priority`, a copy with a higher number goes before any\nnumber of copies with a lower one. Not used in the other modes.",
           "format": "double",
           "type": "number"
         },

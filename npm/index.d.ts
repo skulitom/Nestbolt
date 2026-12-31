@@ -132,6 +132,7 @@ export interface RequestPart {
   quantity?: number;
   rotations?: Rotations;
   allow_mirror?: boolean;
+  /** With `mode: 'fill_priority'`: every copy with a higher number goes before any with a lower one. 1 by default. */
   priority?: number;
 }
 export interface Margins { left: number; right: number; bottom: number; top: number }
@@ -215,6 +216,8 @@ export interface Metrics {
   placed_parts: number;
   placed_area: number;
   placed_priority: number;
+  /** With `mode: 'fill_priority'`: the copies of each priority, the highest first. */
+  placed_by_priority?: { priority: number; placed: number; requested: number }[];
   full_stock_area: number;
   material_area: number;
   normalized_material: number;

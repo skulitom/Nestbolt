@@ -553,6 +553,13 @@ fn reserved_metrics_keep_original_material_and_exclude_leads_from_the_offcut_in_
         let metrics = report.metrics.unwrap();
         assert!((metrics.placed_area - 200.0).abs() < 1e-6);
         assert_eq!(metrics.placed_priority, 2.0);
+        assert!(metrics.placed_by_priority.is_empty());
+        let mut fill = job.clone();
+        fill.mode = Mode::FillPriority;
+        let report = leads::validate(&fill, &layout, &leads).unwrap();
+        let levels = report.metrics.unwrap().placed_by_priority;
+        assert_eq!(levels.len(), 1);
+        assert_eq!((levels[0].placed, levels[0].requested), (2, 2));
         assert!((33.19..33.21).contains(&(metrics.last_sheet_used_height * factor)));
         assert!((3319.0..3321.0).contains(&metrics.material_area));
         assert!((metrics.trailing_offcut_area + metrics.material_area - 10000.0).abs() < 1e-6);

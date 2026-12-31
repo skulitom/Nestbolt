@@ -210,6 +210,52 @@ fn finishing_preserves_every_repacking_pass_and_the_incumbent_on_interruption() 
 }
 
 #[test]
+fn fill_by_priority_never_gives_up_an_important_part_for_many_small_ones() {
+    // All three plates fit on the sheet. Without them there is room for many more
+    // squares, whose priorities add up to more than the plates' do.
+    let mut plate = rectangle(0.0, 0.0, 46.0, 12.0);
+    plate.outer = [[0, 0], [46, 0], [46, 12], [30, 12], [30, 38], [0, 38]]
+        .map(|[x, y]| [f64::from(x), f64::from(y)])
+        .to_vec();
+    let mut job = job();
+    job.mode = Mode::FillPriority;
+    job.parts.truncate(2);
+    for (part, geometry, quantity, priority) in [
+        (0, plate, 3, 2.0),
+        (1, rectangle(0.0, 0.0, 6.0, 6.0), 200, 1.0),
+    ] {
+        job.parts[part].geometry = vec![geometry];
+        job.parts[part].quantity = quantity;
+        job.parts[part].priority = priority;
+    }
+    (job.stocks[0].width, job.stocks[0].height) = (100.0, 80.0);
+    job.stocks[0].count = Some(1);
+    for seed in [1, 2] {
+        let result = optimize::optimize(
+            &job,
+            optimize::Options {
+                construct: construct::Options {
+                    seed,
+                    ..construct::Options::default()
+                },
+                passes: 8,
+            },
+            |_| {},
+        )
+        .unwrap();
+        assert!(result.validation.valid);
+        let levels = result.validation.metrics.unwrap().placed_by_priority;
+        assert_eq!(levels.len(), 2);
+        assert_eq!(
+            (levels[0].priority, levels[0].placed, levels[0].requested),
+            (2.0, 3, 3)
+        );
+        assert_eq!((levels[1].priority, levels[1].requested), (1.0, 200));
+        assert!(levels[1].placed >= 50, "{}", levels[1].placed);
+    }
+}
+
+#[test]
 fn fill_priority_search_never_reduces_the_incumbents_priority() {
     let mut job = job();
     job.mode = Mode::FillPriority;
@@ -224,13 +270,25 @@ fn fill_priority_search_never_reduces_the_incumbents_priority() {
     )
     .unwrap();
     assert!(result.validation.valid);
-    let scores: Vec<_> = result
-        .history
-        .iter()
-        .filter(|p| p.accepted)
-        .map(|p| p.placed_priority.unwrap())
-        .collect();
-    assert!(scores.windows(2).all(|p| p[0] <= p[1]));
+    let first = optimize::optimize(
+        &job,
+        optimize::Options {
+            construct: construct::Options::default(),
+            passes: 1,
+        },
+        |_| {},
+    )
+    .unwrap();
+    let placed = |result: &optimize::SearchResult| -> Vec<u32> {
+        let metrics = result.validation.metrics.as_ref().unwrap();
+        metrics
+            .placed_by_priority
+            .iter()
+            .map(|l| l.placed)
+            .collect()
+    };
+    assert_eq!(placed(&first).len(), 5);
+    assert!(placed(&result) >= placed(&first));
     assert_eq!(result.best.layout.sheets.len(), 1);
 }
 

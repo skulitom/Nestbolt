@@ -104,7 +104,7 @@ impl JsonSchema for Ask {
                 "spacing_mm": {"type": "number", "default": 0, "description": "Least gap between parts, kerf included."},
                 "edge_spacing_mm": {"type": "number", "default": 0, "description": "Gap between parts and the sheet's edge, outline or defects. Adds to margins_mm: for one plain edge distance, give only one of them."},
                 "mode": {"type": "string", "enum": ["all", "fill_area", "fill_priority"], "default": "all",
-                    "description": "all: place every copy or fail; small parts may go inside larger parts' holes (in one with free rotation, only parts with free rotation), which the fill modes do not use. fill_area: place as many as fit on the sheets given (set count). fill_priority: highest total priority first."},
+                    "description": "all: place every copy or fail; small parts may go inside larger parts' holes (in one with free rotation, only parts with free rotation), which the fill modes do not use. fill_area: place as many as fit on the sheets given (set count). fill_priority: the same, higher priorities first."},
                 "quick_start": {"type": "boolean", "default": false, "description": "Quicker first layout; may use more material."},
                 "placement_anchor": {"type": "string", "enum": ["none", "bottom-left", "bottom-right"], "default": "none",
                     "description": "Move each finished sheet's parts into that corner. Not with use_first."},

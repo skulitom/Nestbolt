@@ -138,6 +138,14 @@ impl Violation {
     }
 }
 
+/// The copies of one priority in a `fill_priority` job.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+pub struct PriorityLevel {
+    pub priority: f64,
+    pub placed: u32,
+    pub requested: u32,
+}
+
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 pub struct Metrics {
     pub sheets_used: usize,
@@ -145,8 +153,14 @@ pub struct Metrics {
     pub requested_parts: u32,
     /// Area is mm² for physical jobs, squared model units for unitless jobs.
     pub placed_area: f64,
-    /// Sum of per-copy priorities, not an area-weighted score.
+    /// Sum of per-copy priorities, not an area-weighted score. No layout is
+    /// chosen by it: see `placed_by_priority`.
     pub placed_priority: f64,
+    /// In a `fill_priority` job, the copies placed and asked for at each
+    /// priority, the highest first. Layouts are compared in this order. Empty,
+    /// and omitted from JSON, in the other modes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub placed_by_priority: Vec<PriorityLevel>,
     pub full_stock_area: f64,
     pub material_area: f64,
     /// Material area divided by the largest available stock outline's area.
@@ -312,6 +326,33 @@ fn rotation_allowed(rotations: &Rotations, radians: f64) -> bool {
         }
         Rotations::List { degrees } => degrees.iter().any(|a| close(*a)),
     }
+}
+
+/// The copies of a `fill_priority` job at each priority, the highest first.
+fn placed_by_priority(job: &Job, layout: &Layout) -> Vec<PriorityLevel> {
+    if job.mode != Mode::FillPriority {
+        return vec![];
+    }
+    let mut placed = BTreeMap::<&str, u32>::new();
+    for placement in &layout.placements {
+        *placed.entry(&placement.part_id).or_default() += 1;
+    }
+    let mut parts: Vec<_> = job.parts.iter().collect();
+    parts.sort_by(|a, b| b.priority.total_cmp(&a.priority));
+    let mut levels = Vec::<PriorityLevel>::new();
+    for part in parts {
+        if levels.last().is_none_or(|l| l.priority != part.priority) {
+            levels.push(PriorityLevel {
+                priority: part.priority,
+                placed: 0,
+                requested: 0,
+            });
+        }
+        let level = levels.last_mut().expect("a level was added");
+        level.placed += placed.get(part.id.as_str()).copied().unwrap_or(0);
+        level.requested += part.quantity;
+    }
+    levels
 }
 
 /// Validate a complete benchmark job independently of the engine. Invalid input
@@ -672,6 +713,7 @@ pub fn validate(job: &Job, layout: &Layout) -> Result<Report> {
         requested_parts: requested,
         placed_area,
         placed_priority,
+        placed_by_priority: placed_by_priority(job, layout),
         full_stock_area: full_area,
         material_area,
         normalized_material: material_area / reference_area,
