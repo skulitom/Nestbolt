@@ -983,6 +983,7 @@ impl Nestbolt {
         report.left_out = library.left_out(&request);
         let left_out = library.left_out_note(&report.left_out);
         report.skipped_at_import = library.skipped_at_import();
+        report.undefined_blocks = library.undefined_blocks();
         Self::write_new(
             &dir.join("report.json"),
             serde_json::to_string_pretty(&report)?.as_bytes(),
@@ -1020,6 +1021,7 @@ impl Nestbolt {
         reply["summary"] = json!(
             outcome(&job, &layout, &report.validation)
                 + &nestbolt_core::project::skipped_at_import_note(&report.skipped_at_import)
+                + &nestbolt_core::project::undefined_blocks_note(&report.undefined_blocks)
                 + &left_out
                 + &nestbolt_core::project::guessed_sizes_note(&report.guessed_sizes)
                 + &cut_note

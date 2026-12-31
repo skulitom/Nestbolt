@@ -243,7 +243,8 @@ tell: a bolt hole or a cutout has a known size. `nest` says again, in `summary` 
 From v0.6.0, `summary` and `left_out` also name the parts of the library that the request does not: no copy of them is nested.
 From v0.6.3, `summary` and `skipped_at_import` count the parts that `import_parts` skipped in each drawing because an
 outline crosses or touches itself. They are in no library: tell the user, whose drawing needs the correction. In a fill mode `summary` names the
-parts without a copy.
+parts without a copy. *On main after v0.7.0,* `summary` and `undefined_blocks` name the blocks and symbols that a drawing uses and
+does not define: ask the user whether they held parts.
 
 `import_parts` discovers the `SHEET` layer independently of cut selection.
 `sheet_layers` chooses other stock layers. Its reply includes `sheet_outlines`

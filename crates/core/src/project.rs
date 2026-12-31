@@ -313,6 +313,38 @@ impl Library {
             .collect()
     }
 
+    /// The drawings that use a block or a symbol which they do not define, with
+    /// each name once. The import cannot know whether it held parts.
+    pub fn undefined_blocks(&self) -> Vec<UndefinedBlocks> {
+        use crate::import::ImportEntry::{UnknownBlock, UnresolvedUse};
+        (self.imports.iter())
+            .map(|f| {
+                let mut names: Vec<String> = vec![];
+                for entry in &f.report.entries {
+                    let name = match entry {
+                        UnknownBlock { block, .. } => block,
+                        UnresolvedUse { href, .. } => href,
+                        _ => continue,
+                    };
+                    // A reference can be a file by itself, `data:image/svg+xml;base64,...`.
+                    let name = match name.trim() {
+                        url if url.starts_with("data:") => url.split(',').next().unwrap_or(url),
+                        name => name,
+                    };
+                    let name = name.to_owned();
+                    if !name.is_empty() && !names.contains(&name) {
+                        names.push(name);
+                    }
+                }
+                UndefinedBlocks {
+                    file: f.file.clone(),
+                    names,
+                }
+            })
+            .filter(|undefined| !undefined.names.is_empty())
+            .collect()
+    }
+
     /// A sheet by its id in `sheet_outlines`, or a part whose drawing is the sheet.
     fn sheet_outline(&self, id: &str) -> Result<SheetOutline> {
         if let Some(outline) = self.sheet_outlines.iter().find(|o| o.id == id) {
@@ -794,6 +826,49 @@ pub struct NestReport {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[schemars(default)]
     pub skipped_at_import: Vec<SkippedParts>,
+    /// Blocks and symbols that a drawing uses and does not define. What they
+    /// held is not nested, and may have been parts.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
+    pub undefined_blocks: Vec<UndefinedBlocks>,
+}
+
+/// The names of the blocks (DXF) or references (SVG) that a drawing lacks.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct UndefinedBlocks {
+    pub file: String,
+    pub names: Vec<String>,
+}
+
+/// `NestReport::undefined_blocks` in words, for a summary.
+pub fn undefined_blocks_note(undefined: &[UndefinedBlocks]) -> String {
+    if undefined.is_empty() {
+        return String::new();
+    }
+    let named = undefined
+        .iter()
+        .take(5)
+        .map(|UndefinedBlocks { file, names }| {
+            let short = |name: &String| match name.char_indices().nth(60) {
+                Some((end, _)) => format!("\"{}…\"", &name[..end]),
+                None => format!("\"{name}\""),
+            };
+            let shown: Vec<_> = names.iter().take(5).map(short).collect();
+            let more = match names.len().saturating_sub(5) {
+                0 => String::new(),
+                n => format!(" and {n} more"),
+            };
+            format!("{}{more} in {file}", shown.join(", "))
+        });
+    let more = match undefined.len().saturating_sub(5) {
+        0 => String::new(),
+        n => format!("; and in {n} more drawings"),
+    };
+    format!(
+        " CHECK FOR MISSING PARTS: a drawing uses blocks or symbols that it does not define, so nothing of them \
+         is nested: {}{more}. If they hold parts, add them to the drawing and nest it again.",
+        named.collect::<Vec<_>>().join("; ")
+    )
 }
 
 /// How many parts of a drawing the import skipped.
@@ -868,6 +943,7 @@ impl NestReport {
             guessed_sizes: vec![],
             left_out: vec![],
             skipped_at_import: vec![],
+            undefined_blocks: vec![],
         }
     }
 }
