@@ -373,7 +373,7 @@ test('a fill by priority keeps the important parts and says which ones have no r
   await nest(page);
   const room = await placed('parts-3');
   expect(room).toBeGreaterThan(1);
-  await expect(page.getByText(`No room for ${30 - room} of 30 parts-3.`)).toBeVisible();
+  await expect(page.getByText(`No room for bracket (parts-3) × ${30 - room}.`)).toBeVisible();
 });
 
 test('small parts are placed inside the holes of larger parts', async ({ page }) => {

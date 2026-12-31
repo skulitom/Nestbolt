@@ -51,11 +51,11 @@ export function replacesShown(candidate: { layout: Layout; material: number }, s
 }
 
 /** The parts a fill by priority has no room for, although it was also given parts of a lower priority. */
-export function withoutRoom(layout: Layout, request: NestRequest): { id: string; missing: number; quantity: number }[] {
+export function withoutRoom(layout: Layout, request: NestRequest): { id: string; missing: number }[] {
   if (request.mode !== 'fill_priority') return [];
   const lowest = Math.min(...request.parts.filter((p) => p.quantity > 0).map((p) => p.priority));
   return request.parts.filter((p) => p.priority > lowest).map(({ id, quantity }) => (
-    { id, quantity, missing: quantity - layout.placements.filter((p) => p.part_id === id).length })).filter((p) => p.missing > 0);
+    { id, missing: quantity - layout.placements.filter((p) => p.part_id === id).length })).filter((p) => p.missing > 0);
 }
 
 /** How many copies a layout still lacks when every part is to be placed; 0 for a fill, which may leave some out. */

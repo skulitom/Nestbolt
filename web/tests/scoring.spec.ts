@@ -69,7 +69,7 @@ test('a fill by priority names the parts without room, not the ones that only fi
   const layout = { version: 1, units: 'mm', sheets: [], placements: [{ part_id: 'a' }, { part_id: 'c' }] } as unknown as Layout;
   const request = (mode: Mode, a: number, b: number, c: number) => ({ mode, parts: [{ id: 'a', quantity: 3, priority: a },
     { id: 'b', quantity: 1, priority: b }, { id: 'c', quantity: 9, priority: c }] }) as unknown as NestRequest;
-  expect(withoutRoom(layout, request('fill_priority', 10, 5, 1))).toEqual([{ id: 'a', quantity: 3, missing: 2 }, { id: 'b', quantity: 1, missing: 1 }]);
+  expect(withoutRoom(layout, request('fill_priority', 10, 5, 1))).toEqual([{ id: 'a', missing: 2 }, { id: 'b', missing: 1 }]);
   expect(withoutRoom(layout, request('fill_priority', 1, 1, 1))).toEqual([]);
   expect(withoutRoom(layout, request('fill_area', 10, 5, 1))).toEqual([]);
 });

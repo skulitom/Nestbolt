@@ -2009,7 +2009,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                 <button class="link" onClick={() => setOrderView('check')}>Counts by design</button>
               </div> : null}
               {fillLine ? <p class="fill-count-result" role="status">{fillLine}</p> : null}
-              {noRoom.length ? <p class="left-out" role="status"><strong>No room for {noRoom.map((p) => `${p.missing} of ${p.quantity} ${label(p.id)}`).join(', ')}.</strong> Parts with a lower priority only fill the space that is left.</p> : null}
+              {noRoom.length ? <p class="left-out" role="status"><strong>No room for {noRoom.map((p) => `${label(p.id)} × ${p.missing}`).join(', ')}.</strong> Parts with a lower priority only fill the space that is left.</p> : null}
               <DrawingWarnings compact checks={checks} summary={lostParts.length ? `Not in this layout: ${lostParts.map(leftOutText).join(', ')}.` : undefined} />
               {older.map((n) => (n.added.length && (!board || n.board === board.label)
                 ? <p class="left-out">Not in this layout: {namedSizes(n.added, unit)}, new in {n.file} as imported last.</p> : null))}
