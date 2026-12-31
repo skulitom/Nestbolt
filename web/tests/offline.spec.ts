@@ -282,7 +282,7 @@ test('the file shows Chinese when its address asks for it, and nests', async ({ 
   expect(await page.locator('dialog pre').textContent() === licences, 'the licences are not translated').toBe(true);
   await page.locator('.drop input[type=file]').setInputFiles(repository('examples/parts.svg'));
   await page.getByLabel('时间').fill('2');
-  await page.getByRole('button', { name: '套料', exact: true }).click();
+  await page.getByRole('button', { name: '排样', exact: true }).click();
   await expect(page.locator('.summary')).toContainText('有效', { timeout: 90_000 });
 });
 

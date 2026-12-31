@@ -119,6 +119,57 @@ test('an open outline is repaired from the error itself', async ({ page }) => {
   await expect(page.getByLabel('Close larger gaps')).toBeChecked();
 });
 
+test('with lead-ins or common lines just switched on, the page names the number that Nest waits for', async ({ page }) => {
+  await page.goto('/');
+  await give(page, 'plate.svg', drawing('<rect width="120" height="50"/>'));
+  const nest = page.getByRole('button', { name: 'Nest', exact: true }), bar = page.locator('.run-bar');
+  await expect(nest).toBeEnabled();
+  for (const [option, box, said] of [['Common-line cutting', 'Kerf', 'Enter a Kerf of at least 0.05 mm'], ['Lead-in allowances', 'Lead kerf', 'Enter a Lead kerf']]) {
+    await page.getByLabel(option, { exact: true }).check();
+    await expect(nest).toBeDisabled();
+    await expect(bar).toContainText(said);
+    await page.getByLabel(box).fill('0.2');
+    await expect(nest).toBeEnabled();
+    await expect(bar).not.toContainText('Enter a');
+    await page.getByLabel(option, { exact: true }).uncheck();
+  }
+  // A lead that cannot be cut. Then the kerf line in inches.
+  await page.getByLabel('Lead-in allowances', { exact: true }).check();
+  await page.getByLabel('Lead kerf').fill('0.2');
+  for (const [box, wrong, right] of [['Lead length', '60', '3'], ['Outer lead angle', '95', '45'], ['Hole lead angle', '-5', '90'], ['Lead kerf', '1001', '0.2']]) {
+    await page.getByLabel(box).fill(wrong);
+    await expect(nest).toBeDisabled();
+    await expect(bar).toContainText('Lead length 0.5 mm to 50 mm, angles 0 to 90°');
+    await page.getByLabel(box).fill(right);
+    await expect(nest).toBeEnabled();
+    await expect(bar).not.toContainText('Check the lead-in');
+  }
+  await page.getByLabel('Lead-in allowances', { exact: true }).uncheck();
+  await page.getByRole('radio', { name: 'in', exact: true }).click();
+  await page.getByLabel('Common-line cutting', { exact: true }).check();
+  await expect(bar).toContainText('Enter a Kerf of at least 0.00197 in');
+});
+
+test('in a low window the bar with Nest does not cover the box it asks for', async ({ page }) => {
+  await page.setViewportSize({ width: 861, height: 420 });
+  await page.goto('/');
+  await give(page, 'plate.svg', drawing('<rect width="120" height="50"/>'));
+  await expect(page.getByRole('button', { name: 'Nest', exact: true })).toBeEnabled();
+  for (const [option, box] of [['Common-line cutting', 'Kerf'], ['Lead-in allowances', 'Lead kerf']]) {
+    const tick = page.getByLabel(option, { exact: true }), input = page.getByLabel(box);
+    await tick.focus();
+    await page.keyboard.press('Space');
+    await expect(page.locator('.run-bar')).toContainText('Enter a');
+    for (let i = 0; i < 3 && !await input.evaluate((e) => e === document.activeElement); i++) await page.keyboard.press('Tab');
+    await expect(input).toBeFocused();
+    await expect.poll(() => input.evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      return document.elementFromPoint(r.x + r.width / 2, r.bottom - 2) === e;
+    })).toBe(true);
+    await tick.uncheck();
+  }
+});
+
 test('the search clock advances before the first placement and clears on cancel', async ({ page }) => {
   await page.goto('/');
   await give(page, 'plate.svg', drawing('<rect width="40" height="30"/>'));

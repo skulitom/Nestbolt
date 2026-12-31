@@ -297,3 +297,17 @@ test('LightBurn import diagnostics describe fallback geometry and survive a proj
   await all.locator('li').last().scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('native-diagnostics.png'), fullPage: true });
 });
+
+test('common-line cutting left on from before says that a LightBurn file needs it off', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Common-line cutting', { exact: true }).check();
+  await page.getByLabel('Kerf').fill('0.2');
+  await page.locator('.drop input[type=file]').setInputFiles(fixture);
+  await expect(page.locator('table.parts tbody tr').first()).toBeVisible();
+  const nest = page.getByRole('button', { name: 'Nest', exact: true }), bar = page.locator('.run-bar');
+  await expect(nest).toBeDisabled();
+  await expect(bar).toContainText('Turn off Common-line cutting to nest a LightBurn file.');
+  await page.getByLabel('Common-line cutting', { exact: true }).uncheck();
+  await expect(nest).toBeEnabled();
+  await expect(bar).not.toContainText('Turn off');
+});
