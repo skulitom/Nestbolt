@@ -76,6 +76,10 @@ test('messages that are put together stay readable', () => {
   expect(say('2 parts of lid.dxf were left out.')).toBe('2 个零件（lid.dxf）已跳过。');
   expect(say(`Found no room for ${Array.from({ length: 90 }, (_, i) => `bracket left (parts-${i}) × 2`).join(', ')}.`)).toMatch(/^未找到空间排入/);
   expect(say('Changes in lid.dxf')).toBe('lid.dxf 的更改');
+  // A word that changed on the page changes in the messages that send people to it.
+  const locked = say('What is locked or already cut does not fit the settings any more: x. Set the spacing, margins, sheet sizes and rotations as they were for it, or take its Already cut mark back and unlock it.');
+  for (const setting of ['Edge spacing {} {}', 'Part spacing {} {}', 'Margin {} {}']) expect(locked).toContain(chinese[setting].split(' ')[0]);
+  expect(say('The layout passed its checks, but the repeatable search stopped early. Another run may differ. To allow more time for the same search, raise Wait up to in Advanced.')).not.toMatch(/[A-Za-z]/);
   // The engine's own warnings have no entry: the drawing's name stays with them, whatever it begins with.
   for (const name of ['Sheet 3 of 5.dxf', 'Count down.dxf', 'Setup jig.dxf', 'Keep out left.dxf']) {
     expect(say(name)).toBe(name);
