@@ -23,7 +23,7 @@ import { letterOf } from './keys';
 import type { ImportFailure } from './import-failures';
 import { allAsChosen, amended, applied, asChosen, carriedOver, engraveAlike, hasUnit, outsideNote, withoutCuts, withoutUnit } from './import-choices';
 import { LengthInput } from './length-input';
-import { NumberInput } from './number-input';
+import { keepOnWheel, NumberInput } from './number-input';
 import { copiesByPart, MAX_COPIES, quantityIssue, quantityProblem } from './quantities';
 import { ORDER_LIMIT, pastedOrder } from './order-csv';
 import { designsFor, onBoards, projectBoards, quantitiesFor, reviewOrder, withOrder } from './order';
@@ -1148,6 +1148,34 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     void check(last);
   }
 
+  const undoKey = useRef(undoEdit);
+  undoKey.current = undoEdit;
+  // Read on the whole page: a button may have the focus, or be gone once it is pressed.
+  useLayoutEffect(() => {
+    const typedOver = new WeakMap<EventTarget, Element | null>();
+    const isField = (at: EventTarget | null) => at instanceof Element && at.matches('input:not([type=checkbox], [type=radio], [type=file]), textarea');
+    const changed = (e: Event) => { typedOver.set(e.target!, sheets.current); };
+    const pressed = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || letterOf(e) !== 'z' || !sheets.current || isField(e.target)) return;
+      e.preventDefault();
+      // With Shift the key means redo, which there is not.
+      if (!e.shiftKey && !document.querySelector('dialog[open]')) undoKey.current();
+    };
+    // Chromium keeps one list of undo steps for the whole page: its undo or redo would change a number typed before the nest,
+    // in any box, and the layout would be gone. A field takes a step back if it was typed in since this layout is there;
+    // the one with the focus always does, unless it holds a number.
+    const stepped = (e: InputEvent) => {
+      const field = e.target as Element;
+      if (!/^history/.test(e.inputType) || !sheets.current || typedOver.get(field) === sheets.current) return;
+      if (field !== document.activeElement || field.matches('[type=number]')) e.preventDefault();
+    };
+    const stop = new AbortController(), listening = { signal: stop.signal };
+    document.addEventListener('input', changed, listening);
+    document.addEventListener('keydown', pressed, listening);
+    document.addEventListener('beforeinput', stepped, listening);
+    return () => stop.abort();
+  }, []);
+
   const placed = (key: string | null) => result?.layout.placements.find((p) => placementKey(p) === key);
   const wanted = (id: string) => request.parts.find((p) => p.id === id);
   function change(key: string, next: (p: Placement) => Transform | null) {
@@ -1790,7 +1818,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                     if (w > 0 && h > 0) updateSheet(i, { defects_mm: [...s.defects_mm, { outer: [[c(x), c(y)], [c(x + w), c(y)], [c(x + w), c(y + h)], [c(x), c(y + h)]], holes: [] }] });
                   }}>
                     {([['x', 'x, from left', 'From left'], ['y', 'y, from bottom', 'From bottom'], ['w', 'w, wide', 'Wide'], ['h', 'h, high', 'High']] as const).map(([k, title, text]) => <label key={k}>
-                      {text} <input name={k} type="number" step="any" aria-label={`Defect ${title}`} /> {unit}</label>)}
+                      {text} <input name={k} type="number" step="any" onWheel={keepOnWheel} aria-label={`Defect ${title}`} /> {unit}</label>)}
                     <button type="submit">Add defect</button>
                   </form>
                 </details>
@@ -2156,7 +2184,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                 {result.layout.placements.length > 1 ? <PartFinder library={library} copies={copies} chosen={chosen} label={label}
                   locked={locked} cut={cut} show={showCopy} /> : null}
               </PartTools>
-              <div ref={sheets} class="sheets" onWheel={views.scrolled} onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && letterOf(e) === 'z') { e.preventDefault(); undoEdit(); } }}>
+              <div ref={sheets} class="sheets" onWheel={views.scrolled}>
                 {result.layout.sheets.map((s) => (
                   <figure key={s.id}>
                     <SheetPreview library={library} request={request} layout={result.layout} sheet={s.id} unit={unit} leads={result.lead_in ?? undefined} line={offcutLines?.find((l) => l.sheet_id === s.id)} edit={sheetEdit} />
