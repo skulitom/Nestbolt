@@ -2,6 +2,7 @@ import { useRef, useState } from 'preact/hooks';
 import { ShopDialog } from './order-dialog';
 import type { Library } from './types';
 import { inFolder } from './dxf-folder';
+import { NAME } from './language';
 
 function ReviewFolder({ batch, library, pending, onClose, onImport }: {
   batch: ReturnType<typeof inFolder>; library: Library | null; pending: File | null;
@@ -19,11 +20,11 @@ function ReviewFolder({ batch, library, pending, onClose, onImport }: {
   return <ShopDialog title="Open DXF folder" onClose={onClose}>
     <div class="shop-body folder-review">
       <p><strong>{folder}</strong> · {drawings.length ? `${drawings.length} DXF ${drawings.length === 1 ? 'file' : 'files'}` : 'No DXF files in this folder.'}
-        <small>Only drawings directly in this folder are included. {nested > 0 ? 'Files in subfolders were skipped.' : ''}</small></p>
+        <small>Only drawings directly in this folder are included.{nested > 0 ? ' Files in subfolders were skipped.' : ''}</small></p>
       {drawings.length ? <>
         {single ? <label class="folder-attach">
           <input type="checkbox" checked={!!sheet} onChange={e => setOrder(e.currentTarget.checked ? single.name : '')} />
-          <span>Review quantities from <strong><bdi>{single.name}</bdi></strong>
+          <span>Review quantities from <strong><bdi {...NAME}>{single.name}</bdi></strong>
             <small>Match the order to the drawings before applying it.</small>
           </span>
         </label> : orders.length ? <label class="folder-order">
@@ -46,7 +47,7 @@ function ReviewFolder({ batch, library, pending, onClose, onImport }: {
               if (event.currentTarget.checked) next.delete(f); else next.add(f);
               setOmitted(next);
             }} />
-            <span>{f.name}</span>{existing.has(f.name) ? <small>Reopen</small> : null}
+            <span {...NAME}>{f.name}</span>{existing.has(f.name) ? <small>Reopen</small> : null}
           </label>)}
         </div>
         {reopens > 0 ? <p class="folder-reopen">Reopening {reopens} {reopens === 1 ? 'drawing' : 'drawings'} will replace previously imported parts. Check any locked or cut copies.</p> : null}
@@ -54,7 +55,7 @@ function ReviewFolder({ batch, library, pending, onClose, onImport }: {
     </div>
     <div class="shop-actions">
       <div aria-live="polite">{!drawings.length || (!orders.length && !pending) ? 'Files stay on this computer.'
-        : review ? <>Next, review <strong title={review.name}><bdi>{review.name}</bdi></strong></>
+        : review ? <>Next, review <strong title={review.name} {...NAME}><bdi {...NAME}>{review.name}</bdi></strong></>
         : 'Drawings only · No order selected'}</div>
       <button type="button" onClick={onClose}>Cancel</button>
       {drawings.length > 0 ? <button type="button" class="primary" disabled={!selected.length} onClick={() => {

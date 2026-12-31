@@ -1,4 +1,5 @@
 import { inWindow, Saved } from './window';
+import { NAME } from '../src/language';
 
 const DIALOG = 'about';
 
@@ -56,7 +57,7 @@ export function About({ version, files }: { version: string; files: Record<strin
         <p>Newer versions are on the <a href="https://github.com/skulitom/Nestbolt/releases">releases page</a>. To report a problem, <a href="https://github.com/skulitom/Nestbolt/issues">open an issue</a> and
           name version {version}.</p>
         <h3>Licences</h3>
-        <pre tabIndex={0}>{[files.LICENSE, files['examples/LICENSES.txt'], files['THIRD_PARTY_NOTICES.txt']].join('\n\n')}</pre>
+        <pre tabIndex={0} {...NAME}>{[files.LICENSE, files['examples/LICENSES.txt'], files['THIRD_PARTY_NOTICES.txt']].join('\n\n')}</pre>
       </dialog>
     </div>
   );

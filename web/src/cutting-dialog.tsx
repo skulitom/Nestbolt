@@ -11,6 +11,7 @@ import { partGeometry } from './types';
 import type { Unit } from './units';
 import { lengthText } from './units';
 import './cutting-list.css';
+import { NAME } from './language';
 
 export interface ListView {
   list: CuttingList;
@@ -66,7 +67,7 @@ function usePaperCopy() {
 export function DrawingWarnings({ checks, compact, summary }: { checks: DrawingChecks; compact?: boolean; summary?: string }) {
   if (!checks.size) return null;
   const entries = [...checks].map(([file, reasons]) => <li key={file}>
-    <strong>{file}</strong> — {reasons.slice(0, 4).join(' ')}
+    <strong {...NAME}>{file}</strong> — {reasons.slice(0, 4).join(' ')}
     {reasons.length > 4 ? <details><summary>Show {reasons.length - 4} more warnings</summary>
       {reasons.slice(4).join(' ')}</details> : null}
   </li>);
@@ -101,7 +102,7 @@ export function CuttingDialog({ name, checks, linked, unit, list, review, onClos
     <div class="shop-body">
       <div ref={content} class="cut-job">
         <div class="cut-heading">
-          <h3>{name}</h3>
+          <h3 {...NAME}>{name}</h3>
           <span>{linked ? 'Checked against order' : 'Manual quantities'}</span>
           <p>{ordered} {linked ? 'ordered' : 'requested'} · {cut} already cut · <strong>{planned} on {list.length} new {list.length === 1 ? 'sheet' : 'sheets'}</strong></p>
           {partial ? <p class="cut-alert">Partial job. {unplaced} unplaced. See the outstanding quantities below.</p> : null}
@@ -121,7 +122,7 @@ export function CuttingDialog({ name, checks, linked, unit, list, review, onClos
           <thead>
             <tr><th colSpan={4}>
               <div class="cut-label">
-                <div><span class="paper-job">{name} · {partial ? 'Partial job · ' : ''}</span>
+                <div><span class="paper-job"><span {...NAME}>{name}</span> · {partial ? 'Partial job · ' : ''}</span>
                   {s.board !== undefined ? `${s.board} · ` : ''}{s.id} · {size(s.stock.width_mm, s.stock.height_mm, unit)}
                   {s.stock.outline_mm?.length ? ' · remnant' : ''}</div>
                 <span>{i + 1} / {list.length} · {s.count} {s.count === 1 ? 'piece' : 'pieces'}</span>
@@ -149,7 +150,7 @@ export function CuttingDialog({ name, checks, linked, unit, list, review, onClos
                     <Positions sheet={s} row={row} />
                   </button> : null}
                   <PartThumb polygons={partGeometry(d.part!)} color="currentColor" part={d.part} />
-                  <div>{d.file || d.id}<small>{d.id}{d.part?.label ? ` · ${d.part.label}` : ''}</small>
+                  <div {...NAME}>{d.file || d.id}<small {...NAME}>{d.id}{d.part?.label ? ` · ${d.part.label}` : ''}</small>
                     {checks.has(d.file) ? <strong class="cut-alert">Check drawing</strong> : null}
                     {mirrored ? <small>Includes {mirrored} mirrored</small> : null}
                   </div>

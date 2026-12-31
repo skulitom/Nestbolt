@@ -5,6 +5,7 @@ import { orderTemplate, previewOrder } from './order';
 import type { Design, Match, OrderReview } from './order';
 import type { OrderLine } from './types';
 import './order.css';
+import { NAME } from './language';
 
 export function ShopDialog({ title, onClose, children }: { title: string; onClose: () => void; children: ComponentChildren }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -22,7 +23,7 @@ export function ShopDialog({ title, onClose, children }: { title: string; onClos
 }
 
 function Drawing({ id, file, board }: { id: string; file: string; board?: string }) {
-  return <>{file || id}<small>{board !== undefined ? board + ' · ' : ''}{id}</small></>;
+  return <><span {...NAME}>{file || id}</span><small {...NAME}>{board !== undefined ? board + ' · ' : ''}{id}</small></>;
 }
 
 function Matches({ matches, revision, onEdit }: { matches: Match[]; revision: boolean; onEdit: (line: number) => void }) {
@@ -47,7 +48,7 @@ function Matches({ matches, revision, onEdit }: { matches: Match[]; revision: bo
           <tr class={problem ? 'order-issue' : ''}>
             <td data-label="Row">{line ? <button type="button" class="link" aria-label={`Edit row ${line}`}
               onClick={() => onEdit(line)}>{line}</button> : '–'}</td>
-            <td>{d ? <Drawing {...d} /> : (name || '–')}</td>
+            <td {...NAME}>{d ? <Drawing {...d} /> : (name || '–')}</td>
             <td data-label="Current">{d?.current ?? '–'}</td>
             <td data-label="Order" class={changed ? 'order-change' : ''}>{quantity ?? (entered ? entered.slice(0, 24) : '–')}</td>
             <td data-label="Cut">{d?.cut ?? '–'}</td>

@@ -120,13 +120,15 @@ export function fitting(layout: Layout, request: { parts: { id: string; quantity
   return usedSheets({ ...layout, placements });
 }
 
-const WORDS: Record<string, string> = {
-  overlap: 'overlap',
-  clearance: 'are closer than the part spacing',
-  edge_clearance: 'is too close to the sheet edge or a defect',
-  containment: 'is outside the usable sheet',
-  rotation: 'is at an angle this part does not allow',
-  mirror: 'is mirrored, which this part does not allow',
+const OF_A_PAIR: Record<string, (one: string, other: string) => string> = {
+  overlap: (one, other) => `${one} and ${other} overlap`,
+  clearance: (one, other) => `${one} and ${other} are closer than the part spacing`,
+};
+const OF_ONE: Record<string, (name: string) => string> = {
+  edge_clearance: (name) => `${name} is too close to the sheet edge or a defect`,
+  containment: (name) => `${name} is outside the usable sheet`,
+  rotation: (name) => `${name} is at an angle this part does not allow`,
+  mirror: (name) => `${name} is mirrored, which this part does not allow`,
 };
 
 /**
@@ -145,8 +147,8 @@ export function problems(violations: { code: string; message: string; placements
       const p = layout.placements[i];
       return p ? [`${label(p.part_id)} #${p.copy_index + 1}`] : [];
     });
-    found.add(names.length && WORDS[v.code] ? `${names.join(' and ')} ${WORDS[v.code]}`
-      : v.message.replace(/^placements? [\d/]+:\s*/, ''));
+    const [one, other] = names;
+    found.add((other ? OF_A_PAIR[v.code]?.(one, other) : one && OF_ONE[v.code]?.(one)) || v.message.replace(/^placements? [\d/]+:\s*/, ''));
   }
   return [...found];
 }

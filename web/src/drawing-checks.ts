@@ -22,10 +22,8 @@ function omission(file: string, e: ImportEntry): string | undefined {
   switch (e.kind) {
     case 'degenerate_contour':
       return `Check for missing cutouts. Skipped a contour with no area (${source(e.source)}).`;
-    case 'outline_crosses': {
-      const near = e.at_mm ? `, near ${placeText(file, e.at_mm, 'mm')}` : '';
-      return `A part was skipped because its outline crosses or touches itself (${source(e.source)}${near}).`;
-    }
+    case 'outline_crosses':
+      return `A part was skipped because its outline crosses or touches itself (${source(e.source)}${e.at_mm ? `, near ${placeText(file, e.at_mm, 'mm')}` : ''}).`;
     case 'unknown_block':
       return `Missing block “${label(e.block)}” (${source(e.source)}). Its shapes were skipped.`;
     case 'unresolved_use':

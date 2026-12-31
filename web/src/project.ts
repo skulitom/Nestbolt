@@ -146,8 +146,7 @@ export async function checkedProject(value: unknown, check: Check): Promise<Proj
       job.result = withCheck(job.result, report);
     } catch (error) {
       const board = 'label' in job ? job.label : next.board;
-      const what = board ? `board ${board}` : 'the saved layout';
-      throw new Error(`Could not check ${what}. Your current job is unchanged. ${error instanceof Error ? error.message : error}`);
+      throw new Error(`Could not check ${board ? `board ${board}` : 'the saved layout'}. Your current job is unchanged. ${error instanceof Error ? error.message : error}`);
     }
   }
   return next;

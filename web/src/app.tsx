@@ -12,6 +12,7 @@ import { describe, isCovered, unengraved, isLeftLayer, inApp, isOtherHoles, left
 import { PALETTE, PartThumb, SheetPreview, sheetUsage, stockOf } from './preview';
 import type { SheetEdit } from './preview';
 import { createSheetViews, partScale, revealCopy } from './sheet-view';
+import { language, NAME } from './language';
 import { betterResult, missingCopies, replacesShown, withoutRoom } from './scoring';
 import { boardStems, fileStem, isNested, UNTITLED } from './export-names';
 import { faultIn, reportFault } from './fault';
@@ -44,6 +45,7 @@ import type { Said } from './boards';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
 import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
 import { canFinishOnPreview, defaultWorkers, workersFor } from './worker-policy';
+import { TranslationNote } from './translation-note';
 import type { Failed, Board, Example, ImportSelection, Layout, Library, LibraryPart, Mode, NestRequest, NestResult, OffcutMode, Placement, Project, QuoteResult, RequestPart, RequestSheet, Rotations, SheetOutline, SheetPreset, ShopPricing, Transform } from './types';
 import { areaText, cutLengthText, lengthText, nudgeStep, toMm, unitFromAddress, withUnit } from './units';
 import type { LengthLimits, Unit } from './units';
@@ -406,7 +408,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     if (!library || !result) return;
     const report = await extractOffcuts(library, request, result.layout, sheetId, { mode });
     if (!report.remnants.length) {
-      throw new Error(`No usable ${mode} offcut left on ${sheetId} (minimum ${lengthText(50, unit)}×${withUnit(50, unit)} area and ${withUnit(25, unit)} width/height).`);
+      throw new Error(`No usable ${mode === 'exact' ? 'exact' : 'rectangular'} offcut left on ${sheetId} (minimum ${lengthText(50, unit)}×${withUnit(50, unit)} area and ${withUnit(25, unit)} width/height).`);
     }
     const primary = report.remnants.reduce((a, b) => (b.area_mm2 > a.area_mm2 ? b : a));
     const text = await exportOffcut(primary, format === 'dxf' && dxfInches ? 'dxf_inches' : format);
@@ -1453,7 +1455,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
           if (n) void openProject(() => loadProject(n));
         }}>
           <option value="">Open saved…</option>
-          {projects.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
+          {projects.map((p) => <option key={p.name} value={p.name} {...NAME}>{p.name}</option>)}
         </select>
         <button onClick={guarded(async () => { await deleteProject(name); setProjects(await listProjects()); })} disabled={!projects.some((p) => p.name === name)}>Delete</button>
         <button disabled={!!zipDownload} onClick={() => saveZip(true)}>Project ZIP</button>
@@ -1467,6 +1469,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
         </fieldset>
       </header>
       <p class="privacy">
+        {language === 'zh' ? <TranslationNote /> : null}
         <span>Free, open-source sheet nesting. Everything runs in this browser. Files are never uploaded.</span>
         {offlineUrl && !host ? <a href={offlineUrl} target="_blank" rel="noreferrer"
           title="Open the HTML file in Chrome, Edge or Firefox. To take this job too, save a Project ZIP and use Open ZIP in the offline app.">Download offline app (HTML)</a> : null}
@@ -1480,7 +1483,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
               After nesting, use the sheet’s <strong>SVG</strong> button to return it to your open project (enable <strong>Keep the file's coordinates</strong> to keep the sheet positions).</p> : null}
             <DrawingPicker key={opened} dropping={dropping} busy={!!busy || checking} library={library} pending={pendingOrder} onFiles={onFiles} />
             {pendingOrder ? <div class="order-start" role="status">
-              <strong>{pendingOrder.name}</strong>
+              <strong {...NAME}>{pendingOrder.name}</strong>
               <span>Add the drawings to review this order.</span>
               <button type="button" class="link" onClick={() => setPendingOrder(null)}>Remove order</button>
             </div> : review ? <div class="order-start">
@@ -1505,7 +1508,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
             {board ? <div class="boards" role="group" aria-label="Boards">
               {[{ ...board, result }, ...boards].sort((a, b) => a.at - b.at).map((b) => {
                 const n = b.result?.validation.valid ? usedSheets(b.result.layout).sheets.length : 0;
-                return <button key={b.label} type="button" aria-pressed={b.label === board.label} disabled={!!busy || checking}
+                return <button key={b.label} type="button" {...NAME} aria-pressed={b.label === board.label} disabled={!!busy || checking}
                   onClick={() => { const next = boards.find((o) => o.label === b.label); if (next) switchBoard(next); }}>
                   {b.label}<small>{n ? `${n} ${n === 1 ? 'sheet' : 'sheets'}` : 'not nested yet'}</small></button>;
               })}
@@ -1518,7 +1521,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
               <p class="hint">Groups stay together. Preview shows the space each unit occupies; exported projects retain editable artwork and settings.</p>
               <table class="lightburn-layers"><thead><tr><th>Layer</th><th>Mode</th><th>Output</th><th>Kerf ({unit})</th></tr></thead>
                 <tbody>{library.lightburn.layers.map(l => <tr key={`${l.image}-${l.index}`}>
-                  <td>{l.image ? 'Image' : 'Layer'} {l.index}{l.name ? `: ${l.name}` : ''}</td><td>{l.mode || (l.image ? 'Image' : '—')}</td><td>{l.output ? 'On' : 'Off'}</td><td>{lengthText(l.kerf_mm, unit)}</td>
+                  <td>{l.image ? 'Image' : 'Layer'} {l.index}{l.name ? `: ${l.name}` : ''}</td><td {...(l.mode ? NAME : {})}>{l.mode || (l.image ? 'Image' : '—')}</td><td>{l.output ? 'On' : 'Off'}</td><td>{lengthText(l.kerf_mm, unit)}</td>
                 </tr>)}</tbody></table>
               <label><input type="checkbox" checked={lightburnOutline} onChange={e => setLightburnOutline((e.target as HTMLInputElement).checked)} />Include sheet outline on T1</label>
             </details> : null}
@@ -1590,10 +1593,10 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                   return (
                     <tr key={p.id}>
                       <td>{lp ? <PartThumb polygons={partGeometry(lp)} color={colors.get(p.id) ?? '#888'} part={lp} /> : null}</td>
-                      <td title={lp?.source}>
+                      <td title={lp?.source} {...NAME}>
                         {placed && !busy ? <button type="button" class="link show-part" aria-current={chosen?.part_id === p.id}
                           aria-label={`Show ${name} on sheet`} title={`Show ${name} on sheet`}
-                          onClick={() => showCopy(placed.find((q) => !locked.has(placementKey(q))) ?? placed[0])}>{name}</button> : name}
+                          onClick={() => showCopy(placed.find((q) => !locked.has(placementKey(q))) ?? placed[0])}><span {...NAME}>{name}</span></button> : name}
                         <small>{lp ? `${sizeText(lp)} · ${areaText(lp.area_mm2, unit)}` : ''}</small>
                         {lp && !library?.lightburn && !p.id.endsWith('-mirrored') && !request.parts.some((q) => q.id === mirroredId(p.id))
                           ? <button class="link" disabled={!!busy} aria-label={`Add the mirror image of ${p.id}`}
@@ -1646,7 +1649,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                 <p class="hint">Automatic selection prefers cut, outline and profile layers. Tick a choice to set a filter; layer and colour filters apply together. Counts include ignored entities.</p>
                 {(['layers', 'colors'] as const).map((kind) => <fieldset>
                   <legend>{kind === 'layers' ? 'Cut layers' : 'Cut colours'}{importChoices[file]?.[kind] === undefined ? ' (automatic)' : ''}</legend>
-                  {(report[kind] ?? []).map((entry) => <label key={entry.name}>
+                  {(report[kind] ?? []).map((entry) => <label key={entry.name} {...NAME}>
                     <input type="checkbox" disabled={!!busy} aria-label={`${kind === 'layers' ? 'Layer' : 'Colour'} ${entry.name} in ${file}`}
                       checked={importChoices[file]?.[kind]?.includes(entry.name) ?? entry.selected_entities > 0}
                       onChange={(e) => {
@@ -1661,7 +1664,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                 </fieldset>)}
                 <fieldset>
                   <legend>Sheet outline layers{importChoices[file]?.sheetLayers === undefined ? ' (automatic SHEET)' : ''}</legend>
-                  {(report.layers ?? []).filter((entry) => entry.geometry_entities > 0).map((entry) => <label key={entry.name}>
+                  {(report.layers ?? []).filter((entry) => entry.geometry_entities > 0).map((entry) => <label key={entry.name} {...NAME}>
                     <input type="checkbox" disabled={!!busy} aria-label={`Sheet layer ${entry.name} in ${file}`}
                       checked={importChoices[file]?.sheetLayers?.includes(entry.name) ?? entry.name.toUpperCase() === 'SHEET'}
                       onChange={(e) => {
@@ -1674,7 +1677,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                 {engravable(report, importChoices[file]?.engraveLayers).length ? <fieldset>
                   <legend>Engraving, pockets and drilling</legend>
                   <p class="hint">Lines and text on a ticked layer or in a ticked colour are not cut. They move with their part and get a layer of their own in the DXF files. Text is drawn as single lines.</p>
-                  {engravable(report, importChoices[file]?.engraveLayers).map(({ name, kind }) => <label key={`${kind} ${name}`}>
+                  {engravable(report, importChoices[file]?.engraveLayers).map(({ name, kind }) => <label key={`${kind} ${name}`} {...(kind === 'text' || kind === 'open' ? {} : NAME)}>
                     <input type="checkbox" disabled={!!busy} aria-label={kind === 'text' ? `Engrave all text in ${file}` : kind === 'open' ? `Engrave open lines in ${file}` : `Engraving ${kind} ${name} in ${file}`}
                       checked={importChoices[file]?.engraveLayers?.includes(name) ?? false}
                       onChange={(e) => {

@@ -274,6 +274,18 @@ test('it cannot use the network, even where there is one', async ({ page, reques
   requests.length = 0;
 });
 
+test('the file shows Chinese when its address asks for it, and nests', async ({ page }) => {
+  await start(page);
+  const licences = await page.locator('dialog pre').textContent();
+  await start(page, `${file.href}?lang=zh`);
+  await expect(page.locator('.translation-note')).toBeVisible();
+  expect(await page.locator('dialog pre').textContent() === licences, 'the licences are not translated').toBe(true);
+  await page.locator('.drop input[type=file]').setInputFiles(repository('examples/parts.svg'));
+  await page.getByLabel('时间').fill('2');
+  await page.getByRole('button', { name: '套料', exact: true }).click();
+  await expect(page.locator('.summary')).toContainText('有效', { timeout: 90_000 });
+});
+
 test('an incomplete copy says so', async ({ page }, info) => {
   const whole = readFileSync(file);
   for (const share of [0.5, 0.999]) {

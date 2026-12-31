@@ -3,6 +3,8 @@
 // are handed over where the app asks for them: `fetch('./…')`, `new Worker(…)` and links to `./…`.
 import { options, render } from 'preact';
 import { App } from '../src/app';
+import { chinese } from '../src/chinese';
+import { language, showIn } from '../src/language';
 import '../src/styles.css';
 import { About, openAbout } from './about';
 import { inWindow } from './window';
@@ -69,6 +71,9 @@ options.vnode = (vnode) => {
   }
   created?.(vnode);
 };
+
+// Before the changes above, which are made to the page's words: a sentence is looked up as the code has it.
+if (language === 'zh') showIn(chinese, 'zh-CN');
 
 const root = document.getElementById('app')!;
 root.textContent = '';
