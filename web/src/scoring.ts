@@ -37,16 +37,24 @@ export function replacesShown(candidate: { layout: Layout; material: number }, s
   library: Library, request: NestRequest): boolean {
   const area = new Map(library.parts.map((p) => [p.id, p.area_mm2]));
   const copies = new Map<string, number>(); // every copy counts one
-  // The copies of each priority, the highest first.
-  const levels = [...new Set(request.parts.map((p) => p.priority))].sort((a, b) => b - a)
-    .map((level) => new Map(request.parts.map((p) => [p.id, p.priority === level ? 1 : 0])));
   const total = (layout: Layout, of: Map<string, number | undefined>) =>
     layout.placements.reduce((sum, p) => sum + (of.get(p.part_id) ?? 1), 0);
-  for (const of of request.mode === 'fill_priority' ? [...levels, area] : request.mode === 'fill_area' ? [area] : [copies]) {
-    const gain = total(candidate.layout, of) - total(shown.layout, of);
-    // The same copies in another order can add up to a last digit's difference.
-    if (Math.abs(gain) > 1e-9 * total(shown.layout, of)) return gain > 0;
+  if (request.mode === 'fill_priority') {
+    const priority = new Map(request.parts.map((p) => [p.id, p.priority]));
+    const gains = new Map<number, number>(); // copies of each priority, more or less than shown
+    for (const [layout, one] of [[candidate.layout, 1], [shown.layout, -1]] as const) {
+      for (const p of layout.placements) {
+        const level = priority.get(p.part_id) ?? 1;
+        gains.set(level, (gains.get(level) ?? 0) + one);
+      }
+    }
+    const [highest] = [...gains].filter(([, n]) => n).sort(([a], [b]) => b - a);
+    if (highest) return highest[1] > 0;
   }
+  const of = request.mode === 'all' ? copies : area;
+  const gain = total(candidate.layout, of) - total(shown.layout, of);
+  // The same copies in another order can add up to a last digit's difference.
+  if (Math.abs(gain) > 1e-9 * total(shown.layout, of)) return gain > 0;
   return candidate.material <= shown.material;
 }
 

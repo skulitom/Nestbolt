@@ -1798,7 +1798,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
               </select></label>
               <label>Time <NumberInput min={1} max={300} value={seconds} toValue={(t) => Math.min(300, Math.max(1, Number(t)))} onValue={setSeconds} /> s</label>
             </div>
-            {request.mode === 'fill_priority' ? <p class="hint">Parts with a higher priority go first. The others fill the space that is left.{request.sheets.some((s) => s.count == null) ? ' Set Count under Sheets, or they go on more sheets too.' : ''}</p> : null}
+            {request.mode === 'fill_priority' ? <p class="hint">Parts with a higher number go first. The others fill the space that is left.{request.sheets.some((s) => s.count == null) ? ' Set Count under Sheets, or they go on more sheets too.' : ''}</p> : null}
             {!common && library && !library.lightburn ? <p class="hint">Beam or bit width: parts are cut as drawn. Without an offset for it in your laser or CAM program they come out a little smaller, so set that there, and keep the spacing wider than the cut.</p> : null}
             {request.parts.length === 1 ? <p class="fill-count-action">
               <button type="button" aria-describedby="fill-count-hint" disabled={!!busy || !!fillBlocker} onClick={asManyAsFit}>As many as fit</button>
@@ -2009,7 +2009,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                 <button class="link" onClick={() => setOrderView('check')}>Counts by design</button>
               </div> : null}
               {fillLine ? <p class="fill-count-result" role="status">{fillLine}</p> : null}
-              {noRoom.length ? <p class="left-out" role="status"><strong>No room for {noRoom.map((p) => `${label(p.id)} × ${p.missing}`).join(', ')}.</strong> Parts with a lower priority only fill the space that is left.</p> : null}
+              {noRoom.length ? <p class="left-out" role="status"><strong>Found no room for {noRoom.map((p) => `${label(p.id)} × ${p.missing}`).join(', ')}.</strong> More Time or another sheet can help.{locked.size ? ' Locked parts keep their place.' : ''}</p> : null}
               <DrawingWarnings compact checks={checks} summary={lostParts.length ? `Not in this layout: ${lostParts.map(leftOutText).join(', ')}.` : undefined} />
               {older.map((n) => (n.added.length && (!board || n.board === board.label)
                 ? <p class="left-out">Not in this layout: {namedSizes(n.added, unit)}, new in {n.file} as imported last.</p> : null))}

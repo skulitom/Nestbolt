@@ -412,8 +412,8 @@ no Worker file. Those are the browser app's, in [`web/`](../web); the package's 
 module Worker. The package has no worker setting: your page decides how many Workers it starts. The browser app starts
 several with the same library, request and seconds and the seeds `seed`, `seed + 1` and so on, waits for all of them,
 and keeps the best valid layout, as [`scoring.ts`](../web/src/scoring.ts) compares them: the fewest sheets, then the
-least `material_area` (`fill_area`: the most area first; `fill_priority`: the most copies of the highest priority first, then of the next). So more Workers do
-not shorten the wait or speed up one search. They try more seeds in the same time, for a better chance of a good
+least `material_area` (`fill_area`: the most area first; `fill_priority`: the most copies of the highest priority
+first, then of the next). So more Workers do not shorten the wait or speed up one search. They try more seeds in the same time, for a better chance of a good
 layout. Each loads its own copy of the engine, with its own memory, and gets less done when many run at once. The
 app's own numbers, in [`app.tsx`](../web/src/app.tsx) and [`worker-policy.ts`](../web/src/worker-policy.ts): at most
 one fewer than the logical processors the browser reports, never more than 8, and 4 to start with where that allows;

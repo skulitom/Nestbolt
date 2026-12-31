@@ -49,11 +49,12 @@ Fill permits missing copies but prohibits duplicate, unknown or excess copies.
 higher `priority` first and fills the space that is left with the others.
 *On main after v0.7.0,* one more copy of a higher priority counts for more than
 any number of copies of a lower one: layouts are compared by the copies placed at
-the highest priority, then at the next, then by net placed area. The report's
-`placed_by_priority` lists the copies placed and asked for at each priority. Up
-to v0.7.0 the priorities of all placed copies were added up, so many small parts
-could take the place of a more important one; give the important parts a number
-larger than the priorities of all other copies together there. Without a `count`
+the highest priority, then at the next, and so on, then by net placed area and
+material. The report's `placed_by_priority` lists the copies placed and asked for
+at each priority. In v0.7.0 and earlier, the priorities of all placed copies were
+added up, so many small parts could take the place of a more important one: with
+those versions, give the important parts a number larger than the priorities of
+all other copies together. Without a `count`
 on the sheets, parts of a low priority also go on further sheets.
 Both modes still report material and utilisation; an empty fill
 layout has zero area/priority/material. A validity pass alone says nothing about

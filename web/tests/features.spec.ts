@@ -357,7 +357,7 @@ test('a capped sheet count fails in place-all mode and fills by area or priority
 test('a fill by priority keeps the important parts and says which ones have no room', async ({ page }) => {
   // One bracket at 2 and 40 washers at 1: without the bracket there is room for washers that add up to more.
   const sheet = await setUp(page, [example('parts.svg')], { 'parts-2': 40, 'parts-3': 1 }, 100, 100, 3);
-  const hint = page.getByText('Parts with a higher priority go first.');
+  const hint = page.getByText('Parts with a higher number go first.');
   await expect(hint).toHaveCount(0);
   await page.getByLabel('Goal').selectOption('fill_priority');
   await expect(hint).toContainText('Set Count under Sheets');
@@ -368,12 +368,12 @@ test('a fill by priority keeps the important parts and says which ones have no r
   await nest(page);
   const placed = async (id: string) => (await project(page)).result.layout.placements.filter((p) => p.part_id === id).length;
   expect(await placed('parts-3')).toBe(1);
-  await expect(page.getByText('No room for')).toHaveCount(0);
+  await expect(page.getByText('Found no room for')).toHaveCount(0);
   await page.getByLabel('Quantity of parts-3').fill('30');
   await nest(page);
   const room = await placed('parts-3');
   expect(room).toBeGreaterThan(1);
-  await expect(page.getByText(`No room for bracket (parts-3) × ${30 - room}.`)).toBeVisible();
+  await expect(page.getByText(`Found no room for bracket (parts-3) × ${30 - room}.`)).toBeVisible();
 });
 
 test('small parts are placed inside the holes of larger parts', async ({ page }) => {
