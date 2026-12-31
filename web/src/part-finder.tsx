@@ -6,6 +6,7 @@ import { PALETTE, PartThumb } from './preview';
 import { partGeometry } from './types';
 import type { Library, Placement } from './types';
 import './part-finder.css';
+import { NAME } from './language';
 
 /** Copy numbers can have gaps. Navigate the placements that are actually on the board. */
 export function placedCopies(placements: Placement[]) {
@@ -69,7 +70,7 @@ function Search({ library, copies, chosen, label, locked, cut, show, close }: Pr
         const key = placementKey(p);
         return <button key={key} type="button" class="find-copy" aria-current={chosen === p} onClick={() => show(p)}>
           <PartThumb part={part} polygons={partGeometry(part)} color={color} />
-          <span><strong>{file || part.id}</strong><small>{name}</small></span>
+          <span><strong {...NAME}>{file || part.id}</strong><small {...NAME}>{name}</small></span>
           <strong>#{p.copy_index + 1}</strong>
           <span>{p.sheet_id}<small>{cut.has(p.sheet_id) ? 'Already cut' : locked.has(key) ? 'Locked' : ''}</small></span>
         </button>;

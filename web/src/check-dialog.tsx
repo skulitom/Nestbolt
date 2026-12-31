@@ -9,10 +9,11 @@ import { designsFor, projectBoards, reviewOrder } from './order';
 import { ShopDialog } from './order-dialog';
 import type { Project } from './types';
 import { ZipProgress } from './zip-progress';
+import { NAME } from './language';
 
 function Differences({ title, files }: { title: string; files: string[] }) {
   if (!files.length) return null;
-  const list = (names: string[]) => <ul>{names.map(name => <li key={name}>{name}</li>)}</ul>;
+  const list = (names: string[]) => <ul>{names.map(name => <li key={name} {...NAME}>{name}</li>)}</ul>;
   return <div class="zip-files">
     <strong>{title} ({files.length})</strong>
     {list(files.slice(0, 6))}
@@ -93,7 +94,7 @@ export function CheckDialog({ job, allowPartial, onClose }: { job: Project; allo
     <div class="shop-body zip-check" onDragOver={e => e.preventDefault()}
       onDrop={e => { e.preventDefault(); e.stopPropagation(); void compare([...e.dataTransfer?.files ?? []]); }}>
       <div>
-        <strong>{job.name}</strong>
+        <strong {...NAME}>{job.name}</strong>
         <p>{planned} {planned === 1 ? 'piece' : 'pieces'} on {sheets.length} new {sheets.length === 1 ? 'sheet' : 'sheets'} · {cut} already cut</p>
         {unplaced ? <p class="cut-alert">Partial job. {unplaced} unplaced.</p> : null}
       </div>
@@ -110,7 +111,7 @@ export function CheckDialog({ job, allowPartial, onClose }: { job: Project; allo
             directory.current!.click();
           }}>Choose DXF folder</button>
         </> : null}
-        {picked ? <bdi>{picked.name}</bdi> : <span>or drop the original ZIP here</span>}
+        {picked ? <bdi {...NAME}>{picked.name}</bdi> : <span>or drop the original ZIP here</span>}
         {canPick && (!picked || picked.folder) ? <small>The folder check covers only DXFs in the selected folder. It skips other files and subfolders.</small> : null}
       </div>
       {pending ? <ZipProgress step={step} checking /> : null}

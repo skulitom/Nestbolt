@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef } from 'preact/hooks';
 import type { CuttingList } from './cutting-list';
 import { pathData } from './preview';
 import { previewParts, svgMatrix } from './preview-geometry';
+import { NAME } from './language';
 
 type Sheet = CuttingList[number];
 type Row = Sheet['parts'][number];
@@ -36,7 +37,7 @@ export function PositionDetail({ sheet, row, close }: Props & { close: () => voi
   return <tr class="position-detail"><td colSpan={4}>
     <figure ref={box}>
       <figcaption>
-        <div><strong>{file || id}</strong> · {row.count} on {sheet.board ? sheet.board + ' · ' : ''}{sheet.id}
+        <div><strong {...NAME}>{file || id}</strong> · {row.count} on {sheet.board ? sheet.board + ' · ' : ''}{sheet.id}
           <small>{id} · Filled shapes show this design. For sorting only.</small>
         </div>
         <button type="button" onClick={close}>Hide map</button>

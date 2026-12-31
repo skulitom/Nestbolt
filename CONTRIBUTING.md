@@ -33,6 +33,25 @@ The one exception is the hosted app's anonymous visit counts and error reports, 
 approved on 29 December 2026: `docs/PRIVACY.md` lists all they send, and an error's message is
 never sent. Add nothing to them without his instruction, and keep them out of every other build.
 
+## The app in Chinese
+
+`?lang=zh` in the address shows the browser app in Simplified Chinese, for example
+`nestbolt-app.html?lang=zh`. It is a preview: nothing in the app leads there, and a
+note above the page says that the words are not all checked by a native speaker.
+
+Write every sentence in English, as before. `web/src/language.ts` looks it up in
+`web/src/zh.json` when it is put on the page, and shows it in English when it has
+no entry. `zh-engine.json` holds the engine's messages that say why a nest failed;
+its other messages, files and projects stay English. Two habits help:
+
+- one whole sentence in the code instead of joined pieces;
+- `{...NAME}` on an element whose own text or title is a name that somebody chose,
+  such as a layer called "Cut". It does not cover the elements inside.
+
+Before a release, `node scripts/check_language.cjs` lists the sentences without
+Chinese and the entries that no sentence uses any more. The words that a workshop
+in China settled are in [issue 150](https://github.com/skulitom/Nestbolt/issues/150).
+
 ## Pin the Rust crates in Cargo
 
 For v0.3.0, add these lines under `[dependencies]` in your application's `Cargo.toml`.

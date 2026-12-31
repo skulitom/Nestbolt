@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { exportArchive, type SheetProgress } from './engine';
 import { ShopDialog } from './order-dialog';
 import type { Project } from './types';
+import { NAME } from './language';
 
 export function ZipProgress({ step, checking }: { step?: SheetProgress; checking?: boolean }) {
   const label = checking ? 'Checking files' : 'Preparing files';
@@ -41,7 +42,7 @@ export function DownloadDialog({ file, onReady, onClose }: {
   const title = file.includeProject ? 'Preparing project ZIP' : 'Preparing sheets ZIP';
   return <ShopDialog title={failure ? 'ZIP download failed' : title} onClose={cancel}>
     <div class="shop-body zip-download">
-      <strong>{file.name}</strong>
+      <strong {...NAME}>{file.name}</strong>
       {failure ? <p class="error" role="alert">{failure}</p> : <ZipProgress step={step} />}
     </div>
     <div class="shop-actions">

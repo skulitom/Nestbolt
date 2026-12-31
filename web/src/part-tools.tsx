@@ -1,6 +1,7 @@
 import type { ComponentChildren, RefObject } from 'preact';
 import { nextRotation, placementKey } from './edit';
 import type { Layout, Placement, RequestPart } from './types';
+import { NAME } from './language';
 
 interface Props {
   box?: RefObject<HTMLDivElement>;
@@ -45,7 +46,7 @@ export function PartTools({ box, children, chosen, label, parts, layout, cut, lo
   return <div ref={box} class="part-tools" role="group" aria-label="Edit selected part">
     {children}
     <div class="part-name" aria-live="polite">
-      <span class="selected-name" title={name + copy}><span>{name}</span>{copy}</span>
+      <span class="selected-name" title={name + copy}><span {...(chosen ? NAME : {})}>{name}</span>{copy}</span>
       {chosen ? <strong>{done ? 'Already cut · ' : held ? 'Locked · ' : fixed ? 'Fixed · ' : ''}{angle(chosen.transform.rotation_radians)}</strong> : null}
     </div>
     <div class="edit-actions">

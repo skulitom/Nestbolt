@@ -12,11 +12,10 @@ export function copiesByPart(layout?: Layout | null, sheets?: ReadonlySet<string
 }
 
 export function quantityIssue(quantity: number, held = 0, id?: string): string | undefined {
-  const part = id ? ` for ${id}` : '';
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_COPIES) {
-    return `Enter a whole number from 1 to 10,000${part}.`;
+    return `Enter a whole number from 1 to 10,000${id ? ` for ${id}` : ''}.`;
   }
-  if (quantity < held) return `The total${part} must include the ${held} copies locked or already cut.`;
+  if (quantity < held) return `The total${id ? ` for ${id}` : ''} must include the ${held} copies locked or already cut.`;
 }
 
 /** Prevent a smaller order or a missing drawing from silently dropping a part that stays in place. */

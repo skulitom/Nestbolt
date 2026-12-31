@@ -214,7 +214,7 @@ export function previewOrder(text: string, designs: Design[], previous?: OrderLi
     if (!seen.has(d.key)) matches.push({ name: d.file, design: d, problem: 'Missing from order.' });
   }
   for (const [board, total] of totals) {
-    if (total > MAX_COPIES) problems.push(`${board === undefined ? 'The job' : 'Board ' + board} has ${total.toLocaleString()} copies. The limit is 10,000.`);
+    if (total > MAX_COPIES) problems.push(`${board === undefined ? 'The job' : `Board ${board}`} has ${total.toLocaleString()} copies. The limit is 10,000.`);
   }
   if (!problems.length && !matches.some((m) => m.problem)) {
     for (const removed of before.values()) {
