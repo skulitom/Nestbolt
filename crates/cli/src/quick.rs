@@ -412,25 +412,41 @@ fn in_file(library: &Library, name: &str) -> Vec<usize> {
 }
 
 /// A part by its id, by a name that only one part has in the drawings, or by the
-/// name of its file when that holds no other part.
+/// name of its file when that holds no other part. The label of an SVG part comes
+/// last: it is newer than the others, and takes none of their meanings.
 fn find(library: &Library, id: &str) -> Result<usize> {
     if let Some(index) = library.parts.iter().position(|p| p.id == id) {
         return Ok(index);
     }
-    let named: Vec<_> = (0..library.parts.len())
-        .filter(|&i| drawn_name(library, &library.parts[i]) == Some(id))
-        .collect();
-    match named[..] {
-        [index] => Ok(index),
-        [] => match in_file(library, id)[..] {
-            [index] => Ok(index),
-            [] => bail!("no part is called {id:?}; {}", names(library)),
+    let svg_element = |part: &LibraryPart| {
+        let (file, element) = library.drawing_and_element(&part.source)?;
+        (file.to_lowercase().ends_with(".svg")).then(|| element.to_owned())
+    };
+    let called = |name: &dyn Fn(&LibraryPart) -> bool| -> Vec<usize> {
+        (0..library.parts.len())
+            .filter(|&i| name(&library.parts[i]))
+            .collect()
+    };
+    let named = called(&|part| match svg_element(part) {
+        Some(element) => element == id && !id.is_empty(),
+        None => drawn_name(library, part) == Some(id),
+    });
+    let found = if named.is_empty() {
+        match in_file(library, id)[..] {
+            [index] => return Ok(index),
+            [] => called(&|part| part.label.as_deref() == Some(id)),
             ref all => bail!(
                 "{id:?} holds {} parts, so name one of them: {}",
                 all.len(),
                 listed(library, all.iter().map(|&i| &library.parts[i]))
             ),
-        },
+        }
+    } else {
+        named
+    };
+    match found[..] {
+        [index] => Ok(index),
+        [] => bail!("no part is called {id:?}; {}", names(library)),
         _ => bail!(
             "several parts are called {id:?}, so use an id; {}",
             names(library)

@@ -1,7 +1,7 @@
 import { asChosen, choicesOfAll } from './import-choices.js';
 import { fitting, keptLayout, placementKey, renamed, usedSheets } from './edit.js';
 import { partSize } from './fit.js';
-import { drawingName, layerOf } from './part-source.js';
+import { drawingName, layerOf, nameTag } from './part-source.js';
 import { partGeometry } from './types.js';
 import { lengthText } from './units.js';
 import type { Unit } from './units.js';
@@ -161,7 +161,8 @@ const sameMark = (a: Mark, b: Mark) => a.shape === b.shape && a.points.length ==
  * engraving choices, so that no mark differs because of those. */
 type EngravedAlike = (file: string) => boolean;
 function sameMarks(a: LibraryPart, b: LibraryPart, alikeIn: EngravedAlike): boolean | undefined {
-  if (a.label && b.label && a.label !== b.label) return false;
+  const [one, other] = [nameTag(a), nameTag(b)];
+  if (one && other && one !== other) return false;
   const [m, n] = [marks(a), marks(b)];
   if (m.size && m.size === n.size && [...m.keys()].every((layer) => n.has(layer))) {
     return m.get('') === n.get('') && [...engraved(a)].every(([layer, lines]) => alike(lines, engraved(b).get(layer) ?? [], sameMark));
@@ -169,7 +170,7 @@ function sameMarks(a: LibraryPart, b: LibraryPart, alikeIn: EngravedAlike): bool
   if ((m.size || n.size) && alikeIn(drawingName(b))) return false;
   // Lines without their numbers can be alike: they only tell that two parts differ.
   if ([...m].some(([layer, mark]) => layer && n.has(layer) && n.get(layer) !== mark)) return false;
-  return (!!a.label && a.label === b.label) || (!m.size && !n.size) || undefined;
+  return (!!one && one === other) || (!m.size && !n.size) || undefined;
 }
 /** A part's file, layer and outline tell the parts of two versions of a drawing apart, where ids cannot: those only count
  * the parts of one version. */

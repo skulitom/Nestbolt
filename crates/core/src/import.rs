@@ -98,7 +98,8 @@ pub struct ImportedPart {
     pub id: String,
     /// Source element id, layer or block, for the user's reference.
     pub source: String,
-    /// The text that names the part in a DXF drawing: on it, or beside it.
+    /// The text that names the part in a DXF drawing: on it, or beside it. In an
+    /// SVG, the label of its outline or the name of a group with this part only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     pub outer: Contour,
@@ -1497,8 +1498,9 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         Ok(Affine::IDENTITY),
         0_u32,
         svg_style::Style::default(),
+        None,
     )];
-    while let Some((node, parent, depth, parent_style)) = stack.pop() {
+    while let Some((node, parent, depth, parent_style, mut group)) = stack.pop() {
         if !node.is_element() {
             continue;
         }
@@ -1530,6 +1532,7 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         let style = parent_style.at(node, &rules);
         if node.has_tag_name("g") {
             drawing.known_layers.push(style.layer.clone());
+            group = drawing.svg_names.enter(group, node);
         }
         let local = svg_transform(node.attribute("transform"))?;
         let ctm = if node == root {
@@ -1549,7 +1552,8 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
                         .map(|offset| offset.then(parent))
                         .map_err(|e| e.to_string())
                 });
-                stack.push((*target, shift, depth + 1, style));
+                let group = drawing.svg_names.enter(group, node);
+                stack.push((*target, shift, depth + 1, style, group));
             } else {
                 warnings.push(
                     ImportEntry::UnresolvedUse {
@@ -1617,6 +1621,7 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
                 None
             };
             items.extend(item);
+            drawing.svg_names.outline(&source.label, node, group);
             drawing.entities.push(DrawingEntity {
                 layer: style.layer.clone(),
                 color: style.color(),
@@ -1632,7 +1637,7 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
             continue;
         }
         for child in node.children().collect::<Vec<_>>().into_iter().rev() {
-            stack.push((child, ctm.clone(), depth, style.clone()));
+            stack.push((child, ctm.clone(), depth, style.clone(), group));
         }
     }
     if !inspect_only {

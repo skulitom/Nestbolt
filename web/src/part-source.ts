@@ -22,6 +22,10 @@ export function drawingName(part: Pick<LibraryPart, 'source' | 'id'>, library?: 
   return /^(.+?\.(?:dxf|svg|lbrn2?))#/i.exec(source)?.[1] ?? source.slice(0, first);
 }
 
+/** The text that names a part in its DXF drawing. It tells two versions of a drawing apart, unlike a group's name in an SVG,
+ * which a program can give anew at every export. */
+export const nameTag = (part: LibraryPart): string | undefined => (/\.svg$/i.test(drawingName(part)) ? undefined : part.label);
+
 export function layerOf(part: LibraryPart): string {
   return part.source.slice(drawingName(part).length + 1).split(':', 1)[0];
 }

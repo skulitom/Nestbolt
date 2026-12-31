@@ -109,6 +109,24 @@ test('round and finely drawn parts that only moved are known again', async ({ pa
   await expect(page.locator('.summary')).toContainText('4/4');
 });
 
+test('the parts of an SVG are known again when their groups have other names', async ({ page }) => {
+  await start(page);
+  const groups = (...names: string[]) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="400mm" height="100mm" viewBox="0 0 400 100"><g fill="none" stroke="#f00">${
+    names.map((name, i) => `<g id="${name}"><rect x="${i * 90}" width="${40 + 10 * i}" height="${30 + 5 * i}"/></g>`).join('')}</g></svg>`);
+  await give(page, 'lamp.svg', groups('side', 'base', 'ring'));
+  await expect(page.locator('table.parts')).toContainText('side (lamp-1)');
+  await page.getByLabel('Quantity of lamp-1').fill('2');
+  await nest(page);
+  await page.getByRole('button', { name: 'Lock all', exact: true }).click();
+  await give(page, 'lamp.svg', groups('left', 'floor', 'hoop', 'foot'));
+  await expect(page.locator('table.parts')).toContainText('left (lamp-1)');
+  await expect(page.locator('.kept')).toContainText('4 locked parts are kept in place');
+  await expect(changes(page)).toHaveCount(0);
+  await expect(page.getByLabel('Quantity of lamp-1')).toHaveValue('2');
+  await nest(page);
+  await expect(page.locator('.summary')).toContainText('5/5');
+});
+
 test('name tags of one outline are not taken for each other', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('Width').first().fill('75');

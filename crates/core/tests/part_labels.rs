@@ -402,3 +402,115 @@ fn a_hash_in_the_name_of_a_drawing_or_a_layer_changes_nothing() {
     };
     assert_eq!(marks("plate #2.dxf"), marks("plate 2.dxf"));
 }
+
+fn svg(body: &str) -> Library {
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="600mm" height="300mm" viewBox="0 0 600 300"><g id="layer1" inkscape:groupmode="layer" inkscape:label="Layer 1" fill="none" stroke="#f00">{body}</g></svg>"##
+    );
+    Library::import(&[("lamp.svg".into(), svg)], &Options::default()).unwrap()
+}
+
+#[test]
+fn an_svg_part_takes_the_label_of_its_outline_or_the_name_of_its_own_group() {
+    // A group with a hole, one inside a group that a program named, and labels.
+    let lamp = svg(
+        r##"<g id="side"><path d="M10 10H110V210H10Z"/><circle cx="60" cy="80" r="25"/></g>
+        <g id="base  plate"><g id="g12"><rect x="130" y="10" width="120" height="120"/></g></g>
+        <path id="path103" inkscape:label="ring" d="M280 10H400V130H280Z"/>
+        <path id="pocket-large" inkscape:label="pocket large" d="M420 10H480V60H420Z"/>
+        <rect id="foot" x="500" y="10" width="40" height="40"/>"##,
+    );
+    let expected = [
+        Some("side"),
+        Some("base plate"),
+        Some("ring"),
+        Some("pocket large"),
+        None,
+    ];
+    assert_eq!(labels(&lamp), expected);
+    // The outline's own id stays in the source.
+    assert!(
+        lamp.parts[4].source.ends_with("#foot"),
+        "{}",
+        lamp.parts[4].source
+    );
+}
+
+#[test]
+fn a_group_names_no_part_when_it_holds_several_or_a_program_named_it() {
+    let plate = |x: u32| format!(r#"<rect x="{x}" y="10" width="40" height="30"/>"#);
+    let several = svg(&format!(r#"<g id="frames">{}{}</g>"#, plate(10), plate(60)));
+    assert_eq!(labels(&several), [None, None]);
+    // Names that a program gave, a layer's purpose, and a size.
+    for id in [
+        "g1234",
+        "Ebene_2",
+        "Layer 3",
+        "path-7",
+        "Layer_x0020_1",
+        "XMLID_5_",
+        "text846",
+        "svgGroup",
+        "Frame 1",
+        "Combined-Shape",
+        "Rectangle-Copy-2",
+        "Layer 1 copy",
+        "_x3C_Compound_Path_x3E_",
+        "Zeichenfläche 1",
+        "グループ 1",
+        "CUT 3 mm",
+        "LASER_CUT",
+        "Outer cut",
+        "Engrave",
+        "SVGID_1_",
+        "SvgjsG1001",
+        "Group-Path_4",
+        "CUT",
+        "outline 2",
+        "Holes",
+        "12 mm",
+    ] {
+        let one = svg(&format!(r#"<g id="{id}">{}</g>"#, plate(10)));
+        assert_eq!(labels(&one), [None], "{id}");
+    }
+    for (id, name) in [
+        ("cutting board", "cutting board"),
+        ("side_x0020_left", "side left"),
+        ("side_x5F_left", "side_left"),
+        ("R_xFC_ckwand", "Rückwand"),
+        ("T_xFC_r", "Tür"),
+        ("plate_x10_left", "plate_x10_left"),
+        ("plate_x41_b", "plate_x41_b"),
+        ("plate_xyz_b", "plate_xyz_b"),
+        ("frame", "frame"),
+        ("shelf_2", "shelf_2"),
+    ] {
+        let one = svg(&format!(r#"<g id="{id}">{}</g>"#, plate(10)));
+        assert_eq!(labels(&one), [Some(name)], "{id}");
+        // Whatever a person called the outline itself is its name.
+        for label in ["A", "body", name] {
+            let own = plate(10).replace("<rect", &format!(r#"<rect inkscape:label="{label}""#));
+            assert_eq!(labels(&svg(&own)), [Some(label)]);
+        }
+    }
+    // A hole of another group is no part of that group's: the frame keeps its name, and the window names nothing.
+    let window = svg(&format!(
+        r#"<g id="frame">{}</g><g id="window"><rect x="15" y="15" width="10" height="10"/></g>"#,
+        plate(10)
+    ));
+    assert_eq!(labels(&window), [Some("frame")]);
+}
+
+#[test]
+fn an_element_drawn_again_with_use_names_neither_copy() {
+    let twice = svg(
+        r##"<g id="left"><rect id="plate" x="10" y="10" width="40" height="30"/></g><use id="right" xlink:href="#plate" x="100"/>"##,
+    );
+    assert_eq!(labels(&twice), [None, None]);
+    // Nor another part beside a copy, whose group then holds two.
+    let beside = svg(
+        r##"<g id="left"><rect id="plate" x="10" y="10" width="40" height="30"/></g>
+        <g id="right"><use xlink:href="#plate" x="100"/><path d="M200 10H260V50H200Z"/></g>"##,
+    );
+    assert_eq!(labels(&beside), [None, None, None]);
+}
