@@ -3,7 +3,7 @@
 use anyhow::{Result, ensure};
 use clipper2_rust::{
     ClipType, Clipper64, ClipperOffset, EndType, FillRule, JoinType, Path64, Paths64, Point64,
-    PolyTree64,
+    PolyTree64, get_bounds_path,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -233,6 +233,38 @@ impl Footprint {
             .ok_or_else(|| anyhow::anyhow!("expanded footprint has no area"))
     }
 
+    /// The part of a footprint at least `distance` from its boundary, holes included, or `None`.
+    pub fn shrink(&self, distance: f64) -> Result<Option<Self>> {
+        ensure!(
+            distance.is_finite() && distance >= 0.0,
+            "shrinking distance must be finite and nonnegative"
+        );
+        if distance == 0.0 {
+            return Ok(Some(self.clone()));
+        }
+        // Grow everything outside instead, so that both directions use one envelope.
+        let scale = self.units.to_mm();
+        let [x0, y0, x1, y1] = self.bounds.map(|v| v / scale);
+        let rim = distance + 1.0 / scale;
+        let frame = Self::new(
+            &Polygon {
+                outer: vec![
+                    [x0 - rim, y0 - rim],
+                    [x1 + rim, y0 - rim],
+                    [x1 + rim, y1 + rim],
+                    [x0 - rim, y1 + rim],
+                ],
+                holes: vec![],
+            },
+            self.units,
+            RigidTransform::default(),
+        )?;
+        let Some(outside) = frame.subtract(self)? else {
+            return Ok(Some(self.clone()));
+        };
+        self.subtract(&outside.expand(distance)?)
+    }
+
     pub(crate) fn boundary_tolerance(&self) -> Result<Self> {
         let mut engine = ClipperOffset::new(2.0, 0.0, false, false);
         engine.add_paths(&self.paths, JoinType::Miter, EndType::Polygon);
@@ -288,6 +320,7 @@ impl Footprint {
         );
         let outer = make_ring(&polygon.outer, units, transform, true)?;
         let mut paths = vec![outer];
+        let mut hole_bounds = Vec::new();
         for points in &polygon.holes {
             let hole = make_ring(points, units, transform, false)?;
             ensure!(
@@ -302,16 +335,26 @@ impl Footprint {
                 boundary_distance(&vec![hole.clone()], &vec![paths[0].clone()]) > 0.0,
                 "hole touches its outer ring"
             );
-            for previous in paths.iter().skip(1) {
-                ensure!(
-                    area(&boolean(
-                        &vec![hole.clone()],
-                        &vec![previous.clone()],
-                        ClipType::Intersection
-                    )?) == 0.0
-                        && boundary_distance(&vec![hole.clone()], &vec![previous.clone()]) > 0.0,
-                    "holes overlap, touch or contain one another"
-                );
+            if polygon.holes.len() > 1 {
+                // Use the transformed integer rings. Intersecting bounds include
+                // edge and corner contact, even when rounding closed a small gap.
+                let bounds = get_bounds_path(&hole);
+                for (previous, previous_bounds) in paths[1..].iter().zip(&hole_bounds) {
+                    if !bounds.intersects(previous_bounds) {
+                        continue;
+                    }
+                    ensure!(
+                        area(&boolean(
+                            &vec![hole.clone()],
+                            &vec![previous.clone()],
+                            ClipType::Intersection
+                        )?) == 0.0
+                            && boundary_distance(&vec![hole.clone()], &vec![previous.clone()])
+                                > 0.0,
+                        "holes overlap, touch or contain one another"
+                    );
+                }
+                hole_bounds.push(bounds);
             }
             paths.push(hole);
         }

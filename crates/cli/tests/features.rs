@@ -796,7 +796,9 @@ fn explicit_gap_repair_reports_its_size_and_location() {
         library.as_os_str(),
     ]);
     assert!(!failed.status.success());
-    assert!(String::from_utf8_lossy(&failed.stderr).contains("Close gaps up to 0.200000 mm"));
+    let error = String::from_utf8_lossy(&failed.stderr);
+    assert!(error.contains("Close gaps up to 0.200000 mm"), "{error}");
+    assert!(error.contains("add --close-gaps 0.2\n"), "{error}");
     assert!(String::from_utf8_lossy(&failed.stderr).contains("no partial library was created"));
     assert!(!library.exists());
     let repaired = nestbolt(&[
@@ -1087,6 +1089,37 @@ fn fewest_sheets_with_the_offcut_at_one_end() {
     // washers are pushed together, leaving one offcut.
     assert!(m["normalized_material"].as_f64().unwrap() < 1.5, "{m}");
     assert!(m["trailing_offcut_area"].as_f64().unwrap() > 0.5 * 105.0 * 105.0);
+}
+
+#[test]
+fn near_full_width_dxf_order_preserves_the_inserts_and_their_drill_circles() {
+    let dir = temp("edge-fit-order");
+    let order = example("edge-fit-order");
+    let drawings = order.join("drawings");
+    let library = import(
+        &dir,
+        &[
+            drawings.join("01_Panel_4mm_S235JR_1stk.dxf"),
+            drawings.join("02_Frame_4mm_S235JR_4stk.dxf"),
+            drawings.join("03_Insert_4mm_S235JR_4stk.dxf"),
+        ],
+    );
+    let request = serde_json::from_slice(&fs::read(order.join("request.json")).unwrap()).unwrap();
+    let run = nest(&dir, &library, request, "1");
+    assert_eq!(run.metrics()["placed_parts"], 9);
+    assert_eq!(run.metrics()["sheets_used"], 5);
+    assert_eq!(run.report["parts_in_holes"], 4);
+
+    // The panel needs its own sheet. Each frame carries one two-hole insert.
+    // Sheet order and placement can change as the search evolves.
+    let mut exports = Vec::new();
+    for i in 0..5 {
+        let dxf = fs::read_to_string(run.dir.join(format!("sheet-{i}.dxf"))).unwrap();
+        let count = |kind: &str| dxf.lines().filter(|line| *line == kind).count();
+        exports.push((count("LWPOLYLINE"), count("CIRCLE")));
+    }
+    exports.sort_unstable();
+    assert_eq!(exports, [(1, 0), (3, 2), (3, 2), (3, 2), (3, 2)]);
 }
 
 #[test]
@@ -1428,6 +1461,165 @@ fn repeatable_budgets_give_the_same_layout() {
     let second = nest(&dir, &library, request, "2");
     assert_eq!(first.report["repeatable"], true);
     assert_eq!(first.layout, second.layout);
+}
+
+#[test]
+fn several_searches_keep_the_best_seed() {
+    let dir = temp("threads");
+    let library = import(&dir, &[example("parts.svg")]);
+    let run = |name: &str, seed: &str, more: &[&str]| {
+        let out_dir = dir.join(name);
+        let request = example("nest-request.json");
+        let mut args: Vec<&std::ffi::OsStr> = vec![
+            "nest".as_ref(),
+            "--library".as_ref(),
+            library.as_os_str(),
+            "--request".as_ref(),
+            request.as_os_str(),
+            "--out-dir".as_ref(),
+            out_dir.as_os_str(),
+            "--seconds".as_ref(),
+            "1".as_ref(),
+            "--time-limit".as_ref(),
+            "120".as_ref(),
+            "--repeatable".as_ref(),
+            "--seed".as_ref(),
+            seed.as_ref(),
+        ];
+        args.extend(more.iter().map(std::ffi::OsStr::new));
+        let out = nestbolt(&args);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let read = |file: &str| -> Value {
+            serde_json::from_slice(&fs::read(out_dir.join(file)).unwrap()).unwrap()
+        };
+        (read("layout.json"), read("report.json"))
+    };
+    let material = |report: &Value| {
+        report["validation"]["metrics"]["material_area"]
+            .as_f64()
+            .unwrap()
+    };
+    let alone: Vec<_> = ["5", "6", "7"].iter().map(|s| run(s, s, &[])).collect();
+    let (layout, report) = run("together", "5", &["--threads", "3"]);
+    assert_eq!(
+        (&report["searches"], &alone[0].1["searches"]),
+        (&3.into(), &1.into())
+    );
+    assert_eq!(report["repeatable"], true);
+    // The first of the best ones, exactly as it is alone.
+    let best = alone
+        .iter()
+        .map(|(_, r)| material(r))
+        .fold(f64::MAX, f64::min);
+    let first = alone.iter().find(|(_, r)| material(r) == best).unwrap();
+    assert_eq!((&report["seed"], &layout), (&first.1["seed"], &first.0));
+}
+
+#[test]
+fn a_failure_counts_the_parts_of_the_search_that_placed_the_most() {
+    let dir = temp("fullest");
+    let library = import(&dir, &[example("parts.svg")]);
+    let mut job: Value =
+        serde_json::from_slice(&fs::read(example("nest-request.json")).unwrap()).unwrap();
+    // An offcut with room for most of the 32 parts.
+    let outline = [
+        [0, 0],
+        [230, 0],
+        [230, 110],
+        [138, 110],
+        [138, 200],
+        [0, 200],
+    ];
+    job["sheets"] = json!([{"width_mm": 230, "height_mm": 200, "count": 1,
+        "outline_mm": [{"outer": outline}]}]);
+    let request = dir.join("offcut.json");
+    fs::write(&request, job.to_string()).unwrap();
+    let held = |seed: &str, threads: &str| -> u32 {
+        let out = nestbolt(&[
+            "nest".as_ref(),
+            "--library".as_ref(),
+            library.as_os_str(),
+            "--request".as_ref(),
+            request.as_os_str(),
+            "--out-dir".as_ref(),
+            dir.join(format!("out-{seed}-{threads}")).as_os_str(),
+            "--seconds".as_ref(),
+            "1".as_ref(),
+            "--time-limit".as_ref(),
+            "120".as_ref(),
+            "--repeatable".as_ref(),
+            "--seed".as_ref(),
+            seed.as_ref(),
+            "--threads".as_ref(),
+            threads.as_ref(),
+        ]);
+        let errors = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success());
+        let (_, count) = errors.split_once("The best layout found holds ").unwrap();
+        count.split_once(" of 32 parts").unwrap().0.parse().unwrap()
+    };
+    let alone = ["5", "6", "7"].map(|seed| held(seed, "1"));
+    assert_eq!(held("5", "3"), *alone.iter().max().unwrap(), "{alone:?}");
+}
+
+#[test]
+fn a_failure_counts_the_parts_inside_others() {
+    let dir = temp("held");
+    let drawing = dir.join("frame.svg");
+    // A frame that takes many of the small squares, and a larger square.
+    fs::write(
+        &drawing,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm"
+        viewBox="0 0 200 100"><path fill-rule="evenodd" d="M0 0h48v48h-48zM4 4h40v40h-40z"/>
+        <path d="M60 0h5v5h-5z"/><path d="M80 0h20v20h-20z"/></svg>"#,
+    )
+    .unwrap();
+    let library = import(&dir, &[drawing]);
+    let clipped = json!([{"outer": [[0, 0], [100, 0], [100, 90], [90, 100], [0, 100]]}]);
+    // 88 of the 112 have a place. Counting a filled frame as one part, the
+    // plain sheet gave 24 and the clipped one 68.
+    for (name, outline, least) in [("plain", None, 50), ("clipped", Some(clipped), 76)] {
+        let mut sheet = json!({"width_mm": 100, "height_mm": 100, "count": 1});
+        if let Some(outline) = outline {
+            sheet["outline_mm"] = outline;
+        }
+        let request = dir.join(format!("{name}.json"));
+        let job = json!({
+            "parts": [{"id": "frame-1", "quantity": 4}, {"id": "frame-2", "quantity": 100},
+                {"id": "frame-3", "quantity": 8}],
+            "sheets": [sheet], "spacing_mm": 1, "edge_spacing_mm": 0
+        });
+        fs::write(&request, job.to_string()).unwrap();
+        let out = nestbolt(&[
+            "nest".as_ref(),
+            "--library".as_ref(),
+            library.as_os_str(),
+            "--request".as_ref(),
+            request.as_os_str(),
+            "--out-dir".as_ref(),
+            dir.join(name).as_os_str(),
+            "--seconds".as_ref(),
+            "2".as_ref(),
+            "--time-limit".as_ref(),
+            "120".as_ref(),
+            "--repeatable".as_ref(),
+        ]);
+        let errors = String::from_utf8_lossy(&out.stderr);
+        let (_, count) = errors
+            .split_once("The best layout found holds ")
+            .unwrap_or_else(|| panic!("{name}: {errors}"));
+        let held: u32 = count
+            .split_once(" of 112 parts")
+            .unwrap()
+            .0
+            .parse()
+            .unwrap();
+        assert!(held > least, "{name}: {held}");
+    }
 }
 
 #[test]
@@ -1993,4 +2185,590 @@ fn keep_adds_parts_to_a_layout_and_nests_again_around_chosen_parts() {
         "{}",
         String::from_utf8_lossy(&refused.stderr)
     );
+}
+
+/// A drawing, a sheet size and nothing else; then the run folder alone.
+#[test]
+fn drawings_nest_in_one_step_and_the_run_folder_is_enough() {
+    let dir = temp("one-step");
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_nestbolt"))
+            .args(args)
+            .current_dir(&dir)
+            .env("RAYON_NUM_THREADS", "1")
+            .output()
+            .unwrap();
+        (
+            out.status.success(),
+            String::from_utf8(out.stdout).unwrap(),
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    };
+    let done = |args: &[&str]| {
+        let (ok, stdout, stderr) = run(args);
+        assert!(ok, "{args:?}: {stderr}");
+        (stdout, stderr)
+    };
+    let refused = |args: &[&str], reason: &str| {
+        let (ok, _, stderr) = run(args);
+        assert!(!ok && stderr.contains(reason), "{args:?}: {stderr}");
+        assert!(
+            !stderr.contains("warm"),
+            "refused only after a search: {stderr}"
+        );
+    };
+    let read = |path: &str| -> Value {
+        serde_json::from_slice(&fs::read(dir.join(path)).unwrap()).unwrap()
+    };
+    fs::copy(example("parts.svg"), dir.join("parts.svg")).unwrap();
+    let nest = ["nest", "parts.svg", "--sheet", "600x400"];
+    // Little work, and a minute for a slow or busy computer to do it.
+    let brief = ["--seconds", "2", "--repeatable", "--time-limit", "60"];
+
+    let (stdout, stderr) = done(
+        &[
+            &nest[..],
+            &brief,
+            &["--quantity", "2", "--quantity", "parts-2=5"],
+        ]
+        .concat(),
+    );
+    let report: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(report["validation"]["metrics"]["placed_parts"], 11);
+    let last: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
+    assert_eq!(last["out_dir"], "parts-nested");
+    let summary = last["summary"].as_str().unwrap();
+    assert!(
+        summary.starts_with("All 11 parts are on 1 sheet of 600"),
+        "{summary}"
+    );
+    // The margin is the whole distance to the edge: nothing is added to it.
+    let request = read("parts-nested/request.json");
+    assert_eq!(request["sheets"][0]["margins_mm"]["left"], 5.0);
+    assert_eq!(request["spacing_mm"], 1.0);
+    assert_eq!(request["edge_spacing_mm"], 0.0);
+
+    assert!(!summary.contains("LEFT OUT") && report["left_out"].is_null());
+
+    // Naming parts leaves the others out, as in a request file, and says which.
+    let only = [
+        "--quantity",
+        "parts-2=3",
+        "--quantity",
+        "parts-4=0",
+        "--out-dir",
+        "washers",
+    ];
+    let (stdout, stderr) = done(&[&nest[..], &brief, &only].concat());
+    let report: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(report["left_out"], json!(["parts-1", "parts-3"]));
+    let left_out = "LEFT OUT, since no copies were asked for: parts-1 (parts.svg), parts-3 (parts.svg). \
+                    For one of each, add --quantity 1.";
+    assert!(stderr.contains(left_out), "{stderr}");
+    let request = read("washers/request.json");
+    assert_eq!(request["parts"].as_array().unwrap().len(), 1);
+    assert_eq!(request["parts"][0]["quantity"], 3);
+
+    let (quote, _) = done(&["quote", "parts-nested"]);
+    assert!(serde_json::from_str::<Value>(&quote).unwrap().is_object());
+    // From three washers to all eleven parts, at one price.
+    let prices = ["--cut-speed", "600", "--machine-rate", "60"];
+    let quoted = |more: &[&str]| -> Value {
+        serde_json::from_str(&done(&[&["quote"], more, &prices].concat()).0).unwrap()
+    };
+    let cost = |quote: &Value| quote["costs"]["total_cost"].as_f64().unwrap();
+    let since = quoted(&["parts-nested", "--passes", "2", "--since", "washers"]);
+    let (now, was) = (
+        quoted(&["parts-nested"]),
+        quoted(&["washers", "--passes", "2"]),
+    );
+    assert!((cost(&since) - 2.0 * cost(&now)).abs() < 1e-6);
+    assert_eq!(since["change"]["placed_parts"], 8);
+    assert_eq!(since["change"]["sheets"], 0);
+    let more = since["change"]["total_cost"].as_f64().unwrap();
+    assert!((more - (cost(&since) - cost(&was))).abs() < 1e-6 && more > 0.0);
+    assert!(now.get("change").is_none());
+    // A free leftover before the full sheet in the list does not make the earlier full sheet free.
+    let mut leftover = read("washers/request.json");
+    let full = leftover["sheets"][0].clone();
+    leftover["sheets"] =
+        json!([{"width_mm": 300, "height_mm": 200, "count": 1, "use_first": true}, full]);
+    fs::write(dir.join("leftover.json"), leftover.to_string()).unwrap();
+    let again = [
+        "nest",
+        "--library",
+        "washers/library.json",
+        "--request",
+        "leftover.json",
+        "--out-dir",
+        "leftover",
+    ];
+    done(&[&again[..], &brief].concat());
+    let prices = [
+        "--stock-cost",
+        "sheet-type-1=0",
+        "--stock-cost",
+        "sheet-type-2=60",
+    ];
+    let (saved, _) = done(&[&["quote", "leftover", "--since", "washers"], &prices[..]].concat());
+    let saved: Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(saved["change"]["material_cost"], -60.0);
+    // The other way round, nobody can say what the leftover cost then. The refusal names the option.
+    let back = [
+        "quote",
+        "washers",
+        "--since",
+        "leftover",
+        "--stock-cost",
+        "sheet-type-1=60",
+    ];
+    refused(&back, "--since-stock-cost \"sheet-type-1=COST\"");
+    let (saved, _) = done(&[&back[..], &["--since-stock-cost", "sheet-type-1=5"]].concat());
+    let saved: Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(saved["change"]["material_cost"], 55.0);
+    done(&["offcut", "parts-nested"]);
+    assert!(
+        dir.join("parts-nested/offcuts/offcut-report.json")
+            .is_file()
+    );
+    done(&["export", "parts-nested", "--out-dir", "again"]);
+    assert_eq!(
+        fs::read(dir.join("again/sheet-0.svg")).unwrap(),
+        fs::read(dir.join("parts-nested/sheet-0.svg")).unwrap()
+    );
+    refused(&["quote", "again"], "again has no library.json");
+
+    // Another run gets its own folder; a folder in use stops it before the search.
+    done(&[&nest[..], &brief].concat());
+    assert!(dir.join("parts-nested-2/layout.json").is_file());
+    let with = |more: &[&'static str]| [&nest[..], more].concat();
+    refused(
+        &with(&["--out-dir", "parts-nested"]),
+        "already holds a job.json",
+    );
+    refused(
+        &with(&["--quantity", "lid=2"]),
+        "the parts are parts-1 (frame), parts-2",
+    );
+    refused(&with(&["--fill"]), "--fill takes one part");
+    refused(
+        &["nest", "parts.svg", "--sheet", "600"],
+        "600x400, 24x12in or 600x400x3",
+    );
+    refused(
+        &["nest", "parts.svg", "--sheet", "50x30"],
+        "parts-3 is 50.0",
+    );
+    refused(
+        &["nest", "--library", "parts.svg", "--sheet", "600x400"],
+        "nestbolt nest parts.svg",
+    );
+    assert!(
+        !dir.join("parts-nested-3").exists(),
+        "a refused nest leaves no folder"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// PowerShell and cmd pass `*.svg` on as it is, and a shop with one part in each file knows it by
+/// the file's name.
+#[test]
+fn drawings_are_named_by_a_pattern_and_their_only_part_by_the_file() {
+    let dir = temp("pattern");
+    // Leave room for the six squares but keep the name lookup in --fill=plate
+    // from having to nest hundreds of copies on a busy test runner.
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_nestbolt"))
+            .args(args)
+            .args(["--sheet", "120x90", "--seconds", "1"])
+            .current_dir(&dir)
+            .env("RAYON_NUM_THREADS", "1")
+            .output()
+            .unwrap();
+        (out.status.success(), String::from_utf8(out.stderr).unwrap())
+    };
+    let drawing = |name: &str, shapes: &str| {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="90mm" height="40mm" viewBox="0 0 90 40">{shapes}</svg>"#
+        );
+        fs::write(dir.join(name), svg).unwrap();
+    };
+    let square = r#"<rect width="30" height="30"/>"#;
+    drawing("plate.svg", square);
+    drawing("Cover #2.SVG", square);
+    drawing(
+        "kit.svg",
+        r#"<rect id="lid" width="30" height="30"/><rect id="plate" x="40" width="20" height="10"/>"#,
+    );
+    drawing("notes.txt", square);
+    // The sheets of an earlier run are no drawings, though its folder ends in .svg.
+    fs::create_dir(dir.join("old.svg")).unwrap();
+    let every = if cfg!(windows) {
+        vec!["*.svg"]
+    } else {
+        vec!["Cover #2.SVG", "kit.svg", "plate.svg"]
+    };
+    let nest = |drawings: &[&str], more: &[&str]| run(&[&["nest"], drawings, more].concat());
+
+    let (ok, errors) = nest(
+        &every,
+        &[
+            "--quantity",
+            "Cover #2=2",
+            "--quantity",
+            "plate.svg=3",
+            "--quantity",
+            "lid=1",
+            "--out-dir",
+            "run",
+        ],
+    );
+    assert!(ok, "{errors}");
+    let request: Value =
+        serde_json::from_slice(&fs::read(dir.join("run/request.json")).unwrap()).unwrap();
+    let asked = request["parts"].as_array().unwrap().iter();
+    let asked: Vec<_> = asked
+        .map(|p| (p["id"].as_str().unwrap(), p["quantity"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(asked, [("Cover #2-1", 2), ("kit-1", 1), ("plate-1", 3)]);
+    assert!(
+        errors.contains("LEFT OUT, since no copies were asked for: kit-2 (kit.svg)."),
+        "{errors}"
+    );
+
+    // A name in the drawing comes before a file's, as it always did.
+    let (ok, errors) = nest(&every, &["--fill=plate", "--out-dir", "fill"]);
+    assert!(ok, "{errors}");
+    let request: Value =
+        serde_json::from_slice(&fs::read(dir.join("fill/request.json")).unwrap()).unwrap();
+    assert_eq!(request["parts"][0]["id"], "kit-2");
+
+    // A LightBurn project by its name too, and a `#` in a name does not end it.
+    let project =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/lead-group.lbrn2");
+    fs::copy(project, dir.join("group.lbrn2")).unwrap();
+    let (ok, errors) = nest(
+        &["group.lbrn2"],
+        &["--quantity", "group=2", "--out-dir", "group"],
+    );
+    assert!(ok, "{errors}");
+    let (ok, errors) = nest(&["Cover #2.SVG"], &["--quantity", "Cover =2"]);
+    assert!(
+        !ok && errors.contains("no part is called \"Cover \""),
+        "{errors}"
+    );
+
+    let (ok, errors) = nest(&["kit.svg"], &["--quantity", "kit=2"]);
+    let several = r#""kit" holds 2 parts, so name one of them: kit-1 (lid), kit-2 (plate)"#;
+    assert!(!ok && errors.contains(several), "{errors}");
+    #[cfg(windows)]
+    for (pattern, reason) in [
+        ("*.dxf", "no file matches *.dxf"),
+        ("gone\\*.svg", "cannot look for *.svg in gone"),
+    ] {
+        let (ok, errors) = nest(&[pattern], &[]);
+        assert!(!ok && errors.contains(reason), "{errors}");
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn fill_places_as_many_copies_as_fit() {
+    let dir = temp("fill");
+    let drawing = dir.join("square.svg");
+    fs::write(
+        &drawing,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="20mm" viewBox="0 0 20 20"><rect width="20" height="20"/></svg>"#,
+    )
+    .unwrap();
+    let out = nestbolt(&[
+        "nest".as_ref(),
+        drawing.as_os_str(),
+        "--sheet".as_ref(),
+        "115x73".as_ref(),
+        "--fill".as_ref(),
+        "--seconds".as_ref(),
+        "3".as_ref(),
+        "--out-dir".as_ref(),
+        dir.join("run").as_os_str(),
+    ]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    // 105 x 63 mm is left inside the margins: five by three squares, 1 mm apart.
+    assert_eq!(report["validation"]["metrics"]["placed_parts"], 15);
+    assert_eq!(report["validation"]["metrics"]["sheets_used"], 1);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn parts_go_by_their_names_in_the_drawing_and_a_failure_says_how_many_fit() {
+    let dir = temp("names");
+    let drawing = dir.join("kit.svg");
+    fs::write(
+        &drawing,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="20mm" viewBox="0 0 80 20"><rect id="square" width="20" height="20"/><rect id="bar" x="30" width="40" height="10"/></svg>"#,
+    )
+    .unwrap();
+    let run = |flags: &[&str]| {
+        let mut args = vec!["nest".as_ref(), drawing.as_os_str()];
+        args.extend(flags.iter().map(std::ffi::OsStr::new));
+        let folder = dir.join(flags[0].trim_matches('-').replace('=', "-"));
+        args.extend([
+            "--seconds".as_ref(),
+            "2".as_ref(),
+            "--out-dir".as_ref(),
+            folder.as_os_str(),
+        ]);
+        let out = nestbolt(&args);
+        let errors = String::from_utf8_lossy(&out.stderr).into_owned();
+        (out.status.success(), folder, errors)
+    };
+    let request = |folder: &std::path::Path| -> Value {
+        serde_json::from_slice(&fs::read(folder.join("request.json")).unwrap()).unwrap()
+    };
+
+    let (ok, folder, errors) = run(&["--quantity=bar=2", "--sheet", "115x73"]);
+    assert!(ok, "{errors}");
+    assert_eq!(request(&folder)["parts"][0]["id"], "kit-2");
+    // The bar's own area sets the count to try, not the first part's.
+    let (ok, folder, errors) = run(&["--fill=bar", "--sheet", "115x73"]);
+    assert!(ok, "{errors}");
+    assert_eq!(request(&folder)["parts"][0]["id"], "kit-2");
+    let (ok, _, errors) = run(&["--fill", "--sheet", "115x73"]);
+    assert!(
+        !ok && errors.contains("--fill=kit-1") && errors.contains("kit-2 (bar)"),
+        "{errors}"
+    );
+    let (ok, _, errors) = run(&["--quantity=lid=2", "--sheet", "115x73"]);
+    assert!(
+        !ok && errors.contains("no part is called \"lid\""),
+        "{errors}"
+    );
+
+    // 15 squares fit each sheet and the area alone allows 16.
+    let (ok, _, errors) = run(&["--quantity=square=32", "--sheet", "115x73x2"]);
+    assert!(
+        !ok && errors
+            .contains("holds 30 of 32 parts; at that rate all of them take about 3 sheets"),
+        "{errors}"
+    );
+
+    // One square fits each of these. Kept copies count as placed, and the time
+    // is the whole budget.
+    let (ok, folder, errors) = run(&["--quantity=square=2", "--sheet", "40x40x3"]);
+    assert!(ok, "{errors}");
+    let layout = folder.join("layout.json");
+    let keep = layout.to_str().unwrap();
+    let (ok, _, errors) = run(&["--quantity=square=5", "--sheet", "40x40x3", "--keep", keep]);
+    let expected = "in 2 s: allow more time, more sheets or fewer parts. The best layout found \
+                    holds 3 of 5 parts; at that rate all of them take about 5 sheets";
+    assert!(!ok && errors.contains(expected), "{errors}");
+
+    // Nothing to show for a fill is a failure that leaves no folder.
+    let (ok, folder, errors) = run(&["--fill=square", "--sheet", "25x25"]);
+    assert!(
+        !ok && errors.contains("not one copy of kit-1 fits") && errors.contains("20.0 × 20.0 mm"),
+        "{errors}"
+    );
+    assert!(!folder.exists());
+    // A sheet file already in the folder is found before the search.
+    let folder = dir.join("rotations--90,90");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("sheet-0.svg"), "").unwrap();
+    let (ok, _, errors) = run(&["--rotations=-90,90", "--sheet", "115x73"]);
+    assert!(
+        !ok && errors.contains("already holds sheet-0.svg") && !errors.contains("warm"),
+        "{errors}"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_run_folder_repeats_the_layout_nested_from_the_drawing() {
+    let dir = temp("rerun");
+    let drawing = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../web/public/examples/mechanical.svg");
+    let (first, second) = (dir.join("first"), dir.join("second"));
+    let run = |args: &[&std::ffi::OsStr], out: &std::path::Path| {
+        let mut all = vec!["nest".as_ref()];
+        all.extend(args);
+        let budget = [
+            "--repeatable",
+            "--seconds",
+            "2",
+            "--time-limit",
+            "60",
+            "--out-dir",
+        ];
+        all.extend(budget.map(std::ffi::OsStr::new));
+        all.push(out.as_os_str());
+        let result = nestbolt(&all);
+        let errors = String::from_utf8_lossy(&result.stderr);
+        assert!(result.status.success(), "{errors}");
+    };
+    run(
+        &[drawing.as_os_str(), "--sheet".as_ref(), "600x400".as_ref()],
+        &first,
+    );
+    let (library, request) = (first.join("library.json"), first.join("request.json"));
+    run(
+        &[
+            "--library".as_ref(),
+            library.as_os_str(),
+            "--request".as_ref(),
+            request.as_os_str(),
+        ],
+        &second,
+    );
+    for file in ["job.json", "layout.json"] {
+        let read = |run: &std::path::Path| fs::read(run.join(file)).unwrap();
+        assert!(read(&first) == read(&second), "{file} differs");
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// A leftover drawn on SHEET, filled first and then kept beside full sheets, and not charged for.
+#[test]
+fn a_leftover_is_filled_first_and_can_be_free() {
+    let dir = temp("leftover");
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_nestbolt"))
+            .args(args)
+            .current_dir(&dir)
+            .env("RAYON_NUM_THREADS", "1")
+            .output()
+            .unwrap();
+        (
+            out.status.success(),
+            String::from_utf8(out.stdout).unwrap(),
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    };
+    let done = |args: &[&str]| {
+        let (ok, stdout, stderr) = run(args);
+        assert!(ok, "{args:?}: {stderr}");
+        (stdout, stderr)
+    };
+    let rectangle = |layer: &str, x: f64, w: f64, h: f64| {
+        let at = [(x, 0.0), (x + w, 0.0), (x + w, h), (x, h)];
+        (0..4)
+            .map(|i| {
+                let (a, b) = (at[i], at[(i + 1) % 4]);
+                format!(
+                    "0\nLINE\n8\n{layer}\n10\n{}\n20\n{}\n11\n{}\n21\n{}\n",
+                    a.0, a.1, b.0, b.1
+                )
+            })
+            .collect::<String>()
+    };
+    let dxf = |name: &str, entities: String| {
+        fs::write(
+            dir.join(name),
+            format!(
+                "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n\
+                 0\nSECTION\n2\nENTITIES\n{entities}0\nENDSEC\n0\nEOF\n"
+            ),
+        )
+        .unwrap();
+    };
+    let text = "0\nTEXT\n8\nENGRAVE\n10\n5\n20\n5\n40\n4\n1\nNO. 7\n";
+    dxf("plate.dxf", rectangle("CUT", 0.0, 60.0, 40.0) + text);
+    dxf("scrap.dxf", rectangle("SHEET", 0.0, 100.0, 100.0));
+    let (imported, _) = done(&["import", "plate.dxf", "scrap.dxf", "--output", "lib.json"]);
+    let imported: Value = serde_json::from_str(&imported).unwrap();
+    assert!(
+        imported["warnings"]
+            .to_string()
+            .contains("left out of the exported files"),
+        "{imported}"
+    );
+    assert_eq!(imported["sheet_outlines"][0]["id"], "scrap-sheet-1");
+
+    let leftover =
+        serde_json::json!({"id": "leftover", "from_import": "scrap-sheet-1", "count": 1});
+    let full = serde_json::json!({"id": "full", "width_mm": 300, "height_mm": 200});
+    let request = |name: &str, extra: Value| {
+        let mut request =
+            serde_json::json!({"parts": [{"id": "plate-1", "quantity": 6}], "spacing_mm": 2});
+        for (key, value) in extra.as_object().unwrap() {
+            request[key] = value.clone();
+        }
+        fs::write(dir.join(name), request.to_string()).unwrap();
+    };
+    request(
+        "leftover.json",
+        serde_json::json!({"sheets": [leftover], "mode": "fill_area"}),
+    );
+    request("all.json", serde_json::json!({"sheets": [leftover, full]}));
+    let nest = |request: &str, out: &str, more: &[&str]| {
+        let base = [
+            "nest",
+            "--library",
+            "lib.json",
+            "--request",
+            request,
+            "--out-dir",
+            out,
+            "--seconds",
+            "2",
+            "--repeatable",
+            "--time-limit",
+            "60",
+        ];
+        let (_, stderr) = done(&[&base[..], more].concat());
+        let last: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
+        last["summary"].as_str().unwrap().to_owned()
+    };
+    // Every part fits on one full sheet, so the leftover stays, and the summary says so.
+    let summary = nest("all.json", "plain", &[]);
+    assert!(
+        summary.ends_with(" Not used: leftover (100 × 100 mm)."),
+        "{summary}"
+    );
+
+    nest("leftover.json", "step1", &[]);
+    let summary = nest("all.json", "step2", &["--keep", "step1/layout.json"]);
+    assert!(
+        summary.starts_with("All 6 parts are on 2 sheets"),
+        "{summary}"
+    );
+    assert!(!summary.contains("Not used"), "{summary}");
+
+    // The same in one run.
+    let mut first = leftover.clone();
+    first["use_first"] = true.into();
+    request("first.json", serde_json::json!({"sheets": [first, full]}));
+    let summary = nest("first.json", "one-run", &[]);
+    assert!(
+        summary.starts_with("All 6 parts are on 2 sheets"),
+        "{summary}"
+    );
+
+    let material = |more: &[&str]| {
+        let (quote, stderr) = done(&[&["quote", "step2", "--sheet-cost", "38"], more].concat());
+        let quote: Value = serde_json::from_str(&quote).unwrap();
+        (
+            quote["costs"]["gross_material_cost"].as_f64().unwrap(),
+            stderr,
+        )
+    };
+    let (cost, stderr) = material(&[]);
+    assert_eq!(cost, 76.0);
+    assert!(stderr.contains("--stock-cost leftover=0"), "{stderr}");
+    assert_eq!(
+        material(&["--stock-cost", "leftover=0"]),
+        (38.0, String::new())
+    );
+    for (wrong, reason) in [
+        ("scrap=0", "this job has leftover, full"),
+        ("leftover", "give a stock id and its cost"),
+        ("leftover=-4", "nonnegative"),
+    ] {
+        let (ok, _, stderr) = run(&["quote", "step2", "--stock-cost", wrong]);
+        assert!(!ok && stderr.contains(reason), "{wrong}: {stderr}");
+    }
 }

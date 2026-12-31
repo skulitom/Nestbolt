@@ -24,7 +24,7 @@ use jagua_rs::{
     },
 };
 use nestbolt_validator::{
-    RigidTransform,
+    Footprint, Polygon, RigidTransform, Units,
     job::{Job, Layout, Mode, Part, Placement, Rotations, Sheet, Stock},
 };
 use serde::Serialize;
@@ -148,6 +148,78 @@ mod order_tests {
     }
 
     #[test]
+    fn remembering_blocked_positions_changes_no_construction() {
+        let mut job: Job =
+            serde_json::from_str(include_str!("../../../examples/validation-job.json")).unwrap();
+        // More copies than fit on two small sheets, so that many searches fail.
+        job.mode = Mode::FillArea;
+        for part in &mut job.parts {
+            part.quantity = 14;
+            part.allow_mirror = true;
+            // Turns that differ in size, which a shuffled search must not mix up.
+            part.rotations = Rotations::List {
+                degrees: vec![0.0, 90.0, 180.0],
+            };
+        }
+        (job.stocks[0].width, job.stocks[0].height) = (200.0, 140.0);
+        job.stocks[0].count = Some(1);
+        let mut remnant = job.stocks[0].clone();
+        remnant.id = "remnant".into();
+        remnant.outline = [0.0, 110.0]
+            .map(|x| nestbolt_validator::job::rectangle(x, 0.0, 90.0, 140.0))
+            .into();
+        job.stocks.push(remnant);
+        let prepared = PreparedJob::new(&job).unwrap();
+        assert_eq!(prepared.containers[1].len(), 2);
+        let count = job.parts.len();
+        let interleaved: Vec<_> = (0..14)
+            .flat_map(|copy| (0..count).map(move |part| (part, copy)))
+            .collect();
+        for refinement in [
+            Refinement::None,
+            Refinement::Translation,
+            Refinement::Contacts,
+            Refinement::Diversified { right: false },
+            Refinement::Diversified { right: true },
+        ] {
+            for order in [None, Some(&interleaved[..])] {
+                for checks in [None, Some(100), Some(3000), Some(20000)] {
+                    // Nothing remembered, a memory that keeps overflowing, and the real one.
+                    let [plain, small, full] = [0, 1500, Memory::LIMIT].map(|limit| {
+                        let mut control = Control::new(checks, None);
+                        let result = prepared.construct_remembering(
+                            Options {
+                                seed: 5,
+                                random_samples: 8,
+                                ..Options::default()
+                            },
+                            order,
+                            None,
+                            refinement,
+                            Memory::new(limit),
+                            &mut control,
+                        );
+                        let quick = result.as_ref().map_or(0, |r| r.surrogate_rejections);
+                        let result = result.map(|r| {
+                            assert!(r.layout.sheets.len() == 2 && r.unplaced > 0);
+                            (serde_json::to_value(&r.layout).unwrap(), r.collision_checks)
+                        });
+                        let result = result.map_err(|e| e.to_string());
+                        ((result, control.collision_checks()), quick)
+                    });
+                    assert_eq!(plain.0, small.0);
+                    assert_eq!(plain.0, full.0);
+                    if checks.is_none() {
+                        // By area, no part's list outgrows the small limit before it is forgotten.
+                        assert!(full.1 <= small.1 && small.1 < plain.1);
+                        assert!(order.is_none() || full.1 < small.1);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn interleaved_order_preserves_copy_identity_and_rejects_missing_or_duplicate_copies() {
         let mut job: Job =
             serde_json::from_str(include_str!("../../../examples/validation-job.json")).unwrap();
@@ -219,6 +291,8 @@ pub struct Construction {
     pub algorithm: &'static str,
     pub seed: u64,
     pub collision_checks: u64,
+    /// Checks that the quick test of a part's inner discs settled. Positions known
+    /// to be blocked count in `collision_checks` only.
     pub surrogate_rejections: u64,
     pub proxy_notes: Vec<String>,
     pub complete: bool,
@@ -242,8 +316,8 @@ impl std::fmt::Display for Rejected {
 
 impl std::error::Error for Rejected {}
 
-/// A part whose collision outline fits no stock region at any angle the search
-/// may use (see [`PreparedJob::ensure_parts_fit`]): no budget can place it.
+/// A part whose collision outline fits no stock region at any angle the
+/// constructor may use (see [`PreparedJob::ensure_parts_fit`]).
 #[derive(Debug)]
 pub struct Unfit {
     /// The part's id.
@@ -297,6 +371,75 @@ struct Region {
 struct OpenSheet {
     stock: usize,
     regions: Vec<Region>,
+}
+/// The positions one part cannot take in one region, among those that stay the same
+/// from copy to copy: the corners, and the places beside each placed box. A
+/// construction only ever adds parts, so a blocked position stays blocked. One list
+/// per turn and mirroring, in the order the positions are generated.
+#[derive(Default)]
+struct Blocked {
+    lists: Vec<Vec<bool>>,
+    /// Bytes in use, spare capacity aside.
+    size: usize,
+}
+impl Blocked {
+    fn has(&self, turn: usize, position: usize) -> bool {
+        self.lists
+            .get(turn)
+            .is_some_and(|list| list.get(position) == Some(&true))
+    }
+    fn add(&mut self, turn: usize, position: usize) {
+        if self.lists.len() <= turn {
+            self.size += (turn + 1 - self.lists.len()) * size_of::<Vec<bool>>();
+            self.lists.resize_with(turn + 1, Vec::new);
+        }
+        let list = &mut self.lists[turn];
+        if list.len() <= position {
+            self.size += position + 1 - list.len();
+            list.resize(position + 1, false);
+        }
+        list[position] = true;
+    }
+}
+/// The blocked positions a construction remembers, by part, sheet and region.
+/// Forgetting some costs repeated tests and changes no result, so the total stays
+/// within a limit.
+struct Memory {
+    blocked: std::collections::BTreeMap<(usize, usize, usize), Blocked>,
+    size: usize,
+    limit: usize,
+}
+impl Memory {
+    /// In bytes.
+    const LIMIT: usize = 1 << 24;
+    fn new(limit: usize) -> Self {
+        Self {
+            blocked: std::collections::BTreeMap::new(),
+            size: 0,
+            limit,
+        }
+    }
+    fn take(&mut self, key: (usize, usize, usize)) -> Blocked {
+        let blocked = self.blocked.remove(&key).unwrap_or_default();
+        self.size -= blocked.size;
+        blocked
+    }
+    fn put(&mut self, key: (usize, usize, usize), blocked: Blocked) {
+        if blocked.size == 0 {
+            return;
+        }
+        self.size += blocked.size;
+        self.blocked.insert(key, blocked);
+        if self.size > self.limit {
+            self.blocked.clear();
+            self.size = 0;
+        }
+    }
+    fn forget(&mut self, part: usize) {
+        while let Some((&key, _)) = self.blocked.range((part, 0, 0)..(part + 1, 0, 0)).next() {
+            self.take(key);
+        }
+    }
 }
 #[derive(Clone, Copy)]
 struct Candidate {
@@ -453,29 +596,60 @@ fn has_drawn_edges(job: &Job) -> bool {
         .any(|s| !s.outline.is_empty() || !s.defects.is_empty())
 }
 
-/// The clearance the constructor's separation keeps, in job units, between
-/// original outlines and from every collision boundary: the part spacing, or
-/// the larger of the part and edge spacings when a stock has drawn edges, which
-/// the separation must then keep the edge spacing from too.
-pub(crate) fn kept_clearance(job: &Job) -> f64 {
-    if has_drawn_edges(job) {
-        job.clearance.max(job.edge_clearance)
-    } else {
-        job.clearance
-    }
-}
-
 /// How far the constructor moves its sheet walls and margin zones outwards, in
-/// job units (inwards when negative): the kept clearance less the edge spacing.
-/// Zero when the two spacings are equal, or when the edge spacing is the larger
-/// and a stock has drawn edges; then nothing moves.
+/// job units (inwards when negative): the part spacing less the edge spacing,
+/// zero when the two are equal. Drawn edges, a remnant outline or defects, only
+/// ever move inwards, by the same amount (see [`drawn_edges`]).
 ///
-/// The constructor's separation keeps [`kept_clearance`] plus the guard between
+/// The constructor's separation keeps the part spacing plus the guard between
 /// an original outline and every collision boundary, sheet walls and margin
 /// zones included. Moved by this much, those boundaries leave `edge_clearance`
 /// plus the guard to the usable sheet edges instead.
 pub(crate) fn edge_slack(job: &Job) -> f64 {
-    kept_clearance(job) - job.edge_clearance
+    job.clearance - job.edge_clearance
+}
+
+/// A stock's own outline and defects with the material lost to an edge spacing
+/// `inset` larger than the part spacing taken off: outlines shrunk and defects
+/// grown. The part spacing then does for the rest, between parts and from
+/// these edges. Pieces too narrow to outlast the deflation by half the
+/// `separation` hold no parts and are left out.
+fn drawn_edges(
+    stock: &Stock,
+    units: Units,
+    inset: f64,
+    separation: f64,
+) -> Result<(Vec<Polygon>, Vec<Polygon>)> {
+    if inset <= 0.0 {
+        return Ok((stock.outline.clone(), stock.defects.clone()));
+    }
+    let footprint =
+        |polygons: &[Polygon]| Footprint::from_polygons(polygons, units, RigidTransform::default());
+    let mut outline = vec![];
+    if !stock.outline.is_empty()
+        && let Some(shrunk) = footprint(&stock.outline)?.shrink(inset)?
+    {
+        let sliver = separation / 2.0 + 4.0 * SHORT_EDGE_RATIO * stock.width.hypot(stock.height);
+        for piece in shrunk.polygons()? {
+            // The deflated region ignores holes, which are zones inside it.
+            let filled = Polygon {
+                outer: piece.outer.clone(),
+                holes: vec![],
+            };
+            if footprint(&[filled])?.shrink(sliver)?.is_some() {
+                outline.push(piece);
+            }
+        }
+    }
+    let mut defects = vec![];
+    for defect in &stock.defects {
+        let filled = Polygon {
+            outer: defect.outer.clone(),
+            holes: vec![],
+        };
+        defects.extend(footprint(&[filled])?.expand(inset)?.polygons()?);
+    }
+    Ok((outline, defects))
 }
 
 /// [`engine_separation`] for stocks whose walls and margin zones extend `grow`
@@ -625,15 +799,17 @@ fn is_closed_in(stock: &Stock, grow: f64, separation: f64) -> bool {
 
 /// A stock's collision regions. A rectangular sheet and its margin zones extend
 /// `grow` (see [`edge_slack`]) beyond each sheet edge, or lie inside it when
-/// `grow` is negative; a drawn outline does not move.
+/// `grow` is negative; drawn edges move only inwards (see [`drawn_edges`]).
 fn container_regions(
     stock: &Stock,
+    units: Units,
     index: usize,
     importer: &Importer,
     grow: f64,
+    separation: f64,
 ) -> Result<Vec<Container>> {
-    let mut zones: Vec<_> = stock
-        .defects
+    let (outline, defects) = drawn_edges(stock, units, -grow, separation)?;
+    let mut zones: Vec<_> = defects
         .iter()
         .map(|p| ExtQualityZone {
             quality: 0,
@@ -703,8 +879,7 @@ fn container_regions(
             vec![],
         )]
     } else {
-        stock
-            .outline
+        outline
             .iter()
             .map(|p| {
                 (
@@ -848,12 +1023,15 @@ fn search(
     options: Options,
     state: &mut SearchState<'_, '_>,
 ) -> Result<Option<Candidate>> {
-    search_bounded(region, item, part, orientations, options, state, None)
+    search_bounded(region, item, part, orientations, options, state, None, None)
 }
 
 /// A relocation need not test positions that cannot improve its incumbent.
 /// Generate random candidates first so pruning does not change the stream.
-/// `orientations` are the part's construction angles in degrees.
+/// `orientations` are the part's construction angles in degrees. Positions in
+/// `blocked` count as checks, so a work budget buys the same search, but are not
+/// tested again.
+#[allow(clippy::too_many_arguments)]
 fn search_bounded(
     region: &Region,
     item: &Item,
@@ -862,20 +1040,21 @@ fn search_bounded(
     options: Options,
     state: &mut SearchState<'_, '_>,
     ceiling: Option<(f32, f32)>, // strict cost ceiling, inclusive top edge
+    mut blocked: Option<&mut Blocked>,
 ) -> Result<Option<Candidate>> {
     let cde = region.layout.cde();
     let sheet = region.search_bounds;
     let nudge = region.nudge;
     let mut buffer = item.shape_cd().as_ref().clone();
     let mut best: Option<Candidate> = None;
-    let mut orientations = orientations.to_vec();
+    let mut orientations: Vec<_> = orientations.iter().copied().enumerate().collect();
     if let Some(random) = &mut state.angle_random {
         for index in (1..orientations.len()).rev() {
             let other = (random.unit() * (index + 1) as f32) as usize;
             orientations.swap(index, other);
         }
     }
-    for degrees in orientations {
+    for (turn, degrees) in orientations {
         state.control.checkpoint()?;
         let angle = degrees.to_radians();
         for mirrored in [false, true]
@@ -905,6 +1084,9 @@ fn search_bounded(
                     ]);
                 }
             }
+            // The positions up to here are the same for every copy of the part.
+            let fixed = positions.len();
+            let turn = 2 * turn + usize::from(mirrored);
             if state.contacts {
                 positions.extend(contact_positions(
                     region,
@@ -923,33 +1105,47 @@ fn search_bounded(
             // us stop at the cheapest feasible placement for this orientation.
             let mut ranked: Vec<_> = positions
                 .into_iter()
-                .filter(|&(x, y)| x >= min_x && y >= min_y && x <= max_x && y <= max_y)
-                .map(|(x, y)| (x, y, state.cost([x, y, x + width, y + height])))
-                .filter(|&(_, y, cost)| {
+                .enumerate()
+                .filter(|&(_, (x, y))| x >= min_x && y >= min_y && x <= max_x && y <= max_y)
+                .map(|(i, (x, y))| (x, y, state.cost([x, y, x + width, y + height]), i))
+                .filter(|&(_, y, cost, _)| {
                     ceiling
                         .is_none_or(|(max_cost, max_top)| cost < max_cost && y + height <= max_top)
                 })
                 .collect();
             ranked.sort_by(|a, b| a.2.total_cmp(&b.2));
             ranked.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
-            for (x, y, cost) in ranked {
+            for (x, y, cost, position) in ranked {
                 if best.as_ref().is_some_and(|b| cost >= b.cost) {
                     break;
                 }
                 let internal = DTransformation::new(rotation, (x - bounds.x_min, y - bounds.y_min))
                     .with_reflection(mirrored);
                 state.before_collision()?;
+                let known = blocked.as_ref().is_some_and(|b| b.has(turn, position));
+                if known && !cfg!(debug_assertions) {
+                    continue;
+                }
                 let transform = internal.compose();
-                if cde.detect_surrogate_collision(
+                let collides = if cde.detect_surrogate_collision(
                     item.shape_cd().surrogate(),
                     &transform,
                     &NoFilter,
                 ) {
-                    state.surrogate_rejections += 1;
-                    continue;
-                }
-                buffer.transform_from(item.shape_cd(), &transform);
-                if cde.detect_poly_collision(&buffer, &NoFilter) {
+                    // Only debug builds get here for a known position.
+                    state.surrogate_rejections += u64::from(!known);
+                    true
+                } else {
+                    buffer.transform_from(item.shape_cd(), &transform);
+                    cde.detect_poly_collision(&buffer, &NoFilter)
+                };
+                debug_assert!(collides || !known, "a blocked position came free");
+                if collides {
+                    if position < fixed
+                        && let Some(blocked) = blocked.as_deref_mut()
+                    {
+                        blocked.add(turn, position);
+                    }
                     continue;
                 }
                 let (cx, cy) = item.shape_orig().pre_transform.translation();
@@ -1123,11 +1319,11 @@ impl<'a> PreparedJob<'a> {
         // Final validity is still checked independently.
         let guard = conversion_guard(job);
         // Covers f32 rounding, jagua's inscribed round joins and its short-edge
-        // removal before allowing contact placements. Sheet walls and margin
-        // zones move by the edge slack, so parts keep the edge clearance from
+        // removal before allowing contact placements. Sheet walls, margin zones
+        // and drawn edges move by the edge slack, so parts keep the edge clearance from
         // the usable sheet edges and the part clearance from each other.
         let edge_slack = edge_slack(job);
-        let separation = grown_engine_separation(job, kept_clearance(job), edge_slack);
+        let separation = grown_engine_separation(job, job.clearance, edge_slack);
         let importer = Importer::new(
             CDEConfig {
                 item_surrogate_config: SPSurrogateConfig {
@@ -1183,7 +1379,7 @@ impl<'a> PreparedJob<'a> {
                 if s.count == Some(0) || is_closed_in(s, edge_slack, separation) {
                     Ok(Vec::new())
                 } else {
-                    container_regions(s, i, &importer, edge_slack)
+                    container_regions(s, job.units, i, &importer, edge_slack, separation)
                 }
             })
             .collect::<Result<_>>()?;
@@ -1209,11 +1405,12 @@ impl<'a> PreparedJob<'a> {
     }
 
     /// Fail with [`Unfit`] when a part's collision outline fits no stock region
-    /// at any of its construction angles, so that no search can place it and an
-    /// all-parts job cannot be completed; fill modes leave such parts out.
+    /// at any of its construction angles. Fill modes leave such parts out.
+    /// [`crate::sheets::optimize`] may still place the original geometry with
+    /// the rectangle packer. Calling this check first would skip that fallback.
     /// The test uses the constructor's conservative outlines, separation and
     /// search bounds, so it keeps the edge spacing from the usable sheet edges,
-    /// plus a rounding guard, and the larger spacing from a remnant's outline.
+    /// plus a rounding guard, and the larger spacing from a remnant's own edges.
     /// A free part fits if it fits at a grid angle or at an angle the scan finds,
     /// and is named only when the scan rules out every angle; a fit narrower than
     /// f32 can resolve is left to the search. Parts that pass may still fail to
@@ -1551,6 +1748,19 @@ impl<'a> PreparedJob<'a> {
         refinement: Refinement,
         control: &mut Control<'_>,
     ) -> Result<Construction> {
+        let memory = Memory::new(Memory::LIMIT);
+        self.construct_remembering(options, copy_order, max_sheets, refinement, memory, control)
+    }
+
+    fn construct_remembering(
+        &self,
+        options: Options,
+        copy_order: Option<&[(usize, u32)]>,
+        max_sheets: Option<usize>,
+        refinement: Refinement,
+        mut memory: Memory,
+        control: &mut Control<'_>,
+    ) -> Result<Construction> {
         ensure!(options.valid_budget(), "invalid construction work budget");
         let job = self.job;
         let items = &self.items;
@@ -1607,6 +1817,7 @@ impl<'a> PreparedJob<'a> {
         );
         let mut previous_part = None;
         let mut orientations = Vec::new();
+        let mut copies_left: Vec<_> = job.parts.iter().map(|p| p.quantity).collect();
         let mut state = SearchState::new(options.seed, contacts, control);
         if let Refinement::Diversified { right } = refinement {
             state.right = right;
@@ -1621,14 +1832,22 @@ impl<'a> PreparedJob<'a> {
             let mut found = None;
             for (sheet_index, sheet) in open.iter().enumerate() {
                 for (region_index, region) in sheet.regions.iter().enumerate() {
-                    if let Some(candidate) = search(
+                    let key = (index, sheet_index, region_index);
+                    let mut blocked = (job.parts[index].quantity > 1).then(|| memory.take(key));
+                    let candidate = search_bounded(
                         region,
                         &items[index],
                         &job.parts[index],
                         &orientations,
                         options,
                         &mut state,
-                    )? {
+                        None,
+                        blocked.as_mut(),
+                    )?;
+                    if let Some(blocked) = blocked {
+                        memory.put(key, blocked);
+                    }
+                    if let Some(candidate) = candidate {
                         found = Some((sheet_index, region_index, candidate));
                         break;
                     }
@@ -1693,6 +1912,10 @@ impl<'a> PreparedJob<'a> {
                 // this failed sheet-removal trial; fill mode must keep looking
                 // for later parts that may still fit.
                 break;
+            }
+            copies_left[index] -= 1;
+            if copies_left[index] == 0 {
+                memory.forget(index);
             }
         }
         let unplaced =
@@ -1818,16 +2041,53 @@ mod fit_tests {
     }
 
     #[test]
-    fn a_stock_with_defects_keeps_the_larger_edge_spacing_everywhere() {
-        // Defects stay where they are drawn, so the separation keeps the edge
-        // spacing from them, between parts too, and the walls do not move.
-        let mut source = single(rectangle(0.0, 0.0, 10.0, 10.0), false, 100.0, 80.0);
-        source.stocks[0].defects = vec![rectangle(50.0, 40.0, 5.0, 5.0)];
-        source.clearance = 0.5;
-        source.edge_clearance = 2.0;
-        let prepared = PreparedJob::new(&source).unwrap();
-        assert_eq!(prepared.edge_slack, 0.0);
-        assert_eq!(prepared.separation, engine_separation(&source, 2.0));
+    fn a_leftover_keeps_the_edge_spacing_from_its_own_edges_only() {
+        // Drawn edges move in by the edge spacing less the part spacing, so 20
+        // squares fit an L that has no room for them 8 mm apart. Its narrow neck
+        // splits; both halves stay in use. The defect keeps its distance too.
+        let mut source = single(rectangle(0.0, 0.0, 20.0, 20.0), false, 200.0, 100.0);
+        source.parts[0].rotations = Rotations::List { degrees: vec![0.0] };
+        source.stocks[0].count = Some(1);
+        source.clearance = 1.0;
+        source.edge_clearance = 8.0;
+        source.stocks[0].outline = vec![Polygon {
+            outer: vec![
+                [0.0, 0.0],
+                [80.0, 0.0],
+                [80.0, 40.0],
+                [120.0, 40.0],
+                [120.0, 0.0],
+                [200.0, 0.0],
+                [200.0, 100.0],
+                [120.0, 100.0],
+                [120.0, 50.0],
+                [80.0, 50.0],
+                [80.0, 100.0],
+                [0.0, 100.0],
+            ],
+            holes: vec![],
+        }];
+        source.parts[0].quantity = 18;
+        let check = |source: &Job| {
+            let prepared = PreparedJob::new(source).unwrap();
+            assert_eq!(prepared.separation, {
+                let grow = source.clearance - source.edge_clearance;
+                grown_engine_separation(source, source.clearance, grow)
+            });
+            let result = prepared.construct(Options::default()).unwrap();
+            let report = nestbolt_validator::job::validate(source, &result.layout).unwrap();
+            assert!(!report.violations.iter().any(|v| v.code != "quantity"));
+            (prepared.containers[0].len(), result.complete)
+        };
+        assert_eq!(check(&source), (2, true));
+        source.stocks[0].defects = vec![rectangle(30.0, 40.0, 5.0, 5.0)];
+        assert_eq!(check(&source), (2, false));
+        source.parts[0].quantity = 10;
+        assert_eq!(check(&source), (2, true));
+        // Nothing is left of a piece narrower than twice the edge spacing.
+        source.stocks[0].defects.clear();
+        source.edge_clearance = 51.0;
+        assert!(PreparedJob::new(&source).unwrap().containers[0].is_empty());
     }
 
     #[test]

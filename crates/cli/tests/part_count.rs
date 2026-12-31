@@ -1,0 +1,243 @@
+//! Every outline drawn is in the cutting files as often as it was asked for, or the last line names it.
+use std::{fs, path::PathBuf, process::Command};
+
+use nestbolt_core::project::{Library, Request};
+use serde_json::{Value, json};
+
+#[path = "../../core/tests/support/count.rs"]
+mod count;
+
+/// Rectangles as `x, y, width, height`, each a closed polyline on its layer, in mm.
+fn dxf(outlines: &[(&str, [f64; 4])]) -> String {
+    let plates = outlines.iter().map(|&(layer, [x, y, w, h])| {
+        (layer, vec![[x, y], [x + w, y], [x + w, y + h], [x, y + h]])
+    });
+    drawing(plates)
+}
+
+fn drawing<'a>(outlines: impl Iterator<Item = (&'a str, Vec<[f64; 2]>)>) -> String {
+    let mut text =
+        "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n"
+            .to_owned();
+    for (layer, points) in outlines {
+        text += &format!("0\nLWPOLYLINE\n8\n{layer}\n90\n{}\n70\n1\n", points.len());
+        for [x, y] in points {
+            text += &format!("10\n{x}\n20\n{y}\n");
+        }
+    }
+    text + "0\nENDSEC\n0\nEOF\n"
+}
+
+/// A bow tie: its outline crosses itself, so the import skips it. Its lobes cancel out.
+fn crossed(x: f64) -> Vec<[f64; 2]> {
+    vec![[x, 0.0], [x + 40.0, 30.0], [x + 40.0, 0.0], [x, 30.0]]
+}
+
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str, drawings: &[(&str, String)]) -> Self {
+        let dir =
+            std::env::temp_dir().join(format!("nestbolt-count-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        for (file, text) in drawings {
+            fs::write(dir.join(file), text).unwrap();
+        }
+        Self(dir)
+    }
+
+    /// Nests with these arguments and checks the count of `drawn` outlines. The report and the last line.
+    fn nest(&self, drawn: usize, args: &[&str]) -> (Value, String) {
+        let run = self.0.join("run");
+        let _ = fs::remove_dir_all(&run);
+        let out = Command::new(env!("CARGO_BIN_EXE_nestbolt"))
+            .arg("nest")
+            .args(args)
+            .args(["--out-dir", "run", "--seconds", "1", "--repeatable"])
+            .args(["--time-limit", "60"])
+            .current_dir(&self.0)
+            .env("RAYON_NUM_THREADS", "1")
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert!(out.status.success(), "{args:?}: {stderr}");
+        let last: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
+        let summary = last["summary"].as_str().unwrap().to_owned();
+        let read = |name: &str| fs::read_to_string(run.join(name)).unwrap();
+        let library: Library = serde_json::from_str(&read("library.json")).unwrap();
+        let request: Request = serde_json::from_str(&read("request.json")).unwrap();
+        count::expect_counted(&run, &library, &request, drawn, &summary);
+        (serde_json::from_str(&read("report.json")).unwrap(), summary)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn a_part_skipped_at_import_is_named_in_the_last_line_and_the_report() {
+    let plate = |x: f64| {
+        (
+            "CUT",
+            vec![[x, 0.0], [x + 80.0, 0.0], [x + 80.0, 60.0], [x, 60.0]],
+        )
+    };
+    let two = [plate(0.0), ("CUT", crossed(100.0)), ("CUT", crossed(200.0))];
+    let one = [plate(0.0), plate(100.0), ("CUT", crossed(200.0))];
+    let folder = Folder::new(
+        "skipped",
+        &[
+            ("box.dxf", drawing(two.into_iter())),
+            ("lid #2.dxf", drawing(one.into_iter())),
+            ("tray.dxf", dxf(&[("CUT", [0.0, 0.0, 50.0, 40.0])])),
+        ],
+    );
+    let all = ["box.dxf", "lid #2.dxf", "tray.dxf", "--sheet", "600x400"];
+    let (report, summary) = folder.nest(7, &all);
+    assert_eq!(
+        report["skipped_at_import"],
+        json!([{"file": "box.dxf", "parts": 2}, {"file": "lid #2.dxf", "parts": 1}])
+    );
+    assert!(
+        summary.starts_with("All 4 parts are on 1 sheet")
+            && summary.contains(
+                " NOT IN THIS LAYOUT: 2 parts of box.dxf, 1 part of lid #2.dxf, skipped at import because an \
+                 outline crosses or touches itself. Correct the drawing and nest it again."
+            ),
+        "{summary}"
+    );
+    // Beside the parts that nobody asked for.
+    let (_, summary) = folder.nest(7, &[&all[..], &["--quantity", "box-1=3"]].concat());
+    assert!(
+        summary.contains("NOT IN THIS LAYOUT: 2 parts of box.dxf")
+            && summary.contains(
+                "asked for: lid #2-1 (lid #2.dxf), lid #2-2 (lid #2.dxf), tray-1 (tray.dxf)."
+            ),
+        "{summary}"
+    );
+    // And with one part filling the sheet.
+    folder.nest(3, &["box.dxf", "--sheet", "300x200x1", "--fill"]);
+    let (report, summary) = folder.nest(1, &["tray.dxf", "--sheet", "600x400"]);
+    assert!(report.get("skipped_at_import").is_none() && !summary.contains("NOT IN"));
+}
+
+#[test]
+fn every_sheet_file_holds_the_copies_placed_on_it() {
+    let frame = [
+        ("CUT", [0.0, 0.0, 80.0, 60.0]),
+        ("CUT", [10.0, 10.0, 60.0, 40.0]),
+        ("CUT", [100.0, 0.0, 30.0, 20.0]),
+        ("CUT", [150.0, 0.0, 70.0, 25.0]),
+    ];
+    let folder = Folder::new("sheets", &[("frame.dxf", dxf(&frame))]);
+    let job = ["frame.dxf", "--sheet", "170x130", "--quantity", "6"];
+    let (report, _) = folder.nest(3, &job);
+    let sheets = report["validation"]["metrics"]["sheets_used"].as_u64();
+    assert!(sheets.unwrap() > 1, "one sheet shows little");
+    // Leads are on a layer of their own; the outlines stay whole.
+    folder.nest(3, &[&job[..], &["--lead-in", "--kerf", "0.2"]].concat());
+}
+
+#[test]
+fn a_fill_mode_names_the_design_without_a_copy() {
+    // The plank fits, but not beside the plates that cover more.
+    let designs = [
+        ("CUT", [0.0, 0.0, 95.0, 95.0]),
+        ("CUT", [120.0, 0.0, 94.0, 12.0]),
+    ];
+    let folder = Folder::new("fill", &[("fill.dxf", dxf(&designs))]);
+    let request = json!({"parts": [{"id": "fill-1", "quantity": 1}, {"id": "fill-2", "quantity": 4}],
+        "sheets": [{"width_mm": 100, "height_mm": 100, "count": 1}], "spacing_mm": 1, "mode": "fill_area"});
+    fs::write(folder.0.join("request.json"), request.to_string()).unwrap();
+    let (_, summary) = folder.nest(2, &["fill.dxf", "--request", "request.json"]);
+    assert!(
+        summary.contains(" Without a copy in this layout: fill-2."),
+        "{summary}"
+    );
+}
+
+/// Shared edges are taken out of the outlines, so lengths count here, not outlines.
+#[test]
+fn shared_edges_and_the_rest_of_the_outlines_add_up() {
+    let plates = [
+        ("CUT", [0.0, 0.0, 40.0, 30.0]),
+        ("CUT", [50.0, 0.0, 20.0, 30.0]),
+    ];
+    let folder = Folder::new("shared", &[("plates.dxf", dxf(&plates))]);
+    let out = Command::new(env!("CARGO_BIN_EXE_nestbolt"))
+        .args([
+            "nest",
+            "plates.dxf",
+            "--sheet",
+            "62x64",
+            "--margin",
+            "1",
+            "--quantity",
+            "3",
+        ])
+        .args(["--common-line", "--tool-paths", "--out-dir", "run"])
+        .args(["--seconds", "1", "--repeatable", "--time-limit", "60"])
+        .current_dir(&folder.0)
+        .env("RAYON_NUM_THREADS", "1")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let shared: f64 = (report["common_line"].as_array().unwrap().iter())
+        .map(|sheet| sheet["shared_length_mm"].as_f64().unwrap())
+        .sum();
+    assert!(shared > 20.0, "nothing is shared: {shared}");
+    let files = report["files"].as_array().unwrap().iter();
+    let cut: f64 = (files.map(|f| f.as_str().unwrap()))
+        .filter(|f| f.ends_with(".dxf"))
+        .map(|f| straight_length(&fs::read_to_string(folder.0.join("run").join(f)).unwrap()))
+        .sum();
+    let drawn = 3.0 * (140.0 + 100.0);
+    assert!(
+        (cut + shared - drawn).abs() < 0.01,
+        "{cut} + {shared} of {drawn}"
+    );
+}
+
+/// The length of the straight lines and polylines among a DXF file's entities.
+fn straight_length(dxf: &str) -> f64 {
+    let lines: Vec<_> = dxf.lines().map(str::trim).collect();
+    let pairs = lines
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&[code, value]| (code, value));
+    let entities = pairs.skip_while(|&pair| pair != ("2", "ENTITIES")).skip(1);
+    let (mut total, mut points, mut closed) = (0.0, Vec::<[f64; 2]>::new(), false);
+    for (code, value) in entities {
+        let number = || value.parse::<f64>().unwrap();
+        match code {
+            "0" => {
+                points.extend(closed.then(|| points[0]));
+                total += (points.windows(2))
+                    .map(|p| (p[1][0] - p[0][0]).hypot(p[1][1] - p[0][1]))
+                    .sum::<f64>();
+                points.clear();
+                closed = false;
+                if value == "ENDSEC" {
+                    break;
+                }
+                assert!(matches!(value, "LINE" | "LWPOLYLINE"), "{value}");
+            }
+            "10" | "11" => points.push([number(), 0.0]),
+            "20" | "21" => points.last_mut().unwrap()[1] = number(),
+            "42" => assert_eq!(number(), 0.0, "an arc"),
+            "70" => closed = value.parse::<u32>().unwrap() & 1 == 1,
+            _ => {}
+        }
+    }
+    total
+}

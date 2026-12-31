@@ -9,6 +9,9 @@
 //! A kept sheet is searched as if any number of sheets had its kept parts.
 //! That is the one-size job the whole search handles, sheet removal and
 //! compression included, and its fullest sheet is what the kept sheet takes.
+//!
+//! Sheets to use first (`RequestSheet::use_first`) are one more step: they are
+//! filled after the kept sheets and before the others, with or without kept parts.
 use std::collections::HashSet;
 
 use super::cutting::ProgressCallback;
@@ -130,8 +133,63 @@ fn fullest(job: &Job, found: &Layout) -> Layout {
     only
 }
 
+/// The area inside a sheet's margins or outline, less its defects.
+fn usable_area(stock: &Stock) -> f64 {
+    let polygons = |p: &[nestbolt_validator::Polygon]| -> f64 {
+        p.iter().map(crate::curves::polygon_area).sum()
+    };
+    let open = if stock.outline.is_empty() {
+        (stock.width - stock.margins.left - stock.margins.right)
+            * (stock.height - stock.margins.bottom - stock.margins.top)
+    } else {
+        polygons(&stock.outline)
+    };
+    open - polygons(&stock.defects)
+}
+
 fn part_area(part: &Part) -> f64 {
     part.geometry.iter().map(crate::curves::polygon_area).sum()
+}
+
+/// The ordinary search time and the allowance for its first layout, both
+/// expressed as fractions of the original request.
+#[derive(Clone, Copy)]
+struct Budget {
+    share: f64,
+    first: f64,
+}
+
+impl Budget {
+    fn fixed(share: f64) -> Self {
+        Self {
+            share,
+            first: share,
+        }
+    }
+
+    /// A small remnant can get just a tenth of the search. Its first pass
+    /// still has to prepare the whole parts list. Let that pass borrow up to
+    /// the existing half-budget ceiling, including any earlier all-parts try.
+    fn for_fill(options: Options, share: f64, available: f64) -> Self {
+        if options.timing == Timing::Wall && options.first_layout_seconds > 0.0 {
+            Self {
+                share,
+                first: available.max(share),
+            }
+        } else {
+            Self::fixed(share)
+        }
+    }
+
+    /// A quick first pass leaves the usual budget for the other stock.
+    /// Charge any extra time against the same overall first-layout limit.
+    fn charged(self, options: Options, elapsed: f64) -> f64 {
+        if self.first == self.share {
+            return self.share;
+        }
+        let total = options.seconds.max(options.first_layout_seconds);
+        (elapsed / total).clamp(self.share, self.first)
+    }
 }
 
 /// The searches of one request, which share its budget and progress callback.
@@ -149,12 +207,18 @@ struct Run<'a, 'p> {
 }
 
 impl Run<'_, '_> {
-    /// Search the copies still to place on the target with `share` of the budget.
-    fn search(&mut self, merged: &Merged, target: Target<'_>, share: f64) -> Result<SheetResult> {
+    /// Search the copies still to place on the target.
+    fn search(
+        &mut self,
+        merged: &Merged,
+        target: Target<'_>,
+        budget: Budget,
+    ) -> Result<SheetResult> {
         let fresh = target.fresh;
         let options = Options {
-            seconds: self.options.seconds * share,
-            time_limit: self.options.time_limit.map(|limit| limit * share),
+            seconds: self.options.seconds * budget.share,
+            time_limit: self.options.time_limit.map(|limit| limit * budget.share),
+            first_layout_seconds: self.options.first_layout_seconds * budget.first,
             ..self.options
         };
         let mut job = derived(&self.prepared.job, &merged.free, target);
@@ -167,7 +231,8 @@ impl Run<'_, '_> {
             // clearance of a sheet with defects, as a request's own defective
             // sheet does, so the sheet search can compact around them; the
             // merged layout is still checked against the request's job. Fill
-            // modes never reach the sheet search and keep their clearance.
+            // modes keep their clearance (a one-design fill on a one-sheet
+            // stock takes the count search, which checks it the same way).
             let defects = self.prepared.defect_clearance;
             for job in std::iter::once(&mut job).chain(collision.as_mut()) {
                 job.clearance = job.clearance.max(defects);
@@ -175,6 +240,7 @@ impl Run<'_, '_> {
         }
         let before = self.spent;
         let sheets = merged.layout.sheets.len();
+        let every_part = self.prepared.job.mode == Mode::All;
         let (progress, history) = (&mut *self.progress, &mut self.history);
         let started = Instant::now();
         let mut found = self.prepared.search(
@@ -199,8 +265,7 @@ impl Run<'_, '_> {
                         (sheets as f64).max(p.material)
                     },
                 };
-                history.push(shown);
-                progress(&shown, &|| {
+                let preview = || {
                     let mut preview = merged.clone();
                     let found = layout()?;
                     if target.fullest {
@@ -208,8 +273,15 @@ impl Run<'_, '_> {
                     } else {
                         preview.absorb(&found).ok()?;
                     }
-                    Some(preview.layout)
-                });
+                    Some(preview)
+                };
+                if shown.stage != crate::sheets::FIRST {
+                    history.push(shown);
+                } else if every_part && preview().is_none_or(|p| p.left() > 0) {
+                    // Copies are still to go on further sheets, so this is not a first layout yet.
+                    return;
+                }
+                progress(&shown, &|| preview().map(|p| p.layout));
             },
         );
         match &mut found {
@@ -226,8 +298,19 @@ impl Run<'_, '_> {
             }
             // A part too large for the sheet is known before any search time is used.
             Err(error) if error.downcast_ref::<crate::construct::Unfit>().is_some() => {}
-            Err(_) => {
-                self.spent += options.seconds;
+            Err(error) => {
+                if let Some(incomplete) = error.downcast_mut::<crate::sheets::Incomplete>() {
+                    // Said about the whole request: the kept copies have places too.
+                    incomplete.seconds = self.options.seconds;
+                    let kept = merged.layout.placements.iter().map(|p| p.part_id.clone());
+                    incomplete.placed.extend(kept);
+                }
+                // On the clock a search can end before its share of the budget,
+                // or after it, for its first layout.
+                self.spent += match options.timing {
+                    Timing::Wall => started.elapsed().as_secs_f64(),
+                    Timing::Work => options.seconds,
+                };
                 // A work budget that ended without a layout repeats unless the
                 // real-time limit ended it.
                 let limit = options.time_limit.unwrap_or(options.seconds);
@@ -238,11 +321,109 @@ impl Run<'_, '_> {
         found
     }
 
+    /// Fill the stocks to use first and take their sheets from `stocks`. Returns
+    /// the part of the budget used, at most half of `share`.
+    fn fill_first(
+        &mut self,
+        merged: &mut Merged,
+        stocks: &mut Vec<Stock>,
+        share: f64,
+    ) -> Result<f64> {
+        let first: Vec<Stock> = stocks
+            .iter()
+            .filter(|s| self.prepared.first.contains(&s.id))
+            .cloned()
+            .collect();
+        if first.is_empty() || merged.left() == 0 {
+            return Ok(0.0);
+        }
+        let room: f64 = first
+            .iter()
+            .map(|s| usable_area(s) * f64::from(s.count.unwrap_or(1)))
+            .sum();
+        let job = &self.prepared.job;
+        let waiting: f64 = job
+            .parts
+            .iter()
+            .map(|p| part_area(p) * merged.free.get(&p.id).map_or(0, Vec::len) as f64)
+            .sum();
+        let none = HashSet::new();
+        let target = |mode| Target {
+            stocks: &first,
+            mode,
+            fresh: true,
+            fullest: false,
+            skip: &none,
+        };
+        let mut used = 0.0;
+        let mut found = None;
+        if job.mode == Mode::All && waiting <= room {
+            // Everything may fit: this search also packs it tightly.
+            let mine = 0.3 * share;
+            found = self
+                .search(merged, target(Mode::All), Budget::fixed(mine))
+                .ok();
+            used += mine;
+        }
+        if found.is_none() {
+            let mode = match job.mode {
+                Mode::All => Mode::FillArea,
+                mode => mode,
+            };
+            let mine = (0.5 * room / waiting.max(f64::MIN_POSITIVE)).clamp(0.1, 0.5) * share - used;
+            let mine = mine.max(0.1 * share);
+            let budget = Budget::for_fill(self.options, mine, 0.5 * share - used);
+            let before = self.spent;
+            found = Some(self.search(merged, target(mode), budget)?);
+            used += budget.charged(self.options, self.spent - before);
+        }
+        let found = found.expect("one of the searches ran");
+        for stock in stocks
+            .iter_mut()
+            .filter(|s| first.iter().any(|f| f.id == s.id))
+        {
+            let taken = found
+                .layout
+                .sheets
+                .iter()
+                .filter(|s| s.stock_id == stock.id);
+            stock.count = stock.count.map(|n| n.saturating_sub(taken.count() as u32));
+        }
+        stocks.retain(|s| s.count != Some(0));
+        self.keep(merged, found)?;
+        Ok(used)
+    }
+
     fn keep(&mut self, merged: &mut Merged, result: SheetResult) -> Result<()> {
         merged.absorb(&result.layout)?;
         self.last = Some(result);
         Ok(())
     }
+}
+
+/// Give kept copies numbered past the requested quantity free numbers below
+/// it: part of an earlier layout may keep only its later copies.
+fn renumber(job: &Job, keep: &mut Layout) -> Result<()> {
+    for part in &job.parts {
+        let mut mine: Vec<_> = keep
+            .placements
+            .iter_mut()
+            .filter(|p| p.part_id == part.id)
+            .collect();
+        ensure!(
+            mine.len() <= part.quantity as usize,
+            "keep has {} copies of {}, but the request asks for {}; quantities include the kept copies",
+            mine.len(),
+            part.id,
+            part.quantity
+        );
+        let taken: HashSet<u32> = mine.iter().map(|p| p.copy_index).collect();
+        let mut free = (0..part.quantity).filter(|i| !taken.contains(i));
+        for p in mine.iter_mut().filter(|p| p.copy_index >= part.quantity) {
+            p.copy_index = free.next().context("keep repeats a copy")?;
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn optimize(
@@ -264,6 +445,13 @@ pub(super) fn optimize(
     let mut keep = keep.clone();
     keep.sheets
         .retain(|s| keep.placements.iter().any(|p| p.sheet_id == s.id));
+    for id in &prepared.cut {
+        ensure!(
+            keep.sheets.iter().any(|s| s.id == *id),
+            "cut_sheets names {id:?}, but keep has no parts on a sheet of that name"
+        );
+    }
+    renumber(job, &mut keep)?;
     // Every rule of a layout except completeness: the rest is still to place.
     let mut partial = job.clone();
     partial.mode = Mode::FillArea;
@@ -300,6 +488,9 @@ pub(super) fn optimize(
     let mut kept = HashMap::new();
     let mut kept_free_area = vec![];
     for (i, sheet) in keep.sheets.iter().enumerate() {
+        if prepared.cut.contains(&sheet.id) {
+            continue;
+        }
         let mut stock = shapes
             .stocks
             .iter()
@@ -310,16 +501,7 @@ pub(super) fn optimize(
         while shapes.stocks.iter().any(|s| s.id == id) {
             id.push('+');
         }
-        let mut open = if stock.outline.is_empty() {
-            (stock.width - stock.margins.left - stock.margins.right)
-                * (stock.height - stock.margins.bottom - stock.margins.top)
-        } else {
-            stock.outline.iter().map(crate::curves::polygon_area).sum()
-        } - stock
-            .defects
-            .iter()
-            .map(crate::curves::polygon_area)
-            .sum::<f64>();
+        let mut open = usable_area(&stock);
         for p in keep.placements.iter().filter(|p| p.sheet_id == sheet.id) {
             let part = shapes
                 .parts
@@ -336,7 +518,7 @@ pub(super) fn optimize(
         kept_stocks.push(stock);
         kept_free_area.push(open.max(0.0));
     }
-    let free_stocks: Vec<Stock> = shapes
+    let mut free_stocks: Vec<Stock> = shapes
         .stocks
         .iter()
         .filter_map(|s| {
@@ -379,8 +561,8 @@ pub(super) fn optimize(
         let left_area: f64 = waiting().map(|(area, copies)| area * copies as f64).sum();
         let open: f64 = kept_free_area.iter().sum();
         let none = HashSet::new();
+        let mut share = 1.0;
         if job.mode == Mode::All {
-            let mut share = 1.0;
             // The kept sheets take up to half the budget, by the area they can hold.
             let kept_share = if left_area <= open {
                 0.5
@@ -413,7 +595,7 @@ pub(super) fn optimize(
                         fullest: true,
                         skip: &skip,
                     };
-                    match run.search(&merged, target, mine) {
+                    match run.search(&merged, target, Budget::fixed(mine)) {
                         Ok(result) => {
                             share -= mine;
                             run.keep(&mut merged, result)?;
@@ -438,7 +620,7 @@ pub(super) fn optimize(
                                 fullest: false,
                                 skip: &skip,
                             };
-                            if let Ok(result) = run.search(&merged, target, fill) {
+                            if let Ok(result) = run.search(&merged, target, Budget::fixed(fill)) {
                                 run.keep(&mut merged, result)?;
                             }
                         }
@@ -446,13 +628,19 @@ pub(super) fn optimize(
                     break;
                 }
             }
+            share -= run.fill_first(&mut merged, &mut free_stocks, share)?;
             if merged.left() > 0 {
                 ensure!(
                     !free_stocks.is_empty(),
-                    "{} part cop{} do not fit on the kept sheets and the request allows no \
+                    "{} part cop{} do not fit on the {} and the request allows no \
                      further sheet: raise a sheet count, keep fewer parts or request fewer copies",
                     merged.left(),
-                    if merged.left() == 1 { "y" } else { "ies" }
+                    if merged.left() == 1 { "y" } else { "ies" },
+                    if prepared.first.is_empty() {
+                        "kept sheets"
+                    } else {
+                        "kept sheets and the ones to use first"
+                    }
                 );
                 let target = Target {
                     stocks: &free_stocks,
@@ -461,10 +649,11 @@ pub(super) fn optimize(
                     fullest: false,
                     skip: &none,
                 };
-                let result = run.search(&merged, target, share)?;
+                let result = run.search(&merged, target, Budget::fixed(share))?;
                 run.keep(&mut merged, result)?;
             }
         } else {
+            share -= run.fill_first(&mut merged, &mut free_stocks, share)?;
             let stocks: Vec<Stock> = kept_stocks.iter().chain(&free_stocks).cloned().collect();
             let target = Target {
                 stocks: &stocks,
@@ -473,8 +662,10 @@ pub(super) fn optimize(
                 fullest: false,
                 skip: &none,
             };
-            let result = run.search(&merged, target, 1.0)?;
-            run.keep(&mut merged, result)?;
+            if merged.left() > 0 && !stocks.is_empty() {
+                let result = run.search(&merged, target, Budget::fixed(share))?;
+                run.keep(&mut merged, result)?;
+            }
         }
     }
 
@@ -602,6 +793,87 @@ mod tests {
         (library, request)
     }
 
+    #[test]
+    fn nothing_is_added_to_a_sheet_that_is_already_cut() {
+        let sheet = json!({"id": "sheet", "width_mm": 100, "height_mm": 50});
+        let (library, first) = squares(1, sheet.clone());
+        let (done, _) = nest(&library, &first).unwrap();
+        for mode in ["all", "fill_area"] {
+            let (_, mut request) = squares(3, sheet.clone());
+            request.mode = serde_json::from_value(json!(mode)).unwrap();
+            if mode == "fill_area" {
+                request.sheets[0].count = Some(2);
+            }
+            request.keep = Some(done.layout.clone());
+            let on_first = |request: &Request| {
+                let (found, _) = nest(&library, request).unwrap();
+                assert_eq!(found.layout.placements.len(), 3, "{mode}");
+                assert_kept(&done.layout, &found.layout);
+                let on = |p: &&Placement| p.sheet_id == done.layout.sheets[0].id;
+                found.layout.placements.iter().filter(on).count()
+            };
+            // Without the setting they join the kept part.
+            assert_eq!(on_first(&request), 3, "{mode}");
+            let cut = vec![done.layout.sheets[0].id.clone()];
+            request.keep_cut_sheets(done.layout.clone(), cut).unwrap();
+            assert_eq!(on_first(&request), 1, "{mode}");
+        }
+        let (_, mut request) = squares(3, sheet);
+        let wrong = request.keep_cut_sheets(done.layout.clone(), vec!["sheet-7".into()]);
+        assert!(wrong.unwrap_err().to_string().contains("it has sheet-0"));
+        request.cut_sheets = vec!["sheet-0".into()];
+        let error = nest(&library, &request).unwrap_err().to_string();
+        assert!(error.contains("cut_sheets needs keep"), "{error}");
+    }
+
+    #[test]
+    fn a_later_sheet_can_be_the_cut_one() {
+        // Two squares fill a sheet. Keeping only the second one's copies, 2 and 3,
+        // in a request for three leaves copy 3 without a number of its own.
+        let sheet = json!({"id": "sheet", "width_mm": 46, "height_mm": 24});
+        let (library, first) = squares(4, sheet.clone());
+        let (done, _) = nest(&library, &first).unwrap();
+        assert_eq!(done.layout.sheets.len(), 2);
+        let last = done.layout.placements.iter().find(|p| p.copy_index == 3);
+        let cut = last.unwrap().sheet_id.clone();
+        let (_, mut request) = squares(3, sheet);
+        request
+            .keep_cut_sheets(done.layout.clone(), vec![cut.clone()])
+            .unwrap();
+        let (found, _) = nest(&library, &request).unwrap();
+        let on_cut = found.layout.placements.iter().filter(|p| p.sheet_id == cut);
+        assert_eq!((on_cut.count(), found.layout.placements.len()), (2, 3));
+        let files = library.export_files(&request, &found.layout, Some("dxf"), None);
+        let names: Vec<_> = files.unwrap().into_iter().map(|f| f.name).collect();
+        assert_eq!(names.len(), 1);
+        assert_ne!(names[0], format!("{cut}.dxf"));
+        request.parts[0].quantity = 1;
+        let error = nest(&library, &request).unwrap_err().to_string();
+        assert!(error.contains("keep has 2 copies of part-1"), "{error}");
+    }
+
+    #[test]
+    fn a_short_budget_still_fills_a_kept_sheet() {
+        // Each kept sheet gets a share of the budget. Before, a share of a
+        // quarter of a second or less placed nothing, and the run failed.
+        let sheet = json!({"id": "sheet", "width_mm": 100, "height_mm": 50});
+        let (library, first) = squares(1, sheet.clone());
+        let (kept, _) = nest(&library, &first).unwrap();
+        let (_, request) = squares(12, sheet);
+        let short = Options {
+            seconds: 0.5,
+            ..Default::default()
+        };
+        let request = with_keep(&request, &kept.layout);
+        let prepared = request.prepare(&library).unwrap();
+        let (found, _) = prepared.optimize(short, |_, _| {}).unwrap();
+        assert_kept(&kept.layout, &found.layout);
+        assert_eq!(found.layout.placements.len(), 12);
+        let id = &kept.layout.sheets[0].id;
+        let on_kept = |p: &&Placement| &p.sheet_id == id;
+        assert!(found.layout.placements.iter().filter(on_kept).count() > 1);
+    }
+
     fn subset(layout: &Layout, keep: impl Fn(&Placement) -> bool) -> Layout {
         let mut kept = layout.clone();
         kept.placements.retain(|p| keep(p));
@@ -679,6 +951,34 @@ mod tests {
             ids.iter().collect::<std::collections::HashSet<_>>().len(),
             3
         );
+    }
+
+    #[test]
+    fn a_first_layout_around_kept_parts_holds_every_part() {
+        // A part spacing below the edge spacing keeps the separator off a kept sheet, so its search reported
+        // nothing before; its first layout lacks the copies that overflow, and less material made it look better.
+        let (library, mut request) = squares(4, json!({"width_mm": 50, "height_mm": 50}));
+        (request.spacing_mm, request.edge_spacing_mm) = (1.0, 2.0);
+        let (first, _) = nest(&library, &request).unwrap();
+        assert_eq!(first.layout.sheets.len(), 1);
+        let keep = subset(&first.layout, |p| p.copy_index < 2);
+        for (quantity, overflows) in [(4, false), (9, true)] {
+            let mut more = with_keep(&request, &keep);
+            more.parts[0].quantity = quantity;
+            let prepared = more.prepare(&library).unwrap();
+            let mut firsts = vec![];
+            let mut progress = |p: &Progress, layout: &dyn Fn() -> Option<Layout>| {
+                if p.stage == crate::sheets::FIRST {
+                    let layout = layout().unwrap();
+                    assert!(validate(&prepared.job, &layout).unwrap().valid);
+                    firsts.push(layout.placements.len());
+                }
+            };
+            let (found, _) = prepared.optimize(options(0), &mut progress).unwrap();
+            assert_eq!(found.layout.sheets.len() > 1, overflows);
+            assert!(!firsts.is_empty());
+            assert!(firsts.iter().all(|&n| n == quantity as usize), "{firsts:?}");
+        }
     }
 
     #[test]
@@ -788,5 +1088,151 @@ mod tests {
         assert_eq!(found.layout.sheets.len(), 1);
         // The kept sheet's search is not refused down to its warm start.
         assert_eq!(found.unsupported, None);
+    }
+
+    fn on_stock(layout: &Layout, stock: &str) -> usize {
+        layout
+            .placements
+            .iter()
+            .filter(|p| {
+                let sheet = layout.sheets.iter().find(|s| s.id == p.sheet_id).unwrap();
+                sheet.stock_id == stock
+            })
+            .count()
+    }
+
+    #[test]
+    fn a_slow_first_fill_can_use_spare_time_without_spending_the_other_sheets_share() {
+        let short = Options {
+            seconds: 2.0,
+            ..Options::default()
+        };
+        let fill = Budget::for_fill(short, 0.1, 0.5);
+        assert_eq!(short.seconds * fill.share, 0.2);
+        assert_eq!(short.first_layout_seconds * fill.first, 2.5);
+        assert_eq!(fill.charged(short, 0.4), 0.1);
+        assert_eq!(fill.charged(short, 1.5), 0.3);
+        assert_eq!(fill.charged(short, 3.0), 0.5);
+
+        // A job with part of the budget already spent on kept sheets.
+        let long = Options {
+            seconds: 8.0,
+            ..short
+        };
+        let fill = Budget::for_fill(long, 0.05, 0.25);
+        assert_eq!(fill.charged(long, 1.0), 0.125);
+        assert_eq!(fill.charged(long, 2.5), 0.25);
+
+        // Never move a work cutoff or grant more time when explicitly disabled.
+        for fixed in [
+            options(0),
+            Options {
+                first_layout_seconds: 0.0,
+                ..short
+            },
+        ] {
+            let fill = Budget::for_fill(fixed, 0.1, 0.5);
+            assert_eq!(fill.first, 0.1);
+            assert_eq!(fill.charged(fixed, 1.0), 0.1);
+        }
+    }
+
+    #[test]
+    fn a_leftover_to_use_first_is_filled_before_a_sheet_that_holds_everything() {
+        let library = svg(r#"<rect width="20" height="20"/>"#);
+        let mut value = json!({
+            "parts": [{"id": "part-1", "quantity": 12, "rotations": {"kind": "list", "degrees": [0]}}],
+            "sheets": [{"id": "full", "width_mm": 200, "height_mm": 200},
+                {"id": "leftover", "width_mm": 50, "height_mm": 50, "count": 2}],
+            "spacing_mm": 2, "edge_spacing_mm": 1
+        });
+        let (plain, _) = nest(&library, &request(value.clone())).unwrap();
+        let first = |value: &mut Value| value["sheets"][1]["use_first"] = json!(true);
+        first(&mut value);
+        let wanted = request(value.clone());
+        let (found, report) = nest(&library, &wanted).unwrap();
+        assert!(report.validation.valid && found.repeatable);
+        assert_eq!(found.layout.placements.len(), 12);
+        // Four squares fit on each 50 mm leftover.
+        assert_eq!(on_stock(&found.layout, "leftover"), 8);
+        assert_eq!(on_stock(&found.layout, "full"), 4);
+        assert_eq!(found.layout.sheets.len(), 3);
+        assert!(on_stock(&plain.layout, "leftover") < 8);
+        let (again, _) = nest(&library, &wanted).unwrap();
+        assert_eq!(
+            serde_json::to_value(&found.layout).unwrap(),
+            serde_json::to_value(&again.layout).unwrap()
+        );
+
+        // Everything fits on the leftovers: no other sheet is cut.
+        value["parts"][0]["quantity"] = json!(3);
+        let (few, _) = nest(&library, &request(value.clone())).unwrap();
+        assert_eq!(on_stock(&few.layout, "leftover"), 3);
+        assert_eq!(few.layout.sheets.len(), 1);
+
+        // Fill modes use it first too, and may leave copies out.
+        value["parts"][0]["quantity"] = json!(500);
+        value["mode"] = json!("fill_area");
+        value["sheets"][0]["count"] = json!(1);
+        let (fill, report) = nest(&library, &request(value.clone())).unwrap();
+        assert!(report.validation.valid);
+        assert_eq!(on_stock(&fill.layout, "leftover"), 8);
+        assert!(on_stock(&fill.layout, "full") > 50);
+
+        // Marking every sheet says nothing about their order.
+        value["sheets"][0]["use_first"] = json!(true);
+        assert!(request(value).prepare(&library).unwrap().first.is_empty());
+    }
+
+    #[test]
+    fn parts_too_large_for_the_first_sheet_go_on_the_others() {
+        let library = svg(r#"<rect width="60" height="60"/><rect x="70" width="20" height="20"/>"#);
+        let value = json!({
+            "parts": [{"id": "part-1", "quantity": 1}, {"id": "part-2", "quantity": 4}],
+            "sheets": [{"id": "leftover", "width_mm": 50, "height_mm": 50, "count": 1, "use_first": true},
+                {"id": "full", "width_mm": 200, "height_mm": 200}],
+            "spacing_mm": 2, "edge_spacing_mm": 1
+        });
+        let (found, _) = nest(&library, &request(value.clone())).unwrap();
+        assert_eq!(on_stock(&found.layout, "leftover"), 4);
+        assert_eq!(on_stock(&found.layout, "full"), 1);
+        // Nothing fits on it: the others take everything.
+        let mut large = value;
+        large["parts"] = json!([{"id": "part-1", "quantity": 2}]);
+        let (found, _) = nest(&library, &request(large)).unwrap();
+        assert_eq!(on_stock(&found.layout, "full"), 2);
+    }
+
+    #[test]
+    fn kept_parts_stay_and_the_first_sheet_is_next() {
+        let library = svg(r#"<rect width="20" height="20"/>"#);
+        let request = request(json!({
+            "parts": [{"id": "part-1", "quantity": 9, "rotations": {"kind": "list", "degrees": [0]}}],
+            "sheets": [{"id": "full", "width_mm": 50, "height_mm": 50},
+                {"id": "leftover", "width_mm": 50, "height_mm": 30, "count": 1, "use_first": true}],
+            "spacing_mm": 2, "edge_spacing_mm": 1
+        }));
+        let mut one = request.clone();
+        one.parts[0].quantity = 1;
+        one.sheets.pop();
+        let keep = nest(&library, &one).unwrap().0.layout;
+        let (found, report) = nest(&library, &with_keep(&request, &keep)).unwrap();
+        assert!(report.validation.valid);
+        assert_kept(&keep, &found.layout);
+        assert_eq!(on_stock(&found.layout, "leftover"), 2);
+        assert_eq!(found.layout.placements.len(), 9);
+    }
+
+    #[test]
+    fn a_first_sheet_needs_a_count_and_no_anchor() {
+        let (library, mut request) = squares(2, json!({"width_mm": 50, "height_mm": 50}));
+        request.sheets.push(request.sheets[0].clone());
+        request.sheets[1].use_first = true;
+        let reason = |r: &Request| format!("{:#}", r.job(&library).unwrap_err());
+        assert!(reason(&request).contains("sheet-type-2 is to be used first, so it needs a count"));
+        request.sheets[1].count = Some(1);
+        request.job(&library).unwrap();
+        request.placement_anchor = PlacementAnchor::BottomLeft;
+        assert!(reason(&request).contains("use_first cannot be combined with placement_anchor"));
     }
 }

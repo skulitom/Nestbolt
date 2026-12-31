@@ -144,6 +144,9 @@ fn measure(task: &Task) -> Result<serde_json::Value> {
         .fold(0.0, f64::max);
     let request = Request {
         keep: None,
+        cut_sheets: vec![],
+        dxf_arcs: false,
+        dxf_inches: false,
         quick_start: false,
         placement_anchor: Default::default(),
         lead_in: None,
@@ -163,7 +166,9 @@ fn measure(task: &Task) -> Result<serde_json::Value> {
             .collect(),
         sheets: vec![RequestSheet {
             from_import: None,
+            turn_degrees: 0,
             outline_tolerance_mm: 0.0,
+            use_first: false,
             id: None,
             width_mm: (side * 1.5 + 20.0).max(600.0),
             height_mm: (side * 1.5 + 20.0).max(400.0),
@@ -242,6 +247,7 @@ fn measure(task: &Task) -> Result<serde_json::Value> {
         }
         let options = ExportOptions {
             sheet_outline: false,
+            ..Default::default()
         };
         let exports = [
             (

@@ -16,6 +16,7 @@ use anyhow::{Context, Result, ensure};
 use nestbolt_validator::job::{Job, Layout};
 
 use crate::curves::{Affine, Contour, Segment};
+use crate::import::engraving::{Engraved, Mark, layer_colors, layer_names, mark};
 
 /// Exact outlines of one part type: an outer contour and its holes.
 #[derive(Clone, Debug)]
@@ -46,10 +47,16 @@ impl Outline {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Options {
-    /// Draw the sheet boundary in its own group or layer.
+    /// Draw the sheet boundary in its own group or layer, SHEET, and its damaged
+    /// areas on DEFECT.
     pub sheet_outline: bool,
+    /// Write splines and elliptical arcs in DXF files as circular arcs and
+    /// lines, within 0.01 mm.
+    pub dxf_arcs: bool,
+    /// Write DXF files in inches, as `$INSUNITS` then says, not in millimetres.
+    pub dxf_inches: bool,
 }
 
 /// Locally verified LightBurn 2.1.01 operation colours (docs/LBRN2.md).
@@ -88,6 +95,10 @@ impl Layer {
         }
     }
 }
+
+/// Damaged areas, in the colour of LightBurn's tool layer T2, which has no output.
+/// Only drawings that show one have this layer.
+const DEFECT: (&str, u8, u32) = ("DEFECT", 150, 0x0c96d9);
 
 /// Optional toolpaths in sheet coordinates, in millimetres, computed by the
 /// caller: the exporter never generates compensation, leads or cut order.
@@ -178,6 +189,70 @@ fn outlines<'a>(
 
 /// Placed contours per placement, with the sheet's width and height in mm.
 type Placed = (Vec<(String, Vec<Contour>)>, f64, f64);
+
+/// A remnant's own edges in mm (Y up), holes included, so that no export shows
+/// material that isn't there. Empty for a whole rectangular sheet.
+fn remnant_edges(job: &Job, layout: &Layout, sheet_id: &str) -> Vec<Contour> {
+    let sheet = layout.sheets.iter().find(|s| s.id == sheet_id);
+    let scale = Affine::scale(job.units.to_mm());
+    job.stocks
+        .iter()
+        .filter(|stock| sheet.is_some_and(|s| s.stock_id == stock.id))
+        .flat_map(|stock| &stock.outline)
+        .flat_map(|polygon| {
+            let outline = Outline::from_polygon(polygon);
+            std::iter::once(outline.outer).chain(outline.holes)
+        })
+        .map(|contour| contour.transformed(&scale))
+        .collect()
+}
+
+/// The sheet's damaged areas in mm (Y up), as the request gives them.
+fn defect_edges(job: &Job, layout: &Layout, sheet_id: &str) -> Vec<Contour> {
+    let sheet = layout.sheets.iter().find(|s| s.id == sheet_id);
+    let scale = Affine::scale(job.units.to_mm());
+    (job.stocks.iter())
+        .filter(|stock| sheet.is_some_and(|s| s.stock_id == stock.id))
+        .flat_map(|stock| &stock.defects)
+        .map(|defect| Outline::from_polygon(defect).outer.transformed(&scale))
+        .collect()
+}
+
+/// Put parts that lie inside another part's hole before it, the innermost
+/// first: cutting the hole lets its scrap drop, with anything still uncut in
+/// it. Other parts keep their order.
+fn inner_parts_first(parts: &mut [(String, Vec<Contour>)]) {
+    // Lines and specks have no outline to flatten, and hold nothing.
+    let rings: Vec<Vec<_>> = parts
+        .iter()
+        .map(|(_, contours)| {
+            contours
+                .iter()
+                .filter_map(|c| c.flatten(0.1).ok())
+                .map(|p| (crate::curves::bounds(&p), p))
+                .collect()
+        })
+        .collect();
+    // Placed parts never overlap, so one inside another's contour is in a hole of it.
+    let within = |inner: usize, outer: usize| {
+        let Some((a, points)) = rings[inner].first() else {
+            return false;
+        };
+        inner != outer
+            && rings[outer].iter().any(|(b, ring)| {
+                (b[0] < a[0] && b[1] < a[1] && b[2] > a[2] && b[3] > a[3])
+                    && crate::curves::contains(ring, points[0])
+            })
+    };
+    let holders: Vec<_> = (0..parts.len()).filter(|&i| rings[i].len() > 1).collect();
+    let depths: HashMap<_, _> = (0..parts.len())
+        .map(|i| {
+            let depth = holders.iter().filter(|&&host| within(i, host)).count();
+            (parts[i].0.clone(), depth)
+        })
+        .collect();
+    parts.sort_by_key(|(id, _)| std::cmp::Reverse(depths[id]));
+}
 
 /// Placed contours of one sheet in sheet coordinates (Y up), with the stock.
 pub(crate) fn placed(
@@ -342,13 +417,41 @@ pub fn svg_with_review_paths(
         sheet = xml_escape(sheet_id)
     )?;
     if options.sheet_outline {
+        let edges = remnant_edges(job, layout, sheet_id);
+        let shape = if edges.is_empty() {
+            format!(
+                r#"<rect id="sheet" x="0" y="0" width="{}" height="{}"/>"#,
+                num(width),
+                num(height)
+            )
+        } else {
+            let mut d = String::new();
+            for edge in &edges {
+                svg_path(&edge.transformed(&flip), &mut d, true);
+            }
+            format!(
+                r#"<path id="sheet" fill-rule="evenodd" d="{}"/>"#,
+                d.trim_end()
+            )
+        };
         writeln!(
             out,
-            r##"<g id="SHEET" fill="none" stroke="#{:06x}" stroke-width="0.2"><rect id="sheet" x="0" y="0" width="{}" height="{}"/></g>"##,
+            r##"<g id="SHEET" fill="none" stroke="#{:06x}" stroke-width="0.2">{shape}</g>"##,
             Layer::Sheet.rgb(),
-            num(width),
-            num(height)
         )?;
+        let mut d = String::new();
+        for edge in defect_edges(job, layout, sheet_id) {
+            svg_path(&edge.transformed(&flip), &mut d, true);
+        }
+        if !d.is_empty() {
+            writeln!(
+                out,
+                r##"<g id="{}" fill="none" stroke="#{:06x}" stroke-width="0.2"><path d="{}"/></g>"##,
+                DEFECT.0,
+                DEFECT.2,
+                d.trim_end()
+            )?;
+        }
     }
     writeln!(
         out,
@@ -551,12 +654,101 @@ fn xml_escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
+#[derive(Default)]
 struct Dxf {
+    /// Only lines and circular arcs: see `Options::dxf_arcs`.
+    arcs: bool,
+    /// Lengths in inches: see `Options::dxf_inches`.
+    inches: bool,
     text: String,
     handle: u32,
 }
 
 impl Dxf {
+    fn layer(&mut self, name: &str, aci: u8, rgb: u32) {
+        self.pair(0, "LAYER");
+        self.handle += 1;
+        self.pair(5, format!("{:X}", self.handle));
+        self.pair(330, "100");
+        self.pair(100, "AcDbSymbolTableRecord");
+        self.pair(100, "AcDbLayerTableRecord");
+        self.pair(2, name);
+        self.pair(70, 0);
+        self.pair(62, aci);
+        self.pair(420, rgb);
+        self.pair(6, "CONTINUOUS");
+        // Default lineweight, and the template's Normal plot style and Global material.
+        for (code, value) in [(370, "-3"), (390, "18"), (347, "20")] {
+            self.pair(code, value);
+        }
+    }
+    /// A mark of the part placed by `a`, on its engraving layer.
+    fn engraving(&mut self, mark: &Mark, layer: &str, a: &Affine) -> Result<()> {
+        match mark {
+            Mark::Lines(paths) => {
+                for path in paths {
+                    let path = path.transformed(a);
+                    let last = path.segments.last().map_or(path.start, Segment::end);
+                    let closed = same_as_written(path.start, last);
+                    self.path(layer, &path, closed)?;
+                }
+            }
+            Mark::Text {
+                line,
+                at,
+                height,
+                across,
+                axes,
+            } => {
+                let turn = |[x, y]: [f64; 2]| {
+                    [a.m[0][0] * x + a.m[0][1] * y, a.m[1][0] * x + a.m[1][1] * y]
+                };
+                let (height, rotation, width, lean, backward) =
+                    crate::import::engraving::text_shape(*height, axes.map(turn));
+                let at = a.apply(*at);
+                self.entity("TEXT", layer);
+                self.pair(100, "AcDbText");
+                self.point(10, at);
+                self.pair(40, self.length(height));
+                self.pair(1, crate::import::engraving::dxf_characters(line));
+                self.pair(50, num(rotation));
+                self.pair(41, num(width));
+                self.pair(51, num(lean));
+                self.pair(71, if backward { 2 } else { 0 });
+                self.pair(72, across);
+                if *across != 0 {
+                    self.point(11, at);
+                }
+                self.pair(100, "AcDbText");
+            }
+        }
+        Ok(())
+    }
+    /// A length given in mm, in the file's unit. Inches have three more digits,
+    /// so that points apart in one unit are apart in the other.
+    fn length(&self, mm: f64) -> String {
+        if !self.inches {
+            return num(mm);
+        }
+        let s = format!("{:.9}", mm / nestbolt_validator::Units::Inch.to_mm());
+        let s = s.trim_end_matches('0').trim_end_matches('.');
+        if s == "-0" { "0".into() } else { s.into() }
+    }
+    /// The whole drawing: the template with this one's layers and entities.
+    fn finish(self, layer_count: usize, layers: &str) -> String {
+        const MM: &str = "$INSUNITS\n 70\n4\n";
+        let unit = if self.inches {
+            MM.replace("\n4\n", "\n1\n")
+        } else {
+            MM.into()
+        };
+        AC1021_TEMPLATE
+            .replacen(MM, &unit, 1)
+            .replacen("{handseed}", &format!("{:X}", self.handle + 1), 1)
+            .replacen("{layer_count}", &layer_count.to_string(), 1)
+            .replacen("{layers}\n", layers, 1)
+            .replacen("{entities}\n", &self.text, 1)
+    }
     fn pair(&mut self, code: i32, value: impl std::fmt::Display) {
         writeln!(self.text, "{code}\n{value}").expect("string write");
     }
@@ -572,8 +764,8 @@ impl Dxf {
         self.pair(62, 256);
     }
     fn point(&mut self, code: i32, p: [f64; 2]) {
-        self.pair(code, num(p[0]));
-        self.pair(code + 10, num(p[1]));
+        self.pair(code, self.length(p[0]));
+        self.pair(code + 10, self.length(p[1]));
         self.pair(code + 20, 0);
     }
     fn spline(&mut self, layer: &str, degree: usize, points: &[[f64; 2]]) {
@@ -624,12 +816,12 @@ impl Dxf {
                         self.entity("CIRCLE", layer);
                         self.pair(100, "AcDbCircle");
                         self.point(10, *center);
-                        self.pair(40, num(r));
+                        self.pair(40, self.length(r));
                     } else {
                         self.entity("ARC", layer);
                         self.pair(100, "AcDbCircle");
                         self.point(10, *center);
-                        self.pair(40, num(r));
+                        self.pair(40, self.length(r));
                         self.pair(100, "AcDbArc");
                         self.pair(50, num((a0 + rotation).to_degrees().rem_euclid(360.0)));
                         self.pair(51, num((a1 + rotation).to_degrees().rem_euclid(360.0)));
@@ -670,11 +862,14 @@ impl Dxf {
 /// on the minimal R13+ structure but opens this one; its `AUDIT` also needs
 /// layer 0 first and `$HANDSEED` above every handle. The template's handles
 /// stay below its LAYER table's, 0x100, after which Nestbolt's follow.
-/// `dxf_with_review_paths` fills in the `{handseed}`, `{layers}` and
-/// `{entities}` lines.
+/// `dxf_with_review_paths` fills in the `{handseed}`, `{layer_count}`,
+/// `{layers}` and `{entities}` lines.
 const AC1021_TEMPLATE: &str = include_str!("export/ac1021_template.dxf");
+/// The template's own layers and `Layer::ALL`.
+const LAYER_RECORDS: usize = 6;
 
-/// One sheet as an AutoCAD 2007 (AC1021) DXF in millimetres, with true-colour layers.
+/// One sheet as an AutoCAD 2007 (AC1021) DXF with true-colour layers, in
+/// millimetres unless `Options::dxf_inches` is set.
 pub fn dxf(
     job: &Job,
     layout: &Layout,
@@ -701,62 +896,97 @@ pub fn dxf_with_review_paths(
     options: Options,
     review: &ReviewPaths,
 ) -> Result<String> {
-    let (parts, width, height) = placed_with_review(job, layout, sheet_id, curves, review)?;
+    let (mut parts, width, height) = placed_with_review(job, layout, sheet_id, curves, review)?;
+    // What each part on this sheet has on engraving layers, and those layers by
+    // their lowercase names: DXF ignores case.
+    let mut engraved = HashMap::<&str, Vec<Engraved>>::new();
+    let mut engraving_layers = std::collections::BTreeMap::<String, (String, (&str, u8))>::new();
+    // From every part, so that a layer has one colour on all sheets.
+    let colors = layer_colors(curves.values().filter_map(|o| o.artwork.as_ref()));
+    let names = layer_names(curves.values().filter_map(|o| o.artwork.as_ref()));
+    for p in layout.placements.iter().filter(|p| p.sheet_id == sheet_id) {
+        if engraved.contains_key(p.part_id.as_str()) {
+            continue;
+        }
+        let elements = curves
+            .get(&p.part_id)
+            .and_then(|o| o.artwork.as_ref())
+            .map_or(&[][..], |a| &a.elements);
+        let mut marks = vec![];
+        for element in elements {
+            let mark = mark(element)
+                .map_err(|why| anyhow::anyhow!("part {:?}: invalid engraving: {why}", p.part_id))?;
+            marks.extend(mark);
+        }
+        for m in &marks {
+            let key = m.layer.to_lowercase();
+            let named = (names[&key].clone(), colors[&key]);
+            engraving_layers.entry(key).or_insert(named);
+        }
+        engraved.insert(&p.part_id, marks);
+    }
+    let defects = if options.sheet_outline {
+        defect_edges(job, layout, sheet_id)
+    } else {
+        vec![]
+    };
+    // An engraving layer of that name has its own record.
+    let defect_layer = !defects.is_empty() && !engraving_layers.contains_key("defect");
+    let layer_count = LAYER_RECORDS + engraving_layers.len() + usize::from(defect_layer);
     let mut w = Dxf {
-        text: String::new(),
+        arcs: options.dxf_arcs,
+        inches: options.dxf_inches,
         handle: 0x100,
+        ..Default::default()
     };
     for layer in Layer::ALL {
-        w.pair(0, "LAYER");
-        w.handle += 1;
-        w.pair(5, format!("{:X}", w.handle));
-        w.pair(330, "100");
-        w.pair(100, "AcDbSymbolTableRecord");
-        w.pair(100, "AcDbLayerTableRecord");
-        w.pair(2, layer.name());
-        w.pair(70, 0);
-        w.pair(62, layer.aci());
-        w.pair(420, layer.rgb());
-        w.pair(6, "CONTINUOUS");
-        // Default lineweight, and the template's Normal plot style and Global material.
-        for (code, value) in [(370, "-3"), (390, "18"), (347, "20")] {
-            w.pair(code, value);
-        }
+        w.layer(layer.name(), layer.aci(), layer.rgb());
+    }
+    for (name, engraved) in engraving_layers.values() {
+        let rgb = u32::from_str_radix(&engraved.0[1..], 16).expect("palette colour");
+        w.layer(name, engraved.1, rgb);
+    }
+    if defect_layer {
+        w.layer(DEFECT.0, DEFECT.1, DEFECT.2);
     }
     let layers = std::mem::take(&mut w.text);
     for (code, value) in [(0, "SECTION"), (2, "ENTITIES")] {
         w.pair(code, value);
     }
     if options.sheet_outline {
-        let corners = [[0.0, 0.0], [width, 0.0], [width, height], [0.0, height]];
-        for i in 0..4 {
-            w.segment(
-                "SHEET",
-                corners[i],
-                &Segment::Line {
-                    to: corners[(i + 1) % 4],
-                },
-            );
+        let mut edges = remnant_edges(job, layout, sheet_id);
+        if edges.is_empty() {
+            let whole = nestbolt_validator::job::rectangle(0.0, 0.0, width, height);
+            edges.push(Outline::from_polygon(&whole).outer);
+        }
+        for edge in &edges {
+            w.path("SHEET", edge, true)?;
         }
     }
+    for edge in &defects {
+        w.path(DEFECT.0, edge, true)?;
+    }
+    // Engraving comes first: a part can move once it is cut out.
+    for p in layout.placements.iter().filter(|p| p.sheet_id == sheet_id) {
+        let a = Affine::placement(&p.transform).then(Affine::scale(job.units.to_mm()));
+        for m in &engraved[p.part_id.as_str()] {
+            w.engraving(&m.mark, &engraving_layers[&m.layer.to_lowercase()].0, &a)?;
+        }
+    }
+    inner_parts_first(&mut parts);
     for (id, contours) in parts {
-        for (index, c) in contours.iter().enumerate() {
+        // Holes before the outer contour: a part can move once it is cut out.
+        // Kept cutting paths have an order of their own.
+        let last = usize::from(review.original_cuts.is_empty() && !contours.is_empty());
+        let holes_first = contours.iter().enumerate();
+        for (index, c) in holes_first.clone().skip(last).chain(holes_first.take(last)) {
             if review.starts.get(&id).is_some_and(|s| s[index].is_some()) {
-                ensure!(
-                    review
-                        .original_cuts
-                        .get(&id)
-                        .is_none_or(|p| p[index].closed),
-                    "open cut cannot receive a closed contour start"
-                );
                 w.ordered_contour("CUT", c)?;
                 continue;
             }
-            let mut from = c.start;
-            for s in &c.segments {
-                w.segment("CUT", from, s);
-                from = s.end();
-            }
+            // A kept cutting path can be open.
+            let cuts = review.original_cuts.get(&id);
+            w.path("CUT", c, cuts.is_none_or(|p| p[index].closed))?;
         }
     }
     for (layer, paths) in [
@@ -772,10 +1002,7 @@ pub fn dxf_with_review_paths(
         }
     }
     w.pair(0, "ENDSEC");
-    Ok(AC1021_TEMPLATE
-        .replacen("{handseed}", &format!("{:X}", w.handle + 1), 1)
-        .replacen("{layers}\n", &layers, 1)
-        .replacen("{entities}\n", &w.text, 1))
+    Ok(w.finish(layer_count, &layers))
 }
 
 /// Export one or more closed remnant polygons (outer + holes, in mm, Y-up) on
@@ -825,28 +1052,17 @@ pub fn remnant_svg(
 }
 
 /// Export one or more closed remnant polygons (in mm, Y-up) as an AC1021 DXF on
-/// the SHEET layer (ACI 30 / LightBurn T1 true-colour `#f36926`).
-pub fn remnant_dxf(polygons: &[nestbolt_validator::Polygon]) -> Result<String> {
+/// the SHEET layer (ACI 30 / LightBurn T1 true-colour `#f36926`). `inches` is
+/// the file's unit: see `Options::dxf_inches`.
+pub fn remnant_dxf(polygons: &[nestbolt_validator::Polygon], inches: bool) -> Result<String> {
     ensure!(!polygons.is_empty(), "remnant needs at least one polygon");
     let mut w = Dxf {
-        text: String::new(),
+        inches,
         handle: 0x100,
+        ..Default::default()
     };
     for layer in Layer::ALL {
-        w.pair(0, "LAYER");
-        w.handle += 1;
-        w.pair(5, format!("{:X}", w.handle));
-        w.pair(330, "100");
-        w.pair(100, "AcDbSymbolTableRecord");
-        w.pair(100, "AcDbLayerTableRecord");
-        w.pair(2, layer.name());
-        w.pair(70, 0);
-        w.pair(62, layer.aci());
-        w.pair(420, layer.rgb());
-        w.pair(6, "CONTINUOUS");
-        for (code, value) in [(370, "-3"), (390, "18"), (347, "20")] {
-            w.pair(code, value);
-        }
+        w.layer(layer.name(), layer.aci(), layer.rgb());
     }
     let layers = std::mem::take(&mut w.text);
     for (code, value) in [(0, "SECTION"), (2, "ENTITIES")] {
@@ -855,18 +1071,11 @@ pub fn remnant_dxf(polygons: &[nestbolt_validator::Polygon]) -> Result<String> {
     for poly in polygons {
         let outline = Outline::from_polygon(poly);
         for contour in std::iter::once(&outline.outer).chain(&outline.holes) {
-            let mut from = contour.start;
-            for segment in &contour.segments {
-                w.segment("SHEET", from, segment);
-                from = segment.end();
-            }
+            w.path("SHEET", contour, true)?;
         }
     }
     w.pair(0, "ENDSEC");
-    Ok(AC1021_TEMPLATE
-        .replacen("{handseed}", &format!("{:X}", w.handle + 1), 1)
-        .replacen("{layers}\n", &layers, 1)
-        .replacen("{entities}\n", &w.text, 1))
+    Ok(w.finish(LAYER_RECORDS, &layers))
 }
 
 #[cfg(test)]
@@ -903,7 +1112,7 @@ mod tests {
                 .chain(&original.holes)
                 .map(|c| c.transformed(&transform))
                 .collect();
-            let mut w = Dxf { text: "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n".into(), handle: 0x100 };
+            let mut w = Dxf { text: "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n".into(), handle: 0x100, arcs: false, inches: false };
             for contour in &contours {
                 let mut from = contour.start;
                 for segment in &contour.segments {
@@ -955,8 +1164,8 @@ mod tests {
             ],
         };
         let mut w = Dxf {
-            text: String::new(),
             handle: 0x100,
+            ..Default::default()
         };
         for contour in [closed([3.3, 3.3]), closed([3.3, 1.65])] {
             let mut from = contour.start;
@@ -983,8 +1192,8 @@ mod tests {
         assert!(entities[3].1.windows(2).all(|p| p[0] != p[1]), "{}", w.text);
 
         let mut w = Dxf {
-            text: String::new(),
             handle: 0x100,
+            ..Default::default()
         };
         w.segment("CUT", [0.0, 0.0], &Segment::Line { to: [1e-6, 0.0] });
         assert!(w.text.starts_with("0\nLINE\n"), "{}", w.text);
@@ -1006,6 +1215,7 @@ mod tests {
         };
         let opts = Options {
             sheet_outline: true,
+            ..Default::default()
         };
         let svg = svg_with_review_paths(&job, &layout, "sheet-0", &curves, opts, &review).unwrap();
         let dxf = dxf_with_review_paths(&job, &layout, "sheet-0", &curves, opts, &review).unwrap();
@@ -1062,6 +1272,7 @@ mod tests {
         let (job, layout, curves) = placed_job();
         let options = Options {
             sheet_outline: true,
+            ..Default::default()
         };
         let dxf = dxf(&job, &layout, "sheet-0", &curves, options).unwrap();
         let lines: Vec<_> = dxf.lines().collect();
@@ -1216,6 +1427,7 @@ mod tests {
             &curves,
             Options {
                 sheet_outline: false,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -1226,6 +1438,7 @@ mod tests {
             &curves,
             Options {
                 sheet_outline: false,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -1284,6 +1497,7 @@ mod tests {
         }
         let options = Options {
             sheet_outline: false,
+            ..Default::default()
         };
         let svg =
             svg_with_review_paths(&job, &layout, "sheet-0", &curves, options, &review).unwrap();

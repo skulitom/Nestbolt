@@ -11,6 +11,7 @@ use std::f64::consts::TAU;
 
 use anyhow::{Context, Result, bail, ensure};
 
+use super::dist;
 use crate::curves::{Affine, Point, Segment};
 
 /// Control points of consecutive Bézier spans of a clamped or unclamped
@@ -248,7 +249,7 @@ fn arc_in_proportion(arc: &Segment, p: &[Point]) -> bool {
     };
     let size = [(0, 1), (1, 2), (0, 2)]
         .iter()
-        .map(|&(i, j)| distance(p[i], p[j]))
+        .map(|&(i, j)| dist(p[i], p[j]))
         .fold(0.0, f64::max);
     radii[0].max(radii[1]) <= 100.0 * size
 }
@@ -271,8 +272,8 @@ fn arc_matches(arc: &Segment, h: &[[f64; 3]], tolerance: f64) -> bool {
         let (x, y) = (radii[0] * t.cos(), radii[1] * t.sin());
         [center[0] + c * x - s * y, center[1] + s * x + c * y]
     };
-    if distance(at(start), cartesian(h[0])) > tolerance
-        || distance(at(start + sweep), cartesian(h[2])) > tolerance
+    if dist(at(start), cartesian(h[0])) > tolerance
+        || dist(at(start + sweep), cartesian(h[2])) > tolerance
     {
         return false;
     }
@@ -285,15 +286,11 @@ fn arc_matches(arc: &Segment, h: &[[f64; 3]], tolerance: f64) -> bool {
         if along > TAU - 1e-9 {
             along -= TAU;
         }
-        along <= sweep.abs() + 1e-9 && distance(at(t), q) <= tolerance
+        along <= sweep.abs() + 1e-9 && dist(at(t), q) <= tolerance
     })
 }
 
 const SAMPLES: usize = 16;
-
-fn distance(a: Point, b: Point) -> f64 {
-    (a[0] - b[0]).hypot(a[1] - b[1])
-}
 
 /// Point and derivative of a rational Bézier span at `t`, by de Casteljau on
 /// the homogeneous points: B = H / W and B' = (H' - B W') / W.
@@ -341,7 +338,7 @@ fn approximate(
         let cubic: Point = std::array::from_fn(|c| {
             weights[0] * p0[c] + weights[1] * c1[c] + weights[2] * c2[c] + weights[3] * p3[c]
         });
-        distance(cubic, evaluate(h, a + (b - a) * f).0) <= tolerance
+        dist(cubic, evaluate(h, a + (b - a) * f).0) <= tolerance
     });
     if fits {
         out.push(Segment::Cubic {

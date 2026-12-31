@@ -87,6 +87,7 @@ fn main() -> Result<()> {
     };
     let options = export::Options {
         sheet_outline: false,
+        ..Default::default()
     };
     fs::create_dir_all(&out)?;
     fs::write(out.join("source.svg"), source)?;

@@ -145,6 +145,7 @@ impl PreparedJob<'_> {
                             options,
                             &mut state,
                             Some((candidate.cost, candidate.bounds[3])),
+                            None,
                         )? && found.cost < candidate.cost
                             && found.bounds[3] <= candidate.bounds[3]
                         {

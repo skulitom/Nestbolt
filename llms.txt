@@ -1,7 +1,10 @@
 # Nestbolt
 
-> Free, open-source (MIT) nesting of parts on fixed sheets for laser, CNC, plasma, waterjet, fabric and leather cutting. Native CLI, stdio MCP server and an in-browser WebAssembly app share one Rust engine. v0.3.0, the current stable release, was published on 2026-12-11 (v0.2.0 on 2026-11-28, v0.1.0 on 2026-10-14). The v1.1 real-shop-file plan is in progress; see Status for completed gates and remaining work.
+> Free, open-source (MIT) nesting of parts on fixed sheets for laser, CNC, plasma, waterjet, fabric and leather cutting. Native CLI, stdio MCP server and an in-browser WebAssembly app share one Rust engine. v0.7.0 lets long tapered parts and L sections share a sheet, and asks about engraving frames that would be cut out (2026-12-31). v0.6.4 fits panels close to the usable sheet width and gives repeatable searches an adjustable time limit (2026-12-29). v0.6.3 added wheel zoom, panning, USB file checks and drawing warnings in cutting ZIPs (2026-12-29). v0.6.2 added part search, zoom and printable sheet maps to the offline apps (2026-12-29). v0.6.1 added DXF folder import, order checks and cutting lists on 2026-12-28 (v0.6.0 on 2026-12-28, v0.5.0 on 2026-12-22, v0.4.0 on 2026-12-17, v0.3.0 on 2026-12-11, v0.2.0 on 2026-11-28, v0.1.0 on 2026-10-14). The v1.1 real-shop-file plan is in progress; see Status for completed gates and remaining work.
 
+- [Windows app](https://github.com/skulitom/Nestbolt/releases/latest/download/nestbolt-app-windows-x64.zip) for 64-bit Windows 10 and 11. Unpack the ZIP and launch `nestbolt-app.exe`.
+- [Offline HTML](https://github.com/skulitom/Nestbolt/releases/latest/download/nestbolt-app.html) for a computer without a network. Open the file in Chrome, Edge or Firefox.
+- [Workshop orders](docs/ORDERS.md) in v0.6.1 and later. Open a DXF folder, review spreadsheet quantities, turn a part and verify the remaining cuts.
 - [README](README.md): what works, quick start, browser build and development commands.
 - [Guides and examples](https://skulitom.github.io/Nestbolt/llms.txt): the site's own llms.txt, linking the browser app, the comparison with Deepnest and SVGnest, and the five example jobs.
 - [Nesting for AI agents, compared](https://skulitom.github.io/Nestbolt/compare/nesting-for-ai-agents/): which nesting tools an agent can drive (MCP server, CLI or library; open source, plus hosted services), their formats and sheet models, and a measured run of nestbolt-mcp v0.1.0 (checked 2026-11-22).
@@ -11,13 +14,13 @@
 - [Agent interface](docs/AGENT_INTERFACE.md): MCP tools, request format, workspace rules and how to connect Claude Code, Codex or Claude Desktop.
 - [Embedding Nestbolt](docs/EMBEDDING.md): the Rust crates, the WebAssembly build and the CLI from another program, a server or a container (not run there), with what was measured on v0.2.0 and v0.3.0 and what was not.
 - [Check a DXF before cutting](docs/CHECK-A-DXF.md): what the import report says about units, layers, open contours and duplicates in a drawing someone sent you, and what it does not check.
-- [Claude Code plugin](https://github.com/skulitom/Nestbolt/blob/main/plugin/.claude-plugin/plugin.json): `/plugin marketplace add https://raw.githubusercontent.com/skulitom/Nestbolt/main/.claude-plugin/marketplace.json`, then `/plugin install nestbolt@nestbolt` (only the plugin folder is fetched). It starts nestbolt-mcp from PATH, from the v0.3.0 release archive, and adds the nestbolt skill.
+- [Claude Code plugin](https://github.com/skulitom/Nestbolt/blob/main/plugin/.claude-plugin/plugin.json): `/plugin marketplace add https://raw.githubusercontent.com/skulitom/Nestbolt/main/.claude-plugin/marketplace.json`, then `/plugin install nestbolt@nestbolt` (only the plugin folder is fetched). It starts `nestbolt-mcp` from PATH and adds the nestbolt skill. Get the server from the [latest release](https://github.com/skulitom/Nestbolt/releases/latest).
 - [Other agents](README.md#use-from-agents): `npx skills add skulitom/nestbolt-plugin` installs the same nestbolt skill for the agents the skills CLI supports (Codex, Cursor, Kimi Code, OpenCode and more); that small repository holds the skill, so this one (about 5 GB of benchmark results) isn't cloned. The skill doesn't start the server. Config blocks for Kimi Code CLI, OpenCode and DeepSeek Harness give nestbolt-mcp's absolute path, set NESTBOLT_WORKSPACE and allow 330 s per tool call, since nest can run up to 300 s (checked 2026-11-05 with v0.1.0 on Windows; DeepSeek Harness only as far as accepting the configuration). In v0.2.0, `time_limit_s` allows up to 600 s: raise the timeout with it.
 - [Search contract](docs/SEARCH_CONTRACT.md): time and work budgets, seeds, repeatability and what a result guarantees.
 - [Importing](docs/IMPORTING.md): units, cutting layers and colours, optional repairs and import messages.
 - [LightBurn projects](docs/LBRN2.md): editable per-sheet exports, fixed shapes and required text/group preparation.
 - [Lead-in allowances](docs/LEAD_INS.md): reserved space, contour starts and separate review paths.
-- [Common-line cutting](docs/COMMON_LINES.md): kerf compensation, CAM preparation and material-use limitations; on `main` after v0.3.0 (not in v0.3.0), drawn tool paths for drawings whose lines already include the kerf (`--common-line --common-line-bonus --tool-paths`, or `"common_line": {"tool_paths": true, "search_bonus": true}`).
+- [Common-line cutting](docs/COMMON_LINES.md): kerf compensation, CAM preparation and material-use limitations; from v0.4.0, drawn tool paths for drawings whose lines already include the kerf (`--common-line --common-line-bonus --tool-paths`, or `"common_line": {"tool_paths": true, "search_bonus": true}`).
 - [Schemas](schemas/README.md): JSON Schemas for the part library, nest request, nest report and the independent validator's job, layout and report.
 - [Status](docs/STATUS.md): completed milestones, evidence and remaining work.
 - [v1 plan](docs/PLAN.md): original scope, acceptance gates G1–G8 and ground rules.
@@ -25,12 +28,14 @@
 - [Benchmarks](BENCHMARKS.md): append-only log of every run, including failures.
 - [Licences](THIRD_PARTY_NOTICES): dependency inventory; jagua-rs (MPL-2.0) is unmodified and the separator is adapted from Sparrow (MIT).
 
+From v0.5.0 the command line nests a drawing in one step: `nestbolt nest parts.svg --sheet 600x400 --spacing 2 --quantity 4`, then `nestbolt quote parts-nested`. In v0.4.0 and earlier: `nestbolt import`, then `nestbolt nest --library --request --out-dir`.
 The MCP server `nestbolt-mcp` has seven tools: import_parts, nest, validate_layout, export_layout, estimate_sheets, export_offcut and quote_layout.
 All paths must be inside its workspace (working directory or NESTBOLT_WORKSPACE); it never overwrites files.
 `nest` budgets (time_budget_s, at most 300) are deterministic work: the same inputs, budget and seed repeat the layout unless the reply says "repeatable": false.
 Optional request field `quick_start: true` tries a conservative initial arrangement before improving it; it defaults to false and may change material use. Keep this setting when replaying a job.
 Optional `placement_anchor` (`bottom-left` or `bottom-right`, default `none`) shifts each plain sheet's layout after nesting without increasing reported material. The nest report lists each sheet's move. Releases through v0.2.0 refuse the field.
 Optional `keep` (a layout; MCP `nest` also takes `keep_layout_path`, the CLI `--keep layout.json`) leaves those placements where they are and nests the remaining copies around them, on their sheets first: use it to add parts to an earlier layout or to nest again around parts that must not move. Quantities include the kept copies. Releases through v0.2.0 refuse the field.
+`nestbolt completions <shell>` prints a completion script for bash, zsh, fish, elvish or PowerShell; releases before v0.4.0 do not have it.
 Every returned layout has passed the independent Clipper2 validator. Exports keep the original arcs and curves.
 estimate_sheets is a lower bound, not a layout. No files are uploaded anywhere. Nestbolt gives no machine-safety or fit certification.
 

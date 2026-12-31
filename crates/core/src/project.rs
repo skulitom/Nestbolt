@@ -18,12 +18,19 @@ use crate::import::{Import, Options as ImportOptions, import_dxf, import_svg};
 
 mod anchor;
 mod cutting;
+mod outcome;
+mod shorthand;
+
+pub use outcome::{outcome, same_sheets, same_sheets_note};
+pub use shorthand::read_request;
 mod keep;
 mod lightburn;
 pub use anchor::{AnchorMove, AnchorReason, PlacementAnchor};
+#[cfg(not(target_family = "wasm"))]
+pub use cutting::limit_threads;
 pub use cutting::{CuttingReport, PreparedRequest};
 mod sheet;
-pub use lightburn::{ExportFile, LightBurnProject};
+pub use lightburn::{ExportFile, LightBurnProject, SheetExport};
 pub use sheet::{SheetImport, SheetOutline};
 
 /// Imported parts in millimetres, with the tolerance of their polygons.
@@ -58,6 +65,10 @@ pub struct LibraryPart {
     pub id: String,
     /// Source file and element, layer or block.
     pub source: String,
+    /// The text that names the part in a DXF drawing, such as "SHELF": the one on
+    /// it, or the closest one beside it. A guess, for people to go by.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     pub outer: Contour,
     pub holes: Vec<Contour>,
     pub polygon: nestbolt_validator::Polygon,
@@ -75,7 +86,319 @@ pub struct LibraryPart {
     pub artwork: Option<crate::import::PartArtwork>,
 }
 
+/// Split a file's messages into those worth reading one by one and a single
+/// line for all its undefined layers: small DXF writers define none of them.
+fn undefined_layers(
+    warnings: Vec<String>,
+    entries: &[crate::import::ImportEntry],
+) -> (Vec<String>, Option<String>) {
+    use crate::import::ImportEntry::UndefinedLayer;
+    let mut layers = vec![];
+    let (mut own, mut minor) = (vec![], None);
+    for (i, warning) in warnings.into_iter().enumerate() {
+        // Each message has its entry at the same position.
+        if let Some(UndefinedLayer { layer, .. }) = entries.get(i) {
+            layers.push(format!("{layer:?}"));
+            minor = Some(warning);
+        } else {
+            own.push(warning);
+        }
+    }
+    if layers.len() < 2 {
+        return (own, minor);
+    }
+    let more = match layers.len().saturating_sub(8) {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    let line = format!(
+        "{} layers are used but not defined in the drawing: {}{more}; default colour and visibility are assumed. \
+         Define them or re-export to preserve those",
+        layers.len(),
+        layers[..layers.len().min(8)].join(", ")
+    );
+    (own, Some(line))
+}
+
+/// The files' lines about undefined layers; many files get one line together.
+fn undefined_lines(files: Vec<(String, String)>) -> Vec<String> {
+    if files.len() < 3 {
+        let line = |(name, warning)| format!("{name}: {warning}");
+        return files.into_iter().map(line).collect();
+    }
+    let names: Vec<_> = files
+        .iter()
+        .take(8)
+        .map(|(name, _)| name.as_str())
+        .collect();
+    let more = match files.len() - names.len() {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    vec![format!(
+        "{} files use layers that they do not define ({}{more}): default colour and visibility are assumed. \
+         This matters only for a selection by colour or for hidden layers",
+        files.len(),
+        names.join(", ")
+    )]
+}
+
+/// A source is `<file>#<element, or layer:entity>`, and both sides can hold a `#`
+/// of their own (`plate #2.dxf`, a layer `PL#10`): the longest of `files` that
+/// fits is the file. Without one, the first `#` parts them.
+fn split_source<'a>(
+    files: impl Iterator<Item = &'a String>,
+    source: &'a str,
+) -> Option<(&'a str, &'a str)> {
+    files
+        .filter_map(|file| {
+            let element = source.strip_prefix(file.as_str())?.strip_prefix('#')?;
+            Some((file.as_str(), element))
+        })
+        .max_by_key(|(file, _)| file.len())
+        .or_else(|| source.split_once('#'))
+}
+
+/// A line of text as single strokes with capitals 1 high, from its left end at
+/// 0,0 (Y up), and its width. None if a character has no strokes.
+pub fn lettering(text: &str) -> Option<(Vec<Vec<[f64; 2]>>, f64)> {
+    crate::import::engraving::lettering(text)
+}
+
 impl Library {
+    /// The drawing that a part or a sheet outline comes from, and its element,
+    /// layer or block there, from its `source`.
+    pub fn drawing_and_element<'a>(&'a self, source: &'a str) -> Option<(&'a str, &'a str)> {
+        let project = self.lightburn.iter().map(|project| &project.file);
+        split_source(self.imports.iter().map(|f| &f.file).chain(project), source)
+    }
+
+    /// The sheet outline that a part repeats: a drawing of a leftover alone
+    /// gives both, and its outline is stock, not something to cut out.
+    pub fn same_as_sheet(&self, part: &LibraryPart) -> Option<&SheetOutline> {
+        let file = |source| self.drawing_and_element(source).map(|(file, _)| file);
+        let [x0, y0, x1, y1] = part.bounds_mm;
+        self.sheet_outlines.iter().find(|s| {
+            let area: f64 = s.outline_mm.iter().map(crate::curves::polygon_area).sum();
+            file(&s.source) == file(&part.source)
+                && (s.width_mm - (x1 - x0)).abs() < 0.01
+                && (s.height_mm - (y1 - y0)).abs() < 0.01
+                && (area - part.area_mm2).abs() <= 1e-4 * part.area_mm2
+        })
+    }
+
+    /// The parts to cut out: a drawing of a sheet gives a part too, but it is
+    /// stock, unless the library holds nothing else.
+    fn to_cut(&self) -> impl Iterator<Item = &LibraryPart> {
+        let only_sheets = (self.parts.iter()).all(|p| self.same_as_sheet(p).is_some());
+        (self.parts.iter()).filter(move |p| only_sheets || self.same_as_sheet(p).is_none())
+    }
+
+    /// Whether a layout has parts with engraving, which quotes do not time.
+    pub fn engraves(&self, layout: &nestbolt_validator::job::Layout) -> bool {
+        let engraved = |id: &str| {
+            self.parts.iter().any(|p| {
+                let mut elements = p.artwork.iter().flat_map(|a| &a.elements);
+                p.id == id && elements.any(|e| e.layer.is_some())
+            })
+        };
+        layout.placements.iter().any(|p| engraved(&p.part_id))
+    }
+
+    /// The lines a part engraves, as polylines within 0.05 mm, in the part's
+    /// frame (mm, Y up). Live text has none.
+    pub fn engraved_lines(&self, part_id: &str) -> Vec<Vec<[f64; 2]>> {
+        use crate::import::engraving::{Mark, mark};
+        let parts = self.parts.iter().filter(|p| p.id == part_id);
+        parts
+            .flat_map(|p| p.artwork.iter().flat_map(|a| &a.elements))
+            .filter_map(|e| mark(e).ok().flatten())
+            .flat_map(|e| match e.mark {
+                Mark::Lines(lines) => lines,
+                Mark::Text { .. } => vec![],
+            })
+            .filter_map(|line| line.points(0.05))
+            .collect()
+    }
+
+    /// Whether a requested part has a spline or an elliptical arc in its outline
+    /// or engraving, which some cutting software cannot read from a DXF.
+    pub fn has_free_curves(&self, request: &Request) -> bool {
+        use crate::import::engraving::{Mark, mark};
+        let free = |c: &Contour| !c.segments.iter().all(crate::curves::Segment::is_plain);
+        let used = |p: &&LibraryPart| {
+            request.parts.is_empty() || request.parts.iter().any(|r| r.id == p.id)
+        };
+        self.parts.iter().filter(used).any(|p| {
+            let marks = p.artwork.iter().flat_map(|a| &a.elements);
+            free(&p.outer)
+                || p.holes.iter().any(free)
+                || marks
+                    .filter_map(|e| mark(e).ok().flatten())
+                    .any(|e| match e.mark {
+                        Mark::Lines(lines) => lines.iter().any(free),
+                        Mark::Text { .. } => false,
+                    })
+        })
+    }
+
+    /// The drawings of the requested parts whose size is a guess: SVGs without
+    /// a real page size and small DXFs without units, read at the default scale.
+    pub fn guessed_sizes(&self, request: &Request) -> Vec<String> {
+        use crate::import::ImportEntry;
+        let guessed = |f: &&FileImportReport| {
+            (f.report.entries.iter()).any(|e| {
+                matches!(
+                    e,
+                    ImportEntry::PageSizeMissing | ImportEntry::PossibleInches
+                )
+            })
+        };
+        let used = |file: &str| {
+            self.parts.iter().any(|part| {
+                (self.drawing_and_element(&part.source)).is_some_and(|(f, _)| f == file)
+                    && request.parts.iter().any(|p| p.id == part.id)
+            })
+        };
+        (self.imports.iter().filter(guessed))
+            .map(|f| f.file.clone())
+            .filter(|file| used(file))
+            .collect()
+    }
+
+    /// The parts that the request does not name, so that no copy of them is
+    /// nested. A drawing of a sheet is not a part to nest, and a request
+    /// without parts asks for all of them.
+    pub fn left_out(&self, request: &Request) -> Vec<String> {
+        let named = |id: &str| {
+            request.parts.iter().any(|p| p.id == id)
+                || (request.sheets.iter()).any(|s| s.from_import.as_deref() == Some(id))
+        };
+        self.to_cut()
+            .filter(|p| !request.parts.is_empty() && !named(&p.id))
+            .map(|p| p.id.clone())
+            .collect()
+    }
+
+    /// `left_out` in words, for a summary, with the drawing of each part.
+    pub fn left_out_note(&self, ids: &[String]) -> String {
+        let shown = ids.iter().take(10).map(|id| {
+            let part = self.parts.iter().find(|p| p.id == *id);
+            match part.and_then(|p| self.drawing_and_element(&p.source)) {
+                Some((file, _)) => format!("{id} ({file})"),
+                None => id.clone(),
+            }
+        });
+        let shown = shown.collect::<Vec<_>>().join(", ");
+        match ids.len() {
+            0 => String::new(),
+            1..=10 => format!(" LEFT OUT, since no copies were asked for: {shown}."),
+            n => format!(
+                " LEFT OUT, since no copies were asked for: {shown} and {} more.",
+                n - 10
+            ),
+        }
+    }
+
+    /// The drawings with parts that the import skipped, since an outline crosses
+    /// or touches itself. No library holds such a part, so no request names it.
+    pub fn skipped_at_import(&self) -> Vec<SkippedParts> {
+        let crosses = |e: &&_| matches!(e, crate::import::ImportEntry::OutlineCrosses { .. });
+        (self.imports.iter())
+            .map(|f| SkippedParts {
+                file: f.file.clone(),
+                parts: f.report.entries.iter().filter(crosses).count(),
+            })
+            .filter(|skipped| skipped.parts > 0)
+            .collect()
+    }
+
+    /// A sheet by its id in `sheet_outlines`, or a part whose drawing is the sheet.
+    fn sheet_outline(&self, id: &str) -> Result<SheetOutline> {
+        if let Some(outline) = self.sheet_outlines.iter().find(|o| o.id == id) {
+            return Ok(outline.clone());
+        }
+        let part = self.parts.iter().find(|p| p.id == id).with_context(|| {
+            format!(
+                "unknown sheet outline {id:?}; use an id from sheet_outlines, or the part id of a \
+                 drawing that is the sheet itself"
+            )
+        })?;
+        ensure!(
+            self.lightburn.is_none(),
+            "sheet {id}: a part of a LightBurn project cannot be a sheet"
+        );
+        SheetOutline::of_part(part, id.to_owned(), self.tolerance)
+            .with_context(|| format!("sheet {id}"))
+    }
+
+    /// Score and engraving lines of one copy of a part, in mm. Live text has none.
+    pub fn mark_length(&self, part_id: &str) -> f64 {
+        let parts = self.parts.iter().filter(|p| p.id == part_id);
+        parts
+            .flat_map(|p| p.artwork.iter().flat_map(|a| &a.elements))
+            .filter(|e| e.layer.is_some())
+            .map(crate::import::engraving::length)
+            .sum()
+    }
+
+    /// What the DXF files of a layout engrave, and what they leave out. Sheets
+    /// of `request` that are already cut have no files.
+    pub fn engraving(
+        &self,
+        request: &Request,
+        layout: &nestbolt_validator::job::Layout,
+    ) -> Option<EngravingReport> {
+        use crate::import::engraving::{dxf_layer, layer_colors, layer_names, length};
+        if self.lightburn.is_some() {
+            return None;
+        }
+        // As the exports do: by the parts of this order.
+        let ordered = |p: &&LibraryPart| {
+            request.parts.is_empty() || request.parts.iter().any(|r| r.id == p.id)
+        };
+        let parts = || self.parts.iter().filter(ordered);
+        let artworks = || parts().filter_map(|p| p.artwork.as_ref());
+        let (colors, names) = (layer_colors(artworks()), layer_names(artworks()));
+        let mut layers = std::collections::BTreeMap::<String, EngravingLayer>::new();
+        let mut svg_only_copies = 0;
+        for part in parts() {
+            let elements = part.artwork.iter().flat_map(|a| &a.elements);
+            let copies = (layout.placements.iter())
+                .filter(|p| p.part_id == part.id && !request.cut_sheets.contains(&p.sheet_id))
+                .count() as u32;
+            if copies == 0 {
+                continue;
+            }
+            let mut own = std::collections::BTreeSet::new();
+            let mut left_out = false;
+            for element in elements {
+                match &element.layer {
+                    None => left_out = true,
+                    Some(layer) => {
+                        let layer = dxf_layer(layer);
+                        let key = layer.to_lowercase();
+                        let entry = layers.entry(key.clone()).or_insert_with(|| EngravingLayer {
+                            layer: names[&key].clone(),
+                            color: colors[&key].0.to_owned(),
+                            copies: 0,
+                            length_mm: 0.0,
+                        });
+                        entry.length_mm += length(element) * f64::from(copies);
+                        if own.insert(key) {
+                            entry.copies += copies;
+                        }
+                    }
+                }
+            }
+            svg_only_copies += if left_out { copies } else { 0 };
+        }
+        (!layers.is_empty() || svg_only_copies > 0).then(|| EngravingReport {
+            layers: layers.into_values().collect(),
+            svg_only_copies,
+        })
+    }
+
     /// Import SVG and DXF files; part ids are `<file stem>-<n>`.
     pub fn import(files: &[(String, String)], options: &ImportOptions) -> Result<Self> {
         Self::read(files, options, true)
@@ -95,9 +418,13 @@ impl Library {
         }
         let mut parts = vec![];
         let mut warnings = vec![];
+        // Common and rarely important, so these follow every other message.
+        let mut minor = vec![];
         let mut imports = vec![];
         let mut sheet_outlines = vec![];
-        for (name, text) in files {
+        let chosen = own_layers(files, options);
+        let wanted = options.layers.as_deref().unwrap_or_default();
+        for ((name, text), options) in files.iter().zip(&chosen) {
             let lower = name.to_ascii_lowercase();
             let import: Import = if lower.ends_with(".svg") {
                 import_svg(text, options)
@@ -143,6 +470,7 @@ impl Library {
                         layers: Some(layers),
                         colors: None,
                         sheet_layers: None,
+                        engrave_layers: None,
                         ..options.clone()
                     };
                     match SheetImport::read(name, text, &selected) {
@@ -157,7 +485,19 @@ impl Library {
                     }
                 }
             }
-            warnings.extend(import.warnings.into_iter().map(|w| format!("{name}: {w}")));
+            let (own, undefined) = undefined_layers(import.warnings, &import.report.entries);
+            warnings.extend(own.into_iter().map(|w| format!("{name}: {w}")));
+            if discover_sheets {
+                warnings.extend((import.report.notes().iter()).map(|w| format!("{name}: {w}")));
+            }
+            let used = options.layers.as_deref().unwrap_or_default();
+            let missing: Vec<_> = wanted.iter().filter(|l| !used.contains(l)).collect();
+            if !missing.is_empty() {
+                warnings.push(format!(
+                    "{name}: has no layer {missing:?}; its cut outlines are from {used:?} only"
+                ));
+            }
+            minor.extend(undefined.map(|w| (name.clone(), w)));
             imports.push(FileImportReport {
                 file: name.clone(),
                 report: import.report,
@@ -166,6 +506,7 @@ impl Library {
                 parts.push(LibraryPart {
                     id: format!("{stem}-{}", i + 1),
                     source: format!("{name}#{}", p.source),
+                    label: p.label,
                     outer: p.outer,
                     holes: p.holes,
                     polygon: p.polygon,
@@ -176,16 +517,58 @@ impl Library {
                 });
             }
         }
+        let mut artworks: Vec<_> = parts
+            .iter_mut()
+            .filter_map(|p| {
+                let files = imports.iter().map(|f| &f.file);
+                let dxf = split_source(files, &p.source)
+                    .is_some_and(|(file, _)| file.to_ascii_lowercase().ends_with(".dxf"));
+                p.artwork.as_mut().map(|a| (a, dxf))
+            })
+            .collect();
+        crate::import::engraving::separate(options, &mut artworks);
+        for id in options.mirrored_copies.iter().flatten() {
+            let at = parts.iter().position(|p| p.id == *id).with_context(|| {
+                let known: Vec<_> = parts.iter().take(20).map(|p| p.id.as_str()).collect();
+                format!(
+                    "mirrored_copies: unknown part id {id:?}; these files have: {}",
+                    known.join(", ")
+                )
+            })?;
+            let copy = parts[at].mirrored()?;
+            // Beside its original, unless that was already copied: then the ids clash below.
+            parts.insert(at + 1, copy);
+        }
+        // A layer of one file need not be in the others, but a misspelt one is in none.
+        let layers = || imports.iter().flat_map(|f| &f.report.layers);
+        let colors = || imports.iter().flat_map(|f| &f.report.colors);
+        for name in options.engrave_layers.iter().flatten() {
+            use crate::import::engraving::{OPEN, TEXT, names_color};
+            ensure!(
+                layers().any(|l| l.name.to_lowercase() == name.to_lowercase())
+                    || colors().any(|c| names_color(name, &c.name))
+                    || name.eq_ignore_ascii_case(TEXT)
+                    || name.eq_ignore_ascii_case(OPEN),
+                "unknown engraving layer or colour {name:?}; choose from: {}",
+                layers()
+                    .chain(colors())
+                    .map(|l| l.name.as_str())
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .into_iter()
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
         let mut seen = std::collections::HashSet::new();
         ensure!(
             parts.iter().all(|p| seen.insert(p.id.clone())),
-            "two imported files share a name; rename one so part ids are unique"
+            "two parts have the same id; rename a file if two share a name, and name each part once in mirrored_copies"
         );
         Ok(Self {
             version: 1,
             tolerance: options.tolerance,
             parts,
-            warnings,
+            warnings: [warnings, undefined_lines(minor)].concat(),
             imports,
             sheet_outlines,
             lightburn: None,
@@ -203,6 +586,8 @@ impl<'de> Deserialize<'de> for LibraryPart {
         struct Fields {
             id: String,
             source: String,
+            #[serde(default)]
+            label: Option<String>,
             outer: Contour,
             holes: Vec<Contour>,
             polygon: nestbolt_validator::Polygon,
@@ -223,6 +608,7 @@ impl<'de> Deserialize<'de> for LibraryPart {
         Ok(Self {
             id: f.id,
             source: f.source,
+            label: f.label,
             outer: f.outer,
             holes: f.holes,
             polygon: f.polygon,
@@ -243,8 +629,120 @@ impl LibraryPart {
         }
     }
 
+    /// The part's mirror image as a part of its own, such as the right side to a
+    /// left one: `<id>-mirrored`, with the engraving, pockets and holes of its
+    /// layers in place. Lettering keeps its place and stays readable; text that
+    /// the drawing has as shapes is reversed.
+    pub fn mirrored(&self) -> Result<Self> {
+        ensure!(
+            self.components.is_empty(),
+            "part {}: copies of LightBurn groups cannot be mirrored here; mirror them in LightBurn",
+            self.id
+        );
+        // Left and right change places within the same bounds.
+        let mirror = crate::curves::Affine {
+            m: [[-1.0, 0.0], [0.0, 1.0]],
+            t: [self.bounds_mm[0] + self.bounds_mm[2], 0.0],
+        };
+        // Reversed too, which keeps outer rings counter-clockwise and holes clockwise.
+        let ring = |ring: &Vec<[f64; 2]>| ring.iter().rev().map(|p| mirror.apply(*p)).collect();
+        let artwork = (self.artwork.as_ref())
+            .map(|a| -> Result<_> {
+                Ok(crate::import::PartArtwork {
+                    contour_colors: a.contour_colors.clone(),
+                    elements: (a.elements.iter())
+                        .map(|e| crate::import::engraving::mirrored(e, &mirror))
+                        .collect::<Result<_, _>>()
+                        .map_err(|why| {
+                            anyhow::anyhow!("part {} cannot be mirrored: {why}", self.id)
+                        })?,
+                })
+            })
+            .transpose()?;
+        Ok(Self {
+            id: format!("{}-mirrored", self.id),
+            source: format!("{} (mirrored)", self.source),
+            label: (self.label.as_ref()).map(|label| format!("{label} (mirrored)")),
+            outer: self.outer.transformed(&mirror),
+            holes: self.holes.iter().map(|h| h.transformed(&mirror)).collect(),
+            polygon: nestbolt_validator::Polygon {
+                outer: ring(&self.polygon.outer),
+                holes: self.polygon.holes.iter().map(ring).collect(),
+            },
+            components: vec![],
+            area_mm2: self.area_mm2,
+            bounds_mm: self.bounds_mm,
+            artwork,
+        })
+    }
+
     pub fn hole_count(&self) -> usize {
         self.geometry().iter().map(|p| p.holes.len()).sum()
+    }
+
+    /// Width, height and number of its holes that are alike to 0.01 mm, the most frequent first.
+    pub fn hole_sizes_mm(&self) -> Vec<(f64, f64, usize)> {
+        let mut sizes: Vec<(f64, f64, usize)> = vec![];
+        for hole in self.geometry().iter().flat_map(|p| &p.holes) {
+            let side = |axis: usize| {
+                let (low, high) = hole.iter().fold((f64::MAX, f64::MIN), |(l, h), p| {
+                    (l.min(p[axis]), h.max(p[axis]))
+                });
+                high - low
+            };
+            let (w, h) = (side(0), side(1));
+            // By distance, not by rounding: 1/8 inch, 3.175 mm, lies on an edge of that.
+            match (sizes.iter_mut()).find(|s| (s.0 - w).abs() < 0.01 && (s.1 - h).abs() < 0.01) {
+                Some(size) => size.2 += 1,
+                None => sizes.push((w, h, 1)),
+            }
+        }
+        sizes.sort_by_key(|s| std::cmp::Reverse(s.2));
+        sizes
+    }
+}
+
+/// What the DXF files of a layout engrave.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+pub struct EngravingReport {
+    pub layers: Vec<EngravingLayer>,
+    /// Copies with text, lines or images that only the SVG files have, since
+    /// `engrave_layers` names neither their layer nor their colour.
+    pub svg_only_copies: u32,
+}
+
+/// One engraving layer of the DXF files.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+pub struct EngravingLayer {
+    pub layer: String,
+    /// The layer's colour, `#rrggbb`.
+    pub color: String,
+    /// Copies of parts with engraving on it.
+    pub copies: u32,
+    /// Length of its lines on all of them, without the moves between.
+    pub length_mm: f64,
+}
+
+impl EngravingReport {
+    /// The report in words, for a summary.
+    pub fn note(&self) -> String {
+        let mut out = String::new();
+        if !self.layers.is_empty() {
+            let layers: Vec<_> = (self.layers.iter())
+                .map(|l| format!("{} ({}) on {} part(s)", l.layer, l.color, l.copies))
+                .collect();
+            out = format!(
+                " Engraved, not cut, in the DXF files: {}. Go by the layer names: a colour may differ from the drawing's.",
+                layers.join(", ")
+            );
+        }
+        if self.svg_only_copies > 0 {
+            out.push_str(&format!(
+                " {} part(s) have text, lines or images that are missing from the DXF files: to engrave them, import again with their layer or colour, or \"text\" for all text and \"open\" for open lines, in engrave_layers.",
+                self.svg_only_copies
+            ));
+        }
+        out
     }
 }
 
@@ -254,10 +752,13 @@ impl LibraryPart {
 pub struct NestReport {
     pub version: u32,
     pub algorithm: String,
+    /// The seed of this layout: of several searches, the best one's.
     pub seed: u64,
+    /// Searches run side by side, with this many seeds from the requested one on.
+    pub searches: u32,
     pub time_budget_s: f64,
     pub elapsed_s: f64,
-    /// Whether the same inputs and seed reproduce this layout exactly: true
+    /// Whether the same inputs, seed and number of searches reproduce this layout exactly: true
     /// only for a deterministic work budget that finished before the real-time
     /// limit.
     pub repeatable: bool,
@@ -276,6 +777,73 @@ pub struct NestReport {
     /// Applied translations in layout sheet order, when a placement anchor was requested.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub placement_anchor: Option<Vec<AnchorMove>>,
+    /// Engraving layers of the DXF files, and what those files leave out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engraving: Option<EngravingReport>,
+    /// Drawings that do not say how big they are, read at the default scale:
+    /// their parts may have the wrong size.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
+    pub guessed_sizes: Vec<String>,
+    /// Parts of the library that the request does not name: no copy is nested.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
+    pub left_out: Vec<String>,
+    /// Parts that the drawings have and the library does not, since an outline
+    /// crosses or touches itself: no copy is nested. The import says where.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
+    pub skipped_at_import: Vec<SkippedParts>,
+}
+
+/// How many parts of a drawing the import skipped.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct SkippedParts {
+    pub file: String,
+    pub parts: usize,
+}
+
+/// `NestReport::skipped_at_import` in words, for a summary.
+pub fn skipped_at_import_note(skipped: &[SkippedParts]) -> String {
+    if skipped.is_empty() {
+        return String::new();
+    }
+    let named = skipped.iter().take(10).map(|SkippedParts { file, parts }| {
+        format!(
+            "{parts} part{} of {file}",
+            if *parts == 1 { "" } else { "s" }
+        )
+    });
+    let more = match skipped.len().saturating_sub(10) {
+        0 => String::new(),
+        n => format!(" and parts of {n} more drawings"),
+    };
+    format!(
+        " NOT IN THIS LAYOUT: {}{more}, skipped at import because an outline crosses or touches itself. \
+         Correct the drawing and nest it again.",
+        named.collect::<Vec<_>>().join(", ")
+    )
+}
+
+/// `NestReport::guessed_sizes` in words, for a summary.
+pub fn guessed_sizes_note(files: &[String]) -> String {
+    if files.is_empty() {
+        return String::new();
+    }
+    format!(
+        " CHECK THE SIZE before cutting: {} not say how big {}, so the scale of {} parts is a guess. If it is wrong, import again with the right one.",
+        match files {
+            [file] => format!("{file} does"),
+            [files @ .., last] => format!("{} and {last} do", files.join(", ")),
+            [] => unreachable!(),
+        },
+        if files.len() == 1 {
+            "it is"
+        } else {
+            "they are"
+        },
+        if files.len() == 1 { "its" } else { "their" },
+    )
 }
 
 impl NestReport {
@@ -284,6 +852,7 @@ impl NestReport {
             version: 1,
             algorithm: result.algorithm.to_owned(),
             seed: result.seed,
+            searches: 1,
             time_budget_s,
             elapsed_s: result.elapsed_seconds,
             repeatable: result.repeatable,
@@ -295,6 +864,10 @@ impl NestReport {
             common_line: None,
             lead_in: None,
             placement_anchor: None,
+            engraving: None,
+            guessed_sizes: vec![],
+            left_out: vec![],
+            skipped_at_import: vec![],
         }
     }
 }
@@ -334,7 +907,8 @@ pub struct RequestPart {
 #[serde(deny_unknown_fields)]
 pub struct RequestSheet {
     pub id: Option<String>,
-    /// An imported stock-outline id from Library.sheet_outlines. Omit dimensions
+    /// An imported stock-outline id from Library.sheet_outlines, or the id of a
+    /// part that is a drawing of the sheet, such as a leftover. Omit dimensions
     /// to use its measured size, or supply those same dimensions explicitly.
     #[serde(default)]
     pub from_import: Option<String>,
@@ -342,6 +916,12 @@ pub struct RequestSheet {
     pub width_mm: f64,
     #[serde(default)]
     pub height_mm: f64,
+    /// Turn the drawn outline, from `from_import` or `outline_mm`, by 90, 180 or
+    /// 270 degrees counterclockwise, for example to line up a leftover's grain
+    /// with the other sheets. Width, height, margins and defects are those of the
+    /// turned sheet. Releases up to v0.5.0 refuse this field as unknown.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub turn_degrees: u16,
     /// Available sheets of this size; absent means unlimited.
     pub count: Option<u32>,
     #[serde(default)]
@@ -357,6 +937,13 @@ pub struct RequestSheet {
     /// increased by this error as well as the part-library curve tolerance.
     #[serde(default)]
     pub outline_tolerance_mm: f64,
+    /// Fill these sheets before any other, such as a leftover to use up; needs a
+    /// `count`. Without it the search uses the least material overall, whatever
+    /// the order of the sheets, and may leave a leftover unused. The other sheets
+    /// then take what is left. Not with `placement_anchor`. Releases up to v0.5.0
+    /// refuse this field as unknown.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub use_first: bool,
 }
 
 /// What to nest. Lengths are millimetres.
@@ -408,10 +995,61 @@ pub struct Request {
     /// Releases up to v0.2.0 refuse this field as unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keep: Option<nestbolt_validator::job::Layout>,
+    /// Sheets of `keep` that are already cut, by sheet id: nothing is added to
+    /// them, and no cut files are written for them. Releases up to v0.5.0
+    /// refuse this field as unknown.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cut_sheets: Vec<String>,
+    /// Write splines and elliptical arcs in DXF files as circular arcs and lines,
+    /// within 0.01 mm of the drawing, for software that cannot read them. SVG files
+    /// keep the drawn curves. Releases up to v0.5.0 refuse this field as unknown.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dxf_arcs: bool,
+    /// Write DXF files in inches instead of millimetres, for software that does
+    /// not read their unit. Everything else stays in mm. Releases up to v0.5.0
+    /// refuse this field as unknown.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dxf_inches: bool,
 }
 
 fn default_mode() -> Mode {
     Mode::All
+}
+
+/// The options for each file. Drawings imported together may have their cut
+/// lines on different layers: a file is asked only for those it has, as long as
+/// it has one. A layer that no file has stays, to be refused.
+fn own_layers(files: &[(String, String)], options: &ImportOptions) -> Vec<ImportOptions> {
+    let mut own = vec![options.clone(); files.len()];
+    let Some(layers) = options.layers.as_ref().filter(|l| l.len() > 1) else {
+        return own;
+    };
+    let had: Vec<Vec<bool>> = (files.iter())
+        .map(|(name, text)| {
+            let report = if name.to_ascii_lowercase().ends_with(".svg") {
+                crate::import::inspect_svg(text, options)
+            } else {
+                crate::import::inspect_dxf(text, options)
+            };
+            let has = |layer: &String| {
+                (report.as_ref()).is_ok_and(|r| {
+                    let same = |name: &str| name.to_lowercase() == layer.to_lowercase();
+                    r.layers.iter().any(|l| same(&l.name))
+                })
+            };
+            layers.iter().map(has).collect()
+        })
+        .collect();
+    let somewhere = |i: usize| had.iter().any(|h| h[i]);
+    for (options, had) in own.iter_mut().zip(&had).filter(|(_, h)| h.contains(&true)) {
+        let kept = (layers.iter().enumerate()).filter(|(i, _)| had[*i] || !somewhere(*i));
+        options.layers = Some(kept.map(|(_, layer)| layer.clone()).collect());
+    }
+    own
+}
+
+fn is_zero(value: &u16) -> bool {
+    *value == 0
 }
 
 pub(crate) fn is_false(value: &bool) -> bool {
@@ -419,6 +1057,45 @@ pub(crate) fn is_false(value: &bool) -> bool {
 }
 
 impl Request {
+    /// Keep only the sheets of `layout` that are already cut. Copies on its
+    /// other sheets are nested again.
+    pub fn keep_cut_sheets(
+        &mut self,
+        mut layout: nestbolt_validator::job::Layout,
+        cut: Vec<String>,
+    ) -> Result<()> {
+        for id in &cut {
+            ensure!(
+                layout.sheets.iter().any(|s| s.id == *id),
+                "the layout has no sheet {id:?}; it has {}",
+                layout
+                    .sheets
+                    .iter()
+                    .map(|s| s.id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
+        layout.sheets.retain(|s| cut.contains(&s.id));
+        layout.placements.retain(|p| cut.contains(&p.sheet_id));
+        self.keep = Some(layout);
+        self.cut_sheets = cut;
+        Ok(())
+    }
+
+    /// What to add to a result's summary about sheets that are already cut.
+    pub fn cut_sheets_note(&self) -> String {
+        match self.cut_sheets.len() {
+            0 => String::new(),
+            n => format!(
+                " Already cut, so unchanged and without new cut files: {}{}. Earlier cut files of the other sheets are out \
+                 of date, though new ones can have the same names.",
+                self.cut_sheets[..n.min(8)].join(", "),
+                if n > 8 { " and others" } else { "" }
+            ),
+        }
+    }
+
     pub fn common_line_reports(
         &self,
         library: &Library,
@@ -478,8 +1155,11 @@ impl Request {
         let lightburn_geometry = library.lightburn_geometry()?;
         let wanted: Vec<RequestPart> = if self.parts.is_empty() {
             library
-                .parts
-                .iter()
+                .to_cut()
+                .filter(|p| {
+                    let mut used = self.sheets.iter().filter_map(|s| s.from_import.as_ref());
+                    !used.any(|id| *id == p.id)
+                })
                 .map(|p| RequestPart {
                     id: p.id.clone(),
                     quantity: 1,
@@ -495,9 +1175,25 @@ impl Request {
         let mut outlines = HashMap::new();
         for w in &wanted {
             let p = by_id.get(w.id.as_str()).with_context(|| {
+                let known: Vec<String> = library
+                    .parts
+                    .iter()
+                    .take(20)
+                    .map(|p| match library.drawing_and_element(&p.source) {
+                        Some((_, name)) => format!("{} ({name})", p.id),
+                        None => p.id.clone(),
+                    })
+                    .collect();
+                let more = library.parts.len().saturating_sub(known.len());
                 format!(
-                    "unknown part id {:?}; use one returned by import_parts",
-                    w.id
+                    "unknown part id {:?}; use one returned by import_parts: {}{}",
+                    w.id,
+                    known.join(", "),
+                    if more > 0 {
+                        format!(" and {more} more")
+                    } else {
+                        String::new()
+                    }
                 )
             })?;
             ensure!(
@@ -508,7 +1204,10 @@ impl Request {
             ensure!(
                 !w.allow_mirror || p.artwork.as_ref().is_none_or(|a| a.elements.is_empty()),
                 "part {}: mirroring would put its scores, engraves and text on the back face, \
-                 reversed; set allow_mirror to false for it",
+                 reversed; set allow_mirror to false for it. If you want its mirror image, such as the right side to a \
+                 left one, import again with {:?} in mirrored_copies and nest {}-mirrored",
+                w.id,
+                w.id,
                 w.id
             );
             parts.push(Part {
@@ -534,6 +1233,18 @@ impl Request {
                 },
             );
         }
+        for (i, s) in self.sheets.iter().enumerate().filter(|(_, s)| s.use_first) {
+            ensure!(
+                s.count.is_some(),
+                "sheet {} is to be used first, so it needs a count: the number of them you have",
+                s.id.clone()
+                    .unwrap_or_else(|| format!("sheet-type-{}", i + 1))
+            );
+            ensure!(
+                self.placement_anchor.is_none(),
+                "use_first cannot be combined with placement_anchor yet; set one of them"
+            );
+        }
         let mut stock_tolerance = 0.0_f64;
         let stocks = self
             .sheets
@@ -541,16 +1252,31 @@ impl Request {
             .enumerate()
             .map(|(i, s)| {
                 let (width, height, outline, tolerance) = if let Some(id) = &s.from_import {
-                    let imported = library.sheet_outlines.iter().find(|p| &p.id == id)
-                        .with_context(|| format!("unknown sheet outline {id:?}; use an id from the library's sheet_outlines"))?;
+                    let imported = library.sheet_outline(id)?;
+                    let (outline, width, height) = sheet::turned(&imported.outline_mm, imported.width_mm, imported.height_mm, s.turn_degrees)?;
                     ensure!(s.outline_mm.is_empty() && s.outline_tolerance_mm == 0.0,
                         "sheet {id}: use from_import or an explicit outline, not both");
-                    ensure!((s.width_mm == 0.0 || s.width_mm == imported.width_mm)
-                        && (s.height_mm == 0.0 || s.height_mm == imported.height_mm),
+                    ensure!((s.width_mm == 0.0 || s.width_mm == width)
+                        && (s.height_mm == 0.0 || s.height_mm == height),
                         "sheet {id}: omit width_mm/height_mm or use the imported dimensions; imported outlines are not rescaled");
-                    (imported.width_mm, imported.height_mm, imported.outline_mm.clone(), imported.tolerance_mm)
+                    (width, height, outline, imported.tolerance_mm)
                 } else {
-                    (s.width_mm, s.height_mm, s.outline_mm.clone(), s.outline_tolerance_mm)
+                    {
+                        // An outline alone gives the size of the rectangle around it.
+                        ensure!(s.turn_degrees == 0 || !s.outline_mm.is_empty(),
+                            "sheet {}: turn_degrees is for a drawn sheet; for a plain one, swap width_mm and height_mm", i + 1);
+                        let far = |axis: usize| s.outline_mm.iter().flat_map(|p| &p.outer).map(|p| p[axis]).fold(0.0, f64::max);
+                        let or = |given: f64, axis| if given == 0.0 { far(axis) } else { given };
+                        let (mut size, mut outline) = ([or(s.width_mm, 0), or(s.height_mm, 1)], s.outline_mm.clone());
+                        if s.turn_degrees != 0 {
+                            // A given size is the turned sheet's; the drawing's own is needed to turn it.
+                            let quarter = usize::from(s.turn_degrees % 180 != 0);
+                            let drawn = [or([s.width_mm, s.height_mm][quarter], 0), or([s.height_mm, s.width_mm][quarter], 1)];
+                            let (turned, width, height) = sheet::turned(&outline, drawn[0], drawn[1], s.turn_degrees)?;
+                            (size, outline) = ([width, height], turned);
+                        }
+                        (size[0], size[1], outline, s.outline_tolerance_mm)
+                    }
                 };
                 ensure!(tolerance.is_finite() && (0.0..=1.0).contains(&tolerance),
                     "sheet outline tolerance must be between 0 and 1 mm");

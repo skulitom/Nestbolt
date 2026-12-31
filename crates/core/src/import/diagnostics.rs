@@ -79,8 +79,12 @@ pub enum ImportEntry {
         source: ImportSource,
         closed_under_mm: f64,
     },
+    /// A part left out because its outline, or one of its holes, crosses or
+    /// touches itself, with the first such place in the frame of the parts.
     OutlineCrosses {
         source: ImportSource,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at_mm: Option<[f64; 2]>,
     },
     DegenerateContour {
         source: ImportSource,
@@ -105,11 +109,25 @@ pub enum ImportEntry {
     },
     UnitsMissing,
     PossibleInches,
+    /// An SVG whose page is in pixels or has no size at all.
+    PageSizeMissing,
     SvgSliceNotClipped,
     /// Open SVG paths of the selected colours lying on a part: kept as
     /// artwork that moves with the part, not as cut outlines or holes.
     OpenArtwork {
         sources: Vec<ImportSource>,
+    },
+    /// Engraved text kept as text, since the single-line alphabet lacks
+    /// `character`. Laser software without a font for it can leave it out.
+    TextKept {
+        layer: String,
+        character: String,
+        count: usize,
+    },
+    /// SVG text kept as text on its part: in SVG exports only, and laser
+    /// software can leave it out of those.
+    SvgText {
+        count: usize,
     },
     /// SVG elements kept with parts for SVG export, and elements that exports
     /// leave out: outside every part outline, or images linked to a file.

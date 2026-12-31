@@ -63,6 +63,7 @@ fn main() -> Result<()> {
     };
     let options = Options {
         sheet_outline: true,
+        ..Default::default()
     };
     let svg = export::svg_with_review_paths(&job, &layout, "sheet-0", &curves, options, &review)?;
     let dxf = export::dxf_with_review_paths(&job, &layout, "sheet-0", &curves, options, &review)?;

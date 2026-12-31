@@ -1,4 +1,4 @@
-use nestbolt_validator::{Footprint, Polygon, RigidTransform, Units};
+use nestbolt_validator::{Footprint, GRID, Polygon, RigidTransform, Units};
 use proptest::prelude::*;
 
 fn rectangle(x: f64, y: f64, w: f64, h: f64) -> Polygon {
@@ -145,6 +145,51 @@ fn rejects_invalid_rings_and_hole_topology() {
     for shape in invalid {
         assert!(Footprint::new(&shape, Units::Mm, RigidTransform::default()).is_err());
     }
+}
+
+#[test]
+fn separated_holes_do_not_hide_contact_or_containment_at_validator_precision() {
+    let mut panel = rectangle(0.0, 0.0, 32.0, 32.0);
+    for y in 0..10 {
+        for x in 0..10 {
+            panel.holes.push(
+                rectangle(1.0 + 3.0 * f64::from(x), 1.0 + 3.0 * f64::from(y), 2.0, 2.0).outer,
+            );
+        }
+    }
+    let pose = RigidTransform {
+        rotation_radians: std::f64::consts::FRAC_PI_2,
+        translation: [0.0, -10.0],
+        mirrored: true,
+    };
+    let validate = |p: &Polygon| Footprint::new(p, Units::Mm, pose);
+    assert_eq!(validate(&panel).unwrap().area(), 624.0);
+    // The new hole is next to a hole in the middle of the list, [13, 15]².
+    for (x, y) in [
+        (15.0 + GRID * 0.4, 13.5), // edge contact after snapping
+        (15.0, 15.0),              // corner contact
+        (14.75, 13.5),             // overlap
+        (13.5, 13.5),              // containment
+    ] {
+        panel.holes.push(rectangle(x, y, 0.5, 0.5).outer);
+        let err = validate(&panel).unwrap_err();
+        assert!(err.to_string().contains("holes overlap, touch or contain"));
+        panel.holes.pop();
+    }
+    panel
+        .holes
+        .push(rectangle(15.0 + GRID, 13.5, 0.5, 0.5).outer);
+    assert_eq!(validate(&panel).unwrap().area(), 623.75);
+}
+
+#[test]
+fn intersecting_bounds_alone_do_not_invalidate_holes() {
+    let mut panel = rectangle(0.0, 0.0, 10.0, 10.0);
+    panel.holes = vec![
+        vec![[1.0, 1.0], [8.0, 1.0], [1.0, 8.0]],
+        vec![[9.0, 9.0], [2.0, 9.0], [9.0, 2.0]],
+    ];
+    assert_eq!(footprint(panel).area(), 51.0);
 }
 
 #[test]

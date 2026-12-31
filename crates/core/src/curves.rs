@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 
 mod starts;
 
+pub(crate) mod arcs;
+
 pub type Point = [f64; 2];
 
 /// One boundary segment, always in millimetres or the job's declared units.
@@ -195,6 +197,34 @@ impl Segment {
         }
     }
 
+    /// A line or a circular arc, which all cutting software reads.
+    pub(crate) fn is_plain(&self) -> bool {
+        match self {
+            Segment::Line { .. } => true,
+            Segment::Arc { radii, .. } => {
+                (radii[0] - radii[1]).abs() <= 1e-9 * radii[0].max(radii[1])
+            }
+            _ => false,
+        }
+    }
+
+    /// The point at `t`, from 0 to 1, of a segment that starts at `from`.
+    pub(crate) fn at(&self, from: Point, t: f64) -> Point {
+        let mix = |a: Point, b: Point| [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+        match self {
+            Segment::Line { to } => mix(from, *to),
+            Segment::Quad { control, to } => mix(mix(from, *control), mix(*control, *to)),
+            Segment::Cubic {
+                controls: [b, c],
+                to,
+            } => {
+                let middle = mix(*b, *c);
+                mix(mix(mix(from, *b), middle), mix(middle, mix(*c, *to)))
+            }
+            Segment::Arc { .. } => self.arc_point(t),
+        }
+    }
+
     fn arc_point(&self, f: f64) -> Point {
         let Segment::Arc {
             center,
@@ -313,6 +343,17 @@ impl Contour {
             start: a.apply(self.start),
             segments: self.segments.iter().map(|s| s.transformed(a)).collect(),
         }
+    }
+
+    /// Every point of an open line within `tolerance`, its last one too.
+    #[cfg(feature = "search")]
+    pub(crate) fn points(&self, tolerance: f64) -> Option<Vec<Point>> {
+        let (mut points, mut from) = (vec![self.start], self.start);
+        for segment in &self.segments {
+            segment.flatten(from, tolerance, &mut points).ok()?;
+            from = segment.end();
+        }
+        Some(points)
     }
 
     /// Closed polygon (without a repeated last point) within `tolerance`.

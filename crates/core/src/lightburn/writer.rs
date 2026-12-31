@@ -304,6 +304,23 @@ impl Nesting<'_> {
         height_mm: f64,
         sheet_outline: bool,
     ) -> Result<String> {
+        self.write_outlined_sheet(
+            placements,
+            width_mm,
+            height_mm,
+            sheet_outline.then_some(&[]),
+        )
+    }
+
+    /// [`write_sheet`](Self::write_sheet) with the sheet drawn as `outline`: a
+    /// remnant's own edges in mm (Y up), or the whole rectangle when empty.
+    pub fn write_outlined_sheet(
+        &self,
+        placements: &[UnitPlacement],
+        width_mm: f64,
+        height_mm: f64,
+        outline: Option<&[nestbolt_validator::Polygon]>,
+    ) -> Result<String> {
         ensure!(
             width_mm.is_finite() && height_mm.is_finite() && width_mm > 0.0 && height_mm > 0.0,
             "LightBurn sheet width and height must be finite and positive"
@@ -386,7 +403,7 @@ impl Nesting<'_> {
                 });
             }
         }
-        if sheet_outline {
+        if let Some(edges) = outline {
             let setting = self
                 .document
                 .scene
@@ -401,11 +418,28 @@ impl Nesting<'_> {
             if setting.is_none() {
                 setting_xml.push_str("<CutSetting type=\"Tool\"><index Value=\"30\"/><name Value=\"SHEET\"/></CutSetting>");
             }
-            let outline = format!(
-                "<Shape Type=\"Rect\" CutIndex=\"30\" W=\"{width_mm}\" H=\"{height_mm}\"><XForm>1 0 0 1 {} {}</XForm></Shape>",
-                width_mm / 2.0,
-                height_mm / 2.0
-            );
+            let mut outline = String::new();
+            for ring in edges
+                .iter()
+                .flat_map(|p| std::iter::once(&p.outer).chain(&p.holes))
+            {
+                outline.push_str(
+                    "<Shape Type=\"Path\" CutIndex=\"30\"><XForm>1 0 0 1 0 0</XForm><VertList>",
+                );
+                // Imported rings may repeat their first point at the end.
+                let closing = usize::from(ring.len() > 1 && ring.first() == ring.last());
+                for [x, y] in &ring[..ring.len() - closing] {
+                    outline.push_str(&format!("V{x} {y}c0x1c1x1"));
+                }
+                outline.push_str("</VertList><PrimList>LineClosed</PrimList></Shape>");
+            }
+            if edges.is_empty() {
+                outline = format!(
+                    "<Shape Type=\"Rect\" CutIndex=\"30\" W=\"{width_mm}\" H=\"{height_mm}\"><XForm>1 0 0 1 {} {}</XForm></Shape>",
+                    width_mm / 2.0,
+                    height_mm / 2.0
+                );
+            }
             // Native 2.1.01 stops loading geometry after Notes. Keep the new
             // setting ahead of shapes and the outline beside the existing
             // shapes, before trailing metadata. Root-end insertion loses T1.

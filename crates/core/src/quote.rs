@@ -14,28 +14,34 @@ use serde::{Deserialize, Serialize};
 
 use crate::export::Outline;
 
-/// Optional shop pricing and machine-rate parameters for quoting a layout.
+/// Shop prices and machine rates.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Pricing {
-    /// Default cost per full sheet (used when `stock_costs` has no override for a stock id).
+    /// Cost per sheet, for sizes without one in `stock_costs`.
     pub sheet_cost: Option<f64>,
-    /// Optional per-stock-id sheet cost overrides.
+    /// Cost per sheet by stock id: 0 for a leftover.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub stock_costs: BTreeMap<String, f64>,
-    /// Alternative material cost per square metre of sheet area.
+    /// Or the cost per square metre of sheet.
     pub material_cost_per_m2: Option<f64>,
-    /// Credit usable trailing offcut area proportionally against material cost (default false).
+    /// Credit the trailing offcut's share of the material cost.
     pub credit_offcut: bool,
-    /// Cutting speed in mm/min (for example 1200 for plywood laser or 3000 for plasma).
+    /// Cutting speed in mm/min, such as 1200 for a laser in plywood.
     pub cut_speed_mm_per_min: Option<f64>,
-    /// Pierce dwell time per cutting contour in seconds (default 0).
+    /// Speed along score and engraving lines in mm/min. Without it, their time is left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark_speed_mm_per_min: Option<f64>,
+    /// Passes along every cut, each with its own pierce (default 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passes: Option<u32>,
+    /// Pierce time per cutting contour in seconds.
     pub pierce_seconds: f64,
-    /// Hourly machine + operator rate (requires `cut_speed_mm_per_min` or `pierce_seconds > 0`).
+    /// Hourly machine and operator rate; needs a speed or `pierce_seconds`.
     pub machine_rate_per_hour: Option<f64>,
-    /// Fixed setup fee per job (default 0).
+    /// Fixed setup fee per job.
     pub setup_cost: f64,
-    /// Optional currency code or symbol for display (for example "USD", "GBP", "EUR").
+    /// Code or symbol to show (default USD).
     pub currency: Option<String>,
 }
 
@@ -57,18 +63,29 @@ impl Pricing {
         if let Some(c) = self.material_cost_per_m2 {
             nonneg("material_cost_per_m2", c)?;
         }
-        if let Some(speed) = self.cut_speed_mm_per_min {
+        for (name, speed) in [
+            ("cut_speed_mm_per_min", self.cut_speed_mm_per_min),
+            ("mark_speed_mm_per_min", self.mark_speed_mm_per_min),
+        ] {
             ensure!(
-                speed.is_finite() && speed > 0.0,
-                "cut_speed_mm_per_min must be finite and positive"
+                speed.is_none_or(|speed| speed.is_finite() && speed > 0.0),
+                "{name} must be finite and positive"
             );
         }
+        ensure!(
+            self.passes.is_none_or(|n| (1..=1000).contains(&n)),
+            "passes must be from 1 to 1000"
+        );
         nonneg("pierce_seconds", self.pierce_seconds)?;
         if let Some(rate) = self.machine_rate_per_hour {
             nonneg("machine_rate_per_hour", rate)?;
         }
         nonneg("setup_cost", self.setup_cost)?;
         Ok(())
+    }
+
+    fn passes(&self) -> f64 {
+        f64::from(self.passes.unwrap_or(1))
     }
 
     fn has_any_cost(&self) -> bool {
@@ -107,6 +124,64 @@ pub struct SheetQuote {
     pub offcut_credit: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub net_material_cost: Option<f64>,
+    /// Score and engraving lines, which `net_cut_length_mm` leaves out.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub mark_length_mm: f64,
+    /// Time for them, with a `mark_speed_mm_per_min`; not in `estimated_cut_seconds`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimated_mark_seconds: Option<f64>,
+    /// Cut before the request changed, so its figures are not work to come.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub already_cut: bool,
+}
+
+fn is_zero(length: &f64) -> bool {
+    *length == 0.0
+}
+
+/// What one design costs: material by its area, machine time by its own cuts and
+/// marks, and setup in proportion to both.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct PartCost {
+    pub part_id: String,
+    /// What a DXF drawing calls it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    pub copies: usize,
+    pub cost_each: f64,
+}
+
+/// The sheets of a quote that are not cut yet.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct ToCut {
+    pub sheets: usize,
+    pub placed_parts: usize,
+    pub total_pierces: usize,
+    pub net_cut_length_mm: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub estimated_cut_seconds: Option<f64>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub mark_length_mm: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimated_mark_seconds: Option<f64>,
+}
+
+/// How much more, or less if negative, this layout takes than an earlier one of
+/// the same order at the same prices. Setup is in both, so it is not in here.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct Change {
+    pub sheets: i64,
+    pub placed_parts: i64,
+    pub net_cut_length_mm: f64,
+    /// Cutting, and scoring and engraving where that is timed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub estimated_seconds: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub material_cost: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub machine_cost: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_cost: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -118,8 +193,12 @@ pub struct CostBreakdown {
     pub machine_cost: f64,
     pub setup_cost: f64,
     pub total_cost: f64,
+    /// The average over all placed parts.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cost_per_part: Option<f64>,
+    /// Each design's own price; copies times price add up to the total.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<PartCost>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -145,6 +224,18 @@ pub struct JobQuote {
     pub estimated_cut_seconds: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub costs: Option<CostBreakdown>,
+    /// Score and engraving lines, which `net_cut_length_mm` leaves out.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub mark_length_mm: f64,
+    /// Time for them, with a `mark_speed_mm_per_min`. The machine cost has it too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimated_mark_seconds: Option<f64>,
+    /// When some sheets are already cut: the part of the figures above that is left.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_cut: Option<ToCut>,
+    /// What changed since an earlier layout of the order: see `JobQuote::since`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change: Option<Change>,
     pub sheets: Vec<SheetQuote>,
 }
 
@@ -194,6 +285,8 @@ struct CutMetrics {
     holes: usize,
     open: usize,
     length: f64,
+    /// Score and engraving lines, in mm.
+    marks_mm: f64,
 }
 
 impl CutMetrics {
@@ -259,6 +352,11 @@ fn compute_checked(
     let mut any_time = false;
     let mut total_gross_mat_cost = 0.0_f64;
     let mut total_offcut_credit = 0.0_f64;
+    let mut copies = HashMap::<&str, usize>::new();
+    let mark_seconds = |mm: f64| {
+        let speed = pricing.mark_speed_mm_per_min.filter(|_| mm > 0.0);
+        speed.map(|speed| mm / speed * 60.0)
+    };
 
     for sheet in &layout.sheets {
         let stock = stocks
@@ -283,6 +381,7 @@ fn compute_checked(
         let mut hole_contours = 0_usize;
         let mut gross_cut = 0.0_f64;
         let mut placed_area = 0.0_f64;
+        let mut marks_mm = 0.0_f64;
         for placement in layout.placements.iter().filter(|p| p.sheet_id == sheet.id) {
             let (pm, area) = part_metrics
                 .get(placement.part_id.as_str())
@@ -293,6 +392,8 @@ fn compute_checked(
             open_contours += pm.open;
             gross_cut += pm.length * scale;
             placed_area += area;
+            marks_mm += pm.marks_mm;
+            *copies.entry(placement.part_id.as_str()).or_insert(0_usize) += 1;
         }
         let sheet_cuts = sheet_cuts(&sheet.id);
         let pierce_count = sheet_cuts
@@ -317,10 +418,10 @@ fn compute_checked(
             0.0
         };
 
-        let dwell = pierce_count as f64 * pricing.pierce_seconds;
+        let dwell = pierce_count as f64 * pricing.pierce_seconds * pricing.passes();
         let est_seconds = pricing
             .cut_speed_mm_per_min
-            .map(|speed| net_cut / speed * 60.0 + dwell)
+            .map(|speed| net_cut * pricing.passes() / speed * 60.0 + dwell)
             .or_else(|| (pricing.pierce_seconds > 0.0).then_some(dwell));
         if let Some(s) = est_seconds {
             total_est_seconds += s;
@@ -386,20 +487,41 @@ fn compute_checked(
             gross_material_cost: gross_sheet_cost,
             offcut_credit,
             net_material_cost: net_sheet_cost,
+            mark_length_mm: marks_mm,
+            estimated_mark_seconds: mark_seconds(marks_mm),
+            already_cut: false,
         });
     }
 
     let total_net_cut = (total_gross_cut - total_saved_cut).max(0.0);
     let estimated_cut_seconds = any_time.then_some(total_est_seconds);
+    let mark_length_mm = sheets.iter().map(|s| s.mark_length_mm).sum();
+    let estimated_mark_seconds = mark_seconds(mark_length_mm);
     let costs = if pricing.has_any_cost() {
         let net_material_cost = (total_gross_mat_cost - total_offcut_credit).max(0.0);
-        let machine_cost = match (pricing.machine_rate_per_hour, estimated_cut_seconds) {
-            (Some(rate), Some(secs)) => rate * (secs / 3600.0),
-            _ => 0.0,
-        };
+        let seconds = estimated_cut_seconds.unwrap_or(0.0) + estimated_mark_seconds.unwrap_or(0.0);
+        let machine_cost = pricing.machine_rate_per_hour.unwrap_or(0.0) * (seconds / 3600.0);
         let total_cost = net_material_cost + machine_cost + pricing.setup_cost;
         let cost_per_part =
             (metrics.placed_parts > 0).then_some(total_cost / metrics.placed_parts as f64);
+        let designs: Vec<_> = (job.parts.iter())
+            .filter_map(|part| Some((part.id.as_str(), *copies.get(part.id.as_str())?)))
+            .map(|(id, copies)| {
+                let (cuts, area) = &part_metrics[id];
+                let pierces = (cuts.outer + cuts.holes + cuts.open) as f64;
+                let speed = pricing.cut_speed_mm_per_min;
+                let once = speed.map_or(0.0, |v| cuts.length * scale / v * 60.0)
+                    + pierces * pricing.pierce_seconds;
+                let seconds = once * pricing.passes() + mark_seconds(cuts.marks_mm).unwrap_or(0.0);
+                (id, copies, *area, seconds)
+            })
+            .collect();
+        let parts = part_costs(
+            &designs,
+            net_material_cost,
+            machine_cost,
+            pricing.setup_cost,
+        );
         Some(CostBreakdown {
             currency: pricing.currency.clone().unwrap_or_else(|| "USD".to_owned()),
             gross_material_cost: total_gross_mat_cost,
@@ -409,6 +531,7 @@ fn compute_checked(
             setup_cost: pricing.setup_cost,
             total_cost,
             cost_per_part,
+            parts,
         })
     } else {
         None
@@ -434,8 +557,43 @@ fn compute_checked(
         utilization: metrics.utilization,
         estimated_cut_seconds,
         costs,
+        mark_length_mm,
+        estimated_mark_seconds,
+        to_cut: None,
+        change: None,
         sheets,
     })
+}
+
+/// Share the costs among designs, given as id, copies, area and seconds of one copy.
+fn part_costs(
+    designs: &[(&str, usize, f64, f64)],
+    material: f64,
+    machine: f64,
+    setup: f64,
+) -> Vec<PartCost> {
+    let all = |of: fn(&(&str, usize, f64, f64)) -> f64| -> f64 {
+        designs.iter().map(|d| of(d) * d.1 as f64).sum()
+    };
+    let (area, seconds, count) = (all(|d| d.2), all(|d| d.3), all(|_| 1.0));
+    let share = |cost: f64, of: f64, whole: f64| if whole > 0.0 { cost * of / whole } else { 0.0 };
+    let own = material + machine;
+    (designs.iter())
+        .map(|&(id, copies, a, s)| {
+            let each = share(material, a, area) + share(machine, s, seconds);
+            let setup = if own > 0.0 {
+                share(setup, each, own)
+            } else {
+                share(setup, 1.0, count)
+            };
+            PartCost {
+                part_id: id.to_owned(),
+                label: None,
+                copies,
+                cost_each: each + setup,
+            }
+        })
+        .collect()
 }
 
 /// Quote the original cuts and recompute cutting reservations and shared edges for this layout.
@@ -476,7 +634,7 @@ pub fn for_request(
         }
     }
     let originals = library.lightburn_cut_sources()?;
-    compute_checked(
+    let mut quote = compute_checked(
         &prepared.job,
         layout,
         &report.validation,
@@ -501,14 +659,181 @@ pub fn for_request(
                 cuts.open = source.open.len();
                 cuts.length += source.open.iter().map(|c| c.length()).sum::<f64>();
             } else {
-                return Ok(CutMetrics::from_part(part, &prepared.outlines));
+                let mut cuts = CutMetrics::from_part(part, &prepared.outlines);
+                cuts.marks_mm = library.mark_length(&part.id);
+                return Ok(cuts);
             }
             Ok(cuts)
         },
-    )
+    )?;
+    for part in quote.costs.iter_mut().flat_map(|c| &mut c.parts) {
+        let drawn = library.parts.iter().find(|p| p.id == part.part_id);
+        part.label = drawn.and_then(|p| p.label.clone());
+    }
+    if !request.cut_sheets.is_empty() {
+        for sheet in &mut quote.sheets {
+            sheet.already_cut = request.cut_sheets.contains(&sheet.sheet_id);
+        }
+        let left = || quote.sheets.iter().filter(|s| !s.already_cut);
+        quote.to_cut = Some(ToCut {
+            sheets: left().count(),
+            placed_parts: left().map(|s| s.placed_parts).sum(),
+            total_pierces: left().map(|s| s.pierce_count).sum(),
+            net_cut_length_mm: left().map(|s| s.net_cut_length_mm).sum(),
+            estimated_cut_seconds: (quote.estimated_cut_seconds)
+                .map(|_| left().filter_map(|s| s.estimated_cut_seconds).sum()),
+            mark_length_mm: left().map(|s| s.mark_length_mm).sum(),
+            estimated_mark_seconds: (quote.estimated_mark_seconds)
+                .map(|_| left().filter_map(|s| s.estimated_mark_seconds).sum()),
+        });
+    }
+    Ok(quote)
+}
+
+/// Quote an earlier layout of an order at the prices of the order `now`, for
+/// `JobQuote::since`. Those by stock id are for the ids of `now`, and an id can
+/// be a place in the list that another sheet had before. So an earlier sheet
+/// takes a price only from the sheet that it certainly is, by size, name and use.
+/// For any other, `earlier_costs` has to say it, by the earlier order's own ids.
+#[cfg(feature = "search")]
+pub fn for_earlier(
+    request: &crate::project::Request,
+    library: &crate::project::Library,
+    layout: &Layout,
+    now: (&crate::project::Request, &crate::project::Library),
+    pricing: &Pricing,
+    earlier_costs: &BTreeMap<String, f64>,
+) -> Result<JobQuote> {
+    use crate::project::RequestSheet;
+    use nestbolt_validator::job::Stock;
+    let stocks = request.job(library)?.0.stocks;
+    for id in earlier_costs.keys() {
+        ensure!(
+            stocks.iter().any(|s| s.id == *id),
+            "the earlier layout has no stock {id:?}; it has {}",
+            Vec::from_iter(stocks.iter().map(|s| s.id.as_str())).join(", ")
+        );
+    }
+    let stocks_now = now.0.job(now.1)?.0.stocks;
+    let rows = Vec::from_iter(stocks.iter().zip(&request.sheets));
+    let rows_now = Vec::from_iter(stocks_now.iter().zip(&now.0.sheets));
+    // Either way round; a remnant has its outline's area.
+    let size = |s: &Stock| {
+        let outline = s.outline.iter().map(crate::curves::polygon_area).sum();
+        let whole = s.width * s.height;
+        let area = if s.outline.is_empty() { whole } else { outline };
+        [s.width.min(s.height), s.width.max(s.height), area.sqrt()]
+    };
+    let same_size = |a: &Stock, b: &Stock| (0..3).all(|i| (size(a)[i] - size(b)[i]).abs() < 0.01);
+    // What a sheet counts for in the new quote; None when that goes by its area.
+    let cost = |s: &Stock| {
+        let own = pricing.stock_costs.get(&s.id).copied();
+        let none = pricing.material_cost_per_m2.is_none().then_some(0.0);
+        own.or(pricing.sheet_cost).or(none)
+    };
+    // In the same list, the ids mean what they did.
+    let same_list = rows.len() == rows_now.len()
+        && (rows.iter().zip(&rows_now)).all(|((a, was), (b, is))| {
+            let same = was.id == is.id && was.use_first == is.use_first && was.count == is.count;
+            same && same_size(a, b)
+        });
+    let mut stock_costs = earlier_costs.clone();
+    for (i, &(stock, was)) in rows.iter().enumerate() {
+        if pricing.stock_costs.is_empty() || earlier_costs.contains_key(&stock.id) {
+            continue;
+        }
+        if !layout.sheets.iter().any(|s| s.stock_id == stock.id) {
+            // Counts for nothing, but a layout without a sheet then costs 0 and not an unknown price.
+            stock_costs.insert(stock.id.clone(), 0.0);
+            continue;
+        }
+        let named = |is: &RequestSheet| is.id.is_some() && is.id == was.id;
+        let renamed = |is: &RequestSheet| is.id.is_some() && was.id.is_some() && is.id != was.id;
+        let has_name = rows_now.iter().any(|(_, is)| named(is));
+        let mut like = rows_now.clone();
+        if same_list {
+            like = vec![rows_now[i]];
+        } else if has_name {
+            // A leftover can have been measured again. Another sheet of a new size has a new price.
+            like.retain(|(s, is)| {
+                named(is) && (same_size(s, stock) || (was.use_first && is.use_first))
+            });
+        } else {
+            like.retain(|(s, is)| {
+                let same_use = is.use_first == was.use_first;
+                same_size(s, stock) && !renamed(is) && same_use
+            });
+            if !was.use_first && was.count.is_none() {
+                // As many as needed: no leftover, then or now.
+                like.retain(|(_, is)| is.count.is_none());
+            } else if !was.use_first && !like.iter().any(|(_, is)| is.count == was.count) {
+                // Some sheets, or a leftover: only the count tells.
+                like.clear();
+            }
+            if like.is_empty() && was.use_first {
+                // The next leftover: what is free now was free then.
+                like = rows_now.clone();
+                like.retain(|(s, is)| is.use_first && !renamed(is) && cost(s) == Some(0.0));
+            }
+        }
+        // The price of every sheet without its own is for a whole one, not for what may be a leftover,
+        // and not when that sheet may be one that has a count and another price now.
+        let whole = !was.use_first && was.count.is_none() && stock.outline.is_empty();
+        let default = pricing.sheet_cost.is_some() || pricing.material_cost_per_m2.is_some();
+        let counted = rows_now.iter().any(|(s, is)| {
+            let same = same_size(s, stock) && !renamed(is) && !is.use_first;
+            same && cost(s) != pricing.sheet_cost && cost(s) != Some(0.0)
+        });
+        let price = match like.first().map(|(s, _)| cost(s)) {
+            Some(price) if like.iter().all(|(s, _)| cost(s) == price) => price,
+            None if whole && default && !has_name && !counted => pricing.sheet_cost,
+            first => anyhow::bail!(
+                "these prices do not say what the {} × {} mm sheet of the earlier layout cost, as this order has {}: \
+                 give it by its id there, as --since-stock-cost \"{id}=COST\", since_stock_costs {{{id:?}: COST}} \
+                 or, in the npm package, the pricing of since",
+                stock.width,
+                stock.height,
+                if first.is_none() {
+                    "no sheet that is surely the same"
+                } else {
+                    "more than one like it, at different prices"
+                },
+                id = stock.id
+            ),
+        };
+        stock_costs.extend(price.map(|price| (stock.id.clone(), price)));
+    }
+    let pricing = Pricing {
+        stock_costs,
+        ..pricing.clone()
+    };
+    for_request(request, library, layout, &pricing)
 }
 
 impl JobQuote {
+    /// Add what changed since `earlier`, a quote of the order as it was at the
+    /// same prices: `for_earlier`.
+    pub fn since(mut self, earlier: &Self) -> Self {
+        let more = |a: usize, b: usize| a as i64 - b as i64;
+        let seconds = |q: &Self| {
+            let cut = q.estimated_cut_seconds?;
+            Some(cut + q.estimated_mark_seconds.unwrap_or(0.0))
+        };
+        let cost = |of: fn(&CostBreakdown) -> f64| {
+            Some(of(self.costs.as_ref()?) - of(earlier.costs.as_ref()?))
+        };
+        self.change = Some(Change {
+            sheets: more(self.sheets_used, earlier.sheets_used),
+            placed_parts: more(self.placed_parts, earlier.placed_parts),
+            net_cut_length_mm: self.net_cut_length_mm - earlier.net_cut_length_mm,
+            estimated_seconds: seconds(&self).zip(seconds(earlier)).map(|(a, b)| a - b),
+            material_cost: cost(|c| c.net_material_cost),
+            machine_cost: cost(|c| c.machine_cost),
+            total_cost: cost(|c| c.total_cost),
+        });
+        self
+    }
+
     /// RFC 4180 CSV summary with one row per sheet plus a TOTAL row.
     pub fn to_csv(&self) -> String {
         let mut out = String::from(
@@ -569,11 +894,19 @@ impl JobQuote {
         let _ = writeln!(out, "# Nestbolt Job Quote: {}\n", self.job_name);
         let _ = writeln!(
             out,
-            "- **Sheets used:** {} | **Placed parts:** {}/{} | **Utilization:** {:.1}%",
+            "- **Sheets used:** {} | **Placed parts:** {}/{} | **Utilization:** {:.1}%{}",
             self.sheets_used,
             self.placed_parts,
             self.requested_parts,
-            self.utilization * 100.0
+            100.0 * self.placed_area_mm2 / self.full_stock_area_mm2.max(f64::MIN_POSITIVE),
+            if self.trailing_offcut_area_mm2 > 0.0 {
+                format!(
+                    " of the sheets, {:.1}% without the offcut above the last parts",
+                    self.utilization * 100.0
+                )
+            } else {
+                String::new()
+            }
         );
         let _ = writeln!(
             out,
@@ -586,6 +919,52 @@ impl JobQuote {
             self.hole_contours,
             self.open_contours
         );
+        if self.mark_length_mm > 0.0 {
+            let _ = writeln!(
+                out,
+                "- **Score and engraving lines:** {:.2} m, {}",
+                self.mark_length_mm / 1000.0,
+                match self.estimated_mark_seconds {
+                    Some(s) => format!("{:.1} min", s / 60.0),
+                    None => "not in the time or the cost: give mark_speed_mm_per_min".into(),
+                }
+            );
+            if let (Some(cut), Some(mark)) =
+                (self.estimated_cut_seconds, self.estimated_mark_seconds)
+            {
+                let _ = writeln!(
+                    out,
+                    "- **Machine time, both together:** {:.1} min",
+                    (cut + mark) / 60.0
+                );
+            }
+        }
+        if let Some(change) = &self.change {
+            let mut text = format!(
+                "- **Change since the earlier layout:** {:+} sheets, {:+} parts",
+                change.sheets, change.placed_parts
+            );
+            if let Some(seconds) = change.estimated_seconds {
+                let _ = write!(text, ", {:+.1} min", seconds / 60.0);
+            }
+            if let (Some(cost), Some(costs)) = (change.total_cost, &self.costs) {
+                let _ = write!(text, ", {} {cost:+.2}", costs.currency);
+            }
+            let _ = writeln!(out, "{text}");
+        }
+        if let Some(left) = &self.to_cut {
+            let time = (left.estimated_cut_seconds)
+                .map(|s| s + left.estimated_mark_seconds.unwrap_or(0.0));
+            let _ = writeln!(
+                out,
+                "- **Still to cut:** {} {}, {:.2} m net, {} pierces{}. The other figures include the sheets already cut.",
+                left.sheets,
+                if left.sheets == 1 { "sheet" } else { "sheets" },
+                left.net_cut_length_mm / 1000.0,
+                left.total_pierces,
+                time.map_or_else(String::new, |s| format!(", {:.1} min", s / 60.0))
+            );
+        }
         if self.trailing_offcut_area_mm2 > 0.0 {
             let _ = writeln!(
                 out,
@@ -620,13 +999,33 @@ impl JobQuote {
                     .map_or_else(String::new, |p| format!(" · {} {:.2}/part", c.currency, p)),
             );
         }
+        if let Some(costs) = self.costs.as_ref().filter(|c| c.parts.len() > 1) {
+            let _ = writeln!(
+                out,
+                "\n| Part, setup included | Copies | Each ({0}) | All ({0}) |",
+                costs.currency
+            );
+            out.push_str("| --- | ---: | ---: | ---: |\n");
+            for p in &costs.parts {
+                let name = p.label.as_ref().map(|l| format!("{l} ({})", p.part_id));
+                let _ = writeln!(
+                    out,
+                    "| {} | {} | {:.2} | {:.2} |",
+                    name.as_ref().unwrap_or(&p.part_id).replace('|', "/"),
+                    p.copies,
+                    p.cost_each,
+                    p.cost_each * p.copies as f64
+                );
+            }
+        }
         out.push_str("\n| Sheet | Stock | Parts | Pierces | Net cut (m) | Utilisation |\n");
         out.push_str("| --- | --- | ---: | ---: | ---: | ---: |\n");
         for s in &self.sheets {
             let _ = writeln!(
                 out,
-                "| {} | {} ({:.0}×{:.0} mm) | {} | {} | {:.2} | {:.1}% |",
+                "| {}{} | {} ({:.0}×{:.0} mm) | {} | {} | {:.2} | {:.1}% |",
                 s.sheet_id,
+                if s.already_cut { " (already cut)" } else { "" },
                 s.stock_id,
                 s.width_mm,
                 s.height_mm,

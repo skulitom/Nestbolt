@@ -63,6 +63,14 @@ pub fn import_sheet(name: &str, text: &str, options_json: &str) -> Result<String
     serde_json::to_string(&imported).map_err(fail)
 }
 
+/// The mirror image of one library part, as `mirrored_copies` adds on import.
+#[wasm_bindgen]
+pub fn mirror_part(part_json: &str) -> Result<String, JsValue> {
+    let part: nestbolt_core::project::LibraryPart = parse(part_json, "part")?;
+    let copy = part.mirrored().map_err(|e| fail(format!("{e:#}")))?;
+    serde_json::to_string(&copy).map_err(fail)
+}
+
 /// Decode file bytes using the same DXF/XML rules as the native tools.
 #[wasm_bindgen]
 pub fn decode_drawing(name: &str, bytes: &[u8]) -> Result<String, JsValue> {
@@ -118,8 +126,14 @@ fn import_with_options(
 /// with that layout's JSON as a third argument at most once per
 /// `live_interval_s` seconds when it is positive (for a live preview; the
 /// search already pauses to check every improvement, so this costs one
-/// serialisation per shown layout).
+/// serialisation per shown layout). The quick layouts before the first search
+/// result do not start that interval, so the better one after them is shown.
+/// `first_look` shows a quick layout before
+/// parts are fitted into holes, at a small cost in search time.
+/// For repeatable searches, `time_limit_s` allows up to 3600 real seconds
+/// to finish the same work. It defaults to `seconds` and cannot be shorter.
 #[wasm_bindgen]
+#[allow(clippy::too_many_arguments)]
 pub fn nest(
     library_json: &str,
     request_json: &str,
@@ -128,6 +142,8 @@ pub fn nest(
     repeatable: bool,
     live_interval_s: f64,
     progress: &js_sys::Function,
+    first_look: Option<bool>,
+    time_limit_s: Option<f64>,
 ) -> Result<String, JsValue> {
     let library: Library = parse(library_json, "library")?;
     let request: Request = parse(request_json, "request")?;
@@ -145,6 +161,8 @@ pub fn nest(
                 } else {
                     nestbolt_core::clock::Timing::Wall
                 },
+                first_look: first_look.unwrap_or(false),
+                time_limit: time_limit_s,
                 ..Default::default()
             },
             |p, layout| {
@@ -158,7 +176,9 @@ pub fn nest(
                 );
                 let _ = match live {
                     Some(json) => {
-                        shown = p.elapsed_seconds;
+                        if !nestbolt_core::sheets::QUICK_STAGES.contains(&p.stage) {
+                            shown = p.elapsed_seconds;
+                        }
                         progress.call3(&JsValue::NULL, &t, &m, &JsValue::from_str(&json))
                     }
                     None => progress.call2(&JsValue::NULL, &t, &m),
@@ -178,6 +198,9 @@ fn nest_reply(
     let mut reply = serde_json::json!({
         "layout": result.layout,
         "validation": result.validation,
+        // Which search produced the layout, as `report.json` names it, so the
+        // browser can say when the count search ("as many as fit") ran.
+        "algorithm": result.algorithm,
         "seed": seed,
         "seconds": seconds,
         "repeatable": result.repeatable,
@@ -189,12 +212,19 @@ fn nest_reply(
     if let Some(moves) = cutting.placement_anchor {
         reply["placement_anchor"] = serde_json::json!(moves);
     }
+    // Why a search did not run as asked (the fixed-sheet search did not
+    // apply, or the count search kept its last checked count), as
+    // `report.json` and the MCP reply say it, so the browser can show it too.
+    if let Some(reason) = &result.unsupported {
+        reply["unsupported"] = serde_json::json!(reason);
+    }
     reply
 }
 
 /// Benchmark entry: the same search as `nestbolt sheets` on a polygon job
 /// (validator job JSON), with default search options. Returns the full sheet
 /// result, so browser and native runs are scored identically.
+/// As in `nest`, the optional real-time limit affects repeatable searches only.
 #[wasm_bindgen]
 pub fn nest_job(
     job_json: &str,
@@ -202,6 +232,7 @@ pub fn nest_job(
     seed: u32,
     repeatable: bool,
     progress: &js_sys::Function,
+    time_limit_s: Option<f64>,
 ) -> Result<String, JsValue> {
     let job: nestbolt_validator::job::Job = parse(job_json, "job")?;
     let result = nestbolt_core::sheets::optimize(
@@ -209,6 +240,7 @@ pub fn nest_job(
         nestbolt_core::sheets::Options {
             seconds,
             seed: u64::from(seed),
+            time_limit: time_limit_s,
             timing: if repeatable {
                 nestbolt_core::clock::Timing::Work
             } else {
@@ -253,6 +285,36 @@ pub fn validate(
     serde_json::to_string(&report).map_err(fail)
 }
 
+/// One fixed, checked board. A worker can render its files one at a time
+/// without re-parsing and checking the entire order for each file.
+#[wasm_bindgen]
+pub struct SheetExport(nestbolt_core::project::SheetExport<'static>);
+
+#[wasm_bindgen]
+impl SheetExport {
+    #[wasm_bindgen(constructor)]
+    pub fn new(library_json: &str, request_json: &str, layout_json: &str) -> Result<Self, JsValue> {
+        let library: Library = parse(library_json, "library")?;
+        let request: Request = parse(request_json, "request")?;
+        let layout = parse(layout_json, "layout")?;
+        library
+            .into_sheet_export(&request, layout)
+            .map(Self)
+            .map_err(|e| fail(format!("{e:#}")))
+    }
+
+    pub fn sheet(
+        &self,
+        sheet_id: &str,
+        format: &str,
+        sheet_outline: bool,
+    ) -> Result<String, JsValue> {
+        self.0
+            .sheet(sheet_id, format, Some(sheet_outline))
+            .map_err(|e| fail(format!("{e:#}")))
+    }
+}
+
 /// One sheet of a valid layout as `"svg"`, `"dxf"` or preserving `"lbrn2"` text.
 #[wasm_bindgen]
 pub fn export_sheet(
@@ -263,12 +325,11 @@ pub fn export_sheet(
     format: &str,
     sheet_outline: bool,
 ) -> Result<String, JsValue> {
-    let library: Library = parse(library_json, "library")?;
-    let request: Request = parse(request_json, "request")?;
-    let layout: nestbolt_validator::job::Layout = parse(layout_json, "layout")?;
-    library
-        .export_sheet(&request, &layout, sheet_id, format, Some(sheet_outline))
-        .map_err(|e| fail(format!("{e:#}")))
+    SheetExport::new(library_json, request_json, layout_json)?.sheet(
+        sheet_id,
+        format,
+        sheet_outline,
+    )
 }
 
 /// Net part area over usable sheet area: a necessary lower bound only.
@@ -337,17 +398,30 @@ pub fn export_offcut(remnant_json: &str, format: &str) -> Result<String, JsValue
     match format {
         "svg" => remnant.to_svg().map_err(|e| fail(format!("{e:#}"))),
         "dxf" => remnant.to_dxf().map_err(|e| fail(format!("{e:#}"))),
-        _ => Err(fail("offcut format must be svg or dxf")),
+        "dxf_inches" => remnant.to_dxf_inches().map_err(|e| fail(format!("{e:#}"))),
+        _ => Err(fail("offcut format must be svg, dxf or dxf_inches")),
     }
 }
 
-/// Compute exact curve cut lengths, pierces, material utilization and optional cost breakdown.
+/// An order as it was, for what changed since. Its `pricing` goes by its own
+/// stock ids; without it, its sheets cost what the same sheets of the new layout do.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Earlier {
+    request: Request,
+    layout: nestbolt_validator::job::Layout,
+    pricing: Option<nestbolt_core::quote::Pricing>,
+}
+
+/// Compute exact curve cut lengths, pierces, material utilization and optional cost breakdown,
+/// and with `since_json` what changed since an earlier layout.
 #[wasm_bindgen]
 pub fn quote_layout(
     library_json: &str,
     request_json: &str,
     layout_json: &str,
     pricing_json: &str,
+    since_json: Option<String>,
 ) -> Result<String, JsValue> {
     let library: Library = parse(library_json, "library")?;
     let request: Request = parse(request_json, "request")?;
@@ -357,8 +431,26 @@ pub fn quote_layout(
     } else {
         parse(pricing_json, "pricing")?
     };
-    let quote = nestbolt_core::quote::for_request(&request, &library, &layout, &pricing)
+    let mut quote = nestbolt_core::quote::for_request(&request, &library, &layout, &pricing)
         .map_err(|e| fail(format!("{e:#}")))?;
+    if let Some(json) = since_json {
+        let old: Earlier = parse(&json, "since")?;
+        let before = match &old.pricing {
+            Some(own) => {
+                nestbolt_core::quote::for_request(&old.request, &library, &old.layout, own)
+            }
+            None => nestbolt_core::quote::for_earlier(
+                &old.request,
+                &library,
+                &old.layout,
+                (&request, &library),
+                &pricing,
+                &Default::default(),
+            ),
+        }
+        .map_err(|e| fail(format!("cannot quote the earlier layout: {e:#}")))?;
+        quote = quote.since(&before);
+    }
     let csv = quote.to_csv();
     let markdown = quote.to_markdown();
     serde_json::to_string(&serde_json::json!({
@@ -421,6 +513,7 @@ mod tests {
                 let mut keys = BTreeSet::from([
                     "layout",
                     "validation",
+                    "algorithm",
                     "seed",
                     "seconds",
                     "repeatable",
@@ -450,5 +543,51 @@ mod tests {
                 );
             }
         }
+    }
+    #[test]
+    fn nest_reply_says_why_the_sheet_search_did_not_apply() {
+        // A sheet with a defect whose edge spacing is larger than the kerf:
+        // the sheet search refuses it and the general search runs instead
+        // (docs/COMMON_LINES.md). report.json and the MCP reply say why; the
+        // browser's reply must too.
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect width="20" height="10"/></svg>"#;
+        let lib = Library::import(&[("part.svg".into(), svg.into())], &Default::default()).unwrap();
+        let defect = json!({"width_mm": 100, "height_mm": 50,
+            "defects_mm": [{"outer": [[45, 20], [55, 20], [55, 30], [45, 30]]}]});
+        let reply_for = |sheet: &serde_json::Value| {
+            let req: Request = serde_json::from_value(json!({
+                "parts": [{"id": "part-1", "quantity": 4}],
+                "sheets": [sheet],
+                "edge_spacing_mm": 1,
+                "common_line": {"kerf_mm": 0.2}
+            }))
+            .unwrap();
+            let (result, cutting) = req
+                .prepare(&lib)
+                .unwrap()
+                .optimize(
+                    Options {
+                        timing: Timing::Work,
+                        seconds: 0.5,
+                        seed: 1,
+                        // A slow debug runner must not hit the real-time limit.
+                        time_limit: Some(30.0),
+                        ..Default::default()
+                    },
+                    |_, _| {},
+                )
+                .unwrap();
+            assert!(cutting.validation.valid);
+            let unsupported = result.unsupported.clone();
+            (nest_reply(&result, cutting, 1, 0.5), unsupported)
+        };
+        let (reply, unsupported) = reply_for(&defect);
+        let reason = unsupported.expect("the sheet search refuses this sheet");
+        assert!(reason.contains("defect clearance"), "{reason}");
+        assert_eq!(reply["unsupported"], json!(reason));
+        // Without the defect the sheet search runs and the field is left out.
+        let (reply, unsupported) = reply_for(&json!({"width_mm": 100, "height_mm": 50}));
+        assert_eq!(unsupported, None);
+        assert!(reply.get("unsupported").is_none(), "{reply}");
     }
 }

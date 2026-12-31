@@ -5,7 +5,7 @@ default-members = ["crates/core", "crates/cli"]
 resolver = "3"
 
 [workspace.package]
-version = "0.3.0"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.98"
 license = "MIT"
@@ -25,6 +25,7 @@ rand = "0.10"
 roxmltree = "0.21"
 svgtypes = "0.16"
 rand_distr = "0.6"
+rayon = "1.12.0"
 sparrow = { git = "https://github.com/JeroenGar/sparrow.git", rev = "73c02f651c60c624d934478b5cb5ced20e8f2ade", features = ["only_final_svg"] }
 rmcp = { version = "=3.5.1", default-features = false, features = ["server", "transport-io", "macros"] }
 schemars = { version = "=1.2.2", features = ["derive"] }
@@ -46,12 +47,18 @@ codegen-units = 1
 
 # Debug tests run real searches and repeatable work budgets that must finish
 # before their real-time limit: optimise every dependency and the engine crates
-# even in dev builds (debug assertions stay on).
-[profile.dev.package."*"]
+# even in dev builds (debug assertions stay on). As the profile's own level, not
+# package."*", it leaves proc macros and build scripts at Cargo's default of 0.
+# Backtraces keep their lines; CARGO_PROFILE_DEV_DEBUG=full adds a debugger's variables.
+[profile.dev]
 opt-level = 3
+debug = "line-tables-only"
 
-[profile.dev.package.nestbolt-core]
-opt-level = 3
+[profile.dev.package.nestbolt-cli]
+opt-level = 0
 
-[profile.dev.package.nestbolt-validator]
-opt-level = 3
+[profile.dev.package.nestbolt-mcp]
+opt-level = 0
+
+[profile.dev.package.nestbolt-wasm]
+opt-level = 0

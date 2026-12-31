@@ -3,14 +3,22 @@
 //! constructors and local separation reach slowly. MaxRects places copies in a
 //! deterministic first layout, then random orders, rules and orientations try
 //! one sheet fewer, then ever shorter last sheets, until a deterministic budget
-//! of operations is spent. Rectangles kept the clearance apart guarantee that
-//! the outlines are, so every layout is valid by construction; callers still
-//! check it independently before use.
+//! of operations is spent. The wall-clock sheet search can also stagger long
+//! L sections or pair opposing tapers. Callers independently check the individual
+//! outlines before using a layout.
 use nestbolt_validator::{
     RigidTransform,
     job::{Job, Layout, Mode, Placement, Rotations, Sheet},
 };
 use rand::{RngExt, SeedableRng, rngs::Xoshiro256PlusPlus, seq::SliceRandom};
+
+mod angles;
+mod pairs;
+
+/// Work with the short sheet axis first, regardless of stock orientation.
+fn axes([x, y]: [f64; 2], swap: bool) -> [f64; 2] {
+    if swap { [y, x] } else { [x, y] }
+}
 
 /// Quarter turns allowed by a part's rotation rule.
 pub(crate) fn quarter_turns(rotations: &Rotations) -> Vec<f64> {
@@ -44,6 +52,7 @@ fn bounds(outers: &[&Vec<[f64; 2]>], degrees: f64) -> [f64; 4] {
 }
 
 /// One part copy and its allowed orientations with distinct boxes, flattest first.
+#[derive(Clone)]
 struct Item<'a> {
     part: &'a str,
     copy: u32,
@@ -51,6 +60,13 @@ struct Item<'a> {
 }
 
 impl Item<'_> {
+    /// Reverse a permitted orientation, keeping the original drawing origin.
+    fn half_turn(&mut self) {
+        let (angle, b) = &mut self.orientations[0];
+        *angle = (*angle + 180.0) % 360.0;
+        *b = [-b[2], -b[3], -b[0], -b[1]];
+    }
+
     fn size(&self, o: usize) -> (f64, f64) {
         let b = self.orientations[o].1;
         (b[2] - b[0], b[3] - b[1])
@@ -81,10 +97,15 @@ impl Rect {
 }
 
 #[derive(Clone, Copy)]
-enum Rule {
+enum Rule<'a> {
     BottomLeft,
     ShortSide,
     Area,
+    /// Fit long parts first, then fill gaps on any sheet before extending a row.
+    KeepEnd {
+        along_x: bool,
+        expired: &'a dyn Fn() -> bool,
+    },
 }
 
 /// Per item: (sheet, orientation, x, y) in the usable frame.
@@ -99,17 +120,17 @@ struct Packer<'a> {
 }
 
 impl Packer<'_> {
-    /// MaxRects, each item on the first sheet with room. `forced` restricts an
-    /// item to one orientation when that fits anywhere. `None` when an item is
-    /// left over or the budget runs out.
+    /// MaxRects, first fitting sheet unless preserving end strips. `forced`
+    /// restricts an item to one orientation when that fits anywhere. `None`
+    /// when an item is left over or the budget runs out.
     fn pack(
         &mut self,
         order: &[usize],
         forced: &[Option<usize>],
         heights: &[f64],
-        rule: Rule,
+        rule: Rule<'_>,
     ) -> Option<Packing> {
-        let mut free: Vec<Vec<Rect>> = heights
+        let free = heights
             .iter()
             .map(|&h| {
                 vec![Rect {
@@ -120,17 +141,43 @@ impl Packer<'_> {
                 }]
             })
             .collect();
+        self.fill(order, forced, heights, rule, free)
+    }
+
+    /// Fill the given free rectangles, including their top and right gap.
+    /// Only the slots named by `order` are populated.
+    fn fill(
+        &mut self,
+        order: &[usize],
+        forced: &[Option<usize>],
+        heights: &[f64],
+        rule: Rule<'_>,
+        mut free: Vec<Vec<Rect>>,
+    ) -> Option<Packing> {
         let mut placed = vec![(0, 0, 0.0, 0.0); self.items.len()];
+        let mut ends = match rule {
+            Rule::KeepEnd { .. } => vec![0.0_f64; heights.len()],
+            _ => Vec::new(),
+        };
         for &index in order {
             let item = &self.items[index];
+            let across_sheets = match rule {
+                Rule::KeepEnd { expired, .. } => {
+                    if expired() {
+                        return None;
+                    }
+                    let (w, h) = item.size(0);
+                    w.max(h) <= self.width.min(*heights.first()?)
+                }
+                _ => false,
+            };
             let all: Vec<usize> = (0..item.orientations.len()).collect();
-            let mut spot = None;
+            let mut spot: Option<((f64, f64), usize, usize, Rect)> = None;
             for choices in [forced[index].map(|o| vec![o]), Some(all)]
                 .into_iter()
                 .flatten()
             {
                 for (sheet, rects) in free.iter().enumerate() {
-                    let mut best: Option<((f64, f64), usize, Rect)> = None;
                     for &o in &choices {
                         let (w, h) = item.size(o);
                         let (w, h) = (w + self.gap, h + self.gap);
@@ -139,13 +186,20 @@ impl Packer<'_> {
                                 continue;
                             }
                             let score = match rule {
-                                Rule::BottomLeft => (r.y + h, r.x),
+                                Rule::KeepEnd { along_x, .. } if across_sheets => {
+                                    // Consume the least additional length. On a tie,
+                                    // fill the sheet with less length left over.
+                                    let end = if along_x { r.x + w } else { r.y + h };
+                                    ((end - ends[sheet]).max(0.0), -ends[sheet])
+                                }
+                                Rule::BottomLeft | Rule::KeepEnd { .. } => (r.y + h, r.x),
                                 Rule::ShortSide => ((r.w - w).min(r.h - h), (r.w - w).max(r.h - h)),
                                 Rule::Area => (r.w * r.h - w * h, (r.w - w).min(r.h - h)),
                             };
-                            if best.is_none_or(|(s, ..)| score < s) {
-                                best = Some((
+                            if spot.is_none_or(|(s, ..)| score < s) {
+                                spot = Some((
                                     score,
+                                    sheet,
                                     o,
                                     Rect {
                                         x: r.x,
@@ -158,8 +212,7 @@ impl Packer<'_> {
                         }
                     }
                     self.operations += (choices.len() * rects.len()) as u64;
-                    if let Some((_, o, rect)) = best {
-                        spot = Some((sheet, o, rect));
+                    if spot.is_some() && !across_sheets {
                         break;
                     }
                 }
@@ -167,8 +220,16 @@ impl Packer<'_> {
                     break;
                 }
             }
-            let (sheet, o, used) = spot?;
+            let (_, sheet, o, used) = spot?;
             placed[index] = (sheet, o, used.x, used.y);
+            if let Rule::KeepEnd { along_x, .. } = rule {
+                let end = if along_x {
+                    used.x + used.w
+                } else {
+                    used.y + used.h
+                };
+                ends[sheet] = ends[sheet].max(end);
+            }
             let rects = &mut free[sheet];
             let mut split = Vec::with_capacity(rects.len() + 4);
             for r in rects.iter() {
@@ -239,32 +300,13 @@ fn better(a: (usize, f64), b: (usize, f64)) -> bool {
     a.0 < b.0 || (a.0 == b.0 && a.1 < b.1 - 1e-9)
 }
 
-/// The best rectangle layout found within `budget` operations, and the
-/// operations used. Single-stock, all-parts jobs on full rectangles only; `None`
-/// when the job is outside this model, a part fits no sheet, stock runs out, or
-/// the budget cannot finish even the first layout.
-pub fn pack(job: &Job, seed: u64, budget: u64) -> Option<(Layout, u64)> {
-    if job.mode != Mode::All || job.stocks.len() != 1 {
-        return None;
-    }
-    let stock = &job.stocks[0];
-    if !stock.outline.is_empty() || !stock.defects.is_empty() {
-        return None;
-    }
-    let m = stock.margins;
-    let scale = stock.width.max(stock.height);
-    let gap = job.clearance + 1e-7 * scale;
-    let edge = job.edge_clearance + 1e-7 * scale;
-    let (x0, y0) = (m.left + edge, m.bottom + edge);
-    let (width, height) = (
-        stock.width - m.right - edge - x0,
-        stock.height - m.top - edge - y0,
-    );
+/// Copies with at least one permitted box inside the given usable frame.
+fn fitting_items(job: &Job, width: f64, height: f64) -> Option<Vec<Item<'_>>> {
     if width <= 0.0 || height <= 0.0 {
         return None;
     }
     let mut items = vec![];
-    for part in &job.parts {
+    for part in job.parts.iter().filter(|p| p.quantity > 0) {
         let outers: Vec<_> = part.geometry.iter().map(|g| &g.outer).collect();
         let mut orientations: Vec<(f64, [f64; 4])> = vec![];
         for a in quarter_turns(&part.rotations) {
@@ -273,7 +315,8 @@ pub fn pack(job: &Job, seed: u64, budget: u64) -> Option<(Layout, u64)> {
             let same = |o: &(f64, [f64; 4])| {
                 ((o.1[2] - o.1[0]) - w).abs() < 1e-9 && ((o.1[3] - o.1[1]) - h).abs() < 1e-9
             };
-            if w <= width && h <= height && !orientations.iter().any(same) {
+            // Match Packer::pack's tolerance for quarter-turn roundoff.
+            if w <= width + 1e-9 && h <= height + 1e-9 && !orientations.iter().any(same) {
                 orientations.push((a, b));
             }
         }
@@ -289,15 +332,59 @@ pub fn pack(job: &Job, seed: u64, budget: u64) -> Option<(Layout, u64)> {
             });
         }
     }
-    let n = items.len();
-    let area: f64 = items.iter().map(|i| i.size(0).0 * i.size(0).1).sum();
-    let mut packer = Packer {
+    Some(items)
+}
+
+/// Packer, usable bottom left and height for clear, single-size stock.
+fn prepare(job: &Job, budget: u64) -> Option<(Packer<'_>, [f64; 2], f64)> {
+    if job.mode != Mode::All || job.stocks.len() != 1 {
+        return None;
+    }
+    let stock = &job.stocks[0];
+    if !stock.outline.is_empty() || !stock.defects.is_empty() {
+        return None;
+    }
+    let m = stock.margins;
+    let scale = stock.width.max(stock.height);
+    let gap = job.clearance + 1e-7 * scale;
+    let frame = |edge: f64| {
+        let (x0, y0) = (m.left + edge, m.bottom + edge);
+        let width = stock.width - m.right - edge - x0;
+        let height = stock.height - m.top - edge - y0;
+        let items = fitting_items(job, width, height)?;
+        Some((x0, y0, width, height, items))
+    };
+    // Keep the usual rounding reserve whenever every part has a fitting
+    // orientation. An exact fit may need all the width inside the requested
+    // edges. Decide this before packing, without changing the inter-part gap.
+    let (x0, y0, width, height, items) =
+        frame(job.edge_clearance + 1e-7 * scale).or_else(|| frame(job.edge_clearance))?;
+    let packer = Packer {
         items,
         gap,
         width,
         operations: 0,
         budget,
     };
+    Some((packer, [x0, y0], height))
+}
+
+/// Whether each part can fit individually at an allowed quarter turn.
+/// Use the same margins and edge clearance as the rectangle start.
+pub(crate) fn each_fits(job: &Job) -> bool {
+    prepare(job, 0).is_some()
+}
+
+/// The best rectangle layout found within `budget` operations, and the
+/// operations used. Single-stock, all-parts jobs on full rectangles only; `None`
+/// when the job is outside this model, a part fits no sheet, stock runs out, or
+/// the budget cannot finish even the first layout.
+pub fn pack(job: &Job, seed: u64, budget: u64) -> Option<(Layout, u64)> {
+    let (mut packer, origin, height) = prepare(job, budget)?;
+    let stock = &job.stocks[0];
+    let width = packer.width;
+    let n = packer.items.len();
+    let area: f64 = packer.items.iter().map(|i| i.size(0).0 * i.size(0).1).sum();
     let mut order: Vec<usize> = (0..n).collect();
     order.sort_by(|&a, &b| {
         let (wa, ha) = packer.items[a].size(0);
@@ -305,8 +392,8 @@ pub fn pack(job: &Job, seed: u64, budget: u64) -> Option<(Layout, u64)> {
         (wb * hb).total_cmp(&(wa * ha)).then(a.cmp(&b))
     });
     let limit = stock.count.map_or(n, |c| (c as usize).min(n));
-    let unforced = vec![None; n];
-    let first = packer.pack(&order, &unforced, &vec![height; limit], Rule::BottomLeft)?;
+    let mut forced = vec![None; n];
+    let first = packer.pack(&order, &forced, &vec![height; limit], Rule::BottomLeft)?;
     let mut best = (packer.score(&first), first);
     let lower = ((area / (width * height)).ceil() as usize).max(1);
     let mut reducing = best.0.0 > lower;
@@ -314,7 +401,6 @@ pub fn pack(job: &Job, seed: u64, budget: u64) -> Option<(Layout, u64)> {
     let mut misses = 0;
     let patience = 1000 + 100 * n.min(50);
     let mut rng = Xoshiro256PlusPlus::seed_from_u64(seed);
-    let mut forced = unforced.clone();
     while packer.operations < packer.budget && step >= 0.002 {
         let (sheets, top) = best.0;
         let heights = if reducing {
@@ -356,19 +442,45 @@ pub fn pack(job: &Job, seed: u64, budget: u64) -> Option<(Layout, u64)> {
             }
         }
     }
-    let layout = Layout {
+    Some((
+        layout(job, origin, &packer.items, &best.1),
+        packer.operations,
+    ))
+}
+
+/// Only this additional wall-clock candidate can overlap the boxes of long
+/// parts. Spend a single budget on the two ways they can fit together.
+pub(crate) fn pack_long(
+    job: &Job,
+    seed: u64,
+    limit: usize,
+    budget: u64,
+    expired: impl Fn() -> bool,
+) -> Option<Layout> {
+    if limit == 0 || expired() || !job.parts.iter().any(|p| p.quantity >= 2) {
+        return None;
+    }
+    let (mut packer, origin, height) = prepare(job, budget)?;
+    if let Some(packed) = angles::pack(job, &mut packer, height, limit, &expired) {
+        return Some(layout(job, origin, &packer.items, &packed));
+    }
+    pairs::pack(job, packer, origin, height, seed, limit, expired)
+}
+
+fn layout(job: &Job, [x0, y0]: [f64; 2], items: &[Item<'_>], packing: &Packing) -> Layout {
+    let count = packing.iter().map(|p| p.0 + 1).max().unwrap_or(0);
+    Layout {
         version: 1,
         units: job.units,
-        sheets: (0..best.0.0)
+        sheets: (0..count)
             .map(|i| Sheet {
                 id: format!("sheet-{i}"),
-                stock_id: stock.id.clone(),
+                stock_id: job.stocks[0].id.clone(),
             })
             .collect(),
-        placements: packer
-            .items
+        placements: items
             .iter()
-            .zip(&best.1)
+            .zip(packing)
             .map(|(item, &(sheet, o, x, y))| {
                 let (degrees, b) = item.orientations[o];
                 Placement {
@@ -383,8 +495,7 @@ pub fn pack(job: &Job, seed: u64, budget: u64) -> Option<(Layout, u64)> {
                 }
             })
             .collect(),
-    };
-    Some((layout, packer.operations))
+    }
 }
 
 #[cfg(test)]
@@ -441,6 +552,120 @@ mod tests {
         }
     }
 
+    fn taper_example() -> Job {
+        serde_json::from_str(include_str!("../../../examples/taper-job.json")).unwrap()
+    }
+
+    fn tapered_order(quantity: u32) -> Job {
+        let mut part = taper_example()
+            .parts
+            .into_iter()
+            .find(|p| p.id == "taper")
+            .unwrap();
+        part.quantity = quantity;
+        part.rotations = quarters();
+        job(vec![part], None)
+    }
+
+    #[test]
+    fn a_short_filler_can_use_the_second_sheet_without_spending_the_first_offcut() {
+        for (width, height) in [(300.0, 200.0), (200.0, 300.0)] {
+            let mut job = job(
+                vec![
+                    rectangle("wide", 180.0, 210.0, 1, quarters()),
+                    rectangle("long", 144.0, 275.0, 1, quarters()),
+                    rectangle("filler", 36.0, 45.0, 1, quarters()),
+                ],
+                None,
+            );
+            job.stocks[0].width = width;
+            job.stocks[0].height = height;
+            let (mut packer, origin, h) = prepare(&job, 10_000).unwrap();
+            let mut run = |rule| packer.pack(&[0, 1, 2], &[None; 3], &[h; 2], rule).unwrap();
+            let first_fit = run(Rule::BottomLeft);
+            assert_eq!(first_fit[2].0, 0);
+            let saved = run(Rule::KeepEnd {
+                along_x: width > height,
+                expired: &|| false,
+            });
+            assert_eq!(saved[2].0, 1);
+            let result = layout(&job, origin, &packer.items, &saved);
+            assert!(validate(&job, &result).unwrap().valid);
+        }
+    }
+
+    #[test]
+    fn seven_piece_order_needs_two_fewer_sheets_with_opposing_tapers() {
+        let job = taper_example();
+        assert_eq!(pack(&job, 0, 100_000).unwrap().0.sheets.len(), 5);
+        let paired = pack_long(&job, 0, 4, 100_000, || false).unwrap();
+        assert_eq!(paired.sheets.len(), 3);
+        assert_eq!(paired.placements.len(), 7);
+        let report = validate(&job, &paired).unwrap();
+        assert!(report.valid, "{:?}", report.violations);
+    }
+
+    #[test]
+    fn opposite_tapers_share_a_sheet_without_reflecting_either_copy() {
+        for (w, h) in [(300.0, 200.0), (200.0, 300.0)] {
+            let mut job = tapered_order(2);
+            job.stocks[0].width = w;
+            job.stocks[0].height = h;
+            // Filling the notch at the flat tip with a convex hull would
+            // leave too little space for the bar.
+            job.parts.push(rectangle("bar", 35.0, 215.0, 1, quarters()));
+            assert_eq!(pack(&job, 0, 10_000).unwrap().0.sheets.len(), 2);
+            let paired = pack_long(&job, 0, 1, 10_000, || false).unwrap();
+            assert_eq!(paired.sheets.len(), 1);
+            assert_eq!(paired.placements.len(), 3);
+            assert!(paired.placements.iter().all(|p| !p.transform.mirrored));
+            let report = validate(&job, &paired).unwrap();
+            assert!(report.valid, "{:?}", report.violations);
+        }
+    }
+
+    #[test]
+    fn pairing_keeps_odd_copies_and_respects_stock_rotation_and_budget() {
+        let mut job = tapered_order(3);
+        let paired = pack_long(&job, 0, 2, 10_000, || false).unwrap();
+        assert_eq!(paired.sheets.len(), 2);
+        assert!(validate(&job, &paired).unwrap().valid);
+        assert!(pack_long(&job, 0, 2, 1, || false).is_none());
+        assert!(pack_long(&job, 0, 2, 10_000, || true).is_none());
+        job.stocks[0].count = Some(1);
+        assert!(pack_long(&job, 0, 2, 10_000, || false).is_none());
+        job.parts[0].quantity = 2;
+        job.parts[0].rotations = Rotations::List {
+            degrees: vec![90.0],
+        };
+        assert!(pack_long(&job, 0, 1, 10_000, || false).is_none());
+        job.parts[0].rotations = quarters();
+        job.clearance = 40.0;
+        assert!(pack_long(&job, 0, 1, 10_000, || false).is_none());
+    }
+
+    #[test]
+    fn pairing_keeps_every_component_and_avoids_reserved_stock() {
+        let mut job = tapered_order(2);
+        job.parts[0].geometry.push(Polygon {
+            outer: vec![
+                [215.0, 190.0],
+                [225.0, 190.0],
+                [225.0, 200.0],
+                [215.0, 200.0],
+            ],
+            holes: vec![],
+        });
+        // The second component closes off the space near the tapered tip.
+        assert!(pack_long(&job, 0, 1, 10_000, || false).is_none());
+        job.parts[0].geometry.pop();
+        assert!(pack_long(&job, 0, 1, 10_000, || false).is_some());
+        job.stocks[0]
+            .defects
+            .push(nestbolt_validator::job::rectangle(50.0, 50.0, 10.0, 10.0));
+        assert!(pack_long(&job, 0, 1, 10_000, || false).is_none());
+    }
+
     /// Box panels whose best layout stands some panels upright: shelves and a
     /// tall-sheet MaxRects stop at 0.72; a shorter target finds 0.667.
     #[test]
@@ -469,6 +694,19 @@ mod tests {
             serde_json::to_value(&layout).unwrap()
         );
         assert!(used <= 50_000_000 + 1_000_000);
+    }
+
+    #[test]
+    fn exact_fit_at_the_requested_edges_retains_the_gap_between_copies() {
+        // 300 - 2 * (5 + 0.8) = 288.4. Only the quarter turn fits.
+        let mut job = job(
+            vec![rectangle("panel", 60.0, 288.4, 2, quarters())],
+            Some(1),
+        );
+        let (layout, _) = pack(&job, 0, 100_000).unwrap();
+        assert!(validate(&job, &layout).unwrap().valid);
+        job.edge_clearance += 0.001;
+        assert!(pack(&job, 0, 100_000).is_none());
     }
 
     #[test]

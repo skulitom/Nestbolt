@@ -15,11 +15,12 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::bounds_tree::{BoundsTree, Entry};
+use super::engraving::{self, CAPITALS};
 use super::svg_style::{Rule, Style, safe_value};
 use super::svg_viewport::Page;
 use super::{
-    Affine, Diagnostics, ImportEntry, ImportedPart, NM, Piece, Point, Segment, from_path,
-    map_segments, signed_area, to_path,
+    Affine, Diagnostics, ImportEntry, ImportedPart, NM, Options, Piece, Point, Segment, from_path,
+    lettering, map_segments, signed_area, to_path,
 };
 use crate::curves::{Contour, bounds, contains, contains_reach};
 
@@ -55,6 +56,13 @@ pub struct ArtworkElement {
     /// SVG `matrix(a b c d e f)` from the element's user units to the part
     /// frame in mm, Y up.
     pub transform: [f64; 6],
+    /// Layer that DXF exports write the element on, from
+    /// `Options::engrave_layers`. An element without one is in SVG exports only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<String>,
+    /// Text drawn as lines, which a mirrored copy of the part keeps readable.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lettering: bool,
 }
 
 impl PartArtwork {
@@ -74,6 +82,8 @@ impl PartArtwork {
                 .map(|e| StoredElement {
                     svg: e.svg.clone(),
                     transform: e.transform,
+                    layer: e.layer.clone(),
+                    lettering: e.lettering,
                 })
                 .collect(),
         }
@@ -95,6 +105,10 @@ pub(crate) struct StoredArtwork {
 struct StoredElement {
     svg: String,
     transform: [f64; 6],
+    #[serde(default)]
+    layer: Option<String>,
+    #[serde(default)]
+    lettering: bool,
 }
 
 impl StoredArtwork {
@@ -129,10 +143,15 @@ impl StoredArtwork {
                 }
                 let svg =
                     clean(&e.svg).map_err(|why| format!("artwork element {}: {why}", i + 1))?;
-                Ok(ArtworkElement {
+                let element = ArtworkElement {
                     svg,
                     transform: e.transform,
-                })
+                    layer: e.layer,
+                    lettering: e.lettering,
+                };
+                super::engraving::mark(&element)
+                    .map_err(|why| format!("artwork element {}: {why}", i + 1))?;
+                Ok(element)
             })
             .collect::<Result<_, _>>()?;
         Ok(PartArtwork {
@@ -331,7 +350,7 @@ pub(super) enum ArtworkRule {
 }
 
 /// Stroke width of DXF artwork in SVG exports, in mm.
-const DRAWN_STROKE_MM: f64 = 0.1;
+pub(super) const DRAWN_STROKE_MM: f64 = 0.1;
 
 /// What a reader keeps of one drawing entity, parallel to
 /// `Drawing::entities`.
@@ -353,6 +372,8 @@ pub(super) struct Role {
     /// Visible artwork that may follow a part.
     pub eligible: bool,
     pub color: String,
+    /// The engraving layer the entity is on.
+    pub layer: Option<String>,
 }
 
 impl Item {
@@ -414,9 +435,49 @@ impl Item {
         }
     }
 
-    /// Whether the item has geometry to place.
-    pub fn has_pieces(&self) -> bool {
-        !self.pieces.is_empty()
+    /// A line of DXF text, as strokes or, if `live`, kept as text.
+    pub fn text(text: &super::engraving::Text, color: &str, live: bool) -> Self {
+        let strokes = (!live).then(|| text.strokes(color).ok()).flatten();
+        let (transform, markup) = strokes.unwrap_or_else(|| (text.transform, text.svg(color)));
+        Self {
+            transform: Some(transform),
+            attributes: String::new(),
+            pieces: vec![],
+            markup: Some(markup),
+            probe: Probe::Point(text.start()),
+            fill_only: false,
+        }
+    }
+
+    /// Whether the item has something to place.
+    /// Draw an engraved `<text>` as single lines, in its own colour. False, and
+    /// it stays text, if its layout or a character of it cannot be drawn.
+    pub fn draw_text(&mut self, node: Node, style: &Style, rules: &[Rule], page: &Page) -> bool {
+        let (Some(transform), true) = (self.transform, self.markup.is_some()) else {
+            return false;
+        };
+        let Some((path, scale)) = lettered(node, style, rules, page) else {
+            return false;
+        };
+        let transform = Affine::scale(scale).then(transform);
+        let mm = transform.determinant().abs().sqrt();
+        self.markup = Some(format!(
+            "<path d=\"{path}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"/>",
+            hex_color(&style.color()).unwrap_or_else(|| "#000000".into()),
+            crate::export::num((DRAWN_STROKE_MM / mm).max(1e-6)),
+        ));
+        self.transform = Some(transform);
+        true
+    }
+
+    /// Whether this is text drawn as lines.
+    pub fn is_lettering(&self) -> bool {
+        matches!(self.probe, Probe::Point(_))
+            && self.markup.as_ref().is_some_and(|m| m.starts_with("<path"))
+    }
+
+    pub fn has_content(&self) -> bool {
+        !self.pieces.is_empty() || self.markup.is_some()
     }
 
     /// The element as a library stores it: written again by `clean`, so a
@@ -426,6 +487,8 @@ impl Item {
         Some(ArtworkElement {
             svg: clean(&svg).ok()?,
             transform: [a.m[0][0], a.m[1][0], a.m[0][1], a.m[1][1], a.t[0], a.t[1]],
+            layer: None,
+            lettering: self.is_lettering(),
         })
     }
 
@@ -601,6 +664,156 @@ fn text(node: Node, style: &Style, rules: &[Rule], page: &Page) -> Option<String
     children(node, style, rules, page, &mut out, &mut chars);
     out.push_str("</text>");
     (chars > 0).then_some(out)
+}
+
+/// The strokes of an SVG text's lines and the size of a letter unit in user
+/// units, or None if only a font could lay the text out.
+fn lettered(node: Node, style: &Style, rules: &[Rule], page: &Page) -> Option<(String, f64)> {
+    struct Line {
+        text: String,
+        at: Point,
+        across: f64,
+    }
+    struct Lines<'a> {
+        all: Vec<Line>,
+        /// Every line has one font size.
+        size: Option<f64>,
+        keep_spaces: bool,
+        rules: &'a [Rule],
+        page: &'a Page,
+    }
+    impl Lines<'_> {
+        fn read(&mut self, node: Node, style: &Style) -> Option<()> {
+            let size = match style.property("font-size") {
+                None | Some("medium") => 16.0,
+                Some(v) => {
+                    let len = v.parse::<svgtypes::Length>().ok()?;
+                    use svgtypes::LengthUnit as U;
+                    if matches!(len.unit, U::Em | U::Ex | U::Percent) {
+                        return None;
+                    }
+                    self.page.user_units(len, "font-size")?
+                }
+            };
+            if !(size.is_finite() && size > 0.0) {
+                return None;
+            }
+            let plain = |key: &str, values: &[&str]| {
+                style.property(key).is_none_or(|v| values.contains(&v))
+            };
+            if !plain("baseline-shift", &["0", "baseline"])
+                || !plain("writing-mode", &["lr", "lr-tb", "horizontal-tb"])
+                || !plain("direction", &["ltr"])
+            {
+                return None;
+            }
+            let drop = match style
+                .property("dominant-baseline")
+                .or(style.property("alignment-baseline"))
+            {
+                None | Some("auto" | "alphabetic" | "baseline") => 0.0,
+                Some("middle" | "central") => CAPITALS / 2.0 * size,
+                Some("hanging") => CAPITALS * size,
+                Some(_) => return None,
+            };
+            let first = |key: &str| -> Option<Option<f64>> {
+                let Some(value) = position(node, key, self.page) else {
+                    return Some(None);
+                };
+                let value = value.split(' ').next()?;
+                let number = |v: &str, unit: f64| v.parse::<f64>().ok().map(|v| Some(v * unit));
+                match value {
+                    v if v.ends_with("em") => number(&v[..v.len() - 2], size),
+                    v if v.ends_with("ex") => number(&v[..v.len() - 2], size / 2.0),
+                    v => number(v, 1.0),
+                }
+            };
+            let [x, y, dx, dy, turn] = ["x", "y", "dx", "dy", "rotate"].map(first);
+            let (x, y, dx, dy) = (x?, y?, dx?.unwrap_or(0.0), dy?.unwrap_or(0.0));
+            if turn?.is_some_and(|r| r != 0.0) {
+                return None;
+            }
+            let whole = self.all.is_empty();
+            if whole || x.is_some() || y.is_some() || dx != 0.0 || dy != 0.0 {
+                let last = self.all.last();
+                // Where a line ends depends on the font.
+                if x.is_none() && last.is_some_and(|l| !l.text.trim().is_empty()) {
+                    return None;
+                }
+                let from = last.map_or([0.0, 0.0], |l| l.at);
+                let across = match style.property("text-anchor") {
+                    Some("middle") => 0.5,
+                    Some("end") => 1.0,
+                    _ => 0.0,
+                };
+                // The drop is in `at`, and a line after this one starts from it.
+                let down = if whole { drop } else { 0.0 };
+                let at = [
+                    x.unwrap_or(from[0]) + dx,
+                    y.map_or(from[1] + down, |y| y + drop) + dy,
+                ];
+                self.all.push(Line {
+                    text: String::new(),
+                    at,
+                    across,
+                });
+            }
+            for child in node.children() {
+                if child.is_text() {
+                    for c in child.text().unwrap_or("").chars() {
+                        let line = self.all.last_mut()?;
+                        if !c.is_whitespace() {
+                            if *self.size.get_or_insert(size) != size {
+                                return None;
+                            }
+                            line.text.push(c);
+                        } else if self.keep_spaces
+                            || !(line.text.is_empty() || line.text.ends_with(' '))
+                        {
+                            line.text.push(' ');
+                        }
+                    }
+                } else if svg_element(child) {
+                    let inner = style.at(child, self.rules);
+                    match child.tag_name().name() {
+                        _ if inner.hidden => {}
+                        "tspan" | "a" => self.read(child, &inner)?,
+                        "textPath" | "tref" => return None,
+                        _ => {}
+                    }
+                }
+            }
+            Some(())
+        }
+    }
+    let mut lines = Lines {
+        all: vec![],
+        size: None,
+        keep_spaces: node
+            .ancestors()
+            .find_map(|n| n.attribute(("http://www.w3.org/XML/1998/namespace", "space")))
+            == Some("preserve"),
+        rules,
+        page,
+    };
+    lines.read(node, style)?;
+    let scale = lines.size? * CAPITALS / lettering::CAPITAL;
+    let mut path = String::new();
+    for line in &lines.all {
+        let (strokes, width) = lettering::line(line.text.trim_end()).ok()?;
+        if strokes.is_empty() {
+            continue;
+        }
+        if !path.is_empty() {
+            path.push(' ');
+        }
+        path.push_str(&lettering::shifted(
+            &strokes,
+            line.at[0] / scale - width * line.across,
+            line.at[1] / scale,
+        ));
+    }
+    (!path.is_empty()).then_some((path, scale))
 }
 
 /// An embedded raster image and its rectangle in user units. Linked files and
@@ -912,9 +1125,12 @@ pub(super) fn attach(
     items: &[Item],
     roles: &[Role],
     rule: ArtworkRule,
-    tolerance: f64,
+    options: &Options,
+    open_drawn: &engraving::Drawn,
     warnings: &mut Diagnostics,
 ) {
+    let tolerance = options.tolerance;
+    let open = engraving::engraves_open(options);
     let regions = Regions::new(parts, tolerance);
     // With one cut colour, every contour has it.
     let cut_colors: BTreeSet<&str> = roles
@@ -930,7 +1146,10 @@ pub(super) fn attach(
         .map(|p| vec![single_color.clone(); 1 + p.holes.len()])
         .collect();
     let mut elements: Vec<Vec<ArtworkElement>> = vec![vec![]; parts.len()];
-    let (mut kept, mut left_out) = (0, 0);
+    let (mut kept, mut left_out, mut engraved) = (0, 0, 0);
+    let (mut live, mut undrawn, mut lettered) = (0, 0, 0);
+    // Engraving elements and the colours the drawing gave them.
+    let mut painted: Vec<(usize, usize, &str)> = vec![];
     for (item, role) in items.iter().zip(roles) {
         if !role.eligible {
             continue;
@@ -939,7 +1158,8 @@ pub(super) fn attach(
             // A DXF's cuts give only their colours, already known when there
             // is one.
             Probe::Pieces
-                if role.selected && rule == ArtworkRule::Dxf && single_color.is_some() => {}
+                if role.selected && rule == ArtworkRule::Dxf && single_color.is_some() && !open => {
+            }
             Probe::Pieces if role.selected => {
                 let Some(lines) = item.polylines(tolerance) else {
                     continue;
@@ -952,14 +1172,19 @@ pub(super) fn attach(
                 for (k, points) in lines.iter().enumerate() {
                     if let Some(PartRing { part, ring }) = regions.ring_along(points) {
                         colors[part][ring].get_or_insert_with(|| role.color.clone());
-                    } else if rule == ArtworkRule::Svg
+                    } else if (rule == ArtworkRule::Svg || open)
                         && let Some(part) = regions.owner(std::slice::from_ref(points))
                     {
                         on_part.entry(part).or_default().push(k);
                     }
                 }
                 for (part, pieces) in on_part {
-                    if let Some(element) = item.path(&pieces) {
+                    if let Some(mut element) = item.path(&pieces) {
+                        if open {
+                            element.layer = Some(engraving::OPEN_LAYER.into());
+                            engraved += 1;
+                            painted.push((part, elements[part].len(), role.color.as_str()));
+                        }
                         elements[part].push(element);
                         kept += 1;
                     }
@@ -970,7 +1195,12 @@ pub(super) fn attach(
                 let part = (!lines.is_empty()).then(|| regions.owner(&lines)).flatten();
                 let all: Vec<usize> = (0..item.pieces.len()).collect();
                 match part.and_then(|part| Some((part, item.path(&all)?))) {
-                    Some((part, element)) => {
+                    Some((part, mut element)) => {
+                        element.layer.clone_from(&role.layer);
+                        engraved += usize::from(role.layer.is_some());
+                        if role.layer.is_some() {
+                            painted.push((part, elements[part].len(), role.color.as_str()));
+                        }
                         elements[part].push(element);
                         kept += 1;
                     }
@@ -980,7 +1210,19 @@ pub(super) fn attach(
             Probe::Point(p) => {
                 let part = regions.point_holder(*p);
                 match part.zip(item.markup.clone().and_then(|m| item.element(m))) {
-                    Some((part, element)) => {
+                    Some((part, mut element)) => {
+                        // A DXF text cannot hold an SVG text's own layout.
+                        if rule == ArtworkRule::Dxf || item.is_lettering() {
+                            element.layer.clone_from(&role.layer);
+                            engraved += usize::from(role.layer.is_some());
+                            if role.layer.is_some() {
+                                painted.push((part, elements[part].len(), role.color.as_str()));
+                                lettered += usize::from(item.is_lettering());
+                            }
+                        } else {
+                            live += 1;
+                            undrawn += usize::from(role.layer.is_some());
+                        }
                         elements[part].push(element);
                         kept += 1;
                     }
@@ -997,6 +1239,31 @@ pub(super) fn attach(
                     None => left_out += 1,
                 }
             }
+        }
+    }
+    // Laser software runs one step per colour: engraving in a colour of the
+    // cuts, or close to one, gets another.
+    let cut: BTreeSet<String> = colors
+        .iter()
+        .flatten()
+        .map(|c| {
+            c.as_deref()
+                .and_then(hex_color)
+                .unwrap_or_else(|| "#000000".into())
+        })
+        .collect();
+    for (part, index, own) in painted {
+        let element = &mut elements[part][index];
+        if let Some(layer) = &element.layer
+            && rule == ArtworkRule::Svg
+        {
+            let color = engraving::safe_color(options, layer, own, &cut);
+            if hex_color(own).as_ref() != Some(&color) {
+                engraving::repaint(&mut element.svg, &color);
+            }
+        } else if element.layer.as_deref() == Some(engraving::OPEN_LAYER) {
+            let color = engraving::color(options, engraving::OPEN_LAYER, &cut, open_drawn);
+            engraving::repaint(&mut element.svg, color);
         }
     }
     let mut with_artwork = 0;
@@ -1020,6 +1287,20 @@ pub(super) fn attach(
         let mut message = format!(
             "{kept} drawing element(s) on {with_artwork} part(s) move with their part in SVG exports"
         );
+        if engraved > 0 {
+            message.push_str(&format!(
+                ", {engraved} of them on engraving layers in DXF exports too"
+            ));
+            if lettered > 0 {
+                message.push_str("; their text is drawn as plain single lines, not in its font");
+            }
+        }
+        if kept > engraved {
+            message.push_str(&format!(
+                "; DXF exports leave out {} of them, since neither their layer nor their colour is chosen for engraving yet",
+                kept - engraved
+            ));
+        }
         if left_out > 0 {
             message.push_str(&format!(
                 "; {left_out} element(s) outside every part outline, or images linked rather than embedded, are left out of exports"
@@ -1032,6 +1313,19 @@ pub(super) fn attach(
                 left_out,
             },
             message,
+        );
+    }
+    if live > 0 {
+        warnings.push(
+            ImportEntry::SvgText { count: live },
+            format!(
+                "{live} text element(s) will be missing from DXF exports, and some laser software leaves them out of SVG exports too. {}",
+                if undrawn == live {
+                    "Nestbolt cannot draw their layout or characters as lines: convert them to paths in the source drawing (Inkscape: Path > Object to Path) and name their layer or colour for engraving"
+                } else {
+                    "Name their layer or colour for engraving, or \"text\" for all text, and they are drawn as single lines; convert them to paths in the source drawing to keep their font"
+                }
+            ),
         );
     }
 }

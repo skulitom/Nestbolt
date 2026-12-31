@@ -21,6 +21,9 @@ mod artwork;
 mod bounds_tree;
 mod cleanup;
 mod diagnostics;
+pub(crate) mod engraving;
+mod labels;
+mod lettering;
 mod nurbs;
 mod selection;
 use diagnostics::{Diagnostics, Origin};
@@ -34,15 +37,16 @@ pub use artwork::{ArtworkElement, PartArtwork};
 pub use cleanup::Cleanup;
 pub use selection::Channel;
 use selection::{Drawing, DrawingEntity};
-pub use text::decode_drawing;
+pub use text::{decode_drawing, other_format};
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Options {
     /// Maximum distance between an exact curve and its nesting polygon, in mm.
     pub tolerance: f64,
-    /// Millimetres per SVG user unit when the document gives no absolute size.
-    /// CSS pixels (25.4 / 96 mm) by default.
+    /// Millimetres per SVG user unit, and pixel, when the document gives no size
+    /// in mm or another real unit. CSS pixels (25.4 / 96 mm) by default; Adobe
+    /// Illustrator counts 25.4 / 72 mm.
     pub svg_user_unit: f64,
     /// Millimetres per DXF drawing unit when `$INSUNITS` is absent or unitless.
     pub dxf_unit: f64,
@@ -56,6 +60,20 @@ pub struct Options {
     /// Stock-outline layers to offer separately in a part library. None detects
     /// the SHEET layer; an empty list disables stock-outline discovery.
     pub sheet_layers: Option<Vec<String>>,
+    /// Layers of lines and text to engrave, or their colours (`#0000ff`,
+    /// `aci:5`): never cut, moved with the part they lie on, and written to a
+    /// layer of the same name in DXF exports, `ENGRAVE-WAS-0000FF` for a colour.
+    /// `text` names all text, on `ENGRAVE-TEXT`, whatever its layer and colour,
+    /// and `open` the open lines lying on a part, on `ENGRAVE-OPEN`.
+    pub engrave_layers: Option<Vec<String>>,
+    /// Keep text on engraving layers as text, for the laser software to set in a
+    /// font of its own. Otherwise it is drawn as single lines, which every
+    /// program reads alike.
+    pub live_text: bool,
+    /// Part ids (`<file stem>-<n>`) to add a mirror image of, as the part
+    /// `<id>-mirrored`: a left side also gives the right one. For a
+    /// [`Library`](crate::project::Library); importing one file or a sheet ignores it.
+    pub mirrored_copies: Option<Vec<String>>,
 }
 
 impl Default for Options {
@@ -68,6 +86,9 @@ impl Default for Options {
             layers: None,
             colors: None,
             sheet_layers: None,
+            engrave_layers: None,
+            live_text: false,
+            mirrored_copies: None,
         }
     }
 }
@@ -77,6 +98,9 @@ pub struct ImportedPart {
     pub id: String,
     /// Source element id, layer or block, for the user's reference.
     pub source: String,
+    /// The text that names the part in a DXF drawing: on it, or beside it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     pub outer: Contour,
     pub holes: Vec<Contour>,
     /// Counter-clockwise outer and clockwise holes, flattened within tolerance.
@@ -174,6 +198,10 @@ pub struct UnitReport {
     pub mm_per_unit: f64,
     pub largest_dimension_in_drawing_units: Option<f64>,
     pub possible_inches: bool,
+    /// The scale the drawing more likely has when it declares none: inches for
+    /// a small DXF, 72 units to the inch for an SVG from Adobe Illustrator.
+    #[serde(default)]
+    pub likely_mm_per_unit: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -195,9 +223,70 @@ pub struct ImportReport {
     pub cleanup: Cleanup,
     #[serde(default)]
     pub units: Option<UnitReport>,
+    /// Outlines that can be engraving, but were cut out of parts. A field, not
+    /// one of `entries`: versions before it read a report that has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holes_from_other_layers: Option<OtherLayerHoles>,
+    /// A name from a DXF before R2007 that names no code page: read as
+    /// Windows-1252, it can have the wrong letters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guessed_name: Option<String>,
+}
+
+/// Closed outlines that an automatic DXF selection cut out of parts drawn on
+/// another layer, where no layer name settles which lines are cut: holes, or
+/// engraving and pockets that would spoil the part.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct OtherLayerHoles {
+    pub holes: usize,
+    /// The layers of these outlines.
+    pub layers: Vec<String>,
+    /// Those of `layers` that parts are drawn on too: engraving all of such a
+    /// layer would lose or open a part's outline. After twenty layers that need
+    /// a full check, the others that do are listed unchecked.
+    pub shared: Vec<String>,
 }
 
 impl ImportReport {
+    /// What the report's fields beside `entries` say to the person who imports.
+    pub fn notes(&self) -> Vec<String> {
+        let list = |layers: &[String]| {
+            let names: Vec<String> = layers.iter().take(8).map(|l| format!("{l:?}")).collect();
+            let more = match layers.len() - names.len() {
+                0 => String::new(),
+                n => format!(" and {n} more"),
+            };
+            let noun = if layers.len() == 1 { "layer" } else { "layers" };
+            format!("{noun} {}{more}", names.join(", "))
+        };
+        let mut notes = vec![];
+        if let Some(name) = &self.guessed_name {
+            notes.push(format!(
+                "the drawing names no code page, so names such as {name:?} may have the wrong letters. If they look wrong, save the drawing as DXF 2007 or later and import that"
+            ));
+        }
+        if let Some(found) = &self.holes_from_other_layers {
+            let (count, are) = match found.holes {
+                1 => ("1 closed outline".to_owned(), "is"),
+                n => (format!("{n} closed outlines"), "are"),
+            };
+            let way = if found.shared.is_empty() {
+                "choose their layer for engraving (--engrave-layers, or engrave_layers in MCP)"
+                    .to_owned()
+            } else {
+                format!(
+                    "give them a layer of their own in the drawing, since parts are drawn on {} too",
+                    list(&found.shared)
+                )
+            };
+            notes.push(format!(
+                "{count} on {} {are} cut out of parts drawn on another layer. No layer name settles which lines are cut, so every closed outline is. If these are engraving or pockets, {way}. If parts are drawn inside a frame, choose the layers to cut",
+                list(&found.layers)
+            ));
+        }
+        notes
+    }
+
     fn new(options: &Options) -> Result<Self> {
         ensure!(
             options.tolerance.is_finite() && options.tolerance > 0.0,
@@ -216,6 +305,7 @@ impl ImportReport {
                 "Close gaps must be between 0 and 1 mm; repair larger gaps in the source drawing"
             );
         }
+        engraving::check_options(options)?;
         Ok(Self {
             entries: Vec::new(),
             silent_join_mm: SILENT_JOIN_MM,
@@ -227,6 +317,8 @@ impl ImportReport {
             selection_mode: String::new(),
             cleanup: Cleanup::default(),
             units: None,
+            holes_from_other_layers: None,
+            guessed_name: None,
         })
     }
 }
@@ -338,8 +430,6 @@ pub(crate) fn map_segments(
     (a.apply(start), out)
 }
 
-/// Join open runs whose ends meet within `tolerance`; return closed loops and
-/// the number of runs left open.
 /// Join pieces that follow each other in file order, as exporters write one
 /// outline's entities, for as long as each starts where the chain ends. An
 /// outline may pass through its own start point (a pinch) or carry relief loops
@@ -475,13 +565,7 @@ fn closed_polygon(
     let mut union = Clipper64::new();
     union.add_subject(&rings);
     let mut merged = Paths64::new();
-    let mut open = Paths64::new();
-    if !union.execute(
-        ClipType::Union,
-        FillRule::NonZero,
-        &mut merged,
-        Some(&mut open),
-    ) {
+    if !union.execute(ClipType::Union, FillRule::NonZero, &mut merged, None) {
         return None;
     }
     let mut paths = merged;
@@ -522,8 +606,56 @@ fn thin(ring: Vec<Point>) -> Vec<Point> {
     kept
 }
 
+/// The area that a ring encloses. The lobes of an even bow tie or figure eight
+/// cancel out in its signed area, so without any they are measured themselves.
+fn enclosed_area(ring: &[Point]) -> f64 {
+    let signed = signed_area(ring).abs();
+    if signed > 0.0 {
+        signed
+    } else {
+        lobes_area(ring)
+    }
+}
+
+/// The area of a ring's lobes together, whichever way round each is drawn. A line
+/// drawn there and back has none, however its corners fall: less than a micrometre
+/// wide on average is rounding.
+fn lobes_area(ring: &[Point]) -> f64 {
+    use clipper2_rust::{ClipType, Clipper64, FillRule, Paths64};
+    let edges = ring.iter().zip(ring.iter().cycle().skip(1));
+    let length: f64 = edges.map(|(&a, &b)| dist(a, b)).sum();
+    let mut union = Clipper64::new();
+    union.add_subject(&Paths64::from([to_path(ring)]));
+    let mut lobes = Paths64::new();
+    if !union.execute(ClipType::Union, FillRule::NonZero, &mut lobes, None) {
+        return 0.0;
+    }
+    let area: f64 = lobes.iter().map(|l| signed_area(&from_path(l))).sum();
+    if area > 1e-3 * length { area } else { 0.0 }
+}
+
+/// Whether a ring lies on one straight line, to a micrometre.
+fn on_a_line(ring: &[Point]) -> bool {
+    let Some(&a) = ring.first() else {
+        return true;
+    };
+    let away = |p: &&Point| dist(a, **p);
+    let far = ring.iter().max_by(|p, q| away(p).total_cmp(&away(q)));
+    let b = *far.unwrap_or(&a);
+    ring.iter().all(|p| {
+        let doubled = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+        doubled.abs() <= 1e-3 * dist(a, b)
+    })
+}
+
 /// Collision shapes are single precision: distinct vertices must stay distinct.
 fn simple_in_f32(ring: &[Point]) -> bool {
+    touch_in_f32(ring).is_none()
+}
+
+/// Where a ring first meets itself once rounded to single precision: a vertex
+/// it passes twice, or the point where two non-adjacent edges cross or touch.
+fn touch_in_f32(ring: &[Point]) -> Option<Point> {
     let mut points: Vec<(u32, u32)> = ring
         .iter()
         .map(|p| ((p[0] as f32).to_bits(), (p[1] as f32).to_bits()))
@@ -532,15 +664,15 @@ fn simple_in_f32(ring: &[Point]) -> bool {
     if points.len() > 1 && points.first() == points.last() {
         points.pop();
     }
-    let mut seen = std::collections::HashSet::with_capacity(points.len());
-    if !points.iter().all(|&p| seen.insert(p)) {
-        return false;
-    }
-    // No two non-adjacent edges may touch once rounded to single precision.
     let v: Vec<[f64; 2]> = points
         .iter()
         .map(|&(x, y)| [f64::from(f32::from_bits(x)), f64::from(f32::from_bits(y))])
         .collect();
+    let mut seen = std::collections::HashSet::with_capacity(points.len());
+    if let Some(twice) = points.iter().position(|&p| !seen.insert(p)) {
+        return Some(v[twice]);
+    }
+    // No two non-adjacent edges may touch once rounded to single precision.
     let n = v.len();
     let cross = |o: [f64; 2], a: [f64; 2], b: [f64; 2]| {
         (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
@@ -558,16 +690,26 @@ fn simple_in_f32(ring: &[Point]) -> bool {
             cross(a, b, c),
             cross(a, b, d),
         );
+        for (d, p, on) in [
+            (d1, a, on(c, d, a)),
+            (d2, b, on(c, d, b)),
+            (d3, c, on(a, b, c)),
+            (d4, d, on(a, b, d)),
+        ] {
+            if d == 0.0 && on {
+                return Some(p);
+            }
+        }
         ((d1 > 0.0) != (d2 > 0.0)
             && (d3 > 0.0) != (d4 > 0.0)
             && d1 != 0.0
             && d2 != 0.0
             && d3 != 0.0
             && d4 != 0.0)
-            || (d1 == 0.0 && on(c, d, a))
-            || (d2 == 0.0 && on(c, d, b))
-            || (d3 == 0.0 && on(a, b, c))
-            || (d4 == 0.0 && on(a, b, d))
+            .then(|| {
+                let t = d1 / (d1 - d2);
+                [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]
+            })
     };
     let mut edges: Vec<usize> = (0..n).collect();
     let min_x = |i: usize| v[i][0].min(v[(i + 1) % n][0]);
@@ -582,12 +724,12 @@ fn simple_in_f32(ring: &[Point]) -> bool {
             if j == (i + 1) % n || i == (j + 1) % n {
                 continue;
             }
-            if touch(a, b, v[j], v[(j + 1) % n]) {
-                return false;
+            if let Some(p) = touch(a, b, v[j], v[(j + 1) % n]) {
+                return Some(p);
             }
         }
     }
-    true
+    None
 }
 
 /// The nesting polygon checked as the validator will, repaired if needed.
@@ -629,11 +771,28 @@ fn checked_polygon(
             return Some(p);
         }
     }
+    // Rounding can give a straight line drawn there and back an area. It is no part all the same.
+    if on_a_line(&polygon.outer) {
+        warnings.push(
+            ImportEntry::DegenerateContour {
+                source: source.location.clone(),
+            },
+            format!("{source}: degenerate contour skipped"),
+        );
+        return None;
+    }
+    // A ring that meets another ring instead has no place to name here.
+    let at_mm = std::iter::once(&polygon.outer)
+        .chain(&polygon.holes)
+        .find_map(|ring| touch_in_f32(ring))
+        .map(|p| p.map(|v| (v * 1000.0).round() / 1000.0));
+    let place = at_mm.map_or_else(String::new, |[x, y]| format!(" at ({x:.3}, {y:.3}) mm"));
     warnings.push(
         ImportEntry::OutlineCrosses {
             source: source.location.clone(),
+            at_mm,
         },
-        format!("{source}: outline crosses or touches itself; part skipped"),
+        format!("{source}: outline crosses or touches itself{place}; part skipped"),
     );
     None
 }
@@ -663,13 +822,15 @@ fn parents(loops: &[(Contour, Vec<Point>, Origin)], areas: &[f64]) -> Vec<Option
 }
 
 /// Chain pieces into parts. With `artwork` (SVG), open runs lying on a part
-/// are artwork that moves with it rather than unfinished cuts.
+/// are artwork that moves with it rather than unfinished cuts. With
+/// `other_layers`, the report names the layers of holes in parts of another one.
 fn assemble(
     pieces: Vec<Piece>,
     options: &Options,
     warnings: &mut Diagnostics,
     report: &mut ImportReport,
     artwork: bool,
+    other_layers: bool,
 ) -> Result<Vec<ImportedPart>> {
     let original = pieces.clone();
     let mut preserved = vec![];
@@ -684,7 +845,7 @@ fn assemble(
         // cleanup again. This fallback may not heal any gap or accept a partial
         // drawing: both the original and cleaned candidate must close in full.
         let mut candidate_report = ImportReport::new(options)?;
-        let (connected, remainder) = chain(original, SILENT_JOIN_MM, &mut candidate_report);
+        let (connected, remainder) = chain(original.clone(), SILENT_JOIN_MM, &mut candidate_report);
         if remainder.is_empty() {
             let mut candidate_preserved = vec![];
             let candidate = cleanup::clean(
@@ -715,6 +876,11 @@ fn assemble(
         closed.extend(repaired);
         open = remaining;
     }
+    // For the check of `other_layers` below: whose outlines close, and whose do not.
+    let layers_of = |pieces: &[Piece]| -> Vec<String> {
+        (pieces.iter().map(|p| p.source.location.layer.clone())).collect()
+    };
+    let (closed_on, open_on) = (layers_of(&closed), layers_of(&open));
     for (index, gap) in report.closed_gaps.iter().enumerate() {
         warnings.push(ImportEntry::GapClosed { gap: index }, format!("{}: closed gap {:.6} mm from ({:.6}, {:.6}) to ({:.6}, {:.6}) with explicit Close gaps",
             gap.source,gap.size_mm,gap.from_mm[0],gap.from_mm[1],gap.to_mm[0],gap.to_mm[1]));
@@ -724,22 +890,25 @@ fn assemble(
     let mut part_warnings = Diagnostics::default();
     let warnings_after_open = warnings;
     let warnings = &mut part_warnings;
-    let mut loops = vec![];
+    let (mut loops, mut areas) = (vec![], vec![]);
     for piece in closed {
         let source = piece.source.clone();
         let contour = close(piece);
-        match contour.flatten(options.tolerance) {
-            Ok(points) if signed_area(&points).abs() > 0.0 => loops.push((contour, points, source)),
-            Ok(_) | Err(_) => warnings.push(
+        let points = contour.flatten(options.tolerance).unwrap_or_default();
+        let area = enclosed_area(&points);
+        if area > 0.0 {
+            loops.push((contour, points, source));
+            areas.push(area);
+        } else {
+            warnings.push(
                 ImportEntry::DegenerateContour {
                     source: source.location.clone(),
                 },
                 format!("{source}: degenerate contour skipped"),
-            ),
+            );
         }
     }
     // Containment depth by the smallest containing loop; even depth is an outer.
-    let areas: Vec<f64> = loops.iter().map(|l| signed_area(&l.1).abs()).collect();
     let parent = parents(&loops, &areas);
     let mut children = vec![vec![]; loops.len()];
     for (j, p) in parent.iter().enumerate() {
@@ -756,6 +925,7 @@ fn assemble(
         depth[i] = parent[i].map_or(0, |p| depth[p] + 1);
     }
     let mut parts = vec![];
+    let mut cut_out = vec![];
     for i in (0..loops.len()).filter(|&i| depth[i] % 2 == 0) {
         let (outer, points, source) = &loops[i];
         let mut outer_points = points.clone();
@@ -781,9 +951,11 @@ fn assemble(
         };
         let area =
             signed_area(&polygon.outer) + polygon.holes.iter().map(|h| signed_area(h)).sum::<f64>();
+        cut_out.extend(children[i].iter().map(|&hole| (hole, i)));
         parts.push(ImportedPart {
             id: format!("part-{}", parts.len() + 1),
             source: source.label.clone(),
+            label: None,
             bounds: bounds(&polygon.outer),
             outer: outer.clone(),
             holes,
@@ -791,6 +963,64 @@ fn assemble(
             area,
             artwork: None,
         });
+    }
+    if other_layers {
+        let same = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
+        let layer = |i: usize| loops[i].2.location.layer.as_str();
+        let mut found = OtherLayerHoles::default();
+        for (hole, outline) in cut_out {
+            let name = layer(hole);
+            if same(name, layer(outline))
+                || selection::hole_name(name)
+                || selection::sheet_layer(options, layer(outline))
+            {
+                continue;
+            }
+            found.holes += 1;
+            if !found.layers.iter().any(|l| l == name) {
+                found.layers.push(name.to_owned());
+            }
+        }
+        found.layers.sort();
+        // A full check chains the drawing once more. Hardly a drawing has this
+        // many layers that need one; the rest are not offered for engraving.
+        let mut checks = 20;
+        for name in &found.layers {
+            // An outline inside one of the layer's own holes belongs to that
+            // drawing, such as the inner line of a double frame.
+            let draws_a_part = (0..loops.len()).any(|i| {
+                depth[i] % 2 == 0
+                    && same(layer(i), name)
+                    && !parent[i].is_some_and(|p| same(layer(p), name))
+            });
+            // Without doubled edges, only loose lines and arcs can belong to an
+            // outline that is on another layer.
+            let own = |p: &Piece| same(&p.source.location.layer, name);
+            let loose = |p: &Piece| dist(p.start, p.end()) > SILENT_JOIN_MM;
+            let whole = report.cleanup == Cleanup::default()
+                && !original.iter().any(|p| own(p) && loose(p));
+            let shared = draws_a_part
+                || !whole
+                    && (checks == 0 || {
+                        checks -= 1;
+                        // Do the other layers' outlines still close without this one?
+                        let rest = original.iter().filter(|p| !own(p)).cloned().collect();
+                        let mut scratch = ImportReport::new(options)?;
+                        let rest = cleanup::clean(rest, &mut scratch.cleanup, &mut vec![]);
+                        let (mut closed, mut open) = chain(rest, SILENT_JOIN_MM, &mut scratch);
+                        if let Some(limit) = options.close_gaps_mm.filter(|v| *v > SILENT_JOIN_MM) {
+                            let (repaired, remaining) = chain(open, limit, &mut scratch);
+                            closed.extend(repaired);
+                            open = remaining;
+                        }
+                        let others = |on: &[String]| on.iter().filter(|l| !same(l, name)).count();
+                        closed.len() < others(&closed_on) || open.len() > others(&open_on)
+                    });
+            if shared {
+                found.shared.push(name.clone());
+            }
+        }
+        report.holes_from_other_layers = (found.holes > 0).then_some(found);
     }
     let warnings = warnings_after_open;
     let on_parts = if artwork && !open.is_empty() {
@@ -838,10 +1068,17 @@ fn assemble(
             ImportEntry::OpenArtwork {
                 sources: kept.clone(),
             },
-            format!(
-                "kept {} open path(s) lying on part outlines as artwork that moves with the part in SVG exports; they are neither cut outlines nor holes. Close them, or enable Close gaps, if they should be cut",
-                kept.len()
-            ),
+            if engraving::engraves_open(options) {
+                format!(
+                    "{} open path(s) lying on part outlines are engraved, not cut. Close them, or enable Close gaps, if they should be cut",
+                    kept.len()
+                )
+            } else {
+                format!(
+                    "kept {} open path(s) lying on part outlines as artwork that moves with the part in SVG exports; they are neither cut outlines nor holes. Name \"open\" for engraving to have them in DXF exports too; close them, or enable Close gaps, if they should be cut",
+                    kept.len()
+                )
+            },
         );
     }
     warnings.messages.extend(part_warnings.messages);
@@ -865,7 +1102,6 @@ fn svg_transform(value: Option<&str>) -> Result<Affine> {
 }
 
 /// SVG endpoint arc to centre form (SVG 1.1, appendix F.6.5).
-#[allow(clippy::too_many_arguments)]
 fn svg_arc(
     from: Point,
     rx: f64,
@@ -1205,6 +1441,21 @@ fn svg_shape(
     })
 }
 
+/// A message about a guessed scale with the option that settles it, as a
+/// program calls it.
+pub fn with_unit_options(warning: &str, svg: &str, dxf: &str) -> String {
+    warning
+        .replace(
+            "set the SVG user unit to",
+            &format!("import again with {svg}"),
+        )
+        .replace(" 0.352778 mm, or save", " 0.352778, or save")
+        .replace(
+            "Choose inches (25.4 mm per unit) if appropriate",
+            &format!("If so, import again with {dxf} 25.4"),
+        )
+}
+
 /// Import closed outlines from an SVG document. Text and images are ignored.
 pub fn import_svg(text: &str, options: &Options) -> Result<Import> {
     read_svg(text, options, false)
@@ -1249,6 +1500,11 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
     )];
     while let Some((node, parent, depth, parent_style)) = stack.pop() {
         if !node.is_element() {
+            continue;
+        }
+        // Meant for one program only, and drawn by no other: Illustrator puts an
+        // empty placeholder for its private data beside the drawing.
+        if (node.attribute("requiredExtensions")).is_some_and(|e| !e.trim().is_empty()) {
             continue;
         }
         let name = node.tag_name().name();
@@ -1334,8 +1590,22 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         });
         let has_geometry = !matches!(&pieces, Ok(pieces) if pieces.is_empty());
         if has_geometry || matches!(name, "text" | "image" | "foreignObject") {
+            let mut item = (!inspect_only).then(|| {
+                let total = ctm.as_ref().ok().map(|c| c.then(page.transform));
+                artwork::Item::new(node, &style, &rules, &page, total, user_pieces)
+            });
+            // Engraved text becomes lines, which every laser program reads alike.
+            let lettered = name == "text"
+                && !style.hidden
+                && !options.live_text
+                && engraving::engraved(options, &style.layer, &style.color(), name).is_some()
+                && item
+                    .as_mut()
+                    .is_none_or(|item| item.draw_text(node, &style, &rules, &page));
             let ignored = if style.hidden {
                 Some((SkipReason::Hidden, "hidden SVG entity"))
+            } else if lettered {
+                None
             } else if matches!(name, "text" | "image" | "foreignObject") {
                 Some((
                     SkipReason::NotCutGeometry,
@@ -1346,17 +1616,7 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
             } else {
                 None
             };
-            if !inspect_only {
-                let total = ctm.as_ref().ok().map(|c| c.then(page.transform));
-                items.push(artwork::Item::new(
-                    node,
-                    &style,
-                    &rules,
-                    &page,
-                    total,
-                    user_pieces,
-                ));
-            }
+            items.extend(item);
             drawing.entities.push(DrawingEntity {
                 layer: style.layer.clone(),
                 color: style.color(),
@@ -1365,6 +1625,7 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
                 ignored,
                 has_geometry,
                 pieces,
+                texts: vec![],
             });
         }
         if matches!(name, "text" | "image" | "foreignObject") {
@@ -1378,7 +1639,11 @@ fn read_svg(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         drawing.artwork = Some(items);
         drawing.artwork_rule = artwork::ArtworkRule::Svg;
     }
-    drawing.finish(options, warnings, report, inspect_only)
+    let mut import = drawing.finish(options, warnings, report, inspect_only)?;
+    if !page.sized {
+        svg_viewport::note_guessed_size(&mut import, text, options);
+    }
+    Ok(import)
 }
 
 impl Affine {
@@ -1412,7 +1677,6 @@ fn dxf_pairs(text: &str) -> Result<Vec<(i32, &str)>> {
     Ok(pairs)
 }
 
-#[derive(Default, Clone)]
 struct Entity<'a> {
     kind: &'a str,
     codes: Vec<(i32, &'a str)>,
@@ -1519,7 +1783,7 @@ fn dxf_entity(
     tolerance_mm: f64,
     stretch: f64,
     warnings: &mut Diagnostics,
-) -> Result<Vec<Piece>> {
+) -> Result<Vec<(Point, Vec<Segment>)>> {
     let layer = e.text(8).unwrap_or("0").to_owned();
     let source = Origin {
         label: format!("{layer}:{}", e.kind),
@@ -1532,14 +1796,7 @@ fn dxf_entity(
         "LINE" | "ELLIPSE" | "SPLINE" => Affine::IDENTITY,
         _ => e.ocs(),
     };
-    let map = |start: Point, segments: Vec<Segment>| {
-        let (start, segments) = map_segments(start, &segments, &ocs);
-        Piece {
-            start,
-            segments,
-            source: source.clone(),
-        }
-    };
+    let map = |start: Point, segments: Vec<Segment>| map_segments(start, &segments, &ocs);
     Ok(match e.kind {
         "LINE" => {
             let (Some(a), Some(b)) = (point(10, 20), point(11, 21)) else {
@@ -1737,18 +1994,7 @@ fn dxf_entity(
         }
         "POLYLINE" | "VERTEX" | "SEQEND" | "INSERT" => unreachable!("handled by the caller"),
         other => {
-            if !matches!(
-                other,
-                "TEXT"
-                    | "MTEXT"
-                    | "POINT"
-                    | "DIMENSION"
-                    | "HATCH"
-                    | "SOLID"
-                    | "ATTRIB"
-                    | "ATTDEF"
-                    | "VIEWPORT"
-            ) {
+            if !matches!(other, "POINT" | "VIEWPORT") {
                 warnings.push(
                     ImportEntry::Skipped {
                         source: source.location.clone(),
@@ -1815,13 +2061,11 @@ fn dxf_entities<'a>(pairs: &[(i32, &'a str)]) -> Vec<Entity<'a>> {
     entities
 }
 
-/// Convert a flat entity list (POLYLINE/VERTEX runs and INSERTs resolved) to pieces.
 struct Block<'a> {
     base: Point,
     entities: Vec<Entity<'a>>,
 }
 
-#[derive(Clone)]
 struct DxfStyle {
     layer: String,
     color: String,
@@ -1866,7 +2110,9 @@ fn dxf_style(
     // A negative colour means the entity's layer is off, which listing the
     // layer overrides as it does the layer table's. 60=1 hides the entity
     // itself.
-    let layer_off = e.get(62).is_some_and(|c| c < 0.0) && !selection::listed_layer(options, &layer);
+    let layer_off = e.get(62).is_some_and(|c| c < 0.0)
+        && !selection::listed_layer(options, &layer)
+        && engraving::engraved(options, &layer, "", "").is_none();
     DxfStyle {
         layer,
         color,
@@ -1921,6 +2167,15 @@ fn dxf_pieces(
         let style = dxf_style(e, parent_style, layers, options);
         let mut pieces = vec![];
         let mut hidden_geometry = false;
+        let read = (matches!(e.kind, "TEXT" | "MTEXT") && !style.hidden && !style.paper_space)
+            .then(|| engraving::texts(e, &transform, stretch));
+        if let Some(Ok(lines)) = &read {
+            drawing
+                .labels
+                .extend(lines.iter().map(engraving::Text::label));
+        }
+        let texts = read
+            .filter(|_| engraving::engraved(options, &style.layer, &style.color, e.kind).is_some());
         let ignored = if style.paper_space {
             Some((
                 SkipReason::PaperSpace,
@@ -1928,6 +2183,11 @@ fn dxf_pieces(
             ))
         } else if style.hidden {
             Some((SkipReason::Hidden, "hidden DXF entity or layer"))
+        } else if let Some(texts) = &texts {
+            texts
+                .as_ref()
+                .err()
+                .map(|why| (SkipReason::NotCutGeometry, *why))
         } else if matches!(
             e.kind,
             "TEXT"
@@ -1943,7 +2203,7 @@ fn dxf_pieces(
         ) {
             Some((
                 SkipReason::NotCutGeometry,
-                "not a cut outline; explode/convert it to closed paths in the source drawing if it must be cut",
+                "not a cut outline, and left out of the exported files; name its layer, its colour or \"text\" for engraving if it is engraved, or explode/convert it to closed paths in the source drawing if it must be cut",
             ))
         } else {
             None
@@ -2063,9 +2323,11 @@ fn dxf_pieces(
                     );
                 }
             }
+            _ if texts.is_some() => {}
             _ if ignored.is_none() => {
-                for p in dxf_entity(e, &style.layer, options.tolerance, stretch, warnings)? {
-                    let (s, segs) = map_segments(p.start, &p.segments, &transform);
+                for (s, segs) in dxf_entity(e, &style.layer, options.tolerance, stretch, warnings)?
+                {
+                    let (s, segs) = map_segments(s, &segs, &transform);
                     pieces.push(Piece {
                         start: s,
                         segments: segs,
@@ -2090,6 +2352,7 @@ fn dxf_pieces(
             ignored,
             has_geometry: hidden_geometry || !pieces.is_empty(),
             pieces: Ok(pieces),
+            texts: texts.and_then(Result::ok).unwrap_or_default(),
         });
         i += 1;
     }
@@ -2167,12 +2430,18 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         warnings.push(
             ImportEntry::UnitsMissing,
             format!(
-                "no drawing units; assuming {} mm per unit",
+                "no drawing units; {} {} mm per unit",
+                if options.dxf_unit == 1.0 {
+                    "assuming"
+                } else {
+                    "using the chosen"
+                },
                 options.dxf_unit
             ),
         );
         options.dxf_unit
     });
+    report.guessed_name = text::guessed_name(&sections);
     // The report of an import that finds no part keeps its units; the part
     // extent is filled in once parts exist.
     report.units = Some(UnitReport {
@@ -2180,6 +2449,7 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         mm_per_unit: scale,
         largest_dimension_in_drawing_units: None,
         possible_inches: false,
+        likely_mm_per_unit: None,
     });
     let mut blocks = HashMap::new();
     if let Some(section) = sections.get("BLOCKS") {
@@ -2235,7 +2505,8 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         // by a layer that isn't listed, stays hidden.
         let hidden = (e.get(62).is_some_and(|c| c < 0.0)
             || e.get(70).is_some_and(|f| f as u32 & 1 != 0))
-            && !selection::listed_layer(options, &name);
+            && !selection::listed_layer(options, &name)
+            && engraving::engraved(options, &name, "", "").is_none();
         layers.insert(
             name.to_lowercase(),
             DxfStyle {
@@ -2300,7 +2571,8 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
     });
     let largest = extent.map(|b| (b[2] - b[0]).max(b[3] - b[1]) / scale);
     let possible_inches = unit.is_none() && largest.is_some_and(|size| size < 60.0);
-    if possible_inches {
+    // The warning is for the default: a caller who chose a unit has decided.
+    if possible_inches && options.dxf_unit == 1.0 {
         imported.report.entries.push(ImportEntry::PossibleInches);
         imported.warnings.push(format!("drawing units are missing and the largest selected dimension is {:.6} units (under 60); this may be an inches drawing. Choose inches (25.4 mm per unit) if appropriate; current scale is {scale} mm per unit. No automatic rescaling was applied",largest.unwrap()));
     }
@@ -2309,6 +2581,7 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         mm_per_unit: scale,
         largest_dimension_in_drawing_units: largest,
         possible_inches,
+        likely_mm_per_unit: possible_inches.then_some(25.4),
     });
     Ok(imported)
 }
@@ -2426,7 +2699,7 @@ mod tests {
             [150.000_001, 100.0],
             [0.0, 200.0],
         ];
-        assert!(!simple_in_f32(&pinch));
+        assert_eq!(touch_in_f32(&pinch), Some([150.0, 100.0]));
         // A vertex 1e-6 mm from a non-adjacent edge touches it in f32 (whose
         // spacing near 150 is 1.5e-5).
         let near = [
@@ -2444,6 +2717,96 @@ mod tests {
             thin(vec![[0.0, 0.0], [5e-5, 0.0], [10.0, 0.0], [10.0, 10.0]]).len(),
             3
         );
+    }
+
+    /// A part left out for a crossing names the place, or its owner cannot find it.
+    #[test]
+    fn a_crossing_outline_is_left_out_with_its_position() {
+        let plate = |d: &str| {
+            format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm" viewBox="0 0 100 50"><g fill="none" stroke="#000"><rect x="60" width="20" height="20"/><path id="end" d="{d}"/></g></svg>"##
+            )
+        };
+        for (drawing, at, text) in [
+            // Edges that cross, and a corner on another edge.
+            (
+                "M0 3L20 3L17 0L17 20L0 20Z",
+                [17.0, -3.0],
+                "(17.000, -3.000)",
+            ),
+            ("M0 0L40 0L40 30L10 0L0 30Z", [10.0, 0.0], "(10.000, 0.000)"),
+        ] {
+            let import = import_svg(&plate(drawing), &Options::default()).unwrap();
+            assert_eq!(import.parts.len(), 1, "{drawing}");
+            assert_eq!(
+                import.warnings,
+                [format!(
+                    "end: outline crosses or touches itself at {text} mm; part skipped"
+                )]
+            );
+            let [ImportEntry::OutlineCrosses { source, at_mm }] = &import.report.entries[..] else {
+                panic!("{:?}", import.report.entries);
+            };
+            assert_eq!(source.id.as_deref(), Some("end"));
+            assert_eq!(*at_mm, Some(at));
+        }
+    }
+
+    /// The lobes of an even bow tie cancel out, so its signed area is nothing. It is no
+    /// empty outline all the same: like an uneven one it is closed, or skipped by name.
+    #[test]
+    fn an_even_bow_tie_is_no_empty_outline() {
+        let read = |path: &str| {
+            let svg = format!(
+                r##"<svg width="200mm" height="100mm" viewBox="0 0 200 100"><g fill="none" stroke="#000"><rect id="plate" width="80" height="60"/><path id="bow" d="{path}"/></g></svg>"##
+            );
+            let import = import_svg(&svg, &Options::default()).unwrap();
+            let entries = import.report.entries.iter();
+            let empty = |e: &&ImportEntry| matches!(e, ImportEntry::DegenerateContour { .. });
+            let crossed = entries
+                .clone()
+                .any(|e| matches!(e, ImportEntry::OutlineCrosses { .. }));
+            let parts: Vec<_> = (import.parts.iter())
+                .map(|p| (p.holes.len(), p.area.round()))
+                .collect();
+            (parts, crossed, entries.filter(empty).count())
+        };
+        // This one cannot be closed: no part, and the message for a crossing outline.
+        assert_eq!(
+            read("M100 0L140 30V0L100 30Z"),
+            (vec![(0, 4800.0)], true, 0)
+        );
+        // These can: a part, and as a cutout they stay in their plate.
+        let part = |right: &str| read(&format!("M120 20L140 30V10L120 20L100 {right}V10Z"));
+        assert_eq!(part("30"), (vec![(0, 4800.0), (0, 400.0)], false, 0));
+        assert_eq!(part("32"), (vec![(0, 4800.0), (0, 420.0)], false, 0));
+        let cutout = |left: &str| read(&format!("M20 10L60 40V10L20 {left}Z"));
+        assert_eq!(cutout("40"), (vec![(1, 4500.0)], false, 0));
+        assert_eq!(cutout("41"), (vec![(1, 4485.0)], false, 0));
+        // What lies in a lobe is a hole of the part, or a part in the cutout.
+        let eight = "M100 0L140 40V0L100 40ZM105 15H107V25H105ZM133 15H135V25H133Z";
+        assert_eq!(read(eight).0.len(), 2);
+        assert_eq!(read(eight).0[1].0, 2);
+        let nested = "M20 10L60 40V10L20 40ZM24 22H27V25H24Z";
+        assert_eq!(read(nested).0, [(1, 4500.0), (0, 9.0)]);
+        // A line drawn there and back encloses nothing, whatever its corners. Rounding gives
+        // some of them an area, and they are no crossing outlines for that.
+        for line in [
+            "M100 10H150Z",
+            "M100 10L150 35Z",
+            "M100 10L140 10L140 40L140 10Z",
+            "M100 10L140 50L120 30Z",
+            "M100 10L119 53L103.8 18.6Z",
+            "M100 10H140V40V25V10H120Z",
+        ] {
+            assert_eq!(read(line), (vec![(0, 4800.0)], false, 1), "{line}");
+        }
+        // A shape drawn round and back again is one that the import cannot read, not nothing.
+        let both = "M100 10.1L140.3 13L137 50.7L103 47L137 50.7L140.3 13Z";
+        assert_eq!(read(both), (vec![(0, 4800.0)], true, 0));
+        // One inside a plate is a slit, which rounding keeps apart from nothing: it is cut.
+        let slit = read("M20 30A25 25 0 0 1 60 30A25 25 0 0 0 20 30Z");
+        assert_eq!(slit, (vec![(1, 4800.0)], false, 0));
     }
 
     /// Exported DXF writes each segment as an entity: the relief SPLINE that

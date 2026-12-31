@@ -3,8 +3,19 @@ use serde_json::{Value, json};
 use std::time::Duration;
 use tokio::{process::Command, time::timeout};
 
+#[path = "../../core/tests/support/count.rs"]
+mod count;
+
 fn args(value: Value) -> serde_json::Map<String, Value> {
     value.as_object().unwrap().clone()
+}
+
+/// The message of a refused call: a tool result marked as an error, never a
+/// protocol error, so that clients show it to the model.
+fn refusal<E: std::fmt::Debug>(reply: Result<rmcp::model::CallToolResult, E>) -> String {
+    let reply = reply.unwrap();
+    assert_eq!(reply.is_error, Some(true), "{reply:?}");
+    reply.content[0].as_text().unwrap().text.clone()
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -90,15 +101,16 @@ async fn lightburn_repair_prerequisites_are_explicit_over_stdio() {
             ),
         ] {
             std::fs::write(workspace.join(name), source).unwrap();
-            let error = client
-                .call_tool(
-                    CallToolRequestParams::new("import_parts").with_arguments(args(
-                        json!({"paths":[name], "library_path":"rejected.json"}),
-                    )),
-                )
-                .await
-                .unwrap_err();
-            assert!(error.to_string().contains(message), "{error}");
+            let error = refusal(
+                client
+                    .call_tool(
+                        CallToolRequestParams::new("import_parts").with_arguments(args(
+                            json!({"paths":[name], "library_path":"rejected.json"}),
+                        )),
+                    )
+                    .await,
+            );
+            assert!(error.contains(message), "{error}");
             assert!(!workspace.join("rejected.json").exists());
             assert_eq!(
                 std::fs::read_to_string(workspace.join(name)).unwrap(),
@@ -251,7 +263,7 @@ async fn lead_allowances_report_flags_and_revalidate_identically() {
             assert_eq!(text,std::fs::read_to_string(workspace.join("nested").join(std::path::Path::new(name).file_name().unwrap())).unwrap());
         }
         let mut bad=request;bad["lead_in"]["length_mm"]=json!(0.4);
-        assert!(call("nest",json!({"library_path":library,"request":bad,"out_dir":"bad","time_budget_s":1})).await.unwrap_err().to_string().contains("between 0.5 and 50"));
+        assert!(refusal(call("nest",json!({"library_path":library,"request":bad,"out_dir":"bad","time_budget_s":1})).await).contains("between 0.5 and 50"));
         client.cancel().await.unwrap();
     }).await.unwrap();
 }
@@ -302,7 +314,7 @@ async fn common_line_parameter_controls_spacing_and_export_report() {
         assert_eq!(nested["common_line"],exported["common_line"]);
         let svg=std::fs::read_to_string(workspace.join(exported["files"][0].as_str().unwrap())).unwrap();assert!(svg.contains("id=\"COMMON\""));
         let mut bad=request;bad["common_line"]["kerf_mm"]=json!(0.01);
-        let error=call("nest",json!({"library_path":library,"request":bad,"out_dir":"bad","time_budget_s":1})).await.unwrap_err();
+        let error=refusal(call("nest",json!({"library_path":library,"request":bad,"out_dir":"bad","time_budget_s":1})).await);
         assert!(error.to_string().contains("at least 0.05"));
         }
         // Drawn tool paths omit kerf_mm. The two panels must touch to fit
@@ -392,8 +404,8 @@ async fn lightburn_units_nest_and_export_without_losing_project_settings() {
             let doc = nestbolt_core::lightburn::Document::read(&xml,0.005).unwrap();
             assert!(!doc.scene.shapes.iter().any(|s|s.fixed&&s.bounds_mm==Some([0.0,0.0,34.0,24.0])));
         }
-        let lossy = call("export_layout",json!({"library_path":library,"request":request,
-            "layout_path":"nested/layout.json","out_dir":"lossy","format":"svg"})).await.unwrap_err();
+        let lossy = refusal(call("export_layout",json!({"library_path":library,"request":request,
+            "layout_path":"nested/layout.json","out_dir":"lossy","format":"svg"})).await);
         assert!(lossy.to_string().contains("retain its text"));
         std::fs::write(workspace.join("legacy.lbrn"), include_str!("../../core/tests/fixtures/legacy.lbrn")).unwrap();
         let legacy = call("import_parts",json!({"paths":["legacy.lbrn"]})).await.unwrap().structured_content.unwrap();
@@ -463,12 +475,12 @@ async fn tools_import_nest_validate_export_and_estimate_inside_the_workspace() {
         assert_eq!(frame["parts"][0]["holes"], 1);
         assert!((frame["parts"][0]["area_mm2"].as_f64().unwrap() - 1000.0).abs() < 1e-9);
         std::fs::write(workspace.join("broken.svg"), include_str!("../../core/tests/fixtures/malformed-points.svg")).unwrap();
-        let broken = call("import_parts",json!({"paths":["broken.svg"]})).await.unwrap_err();
+        let broken = refusal(call("import_parts",json!({"paths":["broken.svg"]})).await);
         assert!(broken.to_string().contains("Correct the coordinate pairs"));
         std::fs::write(workspace.join("gap.svg"),r#"<svg width="50mm" viewBox="0 0 50 50"><path id="outline" d="M0 0 H20 V20 H0 V0.2"/><rect x="30" width="10" height="10"/></svg>"#).unwrap();
-        let open=call("import_parts",json!({"paths":["gap.svg"]})).await.unwrap_err();
-        assert!(format!("{open}").contains("Close gaps up to 0.200000 mm"));
-        assert!(format!("{open}").contains("no partial library was created"));
+        let open=refusal(call("import_parts",json!({"paths":["gap.svg"]})).await);
+        assert!(open.contains("Close gaps up to 0.200000 mm"));
+        assert!(open.contains("no partial library was created"));
         let repaired=call("import_parts",json!({"paths":["gap.svg"],"close_gaps_mm":0.2})).await.unwrap().structured_content.unwrap();
         assert_eq!(repaired["part_count"],2);
         assert_eq!(repaired["imports"][0]["report"]["closed_gaps"][0]["size_mm"],0.2);
@@ -492,7 +504,11 @@ async fn tools_import_nest_validate_export_and_estimate_inside_the_workspace() {
         let overlap = retraced["warnings"].as_array().unwrap().iter()
             .position(|w| w.as_str().unwrap().contains("keep closed paths connected"))
             .expect("retained overlap warning");
-        assert_eq!(retraced["imports"][0]["report"]["entries"][overlap],
+        // The reply is short: no coded copy of the warnings, and nothing empty.
+        let report = &retraced["imports"][0]["report"];
+        assert!(report.get("entries").is_none() && report.get("open_contours").is_none(), "{report}");
+        let saved: Value = serde_json::from_slice(&std::fs::read(workspace.join(retraced["library_path"].as_str().unwrap())).unwrap()).unwrap();
+        assert_eq!(saved["imports"][0]["report"]["entries"][overlap],
             json!({"kind":"overlaps_kept","sources":[{"layer":"0","entity":"path"},{"layer":"0","entity":"path"}]}));
         std::fs::write(workspace.join("viewport.svg"),include_str!("../../core/tests/fixtures/viewport.svg")).unwrap();
         std::fs::write(workspace.join("width.dxf"),include_str!("../../core/tests/fixtures/polyline-width.dxf")).unwrap();
@@ -569,8 +585,8 @@ async fn tools_import_nest_validate_export_and_estimate_inside_the_workspace() {
             .await.unwrap().structured_content.unwrap();
         assert!(estimate["sheets_lower_bound"].as_f64().unwrap() >= 1.0);
         // Paths outside the workspace are refused with an actionable message.
-        let outside = call("import_parts", json!({"paths": ["../outside.svg"]})).await.unwrap_err();
-        assert!(format!("{outside}").contains("workspace") || format!("{outside}").contains(".."));
+        let outside = refusal(call("import_parts", json!({"paths": ["../outside.svg"]})).await);
+        assert!(outside.contains("workspace") || outside.contains(".."));
         client.cancel().await.unwrap();
     })
     .await
@@ -730,6 +746,23 @@ async fn export_offcut_and_quote_layout_work_end_to_end_over_stdio() {
         assert!(quoted["quote"]["net_cut_length_mm"].as_f64().unwrap() > 100.0);
         assert!(quoted["quote"]["costs"]["total_cost"].as_f64().unwrap() > 5.0);
         assert!(quoted["markdown"].as_str().unwrap().contains("# Nestbolt Job Quote"));
+        // Nothing changed since the layout itself.
+        let same = call("quote_layout", json!({"layout_path": "nested", "since_layout_path": "nested",
+            "pricing": {"sheet_cost": 20, "passes": 2}})).await.unwrap().structured_content.unwrap();
+        assert_eq!(same["quote"]["change"]["sheets"], 0);
+        assert_eq!(same["quote"]["change"]["total_cost"], 0.0);
+        // A free leftover, listed first, does not make the earlier full sheet free.
+        let mut leftover = request.clone();
+        leftover["sheets"] = json!([{"width_mm": 390, "height_mm": 300, "count": 1, "use_first": true}, request["sheets"][0]]);
+        call("nest", json!({"library_path": library, "request": leftover, "out_dir": "leftover", "time_budget_s": 1, "time_limit_s": 30}))
+            .await.unwrap();
+        let saved = call("quote_layout", json!({"layout_path": "leftover", "since_layout_path": "nested",
+            "pricing": {"stock_costs": {"sheet-type-1": 0, "sheet-type-2": 60}}})).await.unwrap().structured_content.unwrap();
+        assert_eq!(saved["quote"]["change"]["material_cost"], -60.0);
+        let back = json!({"layout_path": "nested", "since_layout_path": "leftover", "pricing": {"stock_costs": {"sheet-type-1": 60}},
+            "since_stock_costs": {"sheet-type-1": 5}});
+        let saved = call("quote_layout", back).await.unwrap().structured_content.unwrap();
+        assert_eq!(saved["quote"]["change"]["material_cost"], 55.0);
 
         let offcut = call(
             "export_offcut",
@@ -877,17 +910,221 @@ async fn kept_placements_stay_while_more_parts_are_nested_over_stdio() {
         assert_eq!(again["validation"]["metrics"]["placed_parts"], 4);
         stays(&one["placements"][0], &read("locked/layout.json"));
 
+        // The first sheet has room for a third panel, so plain keeping uses it. Once the
+        // sheet is cut it stays as it is, and only the new sheet gets files.
+        let on_first = |path: &str| read(path)["placements"].as_array().unwrap().iter()
+            .filter(|p| p["sheet_id"] == "sheet-0").count();
+        assert!(on_first("more/layout.json") > 2);
+        let cut = call("nest", json!({"library_path":library,"request":request(6),"out_dir":"cut","time_budget_s":1,
+            "keep_layout_path":"first/layout.json","cut_sheets":["sheet-0"]})).await.unwrap().structured_content.unwrap();
+        assert_eq!(cut["validation"]["metrics"]["placed_parts"], 6);
+        assert_eq!(on_first("cut/layout.json"), 2);
+        assert!(cut["summary"].as_str().unwrap().contains("Already cut, so unchanged and without new cut files: sheet-0."), "{cut}");
+        assert!(cut["summary"].as_str().unwrap().contains("Earlier cut files of the other sheets are out of date"), "{cut}");
+        assert!(cut["files_note"].as_str().unwrap().contains("layer CUT"), "{cut}");
+        let edges = call("nest", json!({"library_path":library,"request":request(1),"out_dir":"edges","time_budget_s":1,"sheet_outline":true})).await.unwrap().structured_content.unwrap();
+        assert!(!edges["files_note"].as_str().unwrap().contains("bounding box"), "{edges}");
+        // The quote says what is left of the work.
+        let quote = |path: &str| call("quote_layout", json!({"layout_path":path}));
+        let left = quote("cut/layout.json").await.unwrap().structured_content.unwrap();
+        let sheets = left["quote"]["sheets"].as_array().unwrap();
+        assert_eq!((&sheets[0]["already_cut"], sheets.len()), (&json!(true), 2), "{left}");
+        assert_eq!(left["quote"]["to_cut"]["net_cut_length_mm"], sheets[1]["net_cut_length_mm"], "{left}");
+        assert!(left["markdown"].as_str().unwrap().contains("**Still to cut:** 1 sheet, "), "{left}");
+        let whole = quote("more/layout.json").await.unwrap().structured_content.unwrap();
+        assert!(whole["quote"]["to_cut"].is_null() && !whole["markdown"].as_str().unwrap().contains("ut:** 1 sheet"), "{whole}");
+        assert!(!workspace.join("cut/sheet-0.dxf").exists() && workspace.join("cut/sheet-1.dxf").exists());
+        let alone = refusal(call("nest", json!({"library_path":library,"request":request(6),"out_dir":"alone","cut_sheets":["sheet-0"]})).await);
+        assert!(alone.contains("cut_sheets needs keep_layout_path"), "{alone}");
+
+        // The leftover's own outline is a sheet, so leaving `parts` out does not nest it.
+        let left = call("export_offcut", json!({"layout_path":"cut/layout.json","out_dir":"left","sheet_id":"sheet-1"})).await.unwrap().structured_content.unwrap();
+        let drawing = left["files"].as_array().unwrap().iter().find(|f| f.as_str().unwrap().ends_with(".dxf")).unwrap();
+        let next = call("import_parts", json!({"paths":["panel.svg", drawing],"library_path":"new/folder/next.json"})).await.unwrap().structured_content.unwrap();
+        assert!(next["parts"][0]["same_as_sheet_outline"].is_null(), "{next}");
+        assert_eq!(next["parts"][1]["same_as_sheet_outline"], next["sheet_outlines"][0]["id"], "{next}");
+        let every = call("nest", json!({"library_path":"new/folder/next.json","out_dir":"every","time_budget_s":1,
+            "request":{"sheets":[{"width_mm":400,"height_mm":400}]}})).await.unwrap().structured_content.unwrap();
+        assert_eq!(every["validation"]["metrics"]["placed_parts"], 1, "{every}");
+        let again = refusal(call("import_parts", json!({"paths":["panel.svg"],"library_path":"new/folder/next.json"})).await);
+        assert!(again.contains("already exists"), "{again}");
+
         // Both sources at once, or kept parts that overlap, are refused with the reason.
-        let both = call("nest", json!({"library_path":library,"request":locked,"out_dir":"both","time_budget_s":1,
-            "keep_layout_path":"first/layout.json"})).await.unwrap_err();
+        let both = refusal(call("nest", json!({"library_path":library,"request":locked,"out_dir":"both","time_budget_s":1,
+            "keep_layout_path":"first/layout.json"})).await);
         assert!(both.to_string().contains("use one"), "{both}");
         let mut stacked = kept.clone();
         stacked["placements"][1]["transform"] = stacked["placements"][0]["transform"].clone();
         let mut invalid = request(4);
         invalid["keep"] = stacked;
-        let refused = call("nest", json!({"library_path":library,"request":invalid,"out_dir":"stacked","time_budget_s":1})).await.unwrap_err();
+        let refused = refusal(call("nest", json!({"library_path":library,"request":invalid,"out_dir":"stacked","time_budget_s":1})).await);
         assert!(refused.to_string().contains("keep is not a valid layout for this request"), "{refused}");
         assert!(!workspace.join("stacked/layout.json").exists());
         client.cancel().await.unwrap();
     }).await.expect("keep MCP session timed out");
+}
+
+/// What a model meets first: a small tool list, forgiving input, refusals that
+/// say what to change, and follow-up calls that need only the layout's path.
+#[tokio::test(flavor = "current_thread")]
+async fn an_agent_needs_few_words_for_an_ordinary_job() {
+    let workspace =
+        std::env::temp_dir().join(format!("nestbolt-mcp-first-use-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&workspace);
+    std::fs::create_dir_all(&workspace).unwrap();
+    std::fs::copy(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/parts.svg"),
+        workspace.join("parts.svg"),
+    )
+    .unwrap();
+    timeout(Duration::from_secs(120), async {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nestbolt-mcp"));
+        command.env("NESTBOLT_WORKSPACE", &workspace);
+        let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
+        // Every tool's schema goes into the model's context: it was 64 KB in v0.4.0.
+        let tools = client.list_all_tools().await.unwrap();
+        let size = serde_json::to_string(&tools).unwrap().len();
+        assert!(size < 18_000, "the tool list is {size} bytes");
+        for tool in &tools {
+            let hints = tool.annotations.as_ref().unwrap();
+            assert_eq!(hints.open_world_hint, Some(false), "{}", tool.name);
+            assert_ne!(hints.destructive_hint, Some(true), "{}", tool.name);
+        }
+        let call = |name: &'static str, value: Value| {
+            let client = &client;
+            async move {
+                client
+                    .call_tool(CallToolRequestParams::new(name).with_arguments(args(value)))
+                    .await
+            }
+        };
+        let missing = refusal(call("import_parts", json!({"paths": ["part.svg"]})).await);
+        assert!(missing.contains("the workspace folder has parts.svg"), "{missing}");
+        let imported = call("import_parts", json!({"paths": ["parts.svg"]})).await.unwrap().structured_content.unwrap();
+        assert_eq!((&imported["parts"][0]["width_mm"], &imported["parts"][0]["height_mm"]), (&json!(80.0), &json!(60.0)));
+        let library = &imported["library_path"];
+        let nest = |request: Value| call("nest", json!({"library_path": library, "request": request, "time_budget_s": 1, "time_limit_s": 30, "show_layout": true}));
+
+        let unknown = refusal(nest(json!({"parts": [{"id": "frame"}], "sheets": [{"width_mm": 600, "height_mm": 400}]})).await);
+        assert!(unknown.contains("parts-1 (frame)"), "{unknown}");
+        let full = refusal(nest(json!({"parts": [{"id": "parts-1", "quantity": 200}], "sheets": [{"width_mm": 600, "height_mm": 400, "count": 1}]})).await);
+        assert!(full.contains("At least 2 sheets") && full.contains("more time will not help"), "{full}");
+        let large = refusal(nest(json!({"parts": [{"id": "parts-1"}], "sheets": [{"width_mm": 60, "height_mm": 40}]})).await);
+        assert!(large.contains("parts-1 is 80.0 × 60.0 mm; the largest sheet has 60.0 × 40.0 mm"), "{large}");
+        // A refused or failed nest leaves no empty run folder behind.
+        assert_eq!(std::fs::read_dir(workspace.join("nestbolt/runs")).unwrap().count(), 0);
+
+        let reply = nest(json!({"parts": [{"id": "parts-1", "quantity": 4, "rotations": [0, 180]}, {"id": "parts-2", "quantity": 6}],
+            "sheets": [{"width_mm": 600, "height_mm": 400, "margins_mm": 5}], "spacing_mm": 2})).await.unwrap();
+        let picture = reply.content.last().unwrap().as_image().unwrap();
+        assert_eq!(picture.mime_type, "image/png");
+        let nested = reply.structured_content.unwrap();
+        let summary = nested["summary"].as_str().unwrap();
+        assert!(summary.starts_with("All 10 parts are on 1 sheet of 600 × 400 mm. The parts cover 4.9% of the whole sheet area"), "{summary}");
+        assert_eq!(nested["sheets"][0]["parts"], json!({"parts-1": 4, "parts-2": 6}));
+        // The two parts of the drawing that the request does not name are not lost without a word.
+        assert_eq!(nested["left_out"], json!(["parts-3", "parts-4"]));
+        assert!(summary.contains("LEFT OUT, since no copies were asked for: parts-3 (parts.svg), parts-4 (parts.svg)."), "{summary}");
+        let png = std::fs::read(workspace.join(nested["preview_path"].as_str().unwrap())).unwrap();
+        assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+
+        // The layout, or its folder, is enough for every later step.
+        let layout = &nested["layout_path"];
+        let checked = call("validate_layout", json!({"layout_path": layout})).await.unwrap().structured_content.unwrap();
+        assert_eq!(checked["metrics"], nested["validation"]["metrics"]);
+        let quoted = call("quote_layout", json!({"layout_path": nested["out_dir"], "pricing": {"cut_speed_mm_per_min": 1200}})).await.unwrap().structured_content.unwrap();
+        assert_eq!(quoted["quote"]["placed_parts"], 10);
+        let offcut = call("export_offcut", json!({"layout_path": layout, "out_dir": "offcut"})).await.unwrap().structured_content.unwrap();
+        assert_eq!(offcut["remnant_count"], 1);
+        let exported = call("export_layout", json!({"layout_path": layout, "out_dir": "again", "format": "svg"})).await.unwrap().structured_content.unwrap();
+        assert_eq!(
+            std::fs::read(workspace.join(exported["files"][0].as_str().unwrap())).unwrap(),
+            std::fs::read(workspace.join(nested["files"][0].as_str().unwrap())).unwrap()
+        );
+        // A layout from elsewhere has to say what it was made from.
+        std::fs::copy(workspace.join(layout.as_str().unwrap()), workspace.join("moved.json")).unwrap();
+        let alone = refusal(call("validate_layout", json!({"layout_path": "moved.json"})).await);
+        assert!(alone.contains("give library_path and request"), "{alone}");
+        client.cancel().await.unwrap();
+    })
+    .await
+    .expect("MCP session timed out");
+    let _ = std::fs::remove_dir_all(&workspace);
+}
+
+/// A crossing outline is in no library, so the reply of `nest` is the last place to name it.
+#[tokio::test(flavor = "current_thread")]
+async fn a_part_skipped_at_import_is_named_in_the_reply_of_nest() {
+    let workspace =
+        std::env::temp_dir().join(format!("nestbolt-mcp-skipped-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&workspace);
+    std::fs::create_dir_all(&workspace).unwrap();
+    // A frame with a window, a plate, and two outlines that cross themselves.
+    let panel = r##"<svg xmlns="http://www.w3.org/2000/svg" width="300mm" height="200mm" viewBox="0 0 300 200"><g fill="none" stroke="#000"><rect width="80" height="60"/><rect x="10" y="10" width="60" height="40"/><rect x="100" width="50" height="30"/><path d="M160 0L200 30V0L160 30Z"/><path d="M210 0L250 30V0L210 30Z"/></g></svg>"##;
+    let tray = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><rect width="45" height="25" fill="none" stroke="#000"/></svg>"##;
+    std::fs::write(workspace.join("panel #1.svg"), panel).unwrap();
+    std::fs::write(workspace.join("tray.svg"), tray).unwrap();
+    timeout(Duration::from_secs(90), async {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nestbolt-mcp"));
+        command.env("NESTBOLT_WORKSPACE", &workspace);
+        let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
+        let call = |name: &'static str, value: Value| {
+            let client = &client;
+            async move {
+                let request = CallToolRequestParams::new(name).with_arguments(args(value));
+                let reply = client.call_tool(request).await.unwrap();
+                assert_ne!(reply.is_error, Some(true), "{:?}", reply.content);
+                reply.structured_content.unwrap()
+            }
+        };
+        let imported = call("import_parts", json!({"paths": ["panel #1.svg", "tray.svg"]})).await;
+        let library_path = imported["library_path"].as_str().unwrap();
+        let text = std::fs::read_to_string(workspace.join(library_path)).unwrap();
+        let library = serde_json::from_str(&text).unwrap();
+        // Several sheets, and every sheet's files; then a request that leaves a part out as well.
+        for parts in [
+            json!([{"id": "panel #1-1", "quantity": 5}, {"id": "panel #1-2", "quantity": 4}, {"id": "tray-1", "quantity": 3}]),
+            json!([{"id": "panel #1-1", "quantity": 1}]),
+        ] {
+            let request = json!({"parts": parts, "sheets": [{"width_mm": 170, "height_mm": 130, "margins_mm": 5}], "spacing_mm": 1});
+            let reply = call("nest", json!({"library_path": library_path, "request": request, "time_budget_s": 1, "time_limit_s": 30})).await;
+            let folder = workspace.join(reply["out_dir"].as_str().unwrap());
+            let summary = reply["summary"].as_str().unwrap();
+            // As the server read it, with the margins of every side.
+            let run = std::fs::read_to_string(folder.join("run.json")).unwrap();
+            let run: Value = serde_json::from_str(&run).unwrap();
+            let request = serde_json::from_value(run["request"].clone()).unwrap();
+            count::expect_counted(&folder, &library, &request, 5, summary);
+            let skipped = json!([{"file": "panel #1.svg", "parts": 2}]);
+            let report = std::fs::read_to_string(folder.join("report.json")).unwrap();
+            let report: Value = serde_json::from_str(&report).unwrap();
+            assert_eq!((&reply["skipped_at_import"], &report["skipped_at_import"]), (&skipped, &skipped));
+            assert!(summary.contains("NOT IN THIS LAYOUT: 2 parts of panel #1.svg, skipped at import"), "{summary}");
+        }
+        client.cancel().await.unwrap();
+    })
+    .await
+    .expect("MCP session timed out");
+    let _ = std::fs::remove_dir_all(&workspace);
+}
+
+#[test]
+fn version_and_help_answer_without_a_client() {
+    let run = |arg: &str| {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_nestbolt-mcp"))
+            .arg(arg)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{arg}: {out:?}");
+        assert!(out.stderr.is_empty(), "{arg}: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let version = concat!("nestbolt-mcp ", env!("CARGO_PKG_VERSION"));
+    for arg in ["--version", "-V"] {
+        assert_eq!(run(arg).trim_end(), version);
+    }
+    for arg in ["--help", "-h"] {
+        assert!(run(arg).contains("NESTBOLT_WORKSPACE"));
+    }
 }

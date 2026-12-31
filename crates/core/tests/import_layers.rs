@@ -727,3 +727,210 @@ fn incomplete_polyline_in_paper_block_keeps_model_geometry() {
             .any(|w| w.contains("POLYLINE") && w.contains("paper-space"))
     );
 }
+
+#[test]
+#[cfg(feature = "search")]
+fn drawings_with_different_cut_layers_import_together() {
+    use nestbolt_core::project::Library;
+    let drawing = |layer: &str| {
+        let shape = |layer: &str, x: u32| {
+            format!(r#"<g id="{layer}"><rect x="{x}" width="10" height="20"/></g>"#)
+        };
+        let shapes = shape(layer, 0) + &shape("NOTES", 30);
+        format!(r#"<svg width="50mm" height="50mm" viewBox="0 0 50 50">{shapes}</svg>"#)
+    };
+    let files = [("side.svg", "CUT"), ("leftover.svg", "Outline")]
+        .map(|(name, layer)| (name.to_owned(), drawing(layer)));
+    let import = |layers: &[&str]| {
+        let options = Options {
+            layers: Some(layers.iter().map(|l| l.to_string()).collect()),
+            ..Default::default()
+        };
+        Library::import(&files, &options).map_err(|e| format!("{e:#}"))
+    };
+    let library = import(&["cut", "OUTLINE"]).unwrap();
+    let ids: Vec<_> = library.parts.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(ids, ["side-1", "leftover-1"]);
+    let told = |w: &str| library.warnings.iter().any(|x| x == w);
+    assert!(told(
+        r#"side.svg: has no layer ["OUTLINE"]; its cut outlines are from ["cut"] only"#
+    ));
+    // A layer that no drawing has is still refused, and so is a drawing with none of them.
+    let error = import(&["CUT", "Outline", "misspelled"]).unwrap_err();
+    assert!(error.contains("unknown layer \"misspelled\""), "{error}");
+    let error = import(&["CUT"]).unwrap_err();
+    assert!(
+        error.contains("leftover.svg") && error.contains("unknown layer"),
+        "{error}"
+    );
+}
+
+fn plates(entities: &[(&str, [f64; 4])]) -> String {
+    let entities: String = entities.iter().map(|&(l, r)| rectangle(l, r)).collect();
+    dxf_with_layers("", &entities, "")
+}
+
+fn line(layer: &str, [x0, y0, x1, y1]: [f64; 4]) -> String {
+    format!("0\nLINE\n8\n{layer}\n10\n{x0}\n20\n{y0}\n11\n{x1}\n21\n{y1}\n")
+}
+
+/// The holes, their layers, and the layers that parts are drawn on too.
+fn other_holes(text: &str, options: &Options) -> Option<(usize, String, String)> {
+    let report = import_dxf(text, options).unwrap().report;
+    let found = report.holes_from_other_layers?;
+    Some((found.holes, found.layers.join(","), found.shared.join(",")))
+}
+
+const PLATE: [f64; 4] = [0.0, 0.0, 120.0, 80.0];
+const FRAME: [f64; 4] = [10.0, 10.0, 35.0, 30.0];
+
+/// A closed engraving frame is cut out of the plate when no layer name settles
+/// what is cut. That stays, since the outlines can as well be holes, but the
+/// import has to say it.
+#[test]
+fn holes_from_other_layers_are_named_when_no_layer_name_settles_the_cut() {
+    let automatic = Options::default();
+    let some = |n, layers: &str, shared: &str| Some((n, layers.to_owned(), shared.to_owned()));
+    let text = plates(&[
+        ("切割", PLATE),
+        ("切割", [100.0, 60.0, 110.0, 70.0]),
+        ("雕刻", FRAME),
+    ]);
+    let import = import_dxf(&text, &automatic).unwrap();
+    assert_eq!(import.parts[0].holes.len(), 2);
+    assert_eq!(
+        import.report.notes(),
+        [
+            "1 closed outline on layer \"雕刻\" is cut out of parts drawn on another layer. No layer name settles which lines are cut, so every closed outline is. If these are engraving or pockets, choose their layer for engraving (--engrave-layers, or engrave_layers in MCP). If parts are drawn inside a frame, choose the layers to cut"
+        ]
+    );
+    // Each import message still has its entry, and the note is not one of them.
+    assert_eq!(import.warnings.len(), import.report.entries.len());
+
+    let many: Vec<String> = (0..10).map(|i| format!("L{i}")).collect();
+    let mut entities = vec![("0", PLATE)];
+    for (i, name) in many.iter().enumerate() {
+        let x = 5.0 + 11.0 * i as f64;
+        entities.push((name, [x, 10.0, x + 8.0, 20.0]));
+    }
+    let import = import_dxf(&plates(&entities), &automatic).unwrap();
+    let note = &import.report.notes()[0];
+    assert!(
+        note.starts_with("10 closed outlines on layers \"L0\", ")
+            && note.contains("\"L7\" and 2 more are cut out")
+    );
+
+    // One layer, whatever its case, and names that say hole need no question,
+    // but `whole` is no hole and engraving stays engraving.
+    for quiet in ["Plate", "HOLES", "hole2", "INNER_CONTOUR"] {
+        assert_eq!(
+            other_holes(&plates(&[("plate", PLATE), (quiet, FRAME)]), &automatic),
+            None,
+            "{quiet}"
+        );
+    }
+    for asked in [
+        "ENGRAVE_INSIDE",
+        "Pocket inner",
+        "whole plate engraving",
+        "2",
+    ] {
+        assert_eq!(
+            other_holes(&plates(&[("plate", PLATE), (asked, FRAME)]), &automatic),
+            some(1, asked, "")
+        );
+    }
+    // Nor does a drawing whose names settle the cut, a choice by hand, or a sheet.
+    assert_eq!(
+        other_holes(&plates(&[("CUT", PLATE), ("雕刻", FRAME)]), &automatic),
+        None
+    );
+    assert_eq!(other_holes(&text, &listed(&["切割", "雕刻"])), None);
+    assert_eq!(
+        other_holes(&plates(&[("SHEET", PLATE), ("PLATE", FRAME)]), &automatic),
+        None
+    );
+
+    // What the note advises keeps the frame on the plate.
+    let engraved = Options {
+        engrave_layers: Some(vec!["雕刻".into()]),
+        ..Default::default()
+    };
+    let import = import_dxf(&text, &engraved).unwrap();
+    assert_eq!((import.parts.len(), import.parts[0].holes.len()), (1, 1));
+    assert!(import.parts[0].artwork.is_some() && import.report.notes().is_empty());
+}
+
+/// Engraving a whole layer must not take a part, or a piece of its outline, with it.
+#[test]
+fn a_layer_that_parts_are_drawn_on_too_is_not_offered_for_engraving() {
+    let automatic = Options::default();
+    let some = |n, layers: &str, shared: &str| Some((n, layers.to_owned(), shared.to_owned()));
+    // A second plate on the frame's layer.
+    let second = [200.0, 0.0, 300.0, 80.0];
+    let text = plates(&[
+        ("1", PLATE),
+        ("2", FRAME),
+        ("2", second),
+        ("1", [240.0, 30.0, 250.0, 40.0]),
+    ]);
+    assert_eq!(other_holes(&text, &automatic), some(2, "1,2", "1,2"));
+    let note = &import_dxf(&text, &automatic).unwrap().report.notes()[0];
+    assert!(note.contains("give them a layer of their own in the drawing, since parts are drawn on layers \"1\", \"2\" too"));
+    // The second plate's outline crosses itself, so the plate is skipped: it is still drawn there.
+    let bow = "0\nLWPOLYLINE\n8\n2\n90\n4\n70\n1\n10\n200\n20\n0\n10\n300\n20\n70\n10\n300\n20\n0\n10\n200\n20\n80\n";
+    let crossed = rectangle("1", PLATE) + &rectangle("2", FRAME) + bow;
+    assert_eq!(
+        other_holes(&dxf_with_layers("", &crossed, ""), &automatic),
+        some(1, "2", "2")
+    );
+    // One side of the plate is drawn on the frame's layer.
+    let [x0, y0, x1, y1] = PLATE;
+    let side = |layer: &str| {
+        line("1", [x0, y0, x1, y0])
+            + &line("1", [x1, y0, x1, y1])
+            + &line("1", [x1, y1, x0, y1])
+            + &line(layer, [x0, y1, x0, y0])
+            + &rectangle("2", FRAME)
+    };
+    assert_eq!(
+        other_holes(&dxf_with_layers("", &side("2"), ""), &automatic),
+        some(1, "2", "2")
+    );
+    assert_eq!(
+        other_holes(&dxf_with_layers("", &side("1"), ""), &automatic),
+        some(1, "2", "")
+    );
+    // The same side, short of its corners by a gap that Close gaps joins.
+    let gapped = side("2").replace(
+        &line("2", [x0, y1, x0, y0]),
+        &line("2", [x0, y1 - 0.3, x0, y0 + 0.3]),
+    );
+    let close = Options {
+        close_gaps_mm: Some(0.5),
+        ..Default::default()
+    };
+    let gapped = dxf_with_layers("", &gapped, "");
+    assert_eq!(import_dxf(&gapped, &close).unwrap().parts.len(), 1);
+    assert_eq!(other_holes(&gapped, &close), some(1, "2", "2"));
+    // A line on layer 1 doubles a stretch of the plate's edge, so the outline is read as layer 1's.
+    let doubled =
+        line("1", [20.0, 0.0, 60.0, 0.0]) + &rectangle("2", PLATE) + &rectangle("2", FRAME);
+    assert_eq!(
+        other_holes(&dxf_with_layers("", &doubled, ""), &automatic),
+        some(1, "2", "2")
+    );
+    // The tenth layer with a hole draws a plate too.
+    let names: Vec<String> = (0..10).map(|i| format!("L{i}")).collect();
+    let mut entities = vec![("0", PLATE), ("L9", second)];
+    for (i, name) in names.iter().enumerate() {
+        let x = 5.0 + 11.0 * i as f64;
+        entities.push((name, [x, 10.0, x + 8.0, 20.0]));
+    }
+    let (holes, _, shared) = other_holes(&plates(&entities), &automatic).unwrap();
+    assert_eq!((holes, shared.as_str()), (10, "L9"));
+    // The inner line of a double frame is a loose piece as the import reads it, and still engraving.
+    let double = plates(&[("1", PLATE), ("2", FRAME), ("2", [12.0, 12.0, 33.0, 28.0])]);
+    assert_eq!(import_dxf(&double, &automatic).unwrap().parts.len(), 2);
+    assert_eq!(other_holes(&double, &automatic), some(1, "2", ""));
+}

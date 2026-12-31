@@ -19,5 +19,8 @@ nestbolt-core.workspace = true
 nestbolt-validator.workspace = true
 serde_json.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+mousetrap = "0.1.0"
+
 [lints]
 workspace = true

@@ -123,14 +123,9 @@ fn read_response(stream: &mut TcpStream, endpoint: &str) -> Result<ApiResponse> 
                     break;
                 }
             }
-            Err(err) if !raw.is_empty() && header_end.is_some() => {
-                // Some local HTTP servers reset the socket immediately after sending
-                // a complete response body; accept it if we already have all bytes.
-                if content_length.is_none_or(|len| raw.len() - header_end.unwrap() >= len) {
-                    break;
-                }
-                return Err(err).context("failed reading LightBurn REST API response");
-            }
+            // Some local HTTP servers reset the socket immediately after sending a
+            // response. A full body with a Content-Length has already ended the loop above.
+            Err(_) if header_end.is_some() && content_length.is_none() => break,
             Err(err) => return Err(err).context("failed reading LightBurn REST API response"),
         }
     }

@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "name": "Near full-width panel and foot",
+  "units": "mm",
+  "parts": [
+    {
+      "id": "panel",
+      "quantity": 1,
+      "geometry": [{
+        "outer": [[0, 0], [1479.95, 0], [1479.95, 1720], [0, 1720]],
+        "holes": []
+      }],
+      "rotations": {"kind": "list", "degrees": [0, 90, 180, 270]},
+      "allow_mirror": true,
+      "priority": 1
+    },
+    {
+      "id": "foot",
+      "quantity": 1,
+      "geometry": [{
+        "outer": [[0, 0], [100, 0], [100, 120], [0, 120]],
+        "holes": []
+      }],
+      "rotations": {"kind": "list", "degrees": [0, 90, 180, 270]},
+      "allow_mirror": true,
+      "priority": 1
+    }
+  ],
+  "stocks": [{
+    "id": "stock",
+    "width": 1500,
+    "height": 3000,
+    "count": null,
+    "margins": {"left": 10, "right": 10, "bottom": 10, "top": 10},
+    "outline": [],
+    "defects": []
+  }],
+  "clearance": 4.01,
+  "edge_clearance": 0.005,
+  "mode": "all"
+}
