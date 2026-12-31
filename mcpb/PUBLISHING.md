@@ -20,6 +20,7 @@ Artem authorized the v0.6.1 GitHub release on 2026-12-28.
 Artem authorized the v0.6.2 GitHub release on 2026-12-28.
 Artem authorized the v0.6.3 GitHub release on 2026-12-29.
 Artem authorized the v0.6.4 GitHub release on 2026-12-29.
+v0.7.0 was released on 2026-12-31 under his weekly agent releases of 2026-12-15.
 Registry publication is always a separate step.
 
 Pushing a version tag runs **Release**: locked Rust 1.98.1 builds of `nestbolt`

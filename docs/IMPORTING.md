@@ -39,14 +39,14 @@ out, and why, until you repair it or choose **Leave it out**.
 its quantity and settings, its locked places and its place on sheets already cut, wherever it is drawn now and whatever
 its number. A part with another outline, or another name in a DXF, is not the one that was cut or locked: the import
 messages name it, and its copies are nested as new ones. The same holds after a version that could not be imported: **Nest**
-waits until the drawing is opened again or, *on main after v0.6.4*, until you choose **Leave it out**, which gives up the places
+waits until the drawing is opened again or, *from v0.7.0*, until you choose **Leave it out**, which gives up the places
 of its parts; a sheet that was cut with nothing else counts as unused again, so lower its **Count** if you set one. Parts with one outline, such as name tags, are told apart by their text and
 engraving too, so a tag that is cut does not stand for one with another name in the same place. Text cannot be compared
 with the lines that engrave it: when you choose engraving, or take it back, for a drawing that is open, a part counts as
 the same one in its place in the drawing, or as the only one with its outline. The first text or engraving on a blank part
 is not noticed after a version that could not be imported, or in an older saved project: take its **Already cut** mark back.
-*On main after v0.6.4,* what the import messages say of parts that are gone, changed or no longer in place stays there while
-you answer a question or apply import options, until the drawing is opened again. They also name each part that has another
+*From v0.7.0,* what the import messages say of parts that are gone, changed or no longer in place stays there while
+you answer a question or apply import options, until the drawing is opened again or the boards are put together. They also name each part that has another
 outline than the one whose number and quantity it takes over, as when a drawing of the same name comes from another folder.
 A part that goes off the list with one of its layers has its quantity again once the layer is chosen again, unless the
 drawing was opened again in between.
@@ -160,7 +160,7 @@ the enclosing block placement to both. See Autodesk's
 
 The UI, CLI and MCP decode the original file bytes with the same reader. Older
 DXFs use their `$DWGCODEPAGE` setting, and Windows-1252 when it is absent;
-DXF R2007 and later use UTF-8. *On main after v0.6.4,* AutoCAD's older names `GB2312`, `BIG5`, `KSC5601` and `DOS932` are
+DXF R2007 and later use UTF-8. *From v0.7.0,* AutoCAD's older names `GB2312`, `BIG5`, `KSC5601` and `DOS932` are
 read too, and so is an older DXF in UTF-8 that names no code page, if it has Chinese, Japanese or Korean letters. In any
 other drawing without a code page such names come out as wrong letters. An import message then shows one name that has
 two letters in a row beyond ASCII, except in a drawing that also writes such letters as `\U+` escapes. If the name looks
@@ -227,7 +227,7 @@ none of them.
 
 The browser shows a per-file list of layers and colours with entity counts,
 including ignored entities. Automatic selection prefers layer names containing
-`cut`, `outline` or `profile`; otherwise it uses closed contours. *On main after v0.6.4,* when a DXF has no such name and
+`cut`, `outline` or `profile`; otherwise it uses closed contours. *From v0.7.0,* when a DXF has no such name and
 closed outlines of one layer are cut out of parts drawn on another, a message names their layers, since they may be
 engraving or pockets. The browser asks, and offers **Keep … on the part** for a layer that no part is drawn on. Layers
 named for holes, such as `HOLES` or `INNER`, need no message. Choose individual

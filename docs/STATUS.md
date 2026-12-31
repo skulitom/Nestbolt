@@ -1,4 +1,4 @@
-# Status — 2026-12-29
+# Status — 2026-12-31
 
 This page is the current state in one screen. Every dated checkpoint, failed
 trial and superseded result up to 2026-11-27 is kept unchanged in the
@@ -14,7 +14,7 @@ trial and superseded result up to 2026-11-27 is kept unchanged in the
 | Stable release | [The newest release](https://github.com/skulitom/Nestbolt/releases/latest), with its date, notes and downloads |
 | MCP Registry | [Nestbolt's entry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.skulitom/nestbolt&version=latest), published separately, so it can name an older version |
 | Preview release | [v0.2.0-alpha.1](https://github.com/skulitom/Nestbolt/releases/tag/v0.2.0-alpha.1), 2026-10-16, superseded by v0.2.0 |
-| `main` | [Compare main with v0.6.4](https://github.com/skulitom/Nestbolt/compare/v0.6.4...main). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
+| `main` | [Compare main with v0.7.0](https://github.com/skulitom/Nestbolt/compare/v0.7.0...main). The [hosted browser app](https://skulitom.github.io/Nestbolt/) is deployed manually from `main`. |
 
 Progress counts completed milestone weights only. The published benchmark
 figures belong to the frozen build `75cbb32`; nothing on `main` makes a new
@@ -55,6 +55,31 @@ for more shared cuts*. The 13-job development comparison saved a median 13.031%
 of cutting distance at 0.2 mm kerf and 13.101% at 1.5 mm. All 234 layouts
 validated, and every job stayed within +1% material of ordinary nesting.
 Common-line mode still reserves holes by default.
+
+<a id="on-main-since-v064"></a>
+
+## In v0.7.0 since v0.6.4
+
+- **Long tapers and L sections.** The search on the clock can turn every second
+  [tapered part](EMBEDDING.md#when-two-tapers-can-share-a-sheet) by 180° or
+  [stagger L sections](EMBEDDING.md#when-long-l-sections-can-share-a-row), and
+  fit short parts between them. It does so on one size of clear rectangular
+  stock, and only a complete layout on fewer sheets that passes the independent
+  check replaces the usual one. Repeatable searches keep their schedule.
+- **Too little stock.** When the stock is certainly too small for the order, the
+  message says how many sheets it needs at least instead of blaming a part.
+- **Moving parts.** The sheet [stays where it is](https://github.com/skulitom/Nestbolt/pull/149)
+  when a move does not fit, a long list of sheets
+  [scrolls back up](ORDERS.md#zoom-anywhere-on-the-sheet) with the wheel, and Tab
+  [no longer slides the app](https://github.com/skulitom/Nestbolt/pull/152) out of a wide window.
+- **Engraving frames.** When no layer of a DXF has a cutting name, the import
+  names layers whose closed outlines are [cut out of parts](IMPORTING.md#layers-and-colours)
+  on another layer, and the browser app asks about them.
+- **Older DXF code pages.** `GB2312`, `BIG5`, `KSC5601` and `DOS932` are read. A
+  drawing that names no code page gets a message if its names may be wrong.
+- **Drawings that do not open.** [Leave it out](https://github.com/skulitom/Nestbolt/pull/148)
+  gives up the places of a drawing whose parts were locked or cut, so that Nest goes on.
+- **Windows app.** Its [icon](https://github.com/skulitom/Nestbolt/pull/142) is sharp at every screen scale.
 
 <a id="on-main-since-v063"></a>
 

@@ -33,6 +33,13 @@ validator. Rebuild it with `python scripts/make_showcase.py --nest 120`.
 
 ## Versions
 
+- **[v0.7.0](https://github.com/skulitom/Nestbolt/releases/tag/v0.7.0)** (2026-12-31)
+  can fit [two tapered parts](docs/EMBEDDING.md#when-two-tapers-can-share-a-sheet) or
+  [a row of long L sections](docs/EMBEDDING.md#when-long-l-sections-can-share-a-row)
+  on one sheet where v0.6.4 took more. In the browser app the sheet stays under the pointer
+  when a move does not fit, and the app [asks first](docs/IMPORTING.md#layers-and-colours) about
+  a closed engraving frame that would be cut out of its plate. DXF files that
+  name `GB2312` or `BIG5` as their code page open.
 - **[v0.6.4](https://github.com/skulitom/Nestbolt/releases/tag/v0.6.4)** (2026-12-29)
   places a [1479.95 mm panel and a small part](docs/EMBEDDING.md#when-a-part-almost-spans-the-sheet)
   on the same 1500 mm sheet with 10 mm margins. The search checks
@@ -192,7 +199,7 @@ per-job number, tool revision, seed and the hardware; `python scripts/reproduce.
   LightBurn projects keep their editable contents and receive separate SVG/DXF
   cutting files. See [lead settings and CAM setup](docs/LEAD_INS.md).
 - **Common-line cutting** identifies straight edges that can share a kerf-compensated cut.
-  It reserves holes by default. On `main`, enable **Nest parts inside holes** and
+  It reserves holes by default. Enable **Nest parts inside holes** and
   **Search for more shared cuts** to let frames carry inserts while the solver aligns
   outer edges. Across 13 development jobs, median cutting distance fell by
   13.031% at 0.2 mm kerf and 13.101% at 1.5 mm. Every job was within the +1%
