@@ -30,7 +30,12 @@ export const isLeftOut = (warning: string, found: LeftOut[]): boolean => found.s
   warning.startsWith(`${file}: `) && /: outline crosses or touches itself( at \([^)]*\) mm)?; part skipped$/.test(warning));
 
 /** A drawing that was not imported, with the engine's message. */
-export interface ImportFailure { file: string; message: string }
+export interface ImportFailure {
+  file: string;
+  message: string;
+  /** It was opened before the job was split by layer, so its parts are for the boards of their layers. */
+  beforeSplit?: boolean;
+}
 
 /** The reason in a sentence or two. The engine's own message has every position, layer and colour. */
 export function plainReason({ file, message }: ImportFailure, unit: Unit): string {

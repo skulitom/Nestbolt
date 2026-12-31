@@ -173,8 +173,9 @@ export interface NestResult { layout: Layout; validation: Report; seed: number; 
 /** The count search for "as many as fit": one design, fill_area, one rectangular sheet with Count 1. */
 export const FILL_COUNT = 'nestbolt-fill-count-v1';
 
-/** What failed imports took off the list, for when their drawings are opened again. */
-export interface Failed { parts: LibraryPart[]; asked: RequestPart[] }
+/** What failed imports took off the list, for when their drawings are opened again. `imports` say which layers were chosen for
+ * the version before and what it held, also when no part of it was on this board. */
+export interface Failed { parts: LibraryPart[]; asked: RequestPart[]; imports?: NonNullable<Library['imports']> }
 
 /** The confirmed order, kept apart from the editable quantities and from the solver request. */
 export interface OrderLine {

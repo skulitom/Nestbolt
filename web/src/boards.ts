@@ -84,7 +84,7 @@ export function splitBoards(all: Board): Board[] {
     return { label: layer, at, library: { ...library, parts }, result: null,
       request: { ...request, parts: request.parts.filter((p) => ids.has(p.id)),
         sheets: left.map((i) => (some.length && counts[i] < Infinity ? { ...request.sheets[i], count: counts[i] } : request.sheets[i])) },
-      failed: { parts: waiting, asked: (failed?.asked ?? []).filter((p) => ids.has(p.id)) },
+      failed: { ...failed, parts: waiting, asked: (failed?.asked ?? []).filter((p) => ids.has(p.id)) },
       // What stays in place is on the sheets as they are now, so only a board without any takes over another's.
       ...(own?.placements.length ? holding(restocked(own, request.sheets, left), cutSheets) : { fresh: true }) };
   });
@@ -335,15 +335,19 @@ export const stillChanged = (changed: NonNullable<Said['changed']>, parts: Libra
 const onLayer = (board: Board, file: string, layer: string) =>
   !!board.library?.parts.some((p) => isFrom(p, file) && layerOf(p) === layer);
 const has = (board: Board, file: string) => !!board.library?.imports?.some((i) => i.file === file);
+/** Also when the board waits for a version of the drawing that can be read. */
+const had = (board: Board, file: string) => has(board, file) || !!board.failed?.imports?.some((i) => i.file === file);
 
 /** The parts of `file` that the board it is imported on takes, and the `rest`, which are for other boards. A drawing with
  * parts for this board, or that this board had before, is shared out by layer: a layer without a board goes to the first
- * board that meets it (`stray`). Any other drawing comes whole, but for what a board already has from it by layer. */
-export function partsFor(here: Board, others: Board[], file: string, parts: LibraryPart[]) {
-  const own = (layer: string) => layer === here.label || onLayer(here, file, layer);
-  const shared = has(here, file) || parts.some((p) => layerOf(p) === here.label);
+ * board that meets it (`stray`). So is one that was opened `byLayer`, before the job was split, and let in after it. Any
+ * other drawing comes whole, but for what a board already has from it by layer. */
+export function partsFor(here: Board, others: Board[], file: string, parts: LibraryPart[], byLayer = false) {
+  // One that came whole has a layer of its own here, also while its parts wait.
+  const own = (layer: string) => layer === here.label || onLayer(here, file, layer) || !!here.failed?.parts.some((p) => isFrom(p, file) && layerOf(p) === layer);
+  const shared = byLayer || had(here, file) || parts.some((p) => layerOf(p) === here.label);
   const isTheirs = (layer: string) => others.some((b) => (shared
-    ? b.label === layer || onLayer(b, file, layer) : b.label === layer && has(b, file)));
+    ? b.label === layer || onLayer(b, file, layer) : b.label === layer && had(b, file)));
   const taken = parts.filter((p) => own(layerOf(p)) || !isTheirs(layerOf(p)));
   const also = others.filter((b) => taken.some((p) => onLayer(b, file, layerOf(p))));
   return { taken, also: { boards: also.map((b) => b.label), parts: taken.filter((p) => also.some((b) => onLayer(b, file, layerOf(p)))) }, rest: parts.filter((p) => !taken.includes(p)), stray: shared ? taken.filter((p) => !own(layerOf(p))) : [] };
