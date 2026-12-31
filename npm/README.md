@@ -106,7 +106,7 @@ Use JavaScript objects for search and export options. Decoded and exported drawi
 | `exportSheets` | `library, request, layout, [{ sheetId, format?, sheetOutline? }, ...]` | drawing texts in the requested order |
 | `extractOffcuts` | `library, request, layout, sheetId?, options?` | `OffcutReport` |
 | `exportOffcut` | `remnant, { format? }?` | drawing text |
-| `quoteLayout` | `library, request, layout, pricing?, since?` | `{ quote, csv, markdown }` |
+| `quoteLayout` | `library, request, layout, pricing?, since?` | `{ quote, csv, markdown }`; *on main after v0.7.0*, `quote.warnings` names sheets without a price |
 | `memoryBytes` | none | reserved bytes as a number |
 
 Each input file has a string `name` and `text`. Import options include `tolerance` and `svg_user_unit`

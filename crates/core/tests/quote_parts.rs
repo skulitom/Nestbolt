@@ -134,6 +134,38 @@ fn each_design_and_each_sheet_size_has_its_own_price() {
             .contains("earlier layout:** +1 sheets, +2 parts, +1.0 min, USD +13.00")
     );
 
+    // What has no price is named, not counted as free. The scrap is free on purpose.
+    let mut partly = pricing.clone();
+    partly.sheet_cost = None;
+    let some = quote(&partly);
+    let costs = some.costs.as_ref().unwrap();
+    assert_eq!(costs.net_material_cost, 0.0);
+    let left_out: Vec<_> = (costs.unpriced_sheets.iter())
+        .map(|s| (s.stock_id.as_str(), s.width_mm, s.height_mm, s.sheets))
+        .collect();
+    assert_eq!(left_out, [("sheet-type-2", 220.0, 110.0, 1)]);
+    let words = "1 sheet has no price and is not in the total: 1 of 220 × 110 mm (sheet-type-2). \
+        Give their price, or 0 for a sheet that costs nothing.";
+    assert_eq!(some.warnings, [words]);
+    assert!(
+        some.to_markdown()
+            .contains(&format!("- **Warning:** {words}"))
+    );
+    // Other prices, and none for any sheet; a price by area is one for every sheet; 0 is a price too.
+    partly.stock_costs.clear();
+    let none = quote(&partly);
+    assert!(
+        none.warnings[0].starts_with("2 sheets have no price and are not in the total: 1 of 120")
+    );
+    partly.material_cost_per_m2 = Some(0.0);
+    assert!(quote(&partly).warnings.is_empty() && all.warnings.is_empty());
+    // Without any price there is no total, so nothing is missing from one.
+    let work = quote(&Pricing {
+        cut_speed_mm_per_min: Some(400.0),
+        ..Default::default()
+    });
+    assert!(work.costs.is_none() && work.warnings.is_empty());
+
     // Setup alone is shared by piece.
     let setup = quote(&Pricing {
         setup_cost: 9.0,
@@ -294,6 +326,23 @@ fn an_earlier_sheet_costs_what_the_same_sheet_costs_now() {
     let pricing: Pricing = serde_json::from_value(by_id(ids(&[0.0, 60.0]))).unwrap();
     let more = change(&then, &now, &pricing, json!({"sheet-type-1": 45})).unwrap();
     assert!((more - 15.0).abs() < 1e-9, "{more}");
+    // Neither does a change say nothing of an earlier sheet without a price.
+    let ((old, old_layout), (request, layout)) = (order(&then.0, &then.1), order(&now.0, &now.1));
+    let free: Pricing = serde_json::from_value(by_id(ids(&[0.0]))).unwrap();
+    let earlier = for_earlier(
+        &old,
+        &library,
+        &old_layout,
+        (&request, &library),
+        &free,
+        &Default::default(),
+    )
+    .unwrap();
+    let quote = for_request(&request, &library, &layout, &free).unwrap();
+    assert_eq!(
+        quote.since(&earlier).warnings[1],
+        "Sheets of the earlier layout have no price, and the change in cost leaves them out: 1 of 600 × 400 mm (sheet-type-1)."
+    );
     let error = change(&then, &now, &pricing, json!({"oak": 45})).unwrap_err();
     assert_eq!(
         error.to_string(),

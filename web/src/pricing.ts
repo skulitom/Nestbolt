@@ -8,9 +8,12 @@ const turned = (s: RequestSheet): RequestSheet => ({ ...s, width_mm: s.height_mm
 export const sheetSizes = (request: NestRequest) =>
   request.sheets.filter((s, i) => request.sheets.findIndex((o) => sizeKey(o) === sizeKey(s)) === i);
 
-/** The price typed for a size, either way round. One to use first has the price of its size until it gets its own. */
-const typed = ({ sizes = {} }: ShopPricing, s: RequestSheet): number | undefined =>
-  sizes[sizeKey(s)] ?? sizes[sizeKey(turned(s))] ?? (s.use_first ? typed({ sizes }, { ...s, use_first: undefined }) : undefined);
+/** The price typed for a size, either way round, or null for an emptied one. One to use first has the price of its size
+ * until it gets its own. */
+function typed({ sizes = {} }: ShopPricing, s: RequestSheet): number | null | undefined {
+  const own = [s, turned(s)].map((o) => sizes[sizeKey(o)]).find((cost) => cost !== undefined);
+  return own === undefined && s.use_first ? typed({ sizes }, { ...s, use_first: undefined }) : own;
+}
 
 /** A job with one size has one box, for what a sheet costs. A leftover to use first is not such a sheet. */
 export const oneBox = (request: NestRequest) => sheetSizes(request).length < 2 && !request.sheets[0]?.use_first;
@@ -24,7 +27,9 @@ export function sheetPrice(shop: ShopPricing, request: NestRequest, sheet: Reque
   const [only] = request.sheets;
   const inBox = oneBox(request) && only && [only, turned(only)].some((s) => sizeKey(s) === sizeKey(sheet));
   const { sizes = {}, sheet_cost } = shop;
-  return inBox ? sizes[alone(sheet)] ?? sizes[alone(turned(sheet))] ?? sheet_cost ?? typed(shop, sheet) : typed(shop, sheet) ?? sheet_cost;
+  if (inBox) return sizes[alone(sheet)] ?? sizes[alone(turned(sheet))] ?? sheet_cost ?? typed(shop, sheet) ?? undefined;
+  const own = typed(shop, sheet);
+  return own === undefined ? sheet_cost : own ?? undefined;
 }
 
 /** The price typed into the one box: of that size, and of sizes without their own. A free sheet is a piece at hand:
@@ -44,9 +49,9 @@ export function pricesWithout(shop: ShopPricing, before: NestRequest, sheets: Re
   return { sizes: { ...sizes, [alone(left)]: cost } };
 }
 
-/** What the engine takes: prices by stock id. `now` is the job on screen, whose boxes the prices are from. */
+/** What the engine takes: prices by stock id, without one for all sheets, which would be an emptied size's too. `now` is the job on screen, whose boxes the prices are from. */
 export function enginePricing(shop: ShopPricing, request: NestRequest, now = request): Pricing {
-  const { sizes: _, ...pricing } = shop;
+  const { sizes: _, sheet_cost: _all, ...pricing } = shop;
   const own = request.sheets.flatMap((s, i): [string, number][] => {
     const cost = sheetPrice(shop, now, s);
     return cost === undefined ? [] : [[s.id ?? `sheet-type-${i + 1}`, cost]];

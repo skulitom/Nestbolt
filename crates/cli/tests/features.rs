@@ -2852,6 +2852,16 @@ fn a_leftover_is_filled_first_and_can_be_free() {
         material(&["--stock-cost", "leftover=0"]),
         (38.0, String::new())
     );
+    // A free leftover, and nothing said of the full sheet: every format says so, the CSV beside it.
+    let words = "1 sheet has no price and is not in the total: 1 of 300 × 200 mm (full).";
+    for format in ["json", "markdown", "csv"] {
+        let free = ["quote", "step2", "--stock-cost", "leftover=0"];
+        let (quote, stderr) = done(&[&free[..], &["--format", format]].concat());
+        assert!(stderr.contains(words), "{stderr}");
+        assert_eq!(quote.contains(words), format != "csv", "{quote}");
+    }
+    let (quote, stderr) = done(&["quote", "step2", "--cut-speed", "600"]);
+    assert!(!quote.contains("no price") && stderr.is_empty(), "{stderr}");
     for (wrong, reason) in [
         ("scrap=0", "this job has leftover, full"),
         ("leftover", "give a stock id and its cost"),

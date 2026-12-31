@@ -306,6 +306,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   /** The order when its first sheet was marked as cut: the quote says what changed since. */
   const [before, setBefore] = useState<Project['before']>();
   const priceChange = quote && changeText(quote.quote);
+  const unpriced = quote?.quote.costs?.unpriced_sheets ?? [];
+  const unpricedCount = unpriced.reduce((n, s) => n + s.sheets, 0);
   const same = useMemo(() => result ? sameSheets(result.layout, cut) : new Map<string, string[]>(), [result, cut]);
   const uncutSheets = (result?.layout.sheets.length ?? 0) - cut.size;
   const cutFiles = uncutSheets - [...same.values()].reduce((n, ids) => n + ids.length, 0);
@@ -2151,13 +2153,14 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                     Cut summary &amp; quote — {cutLengthText(quote.quote.net_cut_length_mm, unit)} cut · {quote.quote.total_pierces} pierces
                     {quote.quote.estimated_cut_seconds ? ` · ${((quote.quote.estimated_cut_seconds + (quote.quote.estimated_mark_seconds ?? 0)) / 60).toFixed(1)} min` : ''}
                     {quote.quote.costs ? ` · ${quote.quote.costs.currency} ${quote.quote.costs.total_cost.toFixed(2)}` : ''}
+                    {unpricedCount ? ` without ${unpricedCount} unpriced sheet${unpricedCount === 1 ? '' : 's'}` : ''}
                   </summary>
                   <div class="grid quote-inputs">
                     {oneBox(request) ? <label>Sheet cost <NumberInput min={0} step={0.5} placeholder="0" aria-label="Sheet cost"
                       value={sheetPrice(pricing, request, request.sheets[0])} toValue={optNum} onValue={(v) => updatePricing(onlyPrice(pricing, request.sheets[0], v))} /></label>
                       : sheetSizes(request).map((s) => { const size = `${lengthText(s.width_mm, unit)} × ${lengthText(s.height_mm, unit)}`; const key = sizeKey(s);
                         return <label key={key}>{s.use_first ? 'Use-first sheet' : 'Sheet'} {size} <NumberInput min={0} step={0.5} placeholder="0" aria-label={`Cost of a ${size} sheet${s.use_first ? ' to use first' : ''}`}
-                          value={sheetPrice(pricing, request, s)} toValue={optNum} onValue={(v) => updatePricing({ sizes: { ...pricing.sizes, [key]: v ?? 0 } })} /></label>; })}
+                          value={sheetPrice(pricing, request, s)} toValue={optNum} onValue={(v) => updatePricing({ sizes: { ...pricing.sizes, [key]: v ?? null } })} /></label>; })}
                     <label>Cut speed ({unit}/min) <LengthInput limits={LIMITS.speed} unit={unit} placeholder={unit === 'mm' ? '1200' : '47'} aria-label={`Cut speed ${unit} per min`}
                       mm={pricing.cut_speed_mm_per_min} onMm={(v, text) => updatePricing({ cut_speed_mm_per_min: text.trim() && Number.isFinite(v) && v > 0 ? v : undefined })} /></label>
                     <label>Passes <NumberInput min={1} step={1} placeholder="1" aria-label="Cutting passes"
@@ -2188,6 +2191,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                     {' · '}<strong>Total {quote.quote.costs.currency} {quote.quote.costs.total_cost.toFixed(2)}</strong>
                     {quote.quote.costs.cost_per_part !== undefined ? ` (${quote.quote.costs.currency} ${quote.quote.costs.cost_per_part.toFixed(2)}/part${(quote.quote.costs.parts?.length ?? 0) > 1 ? ' on average' : ''})` : ''}
                   </p> : null}
+                  {unpricedCount ? <p class="price-gap">These sheets have no price and are not in this total: {[...new Set(unpriced.map((s) =>
+                    `${lengthText(s.width_mm, unit)} × ${lengthText(s.height_mm, unit)} ${unit}`))].join(', ')}. Enter their price, or 0 if they cost you nothing.</p> : null}
                   {priceChange ? <p class="quote-change">Since you marked the first sheet as cut: <strong>{priceChange}</strong></p> : null}
                   {(quote.quote.costs?.parts?.length ?? 0) > 1 ? <table class="part-costs"><thead><tr><th>Part</th><th>Copies</th><th>Each ({quote.quote.costs!.currency})</th></tr></thead>
                     <tbody>{quote.quote.costs!.parts!.map((p) => <tr key={p.part_id}><td>{label(p.part_id)}</td><td>{p.copies}</td><td>{p.cost_each.toFixed(2)}</td></tr>)}</tbody></table> : null}

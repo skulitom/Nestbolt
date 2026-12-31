@@ -260,7 +260,24 @@ test('a quote has a price per sheet size and design, and says what it leaves out
   await quote.locator('summary').click();
   await expect(page.getByLabel('Sheet cost', { exact: true })).toHaveCount(0);
   await page.getByLabel('Cost of a 100 × 60 sheet to use first').fill('0');
-  await page.getByLabel(/^Cost of a .* sheet$/).fill('9.5');
+  const unpriced = quote.locator('.price-gap').filter({ hasText: 'no price' });
+  await expect(unpriced).toHaveText('These sheets have no price and are not in this total: 600 × 400 mm. Enter their price, or 0 if they cost you nothing.');
+  // The closed line gives the total too, so it says the same.
+  await expect(quote.locator('summary')).toContainText(/USD 0\.00 without 1 unpriced sheet$/);
+  const full = page.getByLabel(/^Cost of a .* sheet$/);
+  await full.fill('9.5');
+  await expect(unpriced).toHaveCount(0);
+  await expect(quote.locator('summary')).toContainText(/USD 9\.50$/);
+  // An emptied box is no price, now and after the page is loaded again; a typed 0 is one.
+  await full.press('ControlOrMeta+a');
+  await full.press('Backspace');
+  await expect(unpriced).toHaveCount(1);
+  await full.blur();
+  await expect(full).toHaveValue('');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('nestbolt.shopPricing.v1')!).sizes['600x400'])).toBe(null);
+  await full.fill('0');
+  await expect(unpriced).toHaveCount(0);
+  await full.fill('9.5');
   await expect(quote.locator('.quote-totals')).toContainText('Material USD 9.50');
   await expect(quote.locator('.price-gap')).toContainText('are not in this price');
   await page.getByLabel('Cut speed mm per min', { exact: true }).fill('600');
@@ -369,6 +386,12 @@ test('a price is of a sheet size, and a leftover\'s is not the price of the next
   expect(costs(free, full)).toEqual([0]);
   expect(costs(onlyPrice(free, job([500, 400]).sheets[0], 60), full)).toEqual([60]);
 
+  // Emptied beside other sizes, it has no price at all: not that of the one box, nor of a leftover's size.
+  const blank = { sheet_cost: 60, sizes: { '600x400': null, '300x200': 20, '300x200 first': null } };
+  expect(costs(blank, job([400, 600], [300, 200, true]))).toEqual([]);
+  expect(costs(blank, job([600, 400], [300, 200], [500, 400]))).toEqual([20, 60]);
+  expect(enginePricing(blank, job([600, 400], [300, 200])).sheet_cost).toBe(undefined);
+  expect(costs(blank, full)).toEqual([60]);
   // An emptied box is no price, not an earlier one.
   expect(costs({ ...shop, ...onlyPrice(shop, full.sheets[0], undefined) }, full)).toEqual([]);
   expect(costs(onlyPrice(two, job([400, 600]).sheets[0], 0), full)).toEqual([0]);

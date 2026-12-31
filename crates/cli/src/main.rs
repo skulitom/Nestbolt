@@ -914,6 +914,9 @@ fn run() -> Result<()> {
                 .context("cannot quote the earlier layout")?;
                 quote = quote.since(&before);
             }
+            for warning in &quote.warnings {
+                note(&serde_json::json!({"warning": warning}), || warning.clone());
+            }
             match format.as_str() {
                 "csv" => print!("{}", quote.to_csv()),
                 "markdown" => print!("{}", quote.to_markdown()),

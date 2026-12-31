@@ -95,6 +95,13 @@
         "total_cost": {
           "format": "double",
           "type": "number"
+        },
+        "unpriced_sheets": {
+          "description": "Sheets of the layout without a price: these costs leave them out.",
+          "items": {
+            "$ref": "#/$defs/UnpricedSheets"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -327,6 +334,34 @@
         "net_cut_length_mm"
       ],
       "type": "object"
+    },
+    "UnpricedSheets": {
+      "description": "Sheets of one stock that a layout uses and that have no price.",
+      "properties": {
+        "height_mm": {
+          "format": "double",
+          "type": "number"
+        },
+        "sheets": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stock_id": {
+          "type": "string"
+        },
+        "width_mm": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "stock_id",
+        "width_mm",
+        "height_mm",
+        "sheets"
+      ],
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -463,6 +498,13 @@
       "format": "uint32",
       "minimum": 0,
       "type": "integer"
+    },
+    "warnings": {
+      "description": "What to know before the costs go to a customer, such as sheets without a price.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
     }
   },
   "required": [

@@ -152,6 +152,45 @@ pub struct PartCost {
     pub cost_each: f64,
 }
 
+/// Sheets of one stock that a layout uses and that have no price.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct UnpricedSheets {
+    pub stock_id: String,
+    pub width_mm: f64,
+    pub height_mm: f64,
+    pub sheets: usize,
+}
+
+/// Those of `sheets` that `unpriced` names, counted by stock.
+fn unpriced_sheets(
+    sheets: &[SheetQuote],
+    unpriced: impl Fn(&SheetQuote) -> bool,
+) -> Vec<UnpricedSheets> {
+    let mut found = Vec::<UnpricedSheets>::new();
+    for s in sheets.iter().filter(|s| unpriced(s)) {
+        match found.iter_mut().find(|f| f.stock_id == s.stock_id) {
+            Some(same) => same.sheets += 1,
+            None => found.push(UnpricedSheets {
+                stock_id: s.stock_id.clone(),
+                width_mm: s.width_mm,
+                height_mm: s.height_mm,
+                sheets: 1,
+            }),
+        }
+    }
+    found
+}
+
+/// "2 of 600 × 400 mm (full), 1 of 300 × 200 mm (scrap)"
+fn list_unpriced(sheets: &[UnpricedSheets]) -> String {
+    let mm = |v: f64| (v * 100.0).round() / 100.0;
+    let one = |s: &UnpricedSheets| {
+        let (width, height) = (mm(s.width_mm), mm(s.height_mm));
+        format!("{} of {width} × {height} mm ({})", s.sheets, s.stock_id)
+    };
+    Vec::from_iter(sheets.iter().map(one)).join(", ")
+}
+
 /// The sheets of a quote that are not cut yet.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct ToCut {
@@ -200,6 +239,9 @@ pub struct CostBreakdown {
     /// Each design's own price; copies times price add up to the total.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<PartCost>,
+    /// Sheets of the layout without a price: these costs leave them out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unpriced_sheets: Vec<UnpricedSheets>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -237,6 +279,9 @@ pub struct JobQuote {
     /// What changed since an earlier layout of the order: see `JobQuote::since`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change: Option<Change>,
+    /// What to know before the costs go to a customer, such as sheets without a price.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
     pub sheets: Vec<SheetQuote>,
 }
 
@@ -536,9 +581,24 @@ fn compute_checked(
             total_cost,
             cost_per_part,
             parts,
+            unpriced_sheets: unpriced_sheets(&sheets, |s| s.gross_material_cost.is_none()),
         })
     } else {
         None
+    };
+    let unpriced = costs.as_ref().map_or(&[][..], |c| &c.unpriced_sheets);
+    let warnings = match unpriced.iter().map(|s| s.sheets).sum() {
+        0_usize => vec![],
+        n => vec![format!(
+            "{} no price and {} not in the total: {}. Give their price, or 0 for a sheet that costs nothing.",
+            if n == 1 {
+                "1 sheet has".into()
+            } else {
+                format!("{n} sheets have")
+            },
+            if n == 1 { "is" } else { "are" },
+            list_unpriced(unpriced)
+        )],
     };
 
     Ok(JobQuote {
@@ -565,6 +625,7 @@ fn compute_checked(
         estimated_mark_seconds,
         to_cut: None,
         change: None,
+        warnings,
         sheets,
     })
 }
@@ -744,6 +805,11 @@ pub fn for_earlier(
             let same = was.id == is.id && was.use_first == is.use_first && was.count == is.count;
             same && same_size(a, b)
         });
+    let has_price = |s: &Stock| {
+        let all = pricing.sheet_cost.or(pricing.material_cost_per_m2);
+        all.is_some() || pricing.stock_costs.contains_key(&s.id)
+    };
+    let mut unpriced = vec![];
     let mut stock_costs = earlier_costs.clone();
     for (i, &(stock, was)) in rows.iter().enumerate() {
         if pricing.stock_costs.is_empty() || earlier_costs.contains_key(&stock.id) {
@@ -809,12 +875,20 @@ pub fn for_earlier(
             ),
         };
         stock_costs.extend(price.map(|price| (stock.id.clone(), price)));
+        if like.iter().any(|(s, _)| !has_price(s)) {
+            unpriced.push(&stock.id);
+        }
     }
     let pricing = Pricing {
         stock_costs,
         ..pricing.clone()
     };
-    for_request(request, library, layout, &pricing)
+    let mut quote = for_request(request, library, layout, &pricing)?;
+    if let Some(costs) = quote.costs.as_mut().filter(|_| !unpriced.is_empty()) {
+        // They count for nothing here, as in the new quote, which is not a price of 0.
+        costs.unpriced_sheets = unpriced_sheets(&quote.sheets, |s| unpriced.contains(&&s.stock_id));
+    }
+    Ok(quote)
 }
 
 impl JobQuote {
@@ -838,6 +912,12 @@ impl JobQuote {
             machine_cost: cost(|c| c.machine_cost),
             total_cost: cost(|c| c.total_cost),
         });
+        if let Some(costs) = (earlier.costs.as_ref()).filter(|c| !c.unpriced_sheets.is_empty()) {
+            self.warnings.push(format!(
+                "Sheets of the earlier layout have no price, and the change in cost leaves them out: {}.",
+                list_unpriced(&costs.unpriced_sheets)
+            ));
+        }
         self
     }
 
@@ -1005,6 +1085,9 @@ impl JobQuote {
                 c.cost_per_part
                     .map_or_else(String::new, |p| format!(" · {} {:.2}/part", c.currency, p)),
             );
+        }
+        for warning in &self.warnings {
+            let _ = writeln!(out, "- **Warning:** {warning}");
         }
         if let Some(costs) = self.costs.as_ref().filter(|c| c.parts.len() > 1) {
             let _ = writeln!(
