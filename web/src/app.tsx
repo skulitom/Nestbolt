@@ -1352,6 +1352,13 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     && lead.length_mm >= 0.5 && lead.length_mm <= 50
     && [lead.outer_angle_degrees, lead.hole_angle_degrees].every(a => Number.isFinite(a) && a >= 0 && a <= 90 && Math.abs(a * 100 - Math.round(a * 100)) <= 1e-9)
     && (!common || (!toolPaths && kerf === lead.kerf_mm)));
+  /** What keeps Nest off in these two settings. Both start with a kerf of 0, which nests nothing. Tool paths have their own message. */
+  const cutBlocker = common && library?.lightburn ? 'Turn off Common-line cutting to nest a LightBurn file.'
+    : toolPaths ? null
+    : !commonValid ? `Enter a Kerf of at least ${withUnit(0.05, unit)} to nest with common lines.`
+    : lead && !(lead.kerf_mm > 0) ? 'Enter a Lead kerf to nest with lead-ins.'
+    : !leadValid ? `Check the lead-in settings: Lead length ${withUnit(0.5, unit)} to ${withUnit(50, unit)}, angles 0 to 90° with at most two decimals, Lead kerf up to ${withUnit(1000, unit)}.`
+    : null;
   const marks = library?.lightburn ? [] : (library?.imports ?? [])
     .flatMap(({ file, report }) => unengraved(file, report, importChoices[file]?.engraveLayers) ?? []);
   // More layers than this are hardly boards.
@@ -1890,10 +1897,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
               <strong>{differences} {differences === 1 ? 'design differs' : 'designs differ'} from the order.</strong>{' '}
               <button type="button" class="link" disabled={!!busy || checking} onClick={() => setOrderView('check')}>Review differences</button>
             </div> : null}
-            {/* Both start at 0, which nests nothing. The other ways to be wrong are told beside their boxes. */}
-            {request.parts.length && common && !toolPaths && !library?.lightburn && !commonValid
-              ? <p class="hint">Enter a Kerf of at least {withUnit(0.05, unit)} to nest with common lines.</p>
-              : request.parts.length && lead && !(lead.kerf_mm > 0) ? <p class="hint">Enter a Lead kerf to nest with lead-ins.</p> : null}
+            {request.parts.length && cutBlocker ? <p class="hint">{cutBlocker}</p> : null}
             {quantityError ? <p class="error" role={notOpened.length || error ? undefined : 'alert'}>
               {quantityError} {waits.copies ? '' : heldCounts.size ? 'Check the locks and cut sheets.' : 'Use × to remove a part.'}
             </p> : null}
