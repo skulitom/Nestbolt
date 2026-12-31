@@ -133,7 +133,8 @@ press **Undo**. Cutting downloads wait for a valid layout.
 *On main after v0.7.0,* Ctrl+Z does the same as **Undo**, also after a
 button such as **Rotate left** or **Fit sheet**. While the cursor is in a
 text or number field, the key takes back what you typed since the nest, and
-your layout stays. Up to v0.7.0 it can change a number that you typed before
+your layout stays. If you typed after your last edit, click a part before you
+press the key, or press **Undo**. Up to v0.7.0 it can change a number that you typed before
 the nest and clear your layout: use the **Undo** button there.
 
 The controls explain when a copy has a fixed angle, is locked or has

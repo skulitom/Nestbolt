@@ -564,6 +564,23 @@ test('Ctrl+Z undoes the last hand edit, whatever was pressed beside the sheet, a
   }
   await part(page, 'parts-4', 1).focus();
   for (const key of ['ControlOrMeta+y', 'Alt+Backspace']) { await page.keyboard.press(key); await stays(); }
+  // A price typed after the last hand edit: the key does not take back the edit that came before it. On the sheet it does.
+  await page.locator('.quote-report summary').click();
+  const cost = page.getByLabel('Sheet cost', { exact: true });
+  await cost.click();
+  await page.keyboard.type('45');
+  await page.locator('header').first().click({ position: { x: 3, y: 3 } });
+  await page.keyboard.press('ControlOrMeta+z');
+  await stays();
+  await expect(undo).toBeEnabled();
+  await part(page, 'parts-4', 1).focus();
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(now).not.toEqual(turned);
+  await cost.click();
+  await page.keyboard.type('6');
+  await part(page, 'parts-4', 1).focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(now).toEqual(turned);
   // What was typed since the nest comes back, also after a click beside it.
   await press('Import order');
   const order = page.getByRole('dialog').locator('textarea');

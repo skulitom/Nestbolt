@@ -1150,13 +1150,22 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
 
   const undoKey = useRef(undoEdit);
   undoKey.current = undoEdit;
+  const edits = useRef(undo);
+  edits.current = undo;
   // Read on the whole page: a button may have the focus, or be gone once it is pressed.
   useLayoutEffect(() => {
     const typedOver = new WeakMap<EventTarget, Element | null>();
     const isField = (at: EventTarget | null) => at instanceof Element && at.matches('input:not([type=checkbox], [type=radio], [type=file]), textarea');
-    const changed = (e: Event) => { typedOver.set(e.target!, sheets.current); };
+    /** The field typed in last, and the hand edits there were then. A number that is only stepped is nothing the browser takes back. */
+    let typed: { field: Element; edits: Layout[] } | undefined;
+    const changed = (e: Event) => {
+      typedOver.set(e.target!, sheets.current);
+      if (e instanceof InputEvent && e.inputType && isField(e.target)) typed = { field: e.target as Element, edits: edits.current };
+    };
     const pressed = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || letterOf(e) !== 'z' || !sheets.current || isField(e.target)) return;
+      // Typed after the last hand edit: the key is for the text, not for an edit that came before it. On the sheet it is for the sheet.
+      if (typed?.field.isConnected && typed.edits === edits.current && !sheets.current.contains(e.target as Node)) return;
       e.preventDefault();
       // With Shift the key means redo, which there is not.
       if (!e.shiftKey && !document.querySelector('dialog[open]')) undoKey.current();
