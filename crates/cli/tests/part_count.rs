@@ -269,9 +269,9 @@ fn two_drawings_that_differ_only_in_their_ending_are_refused() {
     assert!(!folder.0.join("run").exists());
 }
 
-/// Engraving is written beside the outlines and takes none of them along.
+/// Every copy has its engraving in the files, and none of it counts as a part or a hole.
 #[test]
-fn engraved_outlines_are_not_counted_as_parts() {
+fn engraved_outlines_come_with_every_copy_and_are_no_parts() {
     let frame = [
         ("CUT", [0.0, 0.0, 80.0, 60.0]),
         ("MARK", [10.0, 10.0, 60.0, 40.0]),
@@ -279,7 +279,18 @@ fn engraved_outlines_are_not_counted_as_parts() {
     ];
     let folder = Folder::new("engraved", &[("frame.dxf", dxf(&frame))]);
     let job = ["frame.dxf", "--sheet", "170x130", "--quantity", "3"];
-    folder.nest(2, &[&job[..], &["--engrave-layers", "MARK"]].concat());
+    let (report, _) = folder.nest(2, &[&job[..], &["--engrave-layers", "MARK"]].concat());
+    let files = report["files"].as_array().unwrap().iter();
+    let marks: usize = (files.map(|f| f.as_str().unwrap()))
+        .filter(|f| f.ends_with(".dxf"))
+        .map(|f| fs::read_to_string(folder.0.join("run").join(f)).unwrap())
+        .map(|text| {
+            let lines: Vec<_> = text.lines().map(str::trim).collect();
+            let pairs = lines.as_chunks::<2>().0.iter();
+            pairs.filter(|pair| **pair == ["8", "MARK"]).count()
+        })
+        .sum();
+    assert_eq!(marks, 3);
 }
 
 #[test]
