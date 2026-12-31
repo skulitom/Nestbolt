@@ -910,8 +910,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       const r = checked && betterResult(checked, finished, asked.mode) ? checked : finished;
       if (r === checked) setEditNote('Time limit reached. The complete layout on screen passed the final check.');
       if (repeatable && !r.repeatable) {
-        setEditNote('The layout passed its checks, but the repeatable search stopped early. Another run may differ.'
-          + (keepShown.current ? '' : ' To allow more time for the same search, raise Wait up to in Advanced.'));
+        setEditNote(keepShown.current ? 'The layout passed its checks, but the repeatable search stopped early. Another run may differ.'
+          : 'The layout passed its checks, but the repeatable search stopped early. Another run may differ. To allow more time for the same search, raise Wait up to in Advanced.');
       }
       // Locked placements stay the objects the app holds: reading numbers back
       // from the engine can change a coordinate in its last binary digit.
