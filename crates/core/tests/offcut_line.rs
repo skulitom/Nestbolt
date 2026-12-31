@@ -229,8 +229,13 @@ fn leads_and_a_wider_part_spacing_push_the_line_away() {
         .fold(85.0, f64::max);
     assert!((y(led) - highest - 5.0).abs() < 0.01);
     // A kerf that the request names keeps the cut off the finished part.
-    let wide = json!({"offcut_line": {"gap_mm": 0.1}, "common_line": {"kerf_mm": 1.5}});
-    assert!((86.5..86.52).contains(&y(wide)));
+    for kerf in ["common_line", "lead_in"] {
+        let wide =
+            json!({"offcut_line": {"gap_mm": 0.1}, "spacing_mm": 0.1, kerf: {"kerf_mm": 1.5}});
+        let report = request(wide).cutting_report(&library, &layout).unwrap();
+        let kept = report.offcut_lines.unwrap()[0].gap_mm;
+        assert!((1.5..1.52).contains(&kept), "{kerf}: {kept}");
+    }
 }
 
 /// An engraving layer of that name would be cut, or the line engraved.

@@ -413,6 +413,9 @@ fn follow(steps: &[Step], h: Um) -> Cuts {
         let mut piece = line.clone();
         piece.extend([[last.x[1], h], [first.x[0], h]]);
         piece.dedup();
+        if piece.first() == piece.last() {
+            piece.pop();
+        }
         cuts.pieces.push(piece);
         for path in line.chunk_by(|a, b| !(a[1] == 0 && b[1] == 0)) {
             if path.len() > 1 {
@@ -606,6 +609,7 @@ mod tests {
         // A strip beside the parts counts from 50 mm on, a gap between them from an eighth.
         let strip = stepped(&[mm(0, 0, 900, 1990)], &[], SHEET);
         assert_eq!(paths(&strip), [[[900, 2000], [900, 0]]]);
+        assert_eq!(strip.pieces[0].len(), 4, "a plain rectangle");
         let gap = [mm(0, 0, 450, 1990), mm(550, 0, 1000, 1990)];
         assert_eq!(stepped(&gap, &[], SHEET), Cuts::default());
         let narrow = [45_000, 2_000_000];

@@ -413,7 +413,8 @@ fn write_new(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
 #[derive(clap::Args)]
 struct OffcutLine {
     /// Add a cut on layer OFFCUT that separates the unused part of each sheet: one straight
-    /// cut, or one that follows the parts in steps. Without it: as the run was nested.
+    /// cut, or one that follows the parts in steps. After a nest, for a line other than the
+    /// run's own; `offcut` and `quote` then go by that line.
     #[arg(long, value_name = "SHAPE", value_parser = ["straight", "stepped"])]
     offcut_line: Option<String>,
     /// Distance of that cut from the parts in mm, at least the part spacing and the kerf

@@ -13,7 +13,7 @@ and you can turn it on after nesting.
 | Shape | The cut |
 | --- | --- |
 | `straight` (default) | One straight cut across the sheet, so that the offcut is a rectangle. Of the four sides, it takes the one with the largest offcut. |
-| `stepped` | Follows the last parts in steps across the sheet's width. The offcut is larger, and has corners. Where the parts allow it, steps lower or narrower than 50 mm are left out, and so are gaps between parts narrower than an eighth of the sheet. |
+| `stepped` | Follows the last parts in steps across the sheet's width, below them if more is free there. The offcut is larger, and has corners. Where the parts allow it, steps lower or narrower than 50 mm are left out, and so are gaps between parts narrower than an eighth of the sheet. |
 
 `gap_mm` (default 5) is the distance from the parts, their [lead-ins](LEAD_INS.md) and any defect that the line would
 cross, measured to the box around each of them. It is never less than the part spacing, or the kerf that you gave for lead-ins
