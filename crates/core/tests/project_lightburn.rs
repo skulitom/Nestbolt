@@ -171,6 +171,22 @@ fn a_sheet_keeps_its_file_name_when_another_one_is_cut() {
         library.lightburn_filename(&layout, "plate:1/a*b").unwrap(),
         "roundtrip_plate-1-a-b.lbrn2"
     );
+
+    // Two such ids can make one name, and one file would take the other's place.
+    let (library, request, mut layout) = fixture();
+    for (from, to) in [("s0", "a:1"), ("s1", "a*1")] {
+        let sheet = layout.sheets.iter_mut().find(|s| s.id == from).unwrap();
+        sheet.id = to.into();
+        for p in layout.placements.iter_mut().filter(|p| p.sheet_id == from) {
+            p.sheet_id = to.into();
+        }
+    }
+    let error = library.export_files(&request, &layout, None, None);
+    let error = error.err().unwrap().to_string();
+    assert!(
+        error.contains("two sheets would be saved as roundtrip_a-1.lbrn2"),
+        "{error}"
+    );
 }
 
 /// Every character but a-z, A-Z, 0-9, _ and - was a dash, so two projects with Chinese names of one length had one file
