@@ -117,6 +117,8 @@ export interface Match {
 export interface Preview {
   matches: Match[];
   problems: string[];
+  /** Headers of the order's columns that are not read. */
+  unread: string[];
   order?: OrderLine[];
   total: number;
   changes: number;
@@ -163,10 +165,10 @@ function matcher(designs: Design[]) {
 }
 
 export function previewOrder(text: string, designs: Design[], previous?: OrderLine[]): Preview {
-  const preview: Preview = { matches: [], problems: [], total: 0, changes: 0, drawingsToCheck: [] };
+  const preview: Preview = { matches: [], problems: [], unread: [], total: 0, changes: 0, drawingsToCheck: [] };
   const { matches, problems } = preview;
   let rows;
-  try { rows = parseOrder(text); }
+  try { rows = parseOrder(text, preview.unread); }
   catch (error) { problems.push((error as Error).message); return preview; }
   const find = matcher(designs);
   const before = new Map(previous?.map((line) => [orderKey(line.id, line.board), line]));

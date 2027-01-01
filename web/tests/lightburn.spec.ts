@@ -341,6 +341,7 @@ test('a LightBurn file keeps the name of its project in every script, as in the 
     ['棚板（大）\u30006㎜.lbrn2', '棚板（大）-6㎜'],
     ['Platte Ø50×3, v1.2 [neu]:*?.lbrn2', 'Platte-Ø50×3--v1-2--neu----'],
     ['a\x7fb\x85c\xa0d\u2028e.lbrn', 'a-b-c-d-e'],
+    ['a\u200bb\u200dc\u202ed\u2066e\ufefff\u2010g.lbrn', 'a-b-c-d-e-f\u2010g'],
   ]) expect(exportFilename({ lightburn: { file } } as unknown as Library, 's0', 'lbrn2')).toBe(`${name}_s0.lbrn2`);
   // The project's own name, in front of the other files, keeps its marks too.
   for (const name of ['cafe\u0301', 'दरवाज़ा', 'กล่อง']) expect(fileStem(name, 'none')).toBe(name);

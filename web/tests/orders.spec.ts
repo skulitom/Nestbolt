@@ -37,6 +37,29 @@ test.beforeEach(async ({ page }) => {
   await page.getByLabel('Time').fill('2');
 });
 
+test('the preview names the columns it does not read, in both languages, and the order can be applied', async ({ page }) => {
+  await drop(page).setInputFiles(plate);
+  await button(page, 'Import order').click();
+  const text = dialog(page).getByLabel('Paste order');
+  await text.fill('filename,quantity\nPlate,2');
+  await expect(button(page, 'Apply order')).toBeEnabled();
+  await expect(dialog(page)).not.toContainText('Columns not read');
+  const many = Array.from({ length: 9 }, (_, i) => `n${i}`);
+  await text.fill(`part,qty,sets,${'material'.repeat(4)},${many}\nPlate,2,3,MDF${',x'.repeat(9)}`);
+  await expect(dialog(page)).toContainText('Columns not read: sets, materialmaterialmateria…, n0, n1, n2, n3, n4, n5, ….');
+  await text.fill('图号,名称,材料,数量\nPlate,板,MDF,5');
+  await expect(dialog(page)).toContainText('Columns not read: 名称, 材料.');
+  await apply(page);
+  await expect(qty(page)).toHaveValue('5');
+
+  await page.goto('/?lang=zh');
+  await drop(page).setInputFiles(plate);
+  await button(page, '导入订单').click();
+  await dialog(page).locator('textarea').fill('图号,sets,数量\nPlate,2,5');
+  await expect(dialog(page)).toContainText('未读取的列：sets。');
+  await expect(dialog(page).locator('.primary')).toBeEnabled();
+});
+
 // Pause a real file read so an attempted job change cannot race the machine's disk speed.
 async function pauseRead(page: Page, name: string) {
   await page.evaluate((file) => {

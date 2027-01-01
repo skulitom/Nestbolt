@@ -323,7 +323,8 @@ impl Library {
     /// A sheet's file: the source's name and the sheet's id, which stays with the sheet when others are cut, added or
     /// gone. Up to v0.7.0 the files counted the sheets, `name-sheet-1` for `sheet-0`. The `_` tells these names apart, so
     /// that no sheet gets the name of a file that was cut then. The name keeps the letters and marks of every script:
-    /// only ASCII signs, spaces and control characters become dashes. `exportFilename` of the browser app gives the same.
+    /// only ASCII signs, spaces, control and invisible characters become dashes. `exportFilename` of the browser app
+    /// gives the same.
     pub fn lightburn_filename(&self, layout: &Layout, sheet_id: &str) -> Result<String> {
         let project = self
             .lightburn
@@ -340,9 +341,11 @@ impl Library {
         // A layout from elsewhere can have ids with signs that a file name cannot.
         let safe = |name: &str| -> String {
             let sign = |c: char| c.is_ascii() && !c.is_ascii_alphanumeric() && c != '-' && c != '_';
+            // Browsers change these in the name of a download, and some of them turn letters around.
+            let unseen = |c| matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
             name.chars()
                 .map(|c| {
-                    if sign(c) || c.is_whitespace() || c.is_control() {
+                    if sign(c) || unseen(c) || c.is_whitespace() || c.is_control() {
                         '-'
                     } else {
                         c

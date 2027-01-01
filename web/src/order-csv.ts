@@ -86,26 +86,47 @@ const CHINESE = new Map(Object.entries({
   quantity: '数量 总数 总数量 件数 个数 份数 订单数量 订购数量 需求数量 所需数量 數量 總數 總數量 件數 個數 份數 訂單數量 訂購數量 需求數量 所需數量',
 }).flatMap(([field, names]) => names.split(' ').map((name) => [name, field as Field | 'quantity'] as const)));
 
+const plain = (name: string) => name.toLowerCase().replace(/[\s_.-]/g, '');
 const column = (name: string) => {
-  const key = name.toLowerCase().replace(/[\s_.-]/g, '');
+  const key = plain(name);
   if (['filename', 'file', 'drawing', 'drawingname', 'drawingfile', 'dxf', 'dxffile'].includes(key)) return 'file';
   if (['id', 'partid'].includes(key)) return 'id';
   if (['part', 'partname', 'partnumber', 'partno', 'design', 'name'].includes(key)) return 'design';
   if (['quantity', 'qty', 'copies', 'count', 'ordered', 'qtyrequired', 'requiredqty', 'quantityrequired'].includes(key)) return 'quantity';
   if (key === 'board') return 'board';
-  // A quantity can have its unit beside it: 数量（件）.
-  return CHINESE.get(key.replace(/[(（][件个個][)）]$/, ''));
 };
+type Column = ReturnType<typeof column>;
+const isName = (c: Column): c is Field => c === 'file' || c === 'id' || c === 'design';
 
-export function parseOrder(text: string): OrderRow[] {
+/** A Chinese header counts only for what no English one names, and of several for the drawing the first: a parts list
+ * has 图号 and 名称 side by side. */
+function columnsOf(headers: string[]): Column[] {
+  const columns = headers.map(column);
+  const quantity = columns.includes('quantity');
+  let named = columns.some(isName);
+  return columns.map((known, i) => {
+    // A quantity can have its unit beside it: 数量（件）.
+    const chinese = known ? undefined : CHINESE.get(plain(headers[i]).replace(/[(（][件个個][)）]$/, ''));
+    if (!chinese || (chinese === 'quantity' ? quantity : named)) return known;
+    named ||= chinese !== 'quantity';
+    return chinese;
+  });
+}
+
+/** `unread` gets the headers of the columns that are passed over. */
+export function parseOrder(text: string, unread: string[] = []): OrderRow[] {
   const rows = csvRecords(text);
-  const columns = rows[0]?.fields.map(column) ?? [];
-  const names = columns.filter((c): c is Field => c === 'file' || c === 'id' || c === 'design');
+  const headers = rows[0]?.fields ?? [];
+  const columns = columnsOf(headers);
+  const names = columns.filter(isName);
   const header = names.length && columns.includes('quantity');
   if (header && (names.length > 1 || new Set(columns.filter(Boolean)).size !== columns.filter(Boolean).length)) {
     throw new Error('Use one drawing or part ID column and one quantity column. Each header must appear once.');
   }
-  if (header) rows.shift();
+  if (header) {
+    unread.push(...headers.filter((name, i) => name && !columns[i]));
+    rows.shift();
+  }
   if (!rows.length) throw new Error('Include at least one drawing and its quantity.');
   if (rows.length > 20_000) throw new Error('Use at most 20,000 order rows.');
   const nameAt = header ? columns.indexOf(names[0]) : 0;
@@ -124,8 +145,8 @@ export function pastedOrder(text: string): File | null {
   if (!text.includes('\t')) return null;
   const first = text.trimStart().split(/[\r\n]/, 1)[0].split('\t');
   if (first.length < 2) return null;
-  const header = first.map(column);
-  const labelled = header.includes('quantity') && header.some((h) => h === 'file' || h === 'id' || h === 'design');
+  const header = columnsOf(first);
+  const labelled = header.includes('quantity') && header.some(isName);
   if (!labelled && (first.length !== 2 || !/^-?\d+(?:[.,]\d+)?$/.test(first[1].trim()))) return null;
   return new File([text], 'Pasted cells.tsv', { type: 'text/tab-separated-values' });
 }

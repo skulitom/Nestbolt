@@ -189,6 +189,10 @@ fn a_sheet_file_keeps_the_projects_name_in_every_script() {
             "Platte-Ø50×3--v1-2--neu----",
         ),
         ("a\u{7f}b\u{85}c\u{a0}d\u{2028}e.lbrn", "a-b-c-d-e"),
+        (
+            "a\u{200b}b\u{200d}c\u{202e}d\u{2066}e\u{feff}f\u{2010}g.lbrn",
+            "a-b-c-d-e-f\u{2010}g",
+        ),
     ] {
         let source = [(file.to_owned(), SOURCE.to_owned())];
         let library = Library::import(&source, &Options::default()).unwrap();

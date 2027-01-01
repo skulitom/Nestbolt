@@ -71,11 +71,25 @@ test('an order can have Chinese headers, simplified or traditional', () => {
     expect(preview.order?.map((r) => [r.id, r.quantity]).sort(), input).toEqual([['Plate-1', 4], ['Rail, short-1', 8]]);
   }
   expect(pastedOrder('图号\t件数\nplate\t4')?.name).toMatch(/\.tsv$/);
-  // Two columns that name the drawing, or two quantities, are for a person to settle, as in English.
-  for (const input of ['图号,零件名称,数量\nplate,板,4', '零件号,数量,总数量\nplate,2,4']) expect(() => parseOrder(input)).toThrow('once');
+  // Two quantities are for a person to settle, as in English.
+  expect(() => parseOrder('零件号,数量,总数量\nplate,2,4')).toThrow('once');
   // Without a header the first row is an order, also of a drawing that is called like one.
   expect(parseOrder('法兰,3\n图纸,2').map((r) => [r.field, r.name, r.quantity])).toEqual([['design', '法兰', '3'], ['design', '图纸', '2']]);
   expect(parseOrder('苹果,梨\n法兰,3')).toHaveLength(2);
+});
+
+test('a Chinese column beside an English one, or a second name, is passed over and named', () => {
+  for (const [input, unread] of [
+    ['filename,名称,quantity\nplate,板,4', ['名称']], ['名称,filename,quantity\n板,plate,4', ['名称']],
+    ['filename,quantity,图号\nplate,4,A-1', ['图号']], ['part,qty,总数\nplate,4,8', ['总数']], ['数量,part,qty\n8,plate,4', ['数量']],
+    ['图号,名称,数量\nplate,板,4', ['名称']], ['序号,图号,名称,材料,数量,\n1,plate,板,Q235,4,', ['序号', '名称', '材料']],
+    ['part,qty,sets,material\nplate,4,2,MDF', ['sets', 'material']], ['filename,quantity\nplate,4', []], ['plate,4', []],
+  ] as const) {
+    const preview = previewOrder(input, designs.slice(0, 1));
+    expect(preview.order?.map((r) => [r.id, r.quantity]), input).toEqual([['Plate-1', 4]]);
+    expect(preview.unread, input).toEqual(unread);
+  }
+  expect(pastedOrder('图号\t名称\t数量\nplate\t板\t4')?.name).toMatch(/\.tsv$/);
 });
 
 test('unmatched, missing, duplicate aliases and invalid quantities cannot partially update the order', () => {

@@ -684,7 +684,8 @@ is `sheet-0`, and stays so when other sheets are cut or added. The `_` tells the
 so a job that was half cut with v0.7.0 can go on. Delete its old `-sheet-<k>` files that are not cut yet before you download
 again: `flange-sheet-1` and `flange_sheet-1` are different sheets.
 `<project>` keeps the letters of every script, as in `法兰盘_sheet-0.lbrn2`,
-where each of them was a dash before; spaces and ASCII signs still become dashes. The CLI and MCP name the files the same way.
+where each of them was a dash before; spaces, ASCII signs and invisible characters still become dashes.
+The CLI and MCP name the files the same way.
 
 CLI accepts the original project directly:
 
