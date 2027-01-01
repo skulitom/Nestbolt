@@ -15,7 +15,7 @@ const HIDDEN_CALL = /^(addEventListener|removeEventListener|querySelector|queryS
 const HIDDEN_PROPERTY = /^(type|kind|mode|class|style|format|accept|id|value|role|key|code|algorithm|mime|method|transform|fill|stroke|behavior|block|inline|credentials|cache|d|viewBox|width|height|cursor|display|pointerEvents|schema|version|to|preset|units|rel|href|tag|event|keyPath|durability|gridTemplateColumns|aspectRatio)$/;
 // Not on the page, or a name that stays: file, then text.
 const NOT = [/^fault\.ts /, /^language\.ts /, /^translation-note\.tsx /, /^boards\.ts \{\}-\{\}-/, /^pricing\.ts \{\}x\{\}/, / AbortError$/,
-  /^engraving\.ts geometry on layer/, /^order-csv\.ts Pasted cells/, /^webtool\.ts pasted-/, /^\S+ (Nestbolt|LightBurn|SVG|DXF|USD|Glowforge|ZIP|Shift\+R)$/];
+  /^engraving\.ts geometry on layer/, /^order-csv\.ts (Pasted cells|文件 )/, /^webtool\.ts pasted-/, /^\S+ (Nestbolt|LightBurn|SVG|DXF|USD|Glowforge|ZIP|Shift\+R)$/];
 const ALSO = { 'app.tsx': ['0/180° (grain)', '90/270° (grain)', '{} sheets', 'w, wide', 'h, high'], 'boards.ts': ['{} {is|are} {}'],
   'check-dialog.tsx': ['folder', 'file'], 'engraving.ts': ['text'], 'import-choices.ts': ['layer', 'colour'],
   'pricing.ts': ['sheet', 'part'], 'quantities.ts': ['it', 'its', 'them', 'their'] };

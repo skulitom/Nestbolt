@@ -1719,7 +1719,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
               {marks.map((u) => <p key={u.file}>{describe(u)} in {u.file} {u.texts + u.lines === 1 ? 'is' : 'are'} not cut, and will be missing from {missingFrom(u.file)}.</p>)}
               {marks.some((u) => lastFiles.some((f) => f.name === u.file))
                 ? <><button disabled={!!busy} onClick={engraveMarks}>Engrave {marks.reduce((n, u) => n + u.texts + u.lines, 0) === 1 ? 'it' : 'them'}</button>
-                  <small class="hint"> on layers of their own. Text becomes plain single lines.</small></>
+                  <small class="hint"> on layers of their own. Text becomes plain single lines. Text that Nestbolt cannot draw, such as Chinese, stays text.</small></>
                 : <small class="hint">To engrave them, open the drawing again.</small>}
             </div> : null}
             {!board && layers.length ? <div class="split" role="group" aria-label="Boards">
@@ -1826,7 +1826,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                 </fieldset>
                 {engravable(report, importChoices[file]?.engraveLayers).length ? <fieldset>
                   <legend>Engraving, pockets and drilling</legend>
-                  <p class="hint">Lines and text on a ticked layer or in a ticked colour are not cut. They move with their part and get a layer of their own in the DXF files. Text is drawn as single lines.</p>
+                  <p class="hint">Lines and text on a ticked layer or in a ticked colour are not cut. They move with their part and get a layer of their own in the DXF files. Text is drawn as single lines. Text that Nestbolt cannot draw, such as Chinese, stays text.</p>
                   {engravable(report, importChoices[file]?.engraveLayers).map(({ name, kind }) => <label key={`${kind} ${name}`} {...(kind === 'text' || kind === 'open' ? {} : NAME)}>
                     <input type="checkbox" disabled={!!busy} aria-label={kind === 'text' ? `Engrave all text in ${file}` : kind === 'open' ? `Engrave open lines in ${file}` : `Engraving ${kind} ${name} in ${file}`}
                       checked={importChoices[file]?.engraveLayers?.includes(name) ?? false}

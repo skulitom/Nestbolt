@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { exportFilename } from '../src/export-names.js';
+import { exportFilename, fileStem } from '../src/export-names.js';
 import type { Library } from '../src/types.js';
 import { nest } from './nest.js';
 
@@ -326,6 +326,22 @@ test('no LightBurn file has a name that v0.7.0 gave to another sheet', () => {
     expect(exportFilename(library, id, format)).toBe(`lb-01_${id}${format === 'lbrn2' ? '' : '-cuts'}.${format}`);
     expect(exportFilename(library, id, format)).not.toMatch(/-sheet-\d+(-cuts)?\./);
   }
+});
+
+test('a LightBurn file keeps the name of its project in every script, as in the engine', () => {
+  // The list of crates/core/tests/project_lightburn.rs. A name from a Mac has its accents as marks of their own.
+  for (const [file, name] of [
+    ['法兰盘.lbrn2', '法兰盘'],
+    ['Полка 2.lbrn2', 'Полка-2'],
+    ['cafe\u0301 Übersicht.lbrn2', 'cafe\u0301-Übersicht'],
+    ['दरवाज़ा.lbrn2', 'दरवाज़ा'],
+    ['กล่อง.lbrn2', 'กล่อง'],
+    ['棚板（大）\u30006㎜.lbrn2', '棚板（大）-6㎜'],
+    ['Platte Ø50×3, v1.2 [neu]:*?.lbrn2', 'Platte-Ø50×3--v1-2--neu----'],
+    ['a\x7fb\x85c\xa0d\u2028e.lbrn', 'a-b-c-d-e'],
+  ]) expect(exportFilename({ lightburn: { file } } as unknown as Library, 's0', 'lbrn2')).toBe(`${name}_s0.lbrn2`);
+  // The project's own name, in front of the other files, keeps its marks too.
+  for (const name of ['cafe\u0301', 'दरवाज़ा', 'กล่อง']) expect(fileStem(name, 'none')).toBe(name);
 });
 
 test('LightBurn import diagnostics describe fallback geometry and survive a project download', async ({ page }, info) => {

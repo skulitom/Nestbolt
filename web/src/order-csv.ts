@@ -77,6 +77,15 @@ export function csvRecords(text: string) {
   return rows;
 }
 
+/** The headers of Chinese orders, simplified and traditional. 材料, the app's word for a board, is left out: in an order
+ * that column holds the material, and a board of that name would be looked for. */
+const CHINESE = new Map(Object.entries({
+  file: '文件 文件名 文件名称 图纸 图纸名 图纸名称 图纸文件 图档 dxf文件 檔案 檔案名 檔案名稱 檔名 圖紙 圖紙名稱 圖檔 圖檔名 圖檔名稱 圖面 dxf檔 dxf檔案',
+  id: '零件id',
+  design: '零件 零件名 零件名称 零件号 零件编号 工件 工件名称 名称 品名 图号 料号 零件名稱 零件號 零件編號 工件名稱 名稱 圖號 料號',
+  quantity: '数量 总数 总数量 件数 个数 份数 订单数量 订购数量 需求数量 所需数量 數量 總數 總數量 件數 個數 份數 訂單數量 訂購數量 需求數量 所需數量',
+}).flatMap(([field, names]) => names.split(' ').map((name) => [name, field as Field | 'quantity'] as const)));
+
 const column = (name: string) => {
   const key = name.toLowerCase().replace(/[\s_.-]/g, '');
   if (['filename', 'file', 'drawing', 'drawingname', 'drawingfile', 'dxf', 'dxffile'].includes(key)) return 'file';
@@ -84,6 +93,8 @@ const column = (name: string) => {
   if (['part', 'partname', 'partnumber', 'partno', 'design', 'name'].includes(key)) return 'design';
   if (['quantity', 'qty', 'copies', 'count', 'ordered', 'qtyrequired', 'requiredqty', 'quantityrequired'].includes(key)) return 'quantity';
   if (key === 'board') return 'board';
+  // A quantity can have its unit beside it: 数量（件）.
+  return CHINESE.get(key.replace(/[(（][件个個][)）]$/, ''));
 };
 
 export function parseOrder(text: string): OrderRow[] {

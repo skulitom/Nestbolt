@@ -62,6 +62,22 @@ test('an order matches by filename, stem, path or exact part ID, independently o
   expect(designs.map((d) => d.current)).toEqual([1, 1]);
 });
 
+test('an order can have Chinese headers, simplified or traditional', () => {
+  for (const input of ['文件名,数量\r\n"Rail, short.dxf",8\r\nPlate.dxf,4', '图纸名称\t数量\n/parts/plate\t4\nRail, short\t8',
+    '序号;图号;材料;数量（件）;备注\n1;Plate;Q235 3mm;4;\n2;Rail, short-1;Q235 3mm;8;急', '檔案名稱,訂單數量\nplate,4\n"rail, short",8',
+    '數量(個),圖號\n4,plate\n8,"rail, short"', '零件ID,总数量\nPlate-1,4\n"Rail, short-1",8', 'board,DXF文件,Qty\n,plate.dxf,4\n,"rail, short.dxf",8']) {
+    const preview = previewOrder(input, designs);
+    expect(preview.problems, input).toEqual([]);
+    expect(preview.order?.map((r) => [r.id, r.quantity]).sort(), input).toEqual([['Plate-1', 4], ['Rail, short-1', 8]]);
+  }
+  expect(pastedOrder('图号\t件数\nplate\t4')?.name).toMatch(/\.tsv$/);
+  // Two columns that name the drawing, or two quantities, are for a person to settle, as in English.
+  for (const input of ['图号,零件名称,数量\nplate,板,4', '零件号,数量,总数量\nplate,2,4']) expect(() => parseOrder(input)).toThrow('once');
+  // Without a header the first row is an order, also of a drawing that is called like one.
+  expect(parseOrder('法兰,3\n图纸,2').map((r) => [r.field, r.name, r.quantity])).toEqual([['design', '法兰', '3'], ['design', '图纸', '2']]);
+  expect(parseOrder('苹果,梨\n法兰,3')).toHaveLength(2);
+});
+
 test('unmatched, missing, duplicate aliases and invalid quantities cannot partially update the order', () => {
   const preview = previewOrder('plate,5\nPLATE.DXF,2\nother,4', designs);
   expect(preview.order).toBeUndefined();

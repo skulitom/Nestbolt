@@ -166,6 +166,33 @@ fn a_sheet_keeps_its_file_name_when_another_one_is_cut() {
     assert!(library.lightburn_filename(&layout, "sheet-3").is_err());
 }
 
+/// Every character but a-z, A-Z, 0-9, _ and - was a dash, so two projects with Chinese names of one length had one file
+/// name. `web/tests/lightburn.spec.ts` holds the app to the same list.
+#[test]
+fn a_sheet_file_keeps_the_projects_name_in_every_script() {
+    for (file, name) in [
+        ("法兰盘.lbrn2", "法兰盘"),
+        ("Полка 2.lbrn2", "Полка-2"),
+        ("cafe\u{301} Übersicht.lbrn2", "cafe\u{301}-Übersicht"),
+        ("दरवाज़ा.lbrn2", "दरवाज़ा"),
+        ("กล่อง.lbrn2", "กล่อง"),
+        ("棚板（大）\u{3000}6㎜.lbrn2", "棚板（大）-6㎜"),
+        (
+            "Platte Ø50×3, v1.2 [neu]:*?.lbrn2",
+            "Platte-Ø50×3--v1-2--neu----",
+        ),
+        ("a\u{7f}b\u{85}c\u{a0}d\u{2028}e.lbrn", "a-b-c-d-e"),
+    ] {
+        let source = [(file.to_owned(), SOURCE.to_owned())];
+        let library = Library::import(&source, &Options::default()).unwrap();
+        let (_, _, layout) = fixture();
+        assert_eq!(
+            library.lightburn_filename(&layout, "s0").unwrap(),
+            format!("{name}_s0.lbrn2")
+        );
+    }
+}
+
 #[test]
 fn source_xml_drives_validation_and_incomplete_or_lossy_exports_are_refused() {
     let (mut library, request, mut layout) = fixture();

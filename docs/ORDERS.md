@@ -235,6 +235,8 @@ quantities and the cutting checks unchanged.
   You can omit the header for two columns in drawing, quantity order. With a
   header, use `filename` or `part_id` and `quantity` or `qty`. Other columns
   such as notes are ignored. Use at most 2 MB and 20,000 order rows.
+  *On main after v0.7.0,* Chinese headers work too, simplified or traditional: `文件名`, `图纸`, `图号` or `零件号` for the
+  drawing, and `数量`, `件数` or `总数量`, also as `数量（件）`. For separate boards, keep the template's `board` column.
 - Quantities must be positive whole numbers. Each board can have up to 10,000
   copies in total. Keep boards separate if together they would exceed that
   limit. To leave a part out, remove it from Parts and update the
