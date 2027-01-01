@@ -4,6 +4,9 @@ import type { ArchiveReport, CheckSource } from './check-archive';
 import { reportFault, unloaded } from './fault';
 
 type Progress = (t: number, material: number, layout?: Layout) => void;
+/** Said where a file of the app could not be downloaded. */
+const NOT_LOADED = 'The engine did not load. Check the connection and try again. If it still does not load, save your work and reload this page.';
+const notLoaded = (message: string) => (/^(Range|Reference)Error/.test(message) ? message : NOT_LOADED); // No memory for it, or no WebAssembly.
 type Pending = { resolve: (v: string) => void; reject: (e: Error) => void; progress?: Progress };
 
 /** A Web Worker running the WebAssembly engine, addressed by request ids. */
@@ -28,13 +31,19 @@ class EngineWorker {
         if (type === 'done') p.resolve(event.data.value);
         else {
           reportFault(event.data.fault);
-          p.reject(new Error(event.data.message));
+          const unusable = event.data.fault?.name === 'LoadError', message = unusable ? notLoaded(event.data.message) : event.data.message;
+          p.reject(new Error(message));
+          // A worker without its engine fails every request. The next one gets a worker that loads it anew.
+          if (unusable) {
+            if (utility === this) down = { until: performance.now() + 300, message };
+            this.terminate(message);
+          }
         }
       }
     };
     this.worker.onerror = (event) => {
       if (!event.message) reportFault(unloaded());
-      this.terminate(event.message || 'engine worker failed');
+      this.terminate(event.message || NOT_LOADED);
     };
     this.worker.onmessageerror = () => this.terminate('The engine could not return its result.');
   }
@@ -58,7 +67,12 @@ class EngineWorker {
 }
 
 let utility: EngineWorker | null = null;
-const tool = () => (utility ??= new EngineWorker());
+/** An engine that just failed to load is not asked for again at once: the other files of an import would each wait for it. */
+let down = { until: 0, message: '' };
+function tool() {
+  if (performance.now() < down.until) throw new Error(down.message);
+  return (utility ??= new EngineWorker());
+}
 
 export async function importFiles(files: { name: string; text: string }[], tolerance = 0, closeGapsMm?: number, selection: ImportSelection = {}): Promise<Library> {
   return JSON.parse(await tool().call('import', { files, tolerance, closeGapsMm, ...selection }));
@@ -80,7 +94,8 @@ export async function importSheet(file: { name: string; text: string }, closeGap
 }
 
 export async function readDrawingFile(file: File): Promise<{ name: string; text: string }> {
-  const text = await tool().call('decode', { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+  const bytes = new Uint8Array(await file.arrayBuffer()); // First: a worker that is gone by then would never answer.
+  const text = await tool().call('decode', { name: file.name, bytes });
   return { name: file.name, text };
 }
 
@@ -174,12 +189,13 @@ function archiveWorker<T extends Blob | ArchiveReport>(request: { project: Proje
       if (event.data.type === 'done' && accepts(event.data.value)) resolve(event.data.value);
       else {
         reportFault(event.data.fault);
-        reject(new Error(event.data.message?.replace(/^Error: /, '') || 'The archive worker returned no result.'));
+        reject(new Error(event.data.fault?.name === 'LoadError' ? notLoaded(event.data.message)
+          : event.data.message?.replace(/^Error: /, '') || 'The archive worker returned no result.'));
       }
     };
     worker.onerror = event => {
       if (!event.message) reportFault(unloaded());
-      reject(new Error(event.message || 'archive worker failed'));
+      reject(new Error(event.message || NOT_LOADED));
     };
     worker.onmessageerror = () => reject(new Error('The archive worker could not return its result.'));
     worker.postMessage(request);

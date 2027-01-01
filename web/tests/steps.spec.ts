@@ -106,12 +106,96 @@ test('a fault in the page, in the engine and in its loading is reported, and the
   await page.goto('/');
   await give(page, 'plate.svg', '<rect width="120" height="50"/>');
   await expect.poll(() => faults(page)).toEqual(['LoadError engine']);
-  await expect(page.getByText('engine worker failed').first()).toBeVisible();
+  await expect(page.getByText('The engine did not load.').first()).toBeVisible();
   await page.unroute(/\/worker-[\w-]+\.js$/);
   await page.route(/\.wasm$/, (route) => route.fulfill({ status: 404, body: '' }));
   await page.goto('/');
   await give(page, 'plate.svg', '<rect width="120" height="50"/>');
   await expect.poll(() => faults(page).then((all) => all[0])).toBe('LoadError worker');
+});
+
+test('an engine whose download breaks off is fetched again, at once and at the next try', async ({ page }) => {
+  await listen(page);
+  const requests: string[] = [];
+  let broken = 1;
+  await page.route(/\.wasm$/, (route) => { requests.push(route.request().url()); return broken-- > 0 ? route.abort() : route.continue(); });
+  await page.goto('/');
+  await give(page, 'plate.svg', '<rect width="120" height="50"/>');
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
+  expect(requests).toHaveLength(2);
+  expect(await faults(page)).toEqual([]);
+
+  broken = 2;
+  await page.goto('/');
+  await give(page, 'plate.svg', '<rect width="120" height="50"/>');
+  await expect(page.getByRole('alert')).toContainText('The engine did not load. Check the connection and try again.');
+  // Firefox names no file for a download that broke off.
+  expect((await faults(page)).map((fault) => fault.split(' ')[0])).toEqual(['LoadError']);
+  // The connection is back: the same page opens the drawing without a reload.
+  await expect(async () => {
+    await give(page, 'plate.svg', '<rect width="120" height="50"/>');
+    await expect(page.locator('table.parts tbody tr')).toHaveCount(1, { timeout: 3000 });
+  }).toPass();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+
+  // Without a connection many drawings fail at once, not one by one, and say so once.
+  broken = 1000; requests.length = 0;
+  await page.goto('/');
+  await page.locator('.drop input[type=file]').setInputFiles(Array.from({ length: 30 }, (_, i) =>
+    ({ name: `plate${i}.svg`, mimeType: 'image/svg+xml', buffer: drawing('<rect width="120" height="50"/>') })));
+  await expect(page.getByText(/^plate29\.svg was not opened\./)).toBeVisible({ timeout: 10_000 });
+  expect(requests).toHaveLength(2);
+  expect(await faults(page)).toHaveLength(1);
+});
+
+test('a search engine that does not load keeps nothing back from the layout that the others found', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 4 })); // Three engines search.
+  await page.goto('/');
+  await give(page, 'plate.svg', '<rect width="120" height="50"/>');
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
+  let asked = 0;
+  await page.route(/\.wasm$/, async (route) => {
+    const turn = ++asked;
+    if (turn === 1) return route.abort();
+    if (turn < 4) return route.continue();
+    // The others have ended, so the layout is there at the very moment that this engine gives up.
+    await new Promise((done) => setTimeout(done, 4000));
+    return route.abort();
+  });
+  await page.getByLabel('Time').fill('1');
+  await page.getByText('Advanced', { exact: true }).click();
+  await page.getByLabel('Repeatable', { exact: true }).check(); // A timed search would end without that engine.
+  await page.getByRole('button', { name: 'Nest', exact: true }).click();
+  await expect(page.getByText('Cut summary & quote')).toBeVisible({ timeout: 20_000 });
+  expect(asked).toBeGreaterThanOrEqual(4); // 5 where an engine starts late.
+});
+
+test('an engine that has no room in memory says so, and not that the connection is at fault', async ({ page }) => {
+  await listen(page);
+  await page.route(/\/worker-[\w-]+\.js$/, async (route) => {
+    const worker = await route.fetch();
+    await route.fulfill({ response: worker, body: `WebAssembly.instantiateStreaming = WebAssembly.instantiate = async () => { throw new RangeError('no room'); };\n${await worker.text()}` });
+  });
+  await page.goto('/');
+  await give(page, 'plate.svg', '<rect width="120" height="50"/>');
+  await expect(page.getByRole('alert')).toContainText('RangeError: no room');
+  await expect(page.getByRole('alert')).not.toContainText('connection');
+});
+
+test('a choice of rotations holds on a page that the browser has translated', async ({ page }) => {
+  await listen(page);
+  await page.goto('/');
+  await give(page, 'plate.svg', '<rect width="120" height="50"/>');
+  const rotations = page.getByLabel('Rotations of plate-1');
+  await expect(rotations).toBeVisible();
+  const words = await rotations.locator('option').allTextContents();
+  // A browser's translation changes the words in place.
+  await rotations.evaluate((select) => { for (const o of (select as HTMLSelectElement).options) o.firstChild!.nodeValue = `译 ${o.index}`; });
+  await rotations.selectOption({ index: words.length - 1 });
+  await expect(rotations).toHaveValue(words.at(-1)!);
+  await rotations.selectOption({ index: 0 });
+  await expect(rotations).toHaveValue(words[0]);
+  expect(await faults(page)).toEqual([]);
 });
 
 test('a fault while a ZIP is made is reported, also when its engine or worker does not load', async ({ page }) => {

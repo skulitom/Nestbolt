@@ -8,7 +8,7 @@ import { changeText, enginePricing, oneBox, onlyPrice, pricesWithout, sheetPrice
 import { exportFilename, exportOffcut, exportSheet, extractOffcuts, importFiles, importSheet, inspectFiles, mirroredId, mirrorPart, quoteLayout, readDrawingFile, validate, Portfolio } from './engine';
 import { SheetCanvas } from './canvas';
 import { ILLUSTRATOR_MM, PIXEL_MM, guessedSize, isUnitMessage, sizeQuestions, unitChosen, withSvgOrDxfUnit } from './drawing-size';
-import { describe, isCovered, unengraved, isLeftLayer, inApp, isOtherHoles, leftLayers, missingFrom, otherHoles } from './engraving';
+import { describe, engravedLines, isCovered, isEngravedLines, unengraved, isLeftLayer, inApp, isOtherHoles, leftLayers, missingFrom, otherHoles } from './engraving';
 import { PALETTE, PartThumb, SheetPreview, sheetUsage, stockOf } from './preview';
 import type { SheetEdit } from './preview';
 import { createSheetViews, partScale, revealCopy } from './sheet-view';
@@ -18,7 +18,7 @@ import { boardStems, fileStem, isNested, UNTITLED } from './export-names';
 import { faultIn, reportFault } from './fault';
 import { fillCountBlocker, fillCountLine, fillQuantity, searchNote } from './fill-count';
 import { fitsNoSheet, quarterTurn, turnedSheets, partSize } from './fit';
-import { gapForAll, isLeftOut, leftOutPart, leftOutParts, leftOutText, plainReason, shortMessages } from './import-failures';
+import { gapForAll, hasOpenLines, isLeftOut, leftOutPart, leftOutParts, leftOutText, plainReason, shortMessages } from './import-failures';
 import { letterOf } from './keys';
 import type { ImportFailure } from './import-failures';
 import { allAsChosen, amended, applied, asChosen, carriedOver, engraveAlike, hasUnit, outsideNote, withoutCuts, withoutUnit } from './import-choices';
@@ -1488,7 +1488,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
           ? `Board ${b.label} is in the ZIP as it was before ${n.file} changed.` : `Board ${b.label} is in the ZIP without its parts of ${n.file}.`))];
     })];
   const importMessages = (library?.warnings ?? []).filter((w) => !isCovered(w, marks) && !isLeftOut(w, lostParts) && !isLeftLayer(w, leftOut) && !isOtherHoles(w, holed) && !unitSettled.some((file) => isUnitMessage(w, file)));
-  const messages = shortMessages(importMessages).map(inApp);
+  const engraved = engravedLines(importMessages);
+  const messages = shortMessages(importMessages.filter((w) => !isEngravedLines(w))).map(inApp);
   function settleUnit(files: string[], mm: number, apply: boolean) {
     const choices = { ...importChoices };
     for (const file of files) choices[file] = amended(choices[file], withSvgOrDxfUnit(file, undefined, mm));
@@ -1498,6 +1499,14 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   /** Keep layers that are not cut, such as pockets and drilling, on their parts. */
   function keepLayers(file: string, names: string[]) {
     const choices = { ...importChoices, [file]: amended(importChoices[file], { engraveLayers: [...new Set([...(importChoices[file]?.engraveLayers ?? []), ...names])] }) };
+    setImportChoices(choices);
+    void importDrawings(lastFiles, choices);
+  }
+  const engravesOpen = (file: string) => !!importChoices[file]?.engraveLayers?.includes('open');
+  const withOpenLines = failures.filter((f) => hasOpenLines(f) && !engravesOpen(f.file) && lastFiles.some((g) => g.name === f.file));
+  function engraveOpenLines() {
+    const choices = { ...importChoices };
+    for (const { file } of withOpenLines) choices[file] = amended(choices[file], { engraveLayers: [...(choices[file]?.engraveLayers ?? []), 'open'] });
     setImportChoices(choices);
     void importDrawings(lastFiles, choices);
   }
@@ -1676,7 +1685,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
               {mixed.length ? <small class="hint"> {mixed.join(', ')} {mixed.length === 1 ? 'is' : 'are'} already cut with parts of several layers, so they stay one job.</small> : null}
               {holed.length || leftOut.length || marks.length ? <small class="hint"> Keep pockets and engraving first.</small> : null}
             </div> : null}
-            {messages.length ? <ul class="warnings">{messages.slice(0, 5).map((w) => <li>{w}</li>)}</ul> : null}
+            {engraved || messages.length ? <ul class="warnings">{engraved ? <li>{engraved}</li> : null}{messages.slice(0, 5).map((w) => <li>{w}</li>)}</ul> : null}
             {library?.warnings.some((w) => inMm(w)) ? engineNote() : null}
             {importMessages.length > 5 || messages.length !== importMessages.length ? <details><summary>Show all import messages ({importMessages.length})</summary>
               <ul class="warnings">{importMessages.map((w) => <li>{inApp(w)}</li>)}</ul></details> : null}
@@ -1704,7 +1713,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                         toValue={Number} onValue={(v) => updatePart(i, { quantity: v })} /></td>
                       <td><select aria-label={`Rotations of ${p.id}`} value={rotationLabel(p.rotations)}
                         onChange={(e) => updatePart(i, { rotations: ROTATIONS.find((o) => o.label === (e.target as HTMLSelectElement).value)!.value })}>
-                        {ROTATIONS.map((o) => <option key={o.label}>{o.label}</option>)}
+                        {/* The value stays when a browser translates the words. */}
+                        {ROTATIONS.map((o) => <option key={o.label} value={o.label}>{o.label}</option>)}
                       </select></td>
                       <td><input type="checkbox" checked={p.allow_mirror} aria-label={`Allow mirroring ${p.id}`}
                         onChange={(e) => updatePart(i, { allow_mirror: (e.target as HTMLInputElement).checked })} /></td>
@@ -1968,7 +1978,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
           <div class="run-bar">
             {notOpened.length ? <div class="error-box" role={error && !failures.length ? undefined : 'alert'} ref={failureBox}>
               {notOpened.map((f) => <div key={`${f.file} ${f.on}`} class="error"><strong>{f.file} was not opened{f.on ? ` on board ${f.on}` : ''}.</strong> {f.message ? <>
-                {plainReason(f, unit)} <details><summary>Details</summary>{f.message}{inMm(f.message) ? engineNote() : null}</details>
+                {plainReason(f, unit, engravesOpen(f.file))} <details><summary>Details</summary>{f.message}{inMm(f.message) ? engineNote() : null}</details>
               </> : `Use Choose files to open it again${f.on ? ' there' : ''} and see what needs fixing.`}</div>)}
               {waitsAnywhere.length ? <p class="hint">{leaveOutText(waitsAnywhere)}</p> : null}
               <div class="choices">
@@ -1976,6 +1986,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                   setCloseGaps(true); setGapLimit(repairGap);
                   void importDrawings(lastFiles, importChoices, repairGap);
                 }}>Close gaps up to {withUnit(repairGap, unit)} and import again</button> : null}
+                {withOpenLines.length ? <button type="button" disabled={!!busy} onClick={engraveOpenLines}>Engrave open lines on parts instead of cutting them, and import again</button> : null}
                 {request.parts.length || waitsAnywhere.length ? <button type="button" onClick={leaveOut}>Leave {notOpened.length > 1 ? 'them' : 'it'} out</button> : null}
               </div>
             </div> : null}

@@ -8,6 +8,10 @@ export const faultIn = (e: unknown): Fault | undefined =>
 /** A worker or an engine whose file did not load, for example in a page left open while a new version was published. */
 export const unloaded = (e = new Error()): Fault => ({ name: 'LoadError', message: e.message, stack: e.stack });
 
+/** Load the engine, once more after a second when its download broke off. */
+export const loadAgain = (load: () => Promise<unknown>) =>
+  load().catch(() => new Promise((wait) => setTimeout(wait, 1000)).then(load));
+
 /** Report a fault that was caught as if nobody had: the browser logs it, and the hosted page reports its kind and
  *  place, never its message (docs/PRIVACY.md). */
 export function reportFault(fault: Fault | undefined) {

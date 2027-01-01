@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { nest } from './nest.js';
 
 test('explicit gap repair reports locations and can be reapplied without stale parts', async ({ page }) => {
   await page.goto('/');
@@ -22,6 +24,57 @@ test('explicit gap repair reports locations and can be reapplied without stale p
   await expect(page.locator('table.parts tbody tr')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Nest', exact: true })).toBeDisabled();
   await expect(page.locator('.warnings')).toHaveCount(0);
+});
+
+test('a bend line on the layer of the cuts is engraved with one click, and a line across the edge is named', async ({ page }) => {
+  await page.goto('/');
+  const line = ([x, y, u, v]: number[]) => ['0', 'LINE', '8', 'CUT', '10', `${x}`, '20', `${y}`, '11', `${u}`, '21', `${v}`];
+  const plate = [[0, 0, 100, 0], [100, 0, 100, 50], [100, 50, 0, 50], [0, 50, 0, 0]];
+  const dxf = (name: string, ...more: number[][]) => ({ name, mimeType: 'image/vnd.dxf', buffer: Buffer.from(
+    ['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES',
+      ...[...plate, ...more].flatMap(line), '0', 'ENDSEC', '0', 'EOF', ''].join('\n')) });
+  await page.locator('.drop input[type=file]').setInputFiles([dxf('bend.dxf', [40, 5, 40, 45]), dxf('centre.dxf', [-10, 25, 110, 25])]);
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText('bend.dxf was not opened. An outline is not closed.');
+  await expect(alert).toContainText('centre.dxf was not opened. An outline is not closed.');
+  const engrave = page.getByRole('button', { name: 'Engrave open lines on parts instead of cutting them, and import again' });
+  await engrave.click();
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
+  await expect(page.locator('table.parts')).toContainText('bend-1');
+  await expect(alert).not.toContainText('bend.dxf');
+  await expect(alert).toContainText('centre.dxf was not opened. An open line crosses the edge of a part or lies on no part, so it cannot be engraved. It is near');
+  await expect(engrave).toHaveCount(0);
+  await expect(page.locator('.warnings').first()).toContainText('Open lines on parts are engraved, not cut: bend.dxf (1). Close them in the drawing if they should be cut.');
+
+  // The line is in the cutting file, on a layer that is not cut.
+  await page.getByRole('button', { name: 'Leave it out' }).click();
+  await nest(page);
+  const saved = page.waitForEvent('download');
+  await page.locator('.results').getByRole('button', { name: 'DXF', exact: true }).first().click();
+  const text = await readFile(await (await saved).path(), 'utf8');
+  const layers = [...text.matchAll(/\r?\n0\r?\n(?:LINE|LWPOLYLINE|POLYLINE)\r?\n(?:(?!0\r?\n).*\r?\n.*\r?\n)*?8\r?\n(.*)/g)].map((m) => m[1].trim());
+  expect(layers.filter((l) => l === 'ENGRAVE-OPEN')).toHaveLength(1);
+});
+
+test('every drawing whose lines are engraved is named, and an outline that nearly closes is not counted as a crossing line', async ({ page }) => {
+  await page.goto('/');
+  const line = (layer: string, [x, y, u, v]: number[]) => ['0', 'LINE', '8', layer, '10', `${x}`, '20', `${y}`, '11', `${u}`, '21', `${v}`];
+  const open = (layer: string, x: number, gap: number) => [[x, 10, x + 20, 10], [x + 20, 10, x + 20, 30], [x + 20, 30, x, 30], [x, 30, x, 10 + gap]].flatMap((l) => line(layer, l));
+  const dxf = (name: string, ...more: string[]) => ({ name, mimeType: 'image/vnd.dxf', buffer: Buffer.from(
+    ['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES',
+      ...[[0, 0, 100, 0], [100, 0, 100, 50], [100, 50, 0, 50], [0, 50, 0, 0]].flatMap((l) => line('CUT', l)), ...more, '0', 'ENDSEC', '0', 'EOF', ''].join('\n')) });
+  // Each has a hole with a gap of 3 mm, and the first has other messages too.
+  const strange = ['3DFACE', '3DSOLID', 'REGION', 'WIPEOUT', 'HELIX', 'MLINE'].flatMap((kind) => ['0', kind, '8', 'CUT']);
+  await page.locator('.drop input[type=file]').setInputFiles([dxf('d1.dxf', ...open('CUT', 10, 3), ...strange),
+    ...[2, 3, 4, 5, 6, 7].map((n) => dxf(`d${n}.dxf`, ...open('CUT', 10, 3))),
+    dxf('mixed.dxf', ...line('CUT', [-10, 40, 110, 40]), ...open('CUT', 10, 0.5))]);
+  await page.getByRole('button', { name: 'Engrave open lines on parts instead of cutting them, and import again' }).click();
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(7);
+  await expect(page.locator('.warnings').first()).toContainText('engraved, not cut: d1.dxf (1), d2.dxf (1), d3.dxf (1), d4.dxf (1), d5.dxf (1), d6.dxf (1), d7.dxf (1).');
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText('mixed.dxf was not opened. An open line crosses the edge of a part or lies on no part');
+  await page.getByRole('button', { name: 'Close gaps up to 0.5 mm and import again' }).click();
+  await expect(alert).toContainText('mixed.dxf was not opened. An open line crosses the edge of a part or lies on no part, so it cannot be engraved. It is near -10.0, 40.0 mm.');
 });
 
 test('a failed file leaves the others and what was open, and failed replacements remove stale parts', async ({ page }) => {

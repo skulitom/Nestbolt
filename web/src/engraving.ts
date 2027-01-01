@@ -72,6 +72,14 @@ export function isCovered(warning: string, found: Unengraved[]): boolean {
   return !!kept && Number(kept[2]) <= u.texts + u.lines;
 }
 
+const ENGRAVED = /^([\s\S]+): (\d+) open path\(s\) lying on part outlines are engraved, not cut\./;
+export const isEngravedLines = (warning: string) => ENGRAVED.test(warning);
+/** One sentence for all drawings whose open lines are engraved. A hole with a gap is one of them, so it must be seen. */
+export function engravedLines(warnings: string[]): string | null {
+  const files = warnings.flatMap((w) => { const found = ENGRAVED.exec(w); return found ? [`${found[1]} (${found[2]})`] : []; });
+  return files.length ? `Open lines on parts are engraved, not cut: ${files.join(', ')}. Close them in the drawing if they should be cut.` : null;
+}
+
 /** The lines a part engraves: path data, and the matrix to mm in the part's frame, Y up. */
 export function engravedPaths(part: LibraryPart): { d: string; matrix: [number, number, number, number, number, number] }[] {
   return (part.artwork?.elements ?? []).flatMap((e) => {

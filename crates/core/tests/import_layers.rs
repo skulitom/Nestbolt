@@ -714,6 +714,63 @@ fn malformed_polyline_has_a_reexport_fix() {
     );
 }
 
+/// LightBurn's "Convert Arcs to Lines" export ends only some of its polylines with SEQEND.
+#[test]
+fn polylines_without_seqend_read_like_finished_ones() {
+    let square = |x: f64, size: f64| {
+        let corners = [[x, 0.0], [x + size, 0.0], [x + size, size], [x, size]];
+        corners.iter().fold(
+            String::from("0\nPOLYLINE\n8\nCUT\n70\n1\n"),
+            |all, [x, y]| all + &format!("0\nVERTEX\n8\nCUT\n10\n{x}\n20\n{y}\n"),
+        )
+    };
+    let circle = "0\nCIRCLE\n8\nCUT\n10\n5\n20\n5\n40\n3\n";
+    let drawing = |end: &str| {
+        let entities = [
+            square(0.0, 10.0),
+            square(20.0, 30.0),
+            circle.into(),
+            square(60.0, 5.0),
+        ];
+        entities
+            .map(|e| if e == circle { e } else { e + end })
+            .concat()
+    };
+    let read = |end: &str| import_dxf(&dxf(&drawing(end), ""), &Options::default()).unwrap();
+    let (open, ended) = (read(""), read("0\nSEQEND\n8\nCUT\n"));
+    assert_eq!((open.parts.len(), open.parts[0].holes.len()), (3, 1));
+    assert_eq!(
+        serde_json::to_value(&open.parts).unwrap(),
+        serde_json::to_value(&ended.parts).unwrap()
+    );
+    assert_eq!(open.warnings, ended.warnings);
+
+    // A file that breaks off, at any letter, can lack corners. It is never read as a smaller part.
+    let whole = dxf(&drawing(""), "");
+    let finished = dxf(&drawing("0\nSEQEND\n8\nCUT\n"), "");
+    for (text, last) in [(&whole, "0\nENDSEC"), (&finished, "EQEND\n8")] {
+        let polyline = text.rfind("POLYLINE").unwrap() + "POLYLINE".len();
+        for end in polyline..text.rfind(last).unwrap() {
+            assert!(
+                import_dxf(&text[..end], &Options::default()).is_err(),
+                "{:?}",
+                &text[polyline..end]
+            );
+        }
+    }
+    // Nor are corners that stand behind something else in the middle of a polyline.
+    let corner = "0\nVERTEX\n8\nCUT\n10\n50\n20\n0\n";
+    let line = "0\nLINE\n8\nCUT\n10\n0\n20\n0\n11\n9\n21\n0\n";
+    for strange in ["0\nVertex\n10\n50\n20\n9\n", "0\nFOO\n", line] {
+        let broken = whole.replacen(corner, &format!("{corner}{strange}"), 1);
+        assert_ne!(broken, whole);
+        let e = import_dxf(&broken, &Options::default())
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("missing its SEQEND"), "{strange}: {e}");
+    }
+}
+
 #[test]
 fn incomplete_polyline_in_paper_block_keeps_model_geometry() {
     let block = "0\nBLOCK\n2\nPAGE\n0\nPOLYLINE\n8\n0\n0\nVERTEX\n10\n12\n20\n5\n0\nENDBLK\n";

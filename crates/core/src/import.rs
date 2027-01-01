@@ -2145,6 +2145,28 @@ fn charge_block_records(
     Ok(())
 }
 
+/// Whether what follows its vertices ends a POLYLINE as well as the SEQEND that is not there, which LightBurn leaves out
+/// of many when it exports arcs as lines. Another word, or a vertex further on, means that corners are missing.
+fn ends_without_seqend(rest: &[Entity]) -> bool {
+    let known = [
+        "ARC",
+        "CIRCLE",
+        "ELLIPSE",
+        "INSERT",
+        "LINE",
+        "LWPOLYLINE",
+        "POINT",
+        "POLYLINE",
+        "SPLINE",
+        "TEXT",
+    ];
+    let next = rest
+        .iter()
+        .find(|e| matches!(e.kind, "POLYLINE" | "VERTEX"));
+    rest.first().is_none_or(|e| known.contains(&e.kind))
+        && next.is_none_or(|e| e.kind == "POLYLINE")
+}
+
 #[allow(clippy::too_many_arguments)]
 fn dxf_pieces(
     entities: &[Entity],
@@ -2227,20 +2249,22 @@ fn dxf_pieces(
                 let flags = e.get(70).unwrap_or(0.0) as i64;
                 let mut has_width = polyline_has_width(e, &[40, 41]);
                 let mut vertices = vec![];
-                i += 1;
-                while i < entities.len() && entities[i].kind == "VERTEX" {
-                    let v = &entities[i];
+                while let Some(v) = entities.get(i + 1).filter(|e| e.kind == "VERTEX") {
                     has_width |= polyline_has_width(v, &[40, 41]);
                     if let (Some(x), Some(y)) = (v.get(10), v.get(20)) {
                         vertices.push(([x, y], v.get(42).unwrap_or(0.0)));
                     }
                     i += 1;
                 }
-                ensure!(
-                    i < entities.len() && entities[i].kind == "SEQEND",
-                    "POLYLINE on layer {:?} is missing its SEQEND; repair or re-export this DXF with polylines intact",
-                    style.layer
-                );
+                if entities.get(i + 1).is_some_and(|e| e.kind == "SEQEND") {
+                    i += 1;
+                } else {
+                    ensure!(
+                        vertices.len() > 1 && ends_without_seqend(&entities[i + 1..]),
+                        "POLYLINE on layer {:?} is missing its SEQEND; repair or re-export this DXF with polylines intact",
+                        style.layer
+                    );
+                }
                 if has_width {
                     warn_polyline_width(warnings, &Origin::dxf(&style.layer, "POLYLINE"));
                 }
@@ -2379,6 +2403,7 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
     let mut warnings = Diagnostics::default();
     let mut unit = None;
     let mut sections: HashMap<&str, Vec<(i32, &str)>> = HashMap::new();
+    let mut unfinished = "";
     let mut i = 0;
     while i + 1 < pairs.len() {
         if pairs[i] == (0, "SECTION") && pairs[i + 1].0 == 2 {
@@ -2386,7 +2411,10 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
             let begin = i + 2;
             let end = (begin..pairs.len())
                 .find(|&j| pairs[j] == (0, "ENDSEC"))
-                .unwrap_or(pairs.len());
+                .unwrap_or_else(|| {
+                    unfinished = name;
+                    pairs.len()
+                });
             sections.insert(name, pairs[begin..end].to_vec());
             i = end + 1;
         } else {
@@ -2489,6 +2517,18 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
             .get("ENTITIES")
             .context("DXF has no ENTITIES section")?,
     );
+    if unfinished == "ENTITIES" {
+        let mut after = entities.iter().filter(|e| e.kind != "VERTEX").skip(1);
+        let has_end = entities
+            .iter()
+            .filter(|e| e.kind != "VERTEX")
+            .all(|e| after.next().is_some_and(|e| e.kind == "SEQEND") || e.kind != "POLYLINE");
+        // The file can have broken off anywhere, so nothing tells whether the last corners are there.
+        ensure!(
+            has_end,
+            "the DXF breaks off before the end of its ENTITIES section, and a POLYLINE in it is missing its SEQEND; save or export it again"
+        );
+    }
     let mut drawing = Drawing {
         listed_layers_override_names: true,
         artwork_rule: if inspect_only {
