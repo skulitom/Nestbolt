@@ -1821,7 +1821,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                         const values = checked ? [...new Set([...before, entry.name])] : before.filter((v) => v !== entry.name);
                         const engraveLayers = checked
                           ? importChoices[file]?.engraveLayers?.filter((v) => v !== entry.name) : importChoices[file]?.engraveLayers;
-                        const others = (importChoices[file]?.layers ? importChoices[file].unticked ?? [] : []).filter((v) => v !== entry.name);
+                        const others = (importChoices[file]?.layers ? importChoices[file].unticked ?? [] : []).filter((v) => v.toLowerCase() !== entry.name.toLowerCase());
                         setImportChoices((current) => ({ ...current, [file]: amended(current[file], { [kind]: values, engraveLayers,
                           ...(kind === 'layers' ? { unticked: checked ? others : [...others, entry.name] } : {}) }) }));
                       }} /> {entry.name} <small>{entry.entities} entities · {entry.selected_entities} selected outlines/paths</small>

@@ -305,7 +305,10 @@ and nest again. The warning clears when the import no longer reports the
 problem. *On main after v0.7.0,* it stays when you tick or untick other
 layers under **Layers and colours**. If you mean to leave out the layer that
 it names, untick that layer there and choose **Apply import options**. If its
-box is already empty, tick it and untick it again.
+box is already empty, tick it and untick it again. A corrected drawing can
+bring the first outlines to a layer. If you had chosen the cut layers by then,
+the import messages say that this layer is new and is not cut: tick it and
+choose **Apply import options**.
 
 The app flags skipped crossing outlines, contours with no area, unreadable
 splines, unsupported shapes, missing blocks or SVG references, and boards
