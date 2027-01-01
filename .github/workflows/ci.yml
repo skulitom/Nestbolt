@@ -22,6 +22,10 @@ concurrency:
   group: checks-${{ inputs.windows_picker && 'picker-' || '' }}${{ inputs.windows_workshop && 'workshop-' || '' }}${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Every job starts from nothing, so what Cargo keeps for a second build only costs time.
+  CARGO_INCREMENTAL: 0
+
 jobs:
   # This needs an interactive desktop. Only exercise the actual Windows
   # keyboard and file dialog on an explicitly requested, disposable runner.
@@ -87,15 +91,21 @@ jobs:
           fi
           python scripts/maker_freeze.py --rebuild
 
+  # scripts/check.py, in jobs side by side. On each system they run all three of its parts: tests, release and rest.
   checks:
+    name: ${{ matrix.name }}
     if: ${{ !inputs.windows_picker && !inputs.windows_workshop }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        include:
+          - { name: checks (ubuntu-latest), os: ubuntu-latest, part: tests rest }
+          - { name: checks-ubuntu-builds, os: ubuntu-latest, part: release }
+          - { name: checks (windows-latest), os: windows-latest, part: tests }
+          - { name: checks-windows-builds, os: windows-latest, part: release }
+          - { name: checks-windows-rest, os: windows-latest, part: rest }
     runs-on: ${{ matrix.os }}
-    # On Windows this is one of two parts, 20 to 26 minutes; checks-windows-builds runs the other.
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -109,35 +119,18 @@ jobs:
           python-version: '3.13'
       - name: Install pinned Rust toolchain
         run: rustup show
-      - name: Formatting, lint, native tests, WASM and notices
-        run: python scripts/check.py ${{ runner.os == 'Windows' && '--part tests' || '' }}
+      - name: 'scripts/check.py: ${{ matrix.part }}'
+        run: python scripts/check.py --part ${{ matrix.part }}
 
-  # The release tests, WASM builds and schema check of the Windows checks, in a job of
-  # their own: together the two parts took up to 42 of one job's 45 minutes.
-  checks-windows-builds:
-    if: ${{ !inputs.windows_picker && !inputs.windows_workshop }}
-    runs-on: windows-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            /*
-            !/benchmarks/results/**/*.zip
-          sparse-checkout-cone-mode: false
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
-        with:
-          python-version: '3.13'
-      - name: Install pinned Rust toolchain
-        run: rustup show
-      - name: Release tests, WASM builds and schemas
-        run: python scripts/check.py --part builds
-
-  web:
-    # Pages asks for the check called "web" and then leaves most browser tests out. A workshop run has none of them.
-    name: ${{ inputs.windows_workshop && 'web (workshop kit, no tests)' || 'web' }}
+  # Each part builds the app and runs its share of the browser tests. The number of parts is counted from the list.
+  # A workshop run has one part and no tests.
+  web-parts:
+    name: ${{ inputs.windows_workshop && 'web (workshop kit, no tests)' || format('web part {0} of {1}', matrix.part, strategy.job-total) }}
     if: ${{ !inputs.windows_picker || inputs.windows_workshop }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.windows_workshop && '[1]' || '[1, 2, 3, 4]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -154,10 +147,15 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24.19.0'
-      - name: Install pinned Rust toolchain and wasm-bindgen
-        run: |
-          rustup show
-          cargo install wasm-bindgen-cli --version 0.2.129 --locked
+      - name: Install pinned Rust toolchain
+        run: rustup show
+      - name: Look for the compiled wasm-bindgen of an earlier run
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: wasm-bindgen-cli-0.2.129-${{ runner.os }}-${{ runner.arch }}
+      - name: Install wasm-bindgen
+        run: wasm-bindgen --version || cargo install wasm-bindgen-cli --version 0.2.129 --locked --force
       - name: Install locked npm packages
         working-directory: web
         run: npm ci
@@ -165,11 +163,14 @@ jobs:
         if: ${{ !inputs.windows_workshop }}
         working-directory: web
         run: npx playwright install --with-deps chromium firefox
-      - name: Build the browser app and run Chromium and Firefox tests
+      - name: Build the browser app and run this part of the Chromium and Firefox tests
         if: ${{ !inputs.windows_workshop }}
         env:
           CI: 'true'
-        run: python scripts/build_web.py --test
+        # Were a part written twice, left out or run on two systems, tests would be missing. Its number then isn't its place.
+        run: |
+          test ${{ matrix.part }} -eq $((${{ strategy.job-index }} + 1))
+          python scripts/build_web.py --test --shard ${{ matrix.part }}/${{ strategy.job-total }}
       - name: Pack the WebAssembly package and run its README example from an empty folder
         if: ${{ !inputs.windows_workshop }}
         run: python scripts/npm_package.py --pack "${{ runner.temp }}/npm-pack"
@@ -190,13 +191,25 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: browser-failure-diagnostics
+          name: browser-failure-diagnostics-${{ matrix.part }}
           path: web/test-results/
           retention-days: 7
 
+  # Pages asks for the check called "web" and then leaves most browser tests out: it is green only when every part was.
+  # In a cancelled run it is skipped, which Pages doesn't take for a pass. always() would hold up the run that follows.
+  web:
+    name: ${{ inputs.windows_workshop && 'web (workshop run, no tests)' || 'web' }}
+    if: ${{ !cancelled() && !inputs.windows_picker && !inputs.windows_workshop }}
+    needs: web-parts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part of the browser tests passed
+        run: test "${{ needs.web-parts.result }}" = success
+
   windows-workshop:
     if: inputs.windows_workshop
-    needs: web
+    needs: web-parts
     runs-on: windows-latest
     timeout-minutes: 10
     steps:

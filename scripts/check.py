@@ -7,17 +7,22 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def in_builds(command):
-    """The part CI's second Windows job runs: the release and WebAssembly builds and the schema check."""
-    return "--release" in command or "wasm32-unknown-unknown" in command or "scripts/schemas.py" in command
+def part_of(command):
+    """The part of CI that runs a command. Every command has one: a new one falls under "rest" by itself. One that
+    uses the programs which the workspace's tests have built belongs to "tests", where they are."""
+    # test_install.py installs the programs that the workspace's tests have just built.
+    if command[:3] == ["cargo", "test", "--workspace"] or "scripts/test_install.py" in command:
+        return "tests"
+    # schemas.py uses what the release tests have just compiled.
+    return "release" if "--release" in command or "scripts/schemas.py" in command else "rest"
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--smoke", action="store_true", help="Also build pinned Sparrow and run two 5-second jobs")
     parser.add_argument("--web", action="store_true", help="Also build the browser app and run its Chromium and Firefox tests")
-    parser.add_argument("--part", choices=["tests", "builds"],
-        help="Run one of two parts: builds (release tests, WebAssembly builds, schema check) or tests (every other command)")
+    parser.add_argument("--part", choices=["tests", "release", "rest"], nargs="+",
+        help="Run only these parts: tests (the workspace's tests, install scripts), release (release tests, schema check) or rest (every other command)")
     args = parser.parse_args()
     commands = [
         ["cargo", "fmt", "--all", "--check"],
@@ -83,7 +88,7 @@ def main():
     if args.web:
         commands.append([sys.executable, "scripts/build_web.py", "--test"])
     if args.part:
-        commands = [command for command in commands if in_builds(command) == (args.part == "builds")]
+        commands = [command for command in commands if part_of(command) in args.part]
     for command in commands:
         print("Running:", " ".join(command), flush=True)
         subprocess.run(command, cwd=ROOT, check=True)
