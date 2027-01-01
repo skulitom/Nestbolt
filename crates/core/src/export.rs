@@ -102,6 +102,10 @@ const DEFECT: (&str, u8, u32) = ("DEFECT", 150, 0x0c96d9);
 /// The offcut line, in LightBurn's C10, which engraving never gets. Only drawings with
 /// such a line have this layer.
 const OFFCUT: (&str, u8, u32) = ("OFFCUT", 12, 0xa00000);
+/// Cuts that break up the skeleton, in LightBurn's C09, which engraving never gets either;
+/// its C05 and C13 can take a SHEET outline (docs/LBRN2.md). Only drawings with such cuts
+/// have this layer.
+const SKELETON: (&str, u8, u32) = ("SKELETON", 172, 0x0000a0);
 
 /// Optional toolpaths in sheet coordinates, in millimetres, computed by the
 /// caller: the exporter never generates compensation, leads or cut order.
@@ -111,6 +115,8 @@ const OFFCUT: (&str, u8, u32) = ("OFFCUT", 12, 0xa00000);
 pub struct ReviewPaths {
     pub common: Vec<Contour>,
     pub leadin: Vec<Contour>,
+    /// Cuts that break up the scrap between the parts, on SKELETON.
+    pub skeleton: Vec<Contour>,
     /// The cut that separates the sheet's leftover, on OFFCUT.
     pub offcut: Vec<Contour>,
     /// Exact start overrides in contour order (outer, then holes), keyed by
@@ -522,6 +528,7 @@ pub fn svg_with_review_paths(
     for ((name, rgb), paths) in [
         (named(Layer::Common), &review.common),
         (named(Layer::Leadin), &review.leadin),
+        ((SKELETON.0, SKELETON.2), &review.skeleton),
         ((OFFCUT.0, OFFCUT.2), &review.offcut),
     ] {
         if paths.is_empty() {
@@ -935,9 +942,14 @@ pub fn dxf_with_review_paths(
         review.offcut.is_empty() || !engraving_layers.contains_key("offcut"),
         "exports write the offcut line on layer OFFCUT; rename the engraving layer of that name"
     );
+    ensure!(
+        review.skeleton.is_empty() || !engraving_layers.contains_key("skeleton"),
+        "exports write skeleton cuts on layer SKELETON; rename the engraving layer of that name"
+    );
     let layer_count = LAYER_RECORDS
         + engraving_layers.len()
         + usize::from(defect_layer)
+        + usize::from(!review.skeleton.is_empty())
         + usize::from(!review.offcut.is_empty());
     let mut w = Dxf {
         arcs: options.dxf_arcs,
@@ -954,6 +966,9 @@ pub fn dxf_with_review_paths(
     }
     if defect_layer {
         w.layer(DEFECT.0, DEFECT.1, DEFECT.2);
+    }
+    if !review.skeleton.is_empty() {
+        w.layer(SKELETON.0, SKELETON.1, SKELETON.2);
     }
     if !review.offcut.is_empty() {
         w.layer(OFFCUT.0, OFFCUT.1, OFFCUT.2);
@@ -1009,6 +1024,10 @@ pub fn dxf_with_review_paths(
                 from = segment.end();
             }
         }
+    }
+    // After the parts, which would move with the piece of skeleton round them.
+    for path in &review.skeleton {
+        w.path(SKELETON.0, path, false)?;
     }
     // Last, since it lets the sheet move, and in one piece, to be cut in one go.
     for path in &review.offcut {

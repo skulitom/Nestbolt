@@ -1,5 +1,20 @@
 {
   "$defs": {
+    "Direction": {
+      "description": "Of the cuts, on the sheet as it is drawn: Y up, its width from left to right.",
+      "oneOf": [
+        {
+          "const": "horizontal",
+          "description": "From left to right, across a sheet that stands upright.",
+          "type": "string"
+        },
+        {
+          "const": "vertical",
+          "description": "From the lower edge to the upper one.",
+          "type": "string"
+        }
+      ]
+    },
     "Layout": {
       "additionalProperties": false,
       "properties": {
@@ -136,6 +151,31 @@
         "shape": {
           "$ref": "#/$defs/Shape",
           "default": "straight"
+        }
+      },
+      "type": "object"
+    },
+    "Options4": {
+      "additionalProperties": false,
+      "properties": {
+        "direction": {
+          "$ref": "#/$defs/Direction",
+          "default": "horizontal"
+        },
+        "gap_mm": {
+          "description": "Distance from parts and defects in mm, 0.05 to 10. Without it: three quarters of the\nkerf of `lead_in` or `common_line`, or 0.2 where there is none. Never less than half\nof that kerf.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "pieces": {
+          "default": 4,
+          "description": "Pieces that the cuts divide a sheet into, 2 to 50: 4 pieces take 3 lines.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "type": "object"
@@ -565,6 +605,17 @@
         "$ref": "#/$defs/RequestSheet"
       },
       "type": "array"
+    },
+    "skeleton_cuts": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Options4"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Add straight cuts at even distances that break up the scrap between the parts, so\nthat it can be lifted off in pieces, on layer SKELETON of the SVG and DXF files.\nThey change no placement. Releases up to v0.7.0 refuse this field as unknown."
     },
     "spacing_mm": {
       "default": 0.0,

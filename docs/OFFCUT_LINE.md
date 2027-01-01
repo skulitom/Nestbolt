@@ -1,7 +1,7 @@
 # Offcut line
 
 *After v0.7.0.* When the parts fill only a part of a sheet, one more cut can separate the rest, so that it goes back on
-the shelf without the skeleton hanging on it. Nestbolt works that cut out from the finished layout. It moves no part,
+the shelf without the skeleton hanging on it; [skeleton cuts](SKELETON_CUTS.md) divide that skeleton. Nestbolt works that cut out from the finished layout. It moves no part,
 and you can turn it on after nesting.
 
 - **Browser app:** tick **Offcut line** above the sheets, then choose the shape and the distance from the parts. The

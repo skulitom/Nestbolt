@@ -21,7 +21,7 @@ mod cutting;
 mod outcome;
 mod shorthand;
 
-pub use outcome::{outcome, same_sheets, same_sheets_note};
+pub use outcome::{outcome, outcome_as_cut, same_sheets, same_sheets_note};
 pub use shorthand::read_request;
 mod keep;
 mod lightburn;
@@ -204,6 +204,15 @@ impl Library {
             })
         };
         layout.placements.iter().any(|p| engraved(&p.part_id))
+    }
+
+    /// Whether a part has engraving on a layer of this name, in any case.
+    fn engraves_on(&self, name: &str) -> bool {
+        let elements = (self.parts.iter())
+            .flat_map(|p| &p.artwork)
+            .flat_map(|a| &a.elements);
+        let mut layers = elements.filter_map(|e| e.layer.as_deref());
+        layers.any(|l| l.eq_ignore_ascii_case(name))
     }
 
     /// The lines a part engraves, as polylines within 0.05 mm, in the part's
@@ -811,6 +820,10 @@ pub struct NestReport {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(default)]
     pub offcut_lines: Option<Vec<crate::offcut_line::Line>>,
+    /// The cuts that break up the scrap between the parts, when they were requested.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(default)]
+    pub skeleton_cuts: Option<crate::skeleton_cuts::Plan>,
     /// Applied translations in layout sheet order, when a placement anchor was requested.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub placement_anchor: Option<Vec<AnchorMove>>,
@@ -944,6 +957,7 @@ impl NestReport {
             common_line: None,
             lead_in: None,
             offcut_lines: None,
+            skeleton_cuts: None,
             placement_anchor: None,
             engraving: None,
             guessed_sizes: vec![],
@@ -1066,6 +1080,11 @@ pub struct Request {
     /// field as unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offcut_line: Option<crate::offcut_line::Options>,
+    /// Add straight cuts at even distances that break up the scrap between the parts, so
+    /// that it can be lifted off in pieces, on layer SKELETON of the SVG and DXF files.
+    /// They change no placement. Releases up to v0.7.0 refuse this field as unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skeleton_cuts: Option<crate::skeleton_cuts::Options>,
     /// Minimum gap between parts and the sheet edge or a defect.
     #[serde(default)]
     pub edge_spacing_mm: f64,
@@ -1238,14 +1257,20 @@ impl Request {
                 library.lightburn.is_none() || self.lead_in.is_some(),
                 "the offcut line goes into SVG and DXF files, and a LightBurn project is written as lbrn2; add the line in LightBurn"
             );
-            let engraves = |p: &LibraryPart| {
-                let elements = p.artwork.iter().flat_map(|a| &a.elements);
-                let mut layers = elements.filter_map(|e| e.layer.as_deref());
-                layers.any(|l| l.eq_ignore_ascii_case("offcut"))
-            };
             ensure!(
-                !library.parts.iter().any(engraves),
+                !library.engraves_on("offcut"),
                 "exports write the offcut line on layer OFFCUT; rename the engraving layer of that name, or leave offcut_line out"
+            );
+        }
+        if let Some(options) = self.skeleton_cuts {
+            options.validate()?;
+            ensure!(
+                library.lightburn.is_none() || self.lead_in.is_some(),
+                "skeleton cuts go into SVG and DXF files, and a LightBurn project is written as lbrn2; add them in LightBurn"
+            );
+            ensure!(
+                !library.engraves_on("skeleton"),
+                "exports write skeleton cuts on layer SKELETON; rename the engraving layer of that name, or leave skeleton_cuts out"
             );
         }
         ensure!(!self.sheets.is_empty(), "add at least one sheet size");

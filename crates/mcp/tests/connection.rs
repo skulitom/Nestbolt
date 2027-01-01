@@ -323,6 +323,28 @@ async fn common_line_parameter_controls_spacing_and_export_report() {
         let piece = &lined["offcut_lines"][0]["pieces"][0];
         let area = |v: &Value| v["area_mm2"].as_f64().unwrap();
         assert!((area(&left["remnants"][0]) - area(piece)).abs() < 1.0, "{left}");
+
+        // Cuts that break up the scrap: counted in the replies, listed only in report.json.
+        assert!(nested.get("skeleton_cuts").is_none() && lined.get("skeleton_cuts").is_none());
+        let mut broken = roomy.clone();
+        broken["skeleton_cuts"] = json!({"pieces":3});
+        let nested = call("nest", json!({"library_path":library,"request":broken,"out_dir":"broken","time_budget_s":1}))
+            .await.unwrap().structured_content.unwrap();
+        let sheet = &nested["skeleton_cuts"]["sheets"][0];
+        assert!(sheet["count"].as_u64().unwrap() >= 2 && sheet.get("cuts_mm").is_none(), "{sheet}");
+        let summary = nested["summary"].as_str().unwrap();
+        assert!(summary.contains("into 3 pieces of up to 200 × 100 mm"), "{summary}");
+        assert!(!summary.contains("offcut"), "{summary}");
+        let exported = call("export_layout", json!({"layout_path":nested["layout_path"],"out_dir":"broken-export",
+            "format":"svg","skeleton_cuts":{"pieces":2,"direction":"vertical","gap_mm":1}}))
+            .await.unwrap().structured_content.unwrap();
+        assert_eq!(exported["skeleton_cuts"]["kerf_range_mm"], json!([1.0, 2.0]));
+        assert!(exported["note"].as_str().unwrap().contains("right for a cut 1 to 2 mm wide"), "{exported}");
+        let svg = std::fs::read_to_string(workspace.join(exported["files"][0].as_str().unwrap())).unwrap();
+        assert!(svg.contains(r#"<g id="SKELETON""#));
+        let left = call("export_offcut", json!({"layout_path":nested["layout_path"],"out_dir":"broken-left"}))
+            .await.unwrap().structured_content.unwrap();
+        assert_eq!((&left["remnant_count"], &left["cut_up"]), (&json!(0), &json!(["sheet-0"])));
         client.cancel().await.unwrap();
     }).await.unwrap();
 }
@@ -925,7 +947,7 @@ async fn an_agent_needs_few_words_for_an_ordinary_job() {
         // Every tool's schema goes into the model's context: it was 64 KB in v0.4.0.
         let tools = client.list_all_tools().await.unwrap();
         let size = serde_json::to_string(&tools).unwrap().len();
-        assert!(size < 18_000, "the tool list is {size} bytes");
+        assert!(size < 18_700, "the tool list is {size} bytes");
         for tool in &tools {
             let hints = tool.annotations.as_ref().unwrap();
             assert_eq!(hints.open_world_hint, Some(false), "{}", tool.name);

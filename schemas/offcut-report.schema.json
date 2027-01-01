@@ -112,6 +112,13 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
+    "cut_up": {
+      "description": "Sheets whose skeleton `skeleton_cuts` breaks up: only what an offcut line cuts off is\nleft of them, in either mode.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "min_area_mm2": {
       "format": "double",
       "type": "number"

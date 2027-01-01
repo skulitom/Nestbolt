@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BinaryHeap};
 use anyhow::{Context, Result, ensure};
 use nestbolt_validator::{
     Footprint, Polygon, RigidTransform, Units,
-    job::{Job, Layout, rectangle, validate},
+    job::{Job, Layout, Stock, rectangle, validate},
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -463,13 +463,7 @@ pub(crate) fn plan_checked(
             length_mm: 0.0,
             pieces: vec![],
         };
-        // A leftover that is a whole rectangle, as an earlier line leaves it, is a plain sheet.
-        let whole = |outline: &[Polygon]| -> Result<bool> {
-            let drawn = Footprint::from_polygons(outline, job.units, RigidTransform::default())?;
-            let area = stock.width * stock.height * scale * scale;
-            Ok((area - drawn.area()).abs() <= NOISE_MM * (stock.width + stock.height) * scale)
-        };
-        if !stock.outline.is_empty() && !whole(&stock.outline)? {
+        if !is_rectangle(stock, job.units)? {
             line.no_line = Some(NoLine::Remnant);
             lines.push(line);
             continue;
@@ -536,6 +530,18 @@ pub(crate) fn plan_checked(
         lines.push(line);
     }
     Ok(lines)
+}
+
+/// Whether a sheet is a plain rectangle. A leftover that is a whole one, as an earlier line
+/// leaves it, counts.
+pub(crate) fn is_rectangle(stock: &Stock, units: Units) -> Result<bool> {
+    if stock.outline.is_empty() {
+        return Ok(true);
+    }
+    let drawn = Footprint::from_polygons(&stock.outline, units, RigidTransform::default())?;
+    let scale = units.to_mm();
+    let area = stock.width * stock.height * scale * scale;
+    Ok((area - drawn.area()).abs() <= NOISE_MM * (stock.width + stock.height) * scale)
 }
 
 /// The finished line against the footprints themselves, with the independent geometry kernel:

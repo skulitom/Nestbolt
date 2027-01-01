@@ -126,6 +126,8 @@ enum Command {
         lead_hole_angle: f64,
         #[command(flatten)]
         offcut_line: OffcutLine,
+        #[command(flatten)]
+        skeleton_cuts: SkeletonCuts,
     },
     /// Write per-sheet SVG/DXF or preserving .lbrn2 files for an existing layout.
     Export {
@@ -144,6 +146,8 @@ enum Command {
         sheet_outline: Option<bool>,
         #[command(flatten)]
         offcut_line: OffcutLine,
+        #[command(flatten)]
+        skeleton_cuts: SkeletonCuts,
     },
     /// Extract reusable rectangular or true-shape offcut remnants on the SHEET layer.
     Offcut {
@@ -169,6 +173,8 @@ enum Command {
         format: String,
         #[command(flatten)]
         offcut_line: OffcutLine,
+        #[command(flatten)]
+        skeleton_cuts: SkeletonCuts,
     },
     /// Compute exact curve cut lengths, pierces, offcut area and optional shop job quote.
     Quote {
@@ -218,6 +224,8 @@ enum Command {
         since_stock_costs: Vec<(String, f64)>,
         #[command(flatten)]
         offcut_line: OffcutLine,
+        #[command(flatten)]
+        skeleton_cuts: SkeletonCuts,
         /// Output format: json, csv or markdown.
         #[arg(long, default_value = "json", value_parser = ["json", "csv", "markdown"])]
         format: String,
@@ -440,6 +448,41 @@ impl OffcutLine {
     }
 }
 
+/// Cuts that break up the scrap between the parts, for `nest` and for what follows it.
+#[derive(clap::Args)]
+struct SkeletonCuts {
+    /// Add straight cuts on layer SKELETON that divide the scrap of each sheet into this many
+    /// pieces, 2 to 50, so that it can be lifted off. After a nest, for cuts other than the
+    /// run's own; `offcut` and `quote` then go by those.
+    #[arg(long, value_name = "PIECES")]
+    skeleton_cuts: Option<u32>,
+    /// Direction of those cuts on the sheet, which has its height upwards [default: horizontal].
+    #[arg(long, value_name = "DIRECTION", value_parser = ["horizontal", "vertical"], requires = "skeleton_cuts")]
+    skeleton_direction: Option<String>,
+    /// Distance of those cuts from the parts in mm [default: three quarters of --kerf, or 0.2
+    /// without it]. Half the width of your cut is the least that does not reach into a part.
+    #[arg(long, value_name = "MM", requires = "skeleton_cuts")]
+    skeleton_gap: Option<f64>,
+}
+
+impl SkeletonCuts {
+    fn apply(self, request: &mut nestbolt_core::project::Request) {
+        use nestbolt_core::skeleton_cuts::{Direction, Options};
+        let Some(pieces) = self.skeleton_cuts else {
+            return;
+        };
+        request.skeleton_cuts = Some(Options {
+            direction: if self.skeleton_direction.as_deref() == Some("vertical") {
+                Direction::Vertical
+            } else {
+                Direction::Horizontal
+            },
+            pieces,
+            gap_mm: self.skeleton_gap,
+        });
+    }
+}
+
 fn exports(
     library: &nestbolt_core::project::Library,
     request: &nestbolt_core::project::Request,
@@ -548,6 +591,7 @@ fn run() -> Result<()> {
             lead_outer_angle,
             lead_hole_angle,
             offcut_line,
+            skeleton_cuts,
         } => {
             let library_path = source.library().map(PathBuf::from);
             let fills = source.fills();
@@ -557,6 +601,7 @@ fn run() -> Result<()> {
             request.dxf_arcs |= dxf_arcs;
             request.dxf_inches |= dxf_inches;
             offcut_line.apply(&mut request);
+            skeleton_cuts.apply(&mut request);
             if let Some(keep) = keep {
                 ensure!(
                     request.keep.is_none(),
@@ -665,8 +710,12 @@ fn run() -> Result<()> {
             }
             let skipped = library.skipped_at_import();
             let undefined = library.undefined_blocks();
-            let summary = nestbolt_core::project::outcome(job, &result.layout, &result.validation)
-                + &nestbolt_core::project::skipped_at_import_note(&skipped)
+            let summary = nestbolt_core::project::outcome_as_cut(
+                job,
+                &result.layout,
+                &result.validation,
+                cutting.skeleton_cuts.as_ref(),
+            ) + &nestbolt_core::project::skipped_at_import_note(&skipped)
                 + &nestbolt_core::project::undefined_blocks_note(&undefined)
                 + &left_out_note
                 + &nestbolt_core::project::same_sheets_note(&result.layout, &request.cut_sheets)
@@ -698,6 +747,7 @@ fn run() -> Result<()> {
             report.common_line = cutting.common_line;
             report.lead_in = cutting.lead_in;
             report.offcut_lines = cutting.offcut_lines;
+            report.skeleton_cuts = cutting.skeleton_cuts;
             report.placement_anchor = cutting.placement_anchor;
             report.guessed_sizes = library.guessed_sizes(&request);
             report.left_out = left_out;
@@ -706,6 +756,10 @@ fn run() -> Result<()> {
             let summary = summary
                 + &nestbolt_core::offcut_line::note(
                     report.offcut_lines.as_deref().unwrap_or_default(),
+                    &request.cut_sheets,
+                )
+                + &nestbolt_core::skeleton_cuts::note(
+                    report.skeleton_cuts.as_ref(),
                     &request.cut_sheets,
                 )
                 + &nestbolt_core::project::guessed_sizes_note(&report.guessed_sizes)
@@ -737,11 +791,13 @@ fn run() -> Result<()> {
             dxf_inches,
             sheet_outline,
             offcut_line,
+            skeleton_cuts,
         } => {
             let (library, mut request, layout) = run.open()?;
             request.dxf_arcs |= dxf_arcs;
             request.dxf_inches |= dxf_inches;
             offcut_line.apply(&mut request);
+            skeleton_cuts.apply(&mut request);
             let (job, _) = request.job(&library)?;
             let report = nestbolt_validator::job::validate(&job, &layout)?;
             ensure!(
@@ -751,10 +807,18 @@ fn run() -> Result<()> {
             );
             fs::create_dir_all(&out_dir)?;
             let files = exports(&library, &request, &layout, &out_dir, sheet_outline)?;
-            if let Some(lines) = request.cutting_report(&library, &layout)?.offcut_lines {
+            let cutting = request.cutting_report(&library, &layout)?;
+            if let Some(lines) = cutting.offcut_lines {
                 let told = nestbolt_core::offcut_line::note(&lines, &request.cut_sheets);
                 note(
                     &serde_json::json!({"offcut_lines": lines, "summary": told.trim()}),
+                    || told.trim().to_owned(),
+                );
+            }
+            if let Some(plan) = cutting.skeleton_cuts {
+                let told = nestbolt_core::skeleton_cuts::note(Some(&plan), &request.cut_sheets);
+                note(
+                    &serde_json::json!({"skeleton_cuts": plan, "summary": told.trim()}),
                     || told.trim().to_owned(),
                 );
             }
@@ -772,9 +836,11 @@ fn run() -> Result<()> {
             min_dimension,
             format,
             offcut_line,
+            skeleton_cuts,
         } => {
             let (library, mut request, layout) = run.open()?;
             offcut_line.apply(&mut request);
+            skeleton_cuts.apply(&mut request);
             let report = nestbolt_core::offcut::for_request(
                 &request,
                 &library,
@@ -843,10 +909,12 @@ fn run() -> Result<()> {
             since,
             since_stock_costs,
             offcut_line,
+            skeleton_cuts,
             format,
         } => {
             let (library, mut request, layout) = run.open()?;
             offcut_line.apply(&mut request);
+            skeleton_cuts.apply(&mut request);
             let (job, _) = request.job(&library)?;
             for (id, _) in &stock_costs {
                 ensure!(

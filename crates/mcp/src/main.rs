@@ -17,7 +17,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use ask::{Ask, SameAsk};
-use nestbolt_core::project::{Library, Request, outcome};
+use nestbolt_core::project::{Library, Request, outcome_as_cut};
 use nestbolt_validator::job::Layout;
 use rmcp::{
     ErrorData, Peer, RoleServer, ServerHandler, ServiceExt,
@@ -127,6 +127,7 @@ struct OffcutParams {
     min_dimension_mm: Option<f64>,
     /// As in export_layout.
     offcut_line: Option<OffcutLine>,
+    skeleton_cuts: Option<SkeletonCuts>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -139,6 +140,7 @@ struct QuoteParams {
     request: Option<SameAsk>,
     /// As in export_layout.
     offcut_line: Option<OffcutLine>,
+    skeleton_cuts: Option<SkeletonCuts>,
     #[serde(default)]
     pricing: nestbolt_core::quote::Pricing,
     /// An earlier layout of this order, to also price the change since.
@@ -178,6 +180,7 @@ struct ExportParams {
     dxf_inches: Option<bool>,
     /// The same.
     offcut_line: Option<OffcutLine>,
+    skeleton_cuts: Option<SkeletonCuts>,
 }
 
 /// As in a request, whose schema has its fields.
@@ -190,6 +193,22 @@ impl JsonSchema for OffcutLine {
     }
     fn schema_name() -> std::borrow::Cow<'static, str> {
         "OffcutLine".into()
+    }
+    fn json_schema(_: &mut rmcp::schemars::SchemaGenerator) -> rmcp::schemars::Schema {
+        rmcp::schemars::json_schema!({"type": "object"})
+    }
+}
+
+/// As in a request, whose schema has its fields.
+#[derive(Debug, Deserialize)]
+struct SkeletonCuts(nestbolt_core::skeleton_cuts::Options);
+
+impl JsonSchema for SkeletonCuts {
+    fn inline_schema() -> bool {
+        true
+    }
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "SkeletonCuts".into()
     }
     fn json_schema(_: &mut rmcp::schemars::SchemaGenerator) -> rmcp::schemars::Schema {
         rmcp::schemars::json_schema!({"type": "object"})
@@ -634,6 +653,9 @@ impl Nestbolt {
             if let Some(lines) = report.offcut_lines {
                 reply["offcut_lines"] = serde_json::to_value(lines)?;
             }
+            if let Some(plan) = report.skeleton_cuts {
+                reply["skeleton_cuts"] = plan.brief()?;
+            }
             Ok(CallToolResult::structured(reply))
         })()
         .or_else(refused)
@@ -660,6 +682,7 @@ impl Nestbolt {
             request.dxf_arcs = p.dxf_arcs.unwrap_or(request.dxf_arcs);
             request.dxf_inches = p.dxf_inches.unwrap_or(request.dxf_inches);
             request.offcut_line = p.offcut_line.map(|l| l.0).or(request.offcut_line);
+            request.skeleton_cuts = p.skeleton_cuts.map(|c| c.0).or(request.skeleton_cuts);
             let (job, _) = request.job(&library)?;
             let report = nestbolt_validator::job::validate(&job, &layout)?;
             ensure!(
@@ -680,6 +703,11 @@ impl Nestbolt {
                 "lead_in": cutting.lead_in});
             if let Some(lines) = cutting.offcut_lines {
                 reply["offcut_lines"] = json!(lines);
+            }
+            if let Some(plan) = cutting.skeleton_cuts {
+                reply["skeleton_cuts"] = plan.brief()?;
+                let told = nestbolt_core::skeleton_cuts::note(Some(&plan), &request.cut_sheets);
+                reply["note"] = json!(told.trim());
             }
             Ok(CallToolResult::structured(reply))
         })()
@@ -758,6 +786,7 @@ impl Nestbolt {
                 layout,
             } = self.finished(&p.layout_path, p.library_path.as_deref(), p.request)?;
             request.offcut_line = p.offcut_line.map(|l| l.0).or(request.offcut_line);
+            request.skeleton_cuts = p.skeleton_cuts.map(|c| c.0).or(request.skeleton_cuts);
             let defaults = nestbolt_core::offcut::Options::default();
             let options = nestbolt_core::offcut::Options {
                 mode: p.mode.unwrap_or(defaults.mode),
@@ -813,6 +842,7 @@ impl Nestbolt {
                 "total_area_mm2": report.total_area_mm2,
                 "remnants": summaries,
                 "remnants_truncated": report.remnants.len() > LIST_LIMIT,
+                "cut_up": report.cut_up,
                 "report_path": self.rel(&report_path),
                 "files": files,
             })))
@@ -836,6 +866,7 @@ impl Nestbolt {
                 layout,
             } = self.finished(&p.layout_path, p.library_path.as_deref(), p.request)?;
             request.offcut_line = p.offcut_line.map(|l| l.0).or(request.offcut_line);
+            request.skeleton_cuts = p.skeleton_cuts.map(|c| c.0).or(request.skeleton_cuts);
             let mut quote =
                 nestbolt_core::quote::for_request(&request, &library, &layout, &p.pricing)?;
             ensure!(
@@ -1009,6 +1040,7 @@ impl Nestbolt {
         report.common_line = cutting.common_line;
         report.lead_in = cutting.lead_in;
         report.offcut_lines = cutting.offcut_lines;
+        report.skeleton_cuts = cutting.skeleton_cuts;
         report.placement_anchor = cutting.placement_anchor;
         report.engraving = library.engraving(&request, &layout);
         let engraving = report.engraving.as_ref().map(|e| e.note());
@@ -1052,8 +1084,12 @@ impl Nestbolt {
 
         let mut reply = serde_json::to_value(&report)?;
         reply["summary"] = json!(
-            outcome(&job, &layout, &report.validation)
-                + &nestbolt_core::project::skipped_at_import_note(&report.skipped_at_import)
+            outcome_as_cut(
+                &job,
+                &layout,
+                &report.validation,
+                report.skeleton_cuts.as_ref()
+            ) + &nestbolt_core::project::skipped_at_import_note(&report.skipped_at_import)
                 + &nestbolt_core::project::undefined_blocks_note(&report.undefined_blocks)
                 + &left_out
                 + &nestbolt_core::project::guessed_sizes_note(&report.guessed_sizes)
@@ -1062,8 +1098,12 @@ impl Nestbolt {
                     report.offcut_lines.as_deref().unwrap_or_default(),
                     &cut_sheets,
                 )
+                + &nestbolt_core::skeleton_cuts::note(report.skeleton_cuts.as_ref(), &cut_sheets)
                 + &engraving.unwrap_or_default()
         );
+        if let Some(plan) = &report.skeleton_cuts {
+            reply["skeleton_cuts"] = plan.brief()?;
+        }
         // Which of the engine's searches ran means nothing to a caller; report.json has it.
         if let Some(reply) = reply.as_object_mut() {
             reply.remove("unsupported");

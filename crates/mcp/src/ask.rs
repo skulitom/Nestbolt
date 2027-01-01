@@ -141,6 +141,16 @@ impl JsonSchema for Ask {
                         "gap_mm": {"type": "number", "default": 5}
                     }
                 },
+                "skeleton_cuts": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "description": "Divide the scrap between the parts into pieces to lift off, on layer SKELETON.",
+                    "properties": {
+                        "direction": {"enum": ["horizontal", "vertical"]},
+                        "pieces": {"type": "integer", "default": 4},
+                        "gap_mm": {"type": "number", "description": "From the parts: three quarters of the user's kerf. Ask for it."}
+                    }
+                },
                 "keep": {"type": "object", "description": "Placements that must stay, with their sheets, as in layout.json. For a whole layout or cut sheets, use keep_layout_path."},
                 "cut_sheets": {"type": "array", "items": {"type": "string"}, "description": "Set by the cut_sheets argument beside keep_layout_path."},
                 "dxf_arcs": {"type": "boolean", "default": false, "description": "DXF splines and ellipses as arcs, for software that needs it."},
@@ -206,7 +216,7 @@ mod tests {
             .filter(|(name, _)| name.starts_with("Options"))
             .map(|(_, schema)| keys(&schema["properties"]))
             .collect();
-        for name in ["common_line", "lead_in", "offcut_line"] {
+        for name in ["common_line", "lead_in", "offcut_line", "skeleton_cuts"] {
             assert!(options.contains(&keys(&own[name]["properties"])), "{name}");
         }
         for (name, choices) in [
@@ -214,6 +224,10 @@ mod tests {
             ("PlacementAnchor", &own["placement_anchor"]["enum"]),
             ("Style", &own["lead_in"]["properties"]["style"]["enum"]),
             ("Shape", &own["offcut_line"]["properties"]["shape"]["enum"]),
+            (
+                "Direction",
+                &own["skeleton_cuts"]["properties"]["direction"]["enum"],
+            ),
         ] {
             let schema = full["$defs"][name].to_string();
             for choice in choices.as_array().unwrap() {

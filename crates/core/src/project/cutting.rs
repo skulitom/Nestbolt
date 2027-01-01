@@ -35,6 +35,9 @@ pub struct PreparedRequest {
     lead_options: Option<crate::lead_in::Options>,
     common_options: Option<crate::common_line::Options>,
     offcut_line: Option<crate::offcut_line::Options>,
+    skeleton_cuts: Option<crate::skeleton_cuts::Options>,
+    /// How far a drawn curve can lie outside the polygon of its part.
+    tolerance_mm: f64,
     quick_start: bool,
     pub(super) placement_anchor: PlacementAnchor,
     keep: Option<Layout>,
@@ -56,6 +59,8 @@ pub struct CuttingReport {
     pub lead_in: Option<crate::lead_in::LayoutPlan>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub offcut_lines: Option<Vec<crate::offcut_line::Line>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skeleton_cuts: Option<crate::skeleton_cuts::Plan>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub placement_anchor: Option<Vec<AnchorMove>>,
     #[serde(skip)]
@@ -108,6 +113,8 @@ impl Request {
             lead_options: self.lead_in,
             common_options: self.common_line,
             offcut_line: self.offcut_line,
+            skeleton_cuts: self.skeleton_cuts,
+            tolerance_mm: library.tolerance,
             quick_start: self.quick_start,
             placement_anchor: self.placement_anchor,
             keep,
@@ -136,6 +143,7 @@ impl PreparedRequest {
                 common_line: None,
                 lead_in: None,
                 offcut_lines: None,
+                skeleton_cuts: None,
                 placement_anchor: None,
                 sources: None,
             });
@@ -167,17 +175,30 @@ impl PreparedRequest {
             common_line,
             lead_in,
             offcut_lines: None,
+            skeleton_cuts: None,
             placement_anchor: None,
             sources: self.cutting_sidecars.then(|| self.sources.clone()),
         };
+        let kerf = |kerf: Option<f64>| kerf.unwrap_or(0.0);
+        let kerf = kerf(self.lead_options.map(|o| o.kerf_mm))
+            .max(kerf(self.common_options.map(|o| o.kerf_mm)));
         report.offcut_lines = self
             .offcut_line
             .map(|options| {
                 let leads = report.lead_footprints(layout)?;
-                let kerf = |kerf: Option<f64>| kerf.unwrap_or(0.0);
-                let kerf = kerf(self.lead_options.map(|o| o.kerf_mm))
-                    .max(kerf(self.common_options.map(|o| o.kerf_mm)));
                 crate::offcut_line::plan_checked(&self.job, layout, options, kerf, &leads)
+            })
+            .transpose()?;
+        report.skeleton_cuts = self
+            .skeleton_cuts
+            .map(|options| {
+                let known = crate::skeleton_cuts::Known {
+                    kerf_mm: kerf,
+                    tolerance_mm: self.tolerance_mm,
+                    offcut_lines: report.offcut_lines.as_deref().unwrap_or_default(),
+                };
+                let checked = &report.validation;
+                crate::skeleton_cuts::plan_checked(&self.job, layout, checked, options, &known)
             })
             .transpose()?;
         Ok(report)
@@ -410,6 +431,16 @@ impl PreparedRequest {
 }
 
 impl CuttingReport {
+    /// The check, with the material figures as the sheets are cut: nothing is kept of a sheet
+    /// with skeleton cuts but what an offcut line cuts off.
+    pub fn as_cut(&self) -> Report {
+        let mut report = self.validation.clone();
+        if let Some(plan) = &self.skeleton_cuts {
+            report.metrics = plan.metrics.clone();
+        }
+        report
+    }
+
     /// The space that placed leads take, by sheet, in the layout's own coordinates.
     pub(crate) fn lead_footprints<'a>(
         &self,
@@ -463,6 +494,8 @@ impl CuttingReport {
         review.outlines_on_cut = self.common_line.is_some() || self.lead_in.is_some();
         let line = (self.offcut_lines.iter().flatten()).find(|l| l.sheet_id == sheet_id);
         review.offcut = line.map(|l| l.contours().collect()).unwrap_or_default();
+        let cuts = self.skeleton_cuts.as_ref().and_then(|p| p.sheet(sheet_id));
+        review.skeleton = cuts.map(|c| c.contours().collect()).unwrap_or_default();
         if let Some(sources) = &self.sources {
             for p in layout.placements.iter().filter(|p| p.sheet_id == sheet_id) {
                 let source = sources

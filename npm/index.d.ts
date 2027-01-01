@@ -186,6 +186,8 @@ export interface NestRequest {
   dxf_inches?: boolean;
   /** Add a cut on layer OFFCUT that separates each sheet's unused part. */
   offcut_line?: OffcutLineOptions | null;
+  /** Add cuts on layer SKELETON that break up the scrap between the parts for lifting it off. */
+  skeleton_cuts?: SkeletonCutsOptions | null;
 }
 export interface OffcutLineOptions {
   /** One straight cut (default), or one that follows the parts in steps. */
@@ -202,6 +204,39 @@ export interface OffcutLine {
   paths_mm: Point[][];
   length_mm: number;
   pieces: { width_mm: number; height_mm: number; area_mm2: number; outline_mm: Point[] }[];
+}
+export interface SkeletonCutsOptions {
+  /** Of the cuts, on the sheet with its height upwards (default horizontal). */
+  direction?: 'horizontal' | 'vertical';
+  /** Pieces that they divide a sheet into, 2 to 50 (default 4). */
+  pieces?: number;
+  /** Distance from the parts, 0.05 to 10; otherwise three quarters of the kerf of `lead_in` or
+   *  `common_line`, or 0.2 without one. Right for a cut one to two times as wide. */
+  gap_mm?: number | null;
+}
+/** The cuts that break up the scrap of a layout's sheets. */
+export interface SkeletonCuts {
+  direction: 'horizontal' | 'vertical';
+  pieces: number;
+  gap_mm: number;
+  /** A wider cut reaches into the parts, a narrower one can leave the scrap joined. */
+  kerf_range_mm: [number, number];
+  /** The distance is 1.5 times the known kerf or more: the scrap stays in one piece. */
+  stays_joined?: boolean;
+  /** The layout's metrics when only what an offcut line cuts off is kept. */
+  metrics: Metrics | null;
+  sheets: {
+    sheet_id: string;
+    no_cuts?: 'remnant' | 'no_scrap';
+    piece_width_mm: number;
+    piece_height_mm: number;
+    count: number;
+    /** Both ends of each cut in mm, Y up. */
+    cuts_mm: [Point, Point][];
+    length_mm: number;
+    /** A defect stops a line: the scrap stays joined there. */
+    defect_in_the_way?: boolean;
+  }[];
 }
 export type PlacementAnchor = 'none' | 'bottom-left' | 'bottom-right';
 /** The translation applied to one layout sheet by a placement anchor, or why it stayed. */
@@ -259,6 +294,7 @@ export interface ValidationReport {
   common_line?: CommonLineReport[];
   lead_in?: LeadReport;
   offcut_lines?: OffcutLine[];
+  skeleton_cuts?: SkeletonCuts;
 }
 export interface CommonLineReport {
   sheet_id: string;
@@ -316,6 +352,7 @@ export interface NestResult {
   lead_in: LeadReport | null;
   /** Present when the request asked for an offcut line. */
   offcut_lines?: OffcutLine[];
+  skeleton_cuts?: SkeletonCuts;
   /** Present when the request asked for a placement anchor, in layout sheet order. */
   placement_anchor?: AnchorMove[];
   /** The search that produced the layout, as `report.json` names it: `nestbolt-fill-count-v1` for "as many as fit". */
@@ -391,7 +428,12 @@ export interface Remnant {
   origin_mm: Point;
   outline_mm: Polygon[];
 }
-export interface OffcutReport extends Required<OffcutOptions> { remnants: Remnant[]; total_area_mm2: number }
+export interface OffcutReport extends Required<OffcutOptions> {
+  remnants: Remnant[];
+  total_area_mm2: number;
+  /** Sheets that skeleton cuts break up: only what an offcut line cuts off is left of them. */
+  cut_up?: string[];
+}
 /** Find reusable stock. A null or omitted sheetId selects every used sheet. */
 export function extractOffcuts(library: Document<Library>, request: Document<NestRequest>, layout: Document<Layout>,
   sheetId?: string | null, options?: Document<OffcutOptions>): OffcutReport;
@@ -468,6 +510,8 @@ export interface JobQuote extends CutTotals {
   /** A machine rate or a pierce time was given without a `cut_speed_mm_per_min`: `estimated_cut_seconds` and
    * `machine_cost` leave out the cut length. */
   cut_uncounted?: boolean;
+  /** What skeleton cuts add to the cut length and the pierces. The offcut figures then count only what an offcut line cuts off. */
+  skeleton_cuts?: { cuts: number; length_mm: number };
   /** What to know before the costs go to a customer, such as sheets without a price or cutting without a speed. */
   warnings?: string[];
   sheets: SheetQuote[];
