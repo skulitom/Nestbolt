@@ -4,7 +4,7 @@
       "oneOf": [
         {
           "const": "rectangular",
-          "description": "Slab above the highest part (+ edge clearance + top margin), or what `offcut_line` cuts off.",
+          "description": "Slab above the highest part (+ edge clearance + top margin). With `offcut_line`, what that\nline cuts off, in either mode.",
           "type": "string"
         },
         {
@@ -113,7 +113,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "cut_up": {
-      "description": "Sheets whose skeleton `skeleton_cuts` breaks up: only what an offcut line cuts off is\nleft of them, in either mode.",
+      "description": "Sheets of which `skeleton_cuts` leave nothing, as no offcut line keeps a piece of them.",
       "items": {
         "type": "string"
       },

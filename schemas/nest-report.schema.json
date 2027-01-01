@@ -634,8 +634,13 @@
           "format": "double",
           "type": "number"
         },
+        "kerf_mm": {
+          "description": "The width of the cut that the distance is for.",
+          "format": "double",
+          "type": "number"
+        },
         "kerf_range_mm": {
-          "description": "Width of cut that this distance is right for. A wider cut reaches into the parts, a\nnarrower one can leave the skeleton joined at them.",
+          "description": "Real widths of cut that this distance is right for. A wider cut goes into the parts, a\nnarrower one can leave the scrap joined at them.",
           "items": {
             "format": "double",
             "type": "number"
@@ -643,17 +648,6 @@
           "maxItems": 2,
           "minItems": 2,
           "type": "array"
-        },
-        "metrics": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Metrics"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The layout's metrics when nothing is kept of a sheet with skeleton cuts but what an\noffcut line cuts off. Layouts are still compared by their own metrics."
         },
         "pieces": {
           "format": "uint32",
@@ -666,18 +660,14 @@
             "$ref": "#/$defs/SheetCuts"
           },
           "type": "array"
-        },
-        "stays_joined": {
-          "description": "The distance is at least 1.5 times the kerf that the request names: every cut ends\nshort of the parts' own cuts, and the skeleton stays in one piece.",
-          "type": "boolean"
         }
       },
       "required": [
         "direction",
         "pieces",
+        "kerf_mm",
         "gap_mm",
         "kerf_range_mm",
-        "stays_joined",
         "sheets"
       ],
       "type": "object"
@@ -1380,7 +1370,7 @@
           "type": "null"
         }
       ],
-      "description": "The cuts that break up the scrap between the parts, when they were requested."
+      "description": "The cuts that break up the scrap between the parts, when they were requested. The material\nfigures in `validation` then count what is really left of the sheets, as with an offcut line."
     },
     "skipped_at_import": {
       "description": "Parts that the drawings have and the library does not, since an outline\ncrosses or touches itself: no copy is nested. The import says where.",

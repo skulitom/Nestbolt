@@ -458,6 +458,10 @@
       "format": "double",
       "type": "number"
     },
+    "offcut_behind_line": {
+      "description": "The offcut figures count what the offcut line cuts off the last sheet, and not the strip\nabove its parts.",
+      "type": "boolean"
+    },
     "open_contours": {
       "format": "uint",
       "minimum": 0,
@@ -502,7 +506,7 @@
           "type": "null"
         }
       ],
-      "description": "With `skeleton_cuts`: what they add to the cut length and the pierces above. The offcut\nfigures then count only what an offcut line cuts off."
+      "description": "What `skeleton_cuts` add to the cut length and the pierces above. Without an offcut line\nthey leave nothing to credit."
     },
     "to_cut": {
       "anyOf": [

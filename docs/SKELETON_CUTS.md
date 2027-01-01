@@ -32,8 +32,10 @@ right for a cut from 0.23 to 0.45 mm wide. **Plasma and flame cut wider than tha
 ## Where the cuts run
 
 - They end before the outer outline of each part and before a defect, at that distance. Nothing is cut inside a part's window: that scrap falls out
-  by itself. A defect in the way leaves the skeleton joined at that place, and Nestbolt names the sheet.
-- Lead-ins don't stop them. A lead lies in the scrap, and its slot would otherwise hold the skeleton together.
+  by itself. A defect in the way leaves the scrap joined at that place, and Nestbolt names the sheet.
+- Where two parts stand nearer together than 1.5 times the kerf, there is no room for a cut. The parts' own cuts meet there when the machine
+  cuts beside the outline; when it cuts on the line, leave more space between the parts.
+- Lead-ins don't stop them. A lead lies in the scrap, and its slot would otherwise hold the scrap together.
 - With an [offcut line](OFFCUT_LINE.md), only the used side is divided. The cuts end on that line, and the offcut stays whole.
 - A remnant with an outline of its own gets none. A rectangle, as a straight offcut line leaves it, is a sheet like any other.
 
@@ -50,7 +52,7 @@ Sheets that you marked as cut keep their cuts in the view and in the price.
 The cuts are on a layer of their own, **SKELETON**, in the SVG and DXF files (LightBurn C09, `#0000a0`, DXF colour 172), as open lines.
 Everything else in the files stays as it is without them.
 
-- **Cut them after the parts and before OFFCUT.** A part would move with the piece of skeleton round it.
+- **Cut them after the parts and before OFFCUT.** A part would move with the piece of scrap round it.
 - Turn kerf compensation off for them.
 - The cut length and the pierces of a quote count them.
 

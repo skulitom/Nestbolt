@@ -162,8 +162,8 @@
           "$ref": "#/$defs/Direction",
           "default": "horizontal"
         },
-        "gap_mm": {
-          "description": "Distance from parts and defects in mm, 0.05 to 10. Without it: three quarters of the\nkerf of `lead_in` or `common_line`, or 0.2 where there is none. Never less than half\nof that kerf.",
+        "kerf_mm": {
+          "description": "Width of the cut in mm, 0.05 to 20: the cuts end three quarters of it before parts and\ndefects. Leave it out with `lead_in` or `common_line`, whose kerf then counts; without\nany it is 0.3. Where the real cut is more than 1.5 times as wide, it goes into the parts.",
           "format": "double",
           "type": [
             "number",
