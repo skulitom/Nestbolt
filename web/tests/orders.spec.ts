@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cutBoxes, expectCounted } from './count.js';
+import { importing } from './importing.js';
 import { makeZip } from './make-zip.js';
 import { nest } from './nest.js';
 import { checkDxfFolder } from './open-folder.js';
@@ -394,19 +395,23 @@ test('a slow drawing batch shows file progress and cannot spill into a new proje
   await expect(page.locator('table.parts tbody tr, .order-start')).toHaveCount(0);
 });
 
-/** Hands files to the page as a person does, and true if the page took them. */
-const hand = (page: Page, how: 'paste' | 'drop', ...files: { name: string; buffer: Buffer }[]) => page.evaluate(({ how, files }) => {
+/** Hands files to the page as a person does, and true if the page took them. The same file has the same date each time.
+ * A small nest can be over before the next step of a test, so that one is started in the same step. */
+const hand = (page: Page, how: 'paste' | 'drop' | 'nest and drop', ...files: { name: string; buffer: Buffer }[]) => page.evaluate(({ how, files }) => {
   const data = new DataTransfer();
-  for (const { name, text } of files) data.items.add(new File([text], name));
+  for (const { name, text } of files) data.items.add(new File([text], name, { lastModified: 1 }));
   const event = how === 'paste' ? new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })
     : new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true });
+  if (how === 'nest and drop') document.querySelector<HTMLElement>('.run .primary')!.click();
   document.body.dispatchEvent(event);
   return event.defaultPrevented;
 }, { how, files: files.map(({ name, buffer }) => ({ name, text: buffer.toString() })) });
 const resume = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('resume-read')));
+const patient = expect.configure({ timeout: 60_000 });
+const passedOver = (page: Page) => page.locator('.run-bar').getByRole('alert').filter({ hasText: 'because Nestbolt was busy' });
 
-test('a file that comes while others are read or nested is named until the next step, beside what the import says', async ({ page, browserName }) => {
-  const late = page.locator('.run-bar').getByRole('alert').filter({ hasText: 'because Nestbolt was busy' });
+test('files that come while others are read or nested are all named, each until it is added or the message is closed', async ({ page, browserName }) => {
+  const late = passedOver(page);
   const refused = page.locator('.run-bar').getByRole('alert').filter({ hasText: 'Bad.dxf was not opened' });
   await pauseRead(page, 'Side.dxf');
   await drop(page).setInputFiles([plate, { ...plate, name: 'Bad.dxf', buffer: Buffer.from('junk') }, box('Side.dxf')]);
@@ -415,66 +420,119 @@ test('a file that comes while others are read or nested is named until the next 
   expect(await hand(page, browserName === 'firefox' ? 'drop' : 'paste', box('Late.dxf'))).toBe(true);
   await expect(late).toHaveText('Late.dxf was not opened, because Nestbolt was busy. Add it again once this has finished or been stopped.');
   await expect(late).toBeInViewport();
-  await hand(page, 'drop', box('Late.dxf'), box('Left.dxf'), box('Right.dxf'), csv('Plate,2'));
-  await expect(late).toContainText('Late.dxf, Left.dxf, Right.dxf and 1 more were not opened');
+  await hand(page, 'drop', box('Left.dxf'), box('Right.dxf'), csv('Plate,2'));
+  await hand(page, 'drop', box('Late.dxf'), box('Last.dxf'));
+  await expect(late).toContainText('Late.dxf, Last.dxf, Left.dxf, Right.dxf, order.csv were not opened');
   await resume(page);
+  await patient(button(page, 'Nest')).toBeEnabled();
   await expect(refused).toBeVisible();
-  await expect(late).toHaveText('Late.dxf, Left.dxf, Right.dxf and 1 more were not opened, because Nestbolt was busy. Add them again.');
-  await qty(page).fill('2');
-  await expect(late).toBeVisible();
-  // Adding files answers it, and so does going on without them.
-  await drop(page).setInputFiles(box('Late.dxf'));
+  await expect(late).toHaveText('Late.dxf, Last.dxf, Left.dxf, Right.dxf, order.csv were not opened, because Nestbolt was busy. Add them again.');
+  // Adding some leaves the others named, and so does a nest.
+  await importing(page, () => drop(page).setInputFiles([box('Late.dxf'), box('Last.dxf'), box('Other.dxf')]));
   await expect(qty(page, 'Late')).toHaveCount(1);
+  await expect(late).toContainText('Left.dxf, Right.dxf, order.csv were not opened');
+  await expect(refused).toBeVisible();
+  await drop(page).setInputFiles(csv('Plate,2'));
+  await button(page, 'Cancel').click();
+  await expect(late).toContainText('Left.dxf, Right.dxf were not opened');
+  await hand(page, 'nest and drop', rail);
+  await patient(page.locator('.summary')).toContainText('5/5');
+  await expect(late).toHaveText('Rail, short.dxf, Left.dxf, Right.dxf were not opened, because Nestbolt was busy. Add them again.');
+  await button(page, 'Close').click();
   await expect(late).toHaveCount(0);
   await expect(refused).toBeVisible();
-  await button(page, 'Nest').click();
-  await hand(page, 'drop', rail);
-  await expect(late).toContainText('Rail, short.dxf was not opened');
-  await expect(page.locator('.summary')).toContainText('4/4', { timeout: 60_000 });
-  await expect(late).toHaveText('Rail, short.dxf was not opened, because Nestbolt was busy. Add it again.');
-  await button(page, 'Nest').click();
-  await expect(late).toHaveCount(0);
-  await expect(page.locator('.summary')).toContainText('4/4', { timeout: 60_000 });
+  await expect(page.locator('.summary')).toContainText('5/5');
 });
 
-test('a file that came during an import that failed, an example or a saved project is named too', async ({ page }) => {
-  const late = page.getByRole('alert').filter({ hasText: 'Late.dxf was not opened, because Nestbolt was busy' });
+test('the newest of many files that were not opened is in sight, with the button that closes the message', async ({ page }) => {
+  const late = passedOver(page);
+  await pauseRead(page, 'Side.dxf');
+  await drop(page).setInputFiles([plate, box('Side.dxf')]);
+  await checkBusy(page);
+  const inSight = async (first: string) => {
+    await expect(late).toContainText(new RegExp(`^${first}, .*, Cabinet side panel 60\\.dxf were not opened`));
+    await expect(button(page, 'Close')).toBeInViewport({ ratio: 0.9 });
+    // The first words of the list, which scrolls by itself.
+    await expect.poll(() => late.locator('bdi').evaluate((names) => {
+      const range = document.createRange();
+      range.setStart(names.firstChild!, 0); range.setEnd(names.firstChild!, 5);
+      const { left, top, bottom } = range.getBoundingClientRect();
+      return names.scrollHeight > names.clientHeight && names.contains(document.elementFromPoint(left + 2, (top + bottom) / 2));
+    })).toBe(true);
+  };
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await hand(page, 'drop', ...Array.from({ length: 60 }, (_, i) => box(`Cabinet side panel ${i + 1}.dxf`)));
+  await inSight('Cabinet side panel 1.dxf');
+  await expect(button(page, 'Nest')).toBeInViewport({ ratio: 0.9 });
+  await page.setViewportSize({ width: 390, height: 568 });
+  await hand(page, 'drop', box('Newest.dxf'));
+  await inSight('Newest.dxf');
+});
+
+test('a file dropped again while it is read is being opened, and a newer one of its name is not', async ({ page }) => {
+  const late = passedOver(page);
+  await pauseRead(page, 'Side.dxf');
+  await hand(page, 'drop', plate, box('Side.dxf'));
+  await checkBusy(page);
+  await hand(page, 'drop', plate, box('Side.dxf'), box('Left.dxf'));
+  await expect(late).toContainText('Left.dxf was not opened');
+  await hand(page, 'drop', box('Side.dxf', 600));
+  await expect(late).toContainText('Side.dxf, Left.dxf were not opened');
+  await resume(page);
+  await patient(button(page, 'Nest')).toBeEnabled();
+  await expect(qty(page, 'Side')).toHaveCount(1);
+  await expect(late).toContainText('Side.dxf, Left.dxf were not opened');
+  // It is read no more.
+  await hand(page, 'nest and drop', plate);
+  await expect(late).toContainText('Plate.dxf, Side.dxf, Left.dxf were not opened');
+});
+
+test('files that were not opened are named until another job is open, and those that came while it was read after that too', async ({ page }) => {
+  const late = passedOver(page);
   const project = { name: 'a.lbrn2', mimeType: 'application/xml', buffer: Buffer.from('<LightBurnProject/>') };
   await pauseRead(page, 'b.lbrn2');
   await drop(page).setInputFiles([project, { ...project, name: 'b.lbrn2' }]);
   await checkBusy(page);
-  await hand(page, 'drop', box('Late.dxf'));
+  await hand(page, 'drop', box('Late.dxf'), box('Left.dxf'));
   await resume(page);
-  await expect(page.getByRole('alert').filter({ hasText: 'Open one LightBurn project at a time' })).toBeVisible();
-  await expect(late).toBeVisible();
-  // An example is nested as soon as it is read.
+  await patient(page.getByRole('alert').filter({ hasText: 'Open one LightBurn project at a time' })).toBeVisible();
+  await expect(late).toContainText('Late.dxf, Left.dxf were not opened');
+  // An example that cannot be loaded, and then one that is nested as soon as it is read.
+  const files = /examples\/.*\.(svg|dxf|lbrn2)$/;
+  const example = page.getByRole('button', { name: 'Try an example: two finger-jointed boxes' });
+  await page.route(files, (route) => route.abort());
+  await example.click();
+  await patient(page.getByRole('alert')).toHaveCount(2);
+  await expect(page.getByRole('alert').filter({ hasText: 'Open one' })).toHaveCount(0);
+  await expect(late).toContainText('Late.dxf, Left.dxf were not opened');
+  await page.unroute(files);
   let load = () => {};
-  const asked = new Promise<void>((seen) => page.route(/examples\/.*\.(svg|dxf|lbrn2)$/, async (route) => {
+  const asked = new Promise<void>((seen) => page.route(files, async (route) => {
     await new Promise<void>((go) => { load = go; seen(); });
     await route.continue();
   }));
-  await page.getByRole('button', { name: 'Try an example: two finger-jointed boxes' }).click();
+  await example.click();
   await asked;
-  await expect(late).toHaveCount(0);
   await hand(page, 'drop', box('Late.dxf'));
   load();
   await page.getByRole('button', { name: 'Stop and use this layout' }).click({ timeout: 60_000 });
-  await expect(page.locator('.summary')).toContainText('12/12');
-  await expect(late).toBeVisible();
+  await patient(page.locator('.summary')).toContainText('12/12');
+  await expect(late).toHaveText('Late.dxf was not opened, because Nestbolt was busy. Add it again.');
+  // The same for a project: one that cannot be read, and one that can.
   const buffer = readFileSync(await download(page, 'Project ZIP'));
-  await button(page, 'New').click();
-  await expect(late).toHaveCount(0);
+  const zip = { name: 'job.zip', mimeType: 'application/zip', buffer };
+  await page.locator('input[accept=".zip"]').setInputFiles({ ...zip, buffer: Buffer.from('junk') });
+  await patient(page.getByRole('alert')).toHaveCount(2);
+  await expect(late).toContainText('Late.dxf was not opened');
   await pauseRead(page, 'job.zip');
-  await page.locator('input[accept=".zip"]').setInputFiles({ name: 'job.zip', mimeType: 'application/zip', buffer });
+  await page.locator('input[accept=".zip"]').setInputFiles(zip);
   await expect(page.locator('.pending')).toContainText('Opening project');
-  await hand(page, 'drop', box('Late.dxf'));
+  await hand(page, 'drop', box('Right.dxf'));
+  await expect(late).toContainText('Right.dxf, Late.dxf were not opened');
   await resume(page);
-  await expect(page.locator('.summary')).toContainText('12/12');
-  await expect(late).toBeVisible();
-  // With a layout on screen, an order alone is no new work, but it is added all the same.
-  await drop(page).setInputFiles(csv('Plate,2'));
-  await expect(dialog(page)).toBeVisible();
-  await button(page, 'Cancel').click();
+  await patient(page.locator('.summary')).toContainText('12/12');
+  await expect(late).toContainText('Right.dxf was not opened');
+  await button(page, 'New').click();
   await expect(late).toHaveCount(0);
 });
 
