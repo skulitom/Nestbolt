@@ -199,9 +199,9 @@ impl JsonSchema for OffcutLine {
     }
 }
 
-/// As in a request, whose schema has its fields.
+/// As in a request, whose schema has its fields; those left out stay as the run has them.
 #[derive(Debug, Deserialize)]
-struct SkeletonCuts(nestbolt_core::skeleton_cuts::Options);
+struct SkeletonCuts(nestbolt_core::skeleton_cuts::Change);
 
 impl JsonSchema for SkeletonCuts {
     fn inline_schema() -> bool {
@@ -682,10 +682,8 @@ impl Nestbolt {
             request.dxf_arcs = p.dxf_arcs.unwrap_or(request.dxf_arcs);
             request.dxf_inches = p.dxf_inches.unwrap_or(request.dxf_inches);
             request.offcut_line = p.offcut_line.map(|l| l.0).or(request.offcut_line);
-            request.skeleton_cuts = (p
-                .skeleton_cuts
-                .map(|c| c.0.instead_of(request.skeleton_cuts)))
-            .or(request.skeleton_cuts);
+            request.skeleton_cuts =
+                (p.skeleton_cuts.map(|c| c.0.of(request.skeleton_cuts))).or(request.skeleton_cuts);
             let (job, _) = request.job(&library)?;
             let report = nestbolt_validator::job::validate(&job, &layout)?;
             ensure!(
@@ -789,10 +787,8 @@ impl Nestbolt {
                 layout,
             } = self.finished(&p.layout_path, p.library_path.as_deref(), p.request)?;
             request.offcut_line = p.offcut_line.map(|l| l.0).or(request.offcut_line);
-            request.skeleton_cuts = (p
-                .skeleton_cuts
-                .map(|c| c.0.instead_of(request.skeleton_cuts)))
-            .or(request.skeleton_cuts);
+            request.skeleton_cuts =
+                (p.skeleton_cuts.map(|c| c.0.of(request.skeleton_cuts))).or(request.skeleton_cuts);
             let defaults = nestbolt_core::offcut::Options::default();
             let options = nestbolt_core::offcut::Options {
                 mode: p.mode.unwrap_or(defaults.mode),
@@ -873,7 +869,7 @@ impl Nestbolt {
             } = self.finished(&p.layout_path, p.library_path.as_deref(), p.request)?;
             request.offcut_line = p.offcut_line.map(|l| l.0).or(request.offcut_line);
             request.skeleton_cuts =
-                (p.skeleton_cuts.map(|c| c.0.instead_of(request.skeleton_cuts)))
+                (p.skeleton_cuts.map(|c| c.0.of(request.skeleton_cuts)))
                     .or(request.skeleton_cuts);
             let mut quote =
                 nestbolt_core::quote::for_request(&request, &library, &layout, &p.pricing)?;

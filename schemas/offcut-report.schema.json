@@ -113,7 +113,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "cut_up": {
-      "description": "Sheets of which `skeleton_cuts` leave nothing, as no offcut line keeps a piece of them.",
+      "description": "Sheets of which nothing counts as left, since `skeleton_cuts` run across them and no\noffcut line keeps a piece.",
       "items": {
         "type": "string"
       },

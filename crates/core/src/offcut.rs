@@ -104,7 +104,8 @@ pub struct OffcutReport {
     pub min_dimension_mm: f64,
     pub total_area_mm2: f64,
     pub remnants: Vec<Remnant>,
-    /// Sheets of which `skeleton_cuts` leave nothing, as no offcut line keeps a piece of them.
+    /// Sheets of which nothing counts as left, since `skeleton_cuts` run across them and no
+    /// offcut line keeps a piece.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cut_up: Vec<String>,
 }
@@ -349,7 +350,8 @@ fn extract_checked(
         }
     }
 
-    let total_area_mm2 = remnants.iter().map(|r| r.area_mm2).sum();
+    // An empty sum is -0.0.
+    let total_area_mm2 = remnants.iter().map(|r| r.area_mm2).sum::<f64>() + 0.0;
     cut_up.retain(|id| sheet_id.is_none_or(|wanted| wanted == id));
     Ok(OffcutReport {
         mode: options.mode,

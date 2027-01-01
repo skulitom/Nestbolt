@@ -13,7 +13,7 @@ import { PALETTE, PartThumb, SheetPreview, sheetUsage, stockOf } from './preview
 import type { SheetEdit } from './preview';
 import { createSheetViews, partScale, revealCopy } from './sheet-view';
 import { SkeletonNote, SkeletonSettings } from './skeleton';
-import { askedCuts, isSkeletonCuts } from './skeleton-cuts';
+import { askedCuts, isKerf, isSkeletonCuts } from './skeleton-cuts';
 import { language, NAME } from './language';
 import { betterResult, missingCopies, replacesShown, withoutRoom } from './scoring';
 import { boardStems, fileStem, isNested, UNTITLED } from './export-names';
@@ -2263,7 +2263,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                 </div> : null}
                 <SkeletonSettings cuts={skeletonCuts} plan={plan} onCuts={(next) => {
                   if (!next || !skeletonCuts) releaseSheets();
-                  if (!next) typedKerf.current = isSkeletonCuts(skeletonCuts) ? skeletonCuts.kerf_mm : undefined;
+                  if (!next && isKerf(skeletonCuts?.kerf_mm)) typedKerf.current = skeletonCuts?.kerf_mm;
                   setSkeletonCuts(next && !skeletonCuts ? { ...next, kerf_mm: typedKerf.current } : next);
                 }}
                   request={request} sheet={stockOf(request, result.layout, result.layout.sheets[0]?.id)} unit={unit} />

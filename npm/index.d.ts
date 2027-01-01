@@ -433,7 +433,7 @@ export interface Remnant {
 export interface OffcutReport extends Required<OffcutOptions> {
   remnants: Remnant[];
   total_area_mm2: number;
-  /** Sheets of which skeleton cuts leave nothing. */
+  /** Sheets of which nothing counts as left: skeleton cuts run across them, and no offcut line keeps a piece. */
   cut_up?: string[];
 }
 /** Find reusable stock. A null or omitted sheetId selects every used sheet. */

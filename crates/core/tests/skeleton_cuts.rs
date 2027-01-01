@@ -882,6 +882,42 @@ fn a_coarse_import_changes_neither_the_distance_nor_the_result() {
     }
 }
 
+/// An edge that no line meets can still lie within the distance: there is no cut along it.
+#[test]
+fn a_cut_does_not_run_along_an_edge_that_is_too_near() {
+    let library = library();
+    for (below, cut) in [(1.0, false), (2.2, false), (2.3, true)] {
+        let mut board = Board::new(&library, [1000.0, 800.0], json!({}));
+        assert!(board.put("plate", [300.0, 200.0 - below], 0.0, 1.0));
+        let cuts = board.cuts(json!({"skeleton_cuts": {"pieces": 2, "kerf_mm": 3}}));
+        let along = |c: &[Point; 2]| c[0][0] <= 350.0 && c[1][0] >= 550.0;
+        assert_eq!(cuts.cuts_mm.iter().any(along), cut, "{below}");
+        assert_eq!(cuts.count, if cut { 1 } else { 2 });
+    }
+}
+
+/// Drawings of finger joints have loops that touch themselves. The import closes them in the
+/// polygon, and the drawn curve is no outline to the geometry kernel: the cuts are made all
+/// the same.
+#[test]
+fn an_outline_that_touches_itself_does_not_stop_the_nest() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
+<path d="M0 0H100C99.9 0 100 0.1 100 0V100H0Z"/></svg>"#;
+    for tolerance in [0.005, 0.01, 0.1] {
+        let options = Options {
+            tolerance,
+            ..Options::default()
+        };
+        let library = Library::import(&[("joint.svg".into(), svg.into())], &options).unwrap();
+        let mut board = Board::new(&library, [400.0, 300.0], json!({}));
+        assert!(board.put("joint", [20.0, 110.0], 0.0, 1.0));
+        let cuts = board.cuts(json!({"skeleton_cuts": {"pieces": 2}}));
+        assert_eq!(cuts.count, 2, "{tolerance}");
+        let gap = 20.0 - cuts.cuts_mm[0][1][0];
+        assert!((0.22..0.34).contains(&gap), "{tolerance}: {gap}");
+    }
+}
+
 /// The search compares layouts by the validator's own figures, with the cuts or without them.
 #[test]
 fn the_cuts_change_no_nest() {

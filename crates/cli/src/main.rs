@@ -468,20 +468,19 @@ struct SkeletonCuts {
 
 impl SkeletonCuts {
     fn apply(self, request: &mut nestbolt_core::project::Request) {
-        use nestbolt_core::skeleton_cuts::{Direction, Options};
-        let Some(pieces) = self.skeleton_cuts else {
+        use nestbolt_core::skeleton_cuts::{Change, Direction};
+        if self.skeleton_cuts.is_none() {
             return;
-        };
-        let asked = Options {
-            direction: if self.skeleton_direction.as_deref() == Some("vertical") {
-                Direction::Vertical
-            } else {
-                Direction::Horizontal
-            },
-            pieces,
+        }
+        let change = Change {
+            direction: self.skeleton_direction.map(|d| match d.as_str() {
+                "vertical" => Direction::Vertical,
+                _ => Direction::Horizontal,
+            }),
+            pieces: self.skeleton_cuts,
             kerf_mm: self.skeleton_kerf,
         };
-        request.skeleton_cuts = Some(asked.instead_of(request.skeleton_cuts));
+        request.skeleton_cuts = Some(change.of(request.skeleton_cuts));
     }
 }
 

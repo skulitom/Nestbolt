@@ -68,13 +68,6 @@ impl Default for Options {
 }
 
 impl Options {
-    /// These settings in place of earlier ones for the same machine: other pieces or another
-    /// direction don't make the cut narrower, so the kerf that was given stays.
-    pub fn instead_of(mut self, earlier: Option<Self>) -> Self {
-        self.kerf_mm = self.kerf_mm.or(earlier.and_then(|o| o.kerf_mm));
-        self
-    }
-
     /// Checks the settings beside the kerf of the request's leads or common lines, 0 if it
     /// has none, and gives the kerf to go by.
     pub fn kerf(self, known_mm: f64) -> Result<f64> {
@@ -96,11 +89,37 @@ impl Options {
     }
 }
 
+/// Other settings for a layout that is nested already. What is left out stays as the run has
+/// it: other pieces don't make the cut narrower, nor does another kerf turn the lines.
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Change {
+    pub direction: Option<Direction>,
+    pub pieces: Option<u32>,
+    pub kerf_mm: Option<f64>,
+}
+
+impl Change {
+    pub fn of(self, run: Option<Options>) -> Options {
+        let run = run.unwrap_or_default();
+        Options {
+            direction: self.direction.unwrap_or(run.direction),
+            pieces: self.pieces.unwrap_or(run.pieces),
+            kerf_mm: self.kerf_mm.or(run.kerf_mm),
+        }
+    }
+}
+
 /// How far before a part a cut ends. Nearer than half of the kerf, it reaches into the part;
 /// from 1.5 kerfs on, a neck of scrap stays there. At three quarters it meets the part's own
 /// cut, whether the machine puts that beside the outline or centres it on the line.
 fn gap(kerf_mm: f64) -> f64 {
     0.75 * kerf_mm
+}
+
+/// Without the last digits of a sum, for a reply: 0.225 and not 0.22499999999999998.
+fn short(mm: f64) -> f64 {
+    (mm * 1e6).round() / 1e6
 }
 
 /// Why a sheet has no skeleton cuts.
@@ -291,35 +310,27 @@ fn common(a: &[[Um; 2]], b: &[[Um; 2]]) -> Vec<[Um; 2]> {
         .collect()
 }
 
-/// A shape that the cuts stay out of, and the same one grown by the distance.
-struct Keepout {
-    drawn: Footprint,
-    grown: Vec<Polygon>,
-}
+/// A shape in millimetres, and how far the cuts stay away from it.
+type Keepout = (Footprint, f64);
 
-/// The shapes that one of the lines comes near to.
-fn keepouts(shapes: Vec<Footprint>, reach: f64, across: usize, at: &[Um]) -> Result<Vec<Keepout>> {
-    let met = |shape: &Footprint| {
+/// Those that one of the lines comes near to, grown by their distance.
+fn grown(keepouts: &[Keepout], across: usize, at: &[Um]) -> Result<Vec<Vec<Polygon>>> {
+    let met = |(shape, reach): &&Keepout| {
         let bounds = shape.bounds();
         let (low, high) = (bounds[across] - reach, bounds[across + 2] + reach);
         // A little more, for the envelope lies outside the exact distance.
         let (low, high) = (low - 0.1, high + 0.1);
         at.iter().any(|&y| (low..=high).contains(&(y as f64 / UM)))
     };
-    (shapes.into_iter().filter(met))
-        .map(|drawn| {
-            Ok(Keepout {
-                grown: drawn.expand(reach)?.polygons()?,
-                drawn,
-            })
-        })
+    (keepouts.iter().filter(met))
+        .map(|(shape, reach)| shape.expand(*reach)?.polygons())
         .collect()
 }
 
-fn blocked(keepouts: &[Keepout], across: usize, at: f64) -> Vec<[Um; 2]> {
-    let met = keepouts
+fn blocked(grown: &[Vec<Polygon>], across: usize, at: f64) -> Vec<[Um; 2]> {
+    let met = grown
         .iter()
-        .flat_map(|k| [true, false].map(|lower| inside(&k.grown, across, at, lower)));
+        .flat_map(|polygons| [true, false].map(|lower| inside(polygons, across, at, lower)));
     met.flatten()
         .map(|[low, high]| [(low * UM).floor() as Um, (high * UM).ceil() as Um])
         .collect()
@@ -344,29 +355,21 @@ pub(crate) fn plan_checked(
     known: &Known,
 ) -> Result<Plan> {
     let kerf_mm = options.kerf(known.kerf_mm)?;
+    let parts: BTreeMap<_, _> = job.parts.iter().map(|p| (p.id.as_str(), p)).collect();
     let scale = job.units.to_mm();
     let gap_mm = gap(kerf_mm);
-    // A coarse polygon would hold the cuts back from every part, and the skeleton together.
-    let mut error_mm = 0.0_f64;
-    let mut outer = BTreeMap::new();
-    for part in &job.parts {
-        let drawn = (known.outlines.get(&part.id))
-            .filter(|_| known.tolerance_mm > FINE_MM && part.geometry.len() == 1)
-            .and_then(|o| o.outer.flatten(FINE_MM).ok())
-            .filter(|ring| ring.len() <= 10_000);
-        let rings = match drawn {
-            Some(ring) => {
-                error_mm = error_mm.max(FINE_MM);
-                vec![ring.iter().map(|p| p.map(|v| v / scale)).collect()]
-            }
-            None => {
-                error_mm = error_mm.max(known.tolerance_mm);
-                part.geometry.iter().map(|p| p.outer.clone()).collect()
-            }
-        };
-        outer.insert(part.id.as_str(), rings);
-    }
-    let reach = gap_mm + error_mm;
+    // A coarse polygon would hold the cuts back from its part, and the skeleton together, so
+    // they go by the drawn curve. An outline that touches itself is none to the kernel: there
+    // the polygon counts, which the import made from it.
+    let drawn: BTreeMap<_, _> = (job.parts.iter())
+        .filter(|p| known.tolerance_mm > FINE_MM && p.geometry.len() == 1)
+        .filter_map(|p| {
+            let ring = known.outlines.get(&p.id)?.outer.flatten(FINE_MM).ok()?;
+            let ring: Vec<Point> = ring.iter().map(|p| p.map(|v| v / scale)).collect();
+            Some((p.id.as_str(), ring))
+        })
+        .collect();
+    let mut error_mm = known.tolerance_mm.min(FINE_MM);
     let across = match options.direction {
         Direction::Horizontal => 1,
         Direction::Vertical => 0,
@@ -424,29 +427,37 @@ pub(crate) fn plan_checked(
 
         let mut shapes = vec![];
         for p in layout.placements.iter().filter(|p| p.sheet_id == sheet.id) {
-            let rings = (outer.get(p.part_id.as_str()))
+            let part = (parts.get(p.part_id.as_str()))
                 .with_context(|| format!("unknown part {}", p.part_id))?;
+            let curve = drawn.get(p.part_id.as_str());
+            if let Some(shape) = curve.and_then(|ring| solid(ring, p.transform).ok()) {
+                shapes.push((shape, gap_mm + FINE_MM));
+                continue;
+            }
+            error_mm = error_mm.max(known.tolerance_mm);
             // Outer outlines only: what lies in a window falls out by itself.
-            for ring in rings {
-                shapes.push(solid(ring, p.transform)?);
+            for polygon in &part.geometry {
+                let shape = solid(&polygon.outer, p.transform)?;
+                shapes.push((shape, gap_mm + known.tolerance_mm));
             }
         }
         let defects = (stock.defects.iter())
-            .map(|d| solid(&d.outer, RigidTransform::default()))
+            .map(|d| {
+                Ok((
+                    solid(&d.outer, RigidTransform::default())?,
+                    gap_mm + error_mm,
+                ))
+            })
             .collect::<Result<Vec<_>>>()?;
-        let shapes = keepouts(shapes, reach, across, &at)?;
-        let defects = keepouts(defects, reach, across, &at)?;
+        let (near, flaws) = (grown(&shapes, across, &at)?, grown(&defects, across, &at)?);
         for &at in &at {
             let y = at as f64 / UM;
             let side = |lower| -> Vec<[Um; 2]> {
                 let inside = inside(&used, across, y, lower);
                 inside.into_iter().map(|ends| ends.map(um)).collect()
             };
-            let scrap = without(
-                common(&side(true), &side(false)),
-                blocked(&shapes, across, y),
-            );
-            let free = without(scrap.clone(), blocked(&defects, across, y));
+            let scrap = without(common(&side(true), &side(false)), blocked(&near, across, y));
+            let free = without(scrap.clone(), blocked(&flaws, across, y));
             let length = |list: &[[Um; 2]]| list.iter().map(|[a, b]| b - a).sum::<Um>();
             cuts.defect_in_the_way |= length(&scrap) - length(&free) > SHORTEST;
             for ends in free.into_iter().filter(|[a, b]| b - a >= SHORTEST) {
@@ -457,7 +468,8 @@ pub(crate) fn plan_checked(
                 }));
             }
         }
-        check(&cuts, &shapes, &defects, &kept, reach)?;
+        shapes.extend(defects);
+        check(&cuts, &shapes, &kept)?;
         cuts.count = cuts.cuts_mm.len();
         // An empty sum is -0.0.
         cuts.length_mm = cuts.contours().map(|c| c.length()).sum::<f64>() + 0.0;
@@ -473,29 +485,24 @@ pub(crate) fn plan_checked(
         direction: options.direction,
         pieces: options.pieces,
         kerf_mm,
-        gap_mm,
-        kerf_range_mm: [reach, 2.0 * gap_mm],
+        gap_mm: short(gap_mm),
+        kerf_range_mm: [gap_mm + error_mm, 2.0 * gap_mm].map(short),
         sheets,
     })
 }
 
 /// The finished cuts against the outlines themselves, with the independent geometry kernel:
-/// each, as a band of 2 µm, keeps its distance from parts and defects and stays out of what
-/// the offcut line cuts off.
-fn check(
-    cuts: &SheetCuts,
-    parts: &[Keepout],
-    defects: &[Keepout],
-    kept: &[Footprint],
-    reach: f64,
-) -> Result<()> {
+/// each, as a band of 2 µm, keeps its distance from every part and defect of the sheet, also
+/// from those that no line was thought to come near, and stays out of what the offcut line
+/// cuts off.
+fn check(cuts: &SheetCuts, keepouts: &[Keepout], kept: &[Footprint]) -> Result<()> {
     for [a, b] in &cuts.cuts_mm {
         let half = |i: usize| if a[i] == b[i] { 0.001 } else { 0.0 };
         let [x, y] = [0, 1].map(|i| a[i].min(b[i]) - half(i));
         let [w, h] = [0, 1].map(|i| (a[i] - b[i]).abs() + 2.0 * half(i));
         let band = Footprint::new(&rectangle(x, y, w, h), Units::Mm, Default::default())?;
-        for shape in parts.iter().chain(defects) {
-            let pair = band.compare(&shape.drawn, reach - NOISE_MM)?;
+        for (shape, reach) in keepouts {
+            let pair = band.compare(shape, reach - NOISE_MM)?;
             ensure!(
                 pair.overlap_area == 0.0 && !pair.clearance_violation,
                 "a skeleton cut on {} comes too near to a part or defect",
@@ -567,9 +574,9 @@ mod tests {
             let holes = vec![];
             let drawn =
                 Footprint::new(&Polygon { outer, holes }, Units::Mm, Default::default()).unwrap();
-            let reach = 0.2;
-            let shape = keepouts(vec![drawn], reach, 1, &[30_000]).unwrap();
-            let [low, high] = blocked(&shape, 1, 30.0)[0].map(|v| v as f64 / UM);
+            let shape = [(drawn, 0.2)];
+            let near = grown(&shape, 1, &[30_000]).unwrap();
+            let [low, high] = blocked(&near, 1, 30.0)[0].map(|v| v as f64 / UM);
             let cut = |from: f64, to: f64| SheetCuts {
                 sheet_id: "sheet-0".into(),
                 no_cuts: None,
@@ -581,7 +588,7 @@ mod tests {
                 defect_in_the_way: false,
             };
             let refused = |from, to| {
-                let why = check(&cut(from, to), &shape, &[], &[], reach).err();
+                let why = check(&cut(from, to), &shape, &[]).err();
                 why.is_some_and(|why| why.to_string().contains("comes too near"))
             };
             assert!(!refused(0.0, low) && !refused(high, 100.0));
@@ -605,28 +612,105 @@ mod tests {
                 length_mm: to,
                 defect_in_the_way: false,
             };
-            check(&cut, &[], &[], &kept, 0.2)
+            check(&cut, &[], &kept)
         };
         assert!(upright(50.0).is_ok());
         let why = upright(50.1).unwrap_err().to_string();
         assert!(why.contains("runs into the offcut"), "{why}");
     }
 
+    /// Grouped parts come as several pieces, each with an outline of its own.
     #[test]
-    fn new_settings_keep_the_kerf_that_was_given() {
-        let given = |pieces, kerf_mm| Options {
-            direction: Direction::Vertical,
-            pieces,
-            kerf_mm,
+    fn every_piece_of_a_part_is_kept_out() {
+        use nestbolt_validator::job::{Mode, Part, Placement, Rotations, Sheet, Stock};
+        let job = Job {
+            version: 1,
+            name: "pieces".into(),
+            units: Units::Mm,
+            parts: vec![Part {
+                id: "pair".into(),
+                quantity: 1,
+                geometry: vec![
+                    rectangle(0.0, 0.0, 50.0, 80.0),
+                    rectangle(120.0, 0.0, 60.0, 80.0),
+                ],
+                rotations: Rotations::List { degrees: vec![0.0] },
+                allow_mirror: false,
+                priority: 1.0,
+            }],
+            stocks: vec![Stock {
+                id: "sheet".into(),
+                width: 300.0,
+                height: 100.0,
+                count: None,
+                margins: Default::default(),
+                outline: vec![],
+                defects: vec![],
+            }],
+            clearance: 0.0,
+            edge_clearance: 0.0,
+            mode: Mode::All,
         };
-        let kerf = |now: Options, earlier| now.instead_of(earlier).kerf_mm;
-        assert_eq!(kerf(given(6, None), Some(given(4, Some(1.5)))), Some(1.5));
+        let layout = Layout {
+            version: 1,
+            units: Units::Mm,
+            sheets: vec![Sheet {
+                id: "sheet-0".into(),
+                stock_id: "sheet".into(),
+            }],
+            placements: vec![Placement {
+                part_id: "pair".into(),
+                copy_index: 0,
+                sheet_id: "sheet-0".into(),
+                transform: RigidTransform {
+                    translation: [10.0, 10.0],
+                    ..Default::default()
+                },
+            }],
+        };
+        let known = Known {
+            kerf_mm: 0.0,
+            tolerance_mm: 0.0,
+            outlines: &HashMap::new(),
+            offcut_lines: &[],
+        };
+        let options = Options {
+            pieces: 2,
+            kerf_mm: Some(4.0),
+            ..Options::default()
+        };
+        let plan = plan_checked(&job, &layout, options, &known).unwrap();
+        let ends = |cut: &[Point; 2]| cut.map(|p| p[0].round());
+        let cuts: Vec<_> = plan.sheets[0].cuts_mm.iter().map(ends).collect();
+        assert_eq!(cuts, [[0.0, 7.0], [63.0, 127.0], [193.0, 300.0]]);
+    }
+
+    #[test]
+    fn a_change_leaves_the_rest_as_the_run_has_it() {
+        let run = Options {
+            direction: Direction::Vertical,
+            pieces: 6,
+            kerf_mm: Some(1.5),
+        };
+        let now = |change: serde_json::Value, run| {
+            let change: Change = serde_json::from_value(change).unwrap();
+            let now = change.of(run);
+            (now.direction, now.pieces, now.kerf_mm)
+        };
+        use Direction::{Horizontal, Vertical};
+        let change = |change| now(change, Some(run));
         assert_eq!(
-            kerf(given(6, Some(0.2)), Some(given(4, Some(1.5)))),
-            Some(0.2)
+            change(serde_json::json!({"pieces": 3})),
+            (Vertical, 3, Some(1.5))
         );
-        assert_eq!(kerf(given(6, None), None), None);
-        assert_eq!(given(6, None).instead_of(Some(given(4, None))).pieces, 6);
+        assert_eq!(
+            change(serde_json::json!({"kerf_mm": 2.0})),
+            (Vertical, 6, Some(2.0))
+        );
+        let turned = serde_json::json!({"direction": "horizontal"});
+        assert_eq!(change(turned), (Horizontal, 6, Some(1.5)));
+        // A run without cuts has the usual ones.
+        assert_eq!(now(serde_json::json!({}), None), (Horizontal, 4, None));
     }
 
     #[test]

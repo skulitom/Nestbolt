@@ -423,6 +423,8 @@ test('a part moved or turned by hand is checked by the validator as it moves', a
   expect(turned.result!.validation.valid).toBe(true);
 
   // Dragging it onto the other tab: the check answers while the pointer is still down.
+  // Both on screen first: scrolling to one would move the other.
+  await page.locator('svg.sheet').first().scrollIntoViewIfNeeded();
   const from = await grip(part(page, 'parts-4', 1));
   const to = await grip(part(page, 'parts-4', 2));
   await page.mouse.move(from.x, from.y);

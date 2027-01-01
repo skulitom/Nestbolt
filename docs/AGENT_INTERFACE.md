@@ -271,7 +271,7 @@ separates that offcut; `"stepped"` follows the parts. `offcut_lines` in the repl
 each sheet so that it can be lifted off in pieces (*on main after v0.7.0*). Ask the user how wide their cut is: without `kerf_mm` it
 is 0.3, or the kerf of the job's lead-ins or common lines, and a cut more than 1.5 times as wide goes into the parts. `skeleton_cuts` in
 the replies has the size of the pieces and the number of cuts on each sheet, or why it has none; `report.json` has every cut. Without an
-offcut line nothing is then left of a sheet: `export_offcut` names it in `cut_up`, and the quote credits nothing. See
+offcut line nothing then counts as left of a sheet: `export_offcut` names it in `cut_up`, and the quote credits nothing. See
 [skeleton cuts](SKELETON_CUTS.md).
 
 The search uses the least material overall and ignores the order of the sheets. To use up a leftover

@@ -257,6 +257,11 @@ test('a typed width of cut waits while the lead-ins name another', async ({ page
   await tick(page).uncheck();
   await tick(page).check();
   await expect(settings(page)).toContainText('Right for a cut 1.13 to 2.25 mm wide: ');
+  // Also when another box held something wrong meanwhile.
+  await page.getByLabel('Pieces per sheet').fill('');
+  await tick(page).uncheck();
+  await tick(page).check();
+  await expect(settings(page)).toContainText('Right for a cut 1.13 to 2.25 mm wide: ');
   await page.getByLabel('Lead-in allowances', { exact: true }).check();
   await page.getByLabel('Lead kerf').fill('0.2');
   await nest(page);
