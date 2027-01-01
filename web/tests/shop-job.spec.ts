@@ -168,6 +168,10 @@ test('marking on the layer of the cuts is asked about when it breaks the part up
   await expect(inTheList).toHaveCount(1);
   await expect(inTheList).not.toContainText('--engrave-layers');
   await expect(rows).toHaveCount(4);
+  // It is an answer for this job: the same drawing in a new project is asked about again.
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await open(...marked, red(box('0', 200, 0, 100, 80)));
+  await expect(question).toHaveCount(1);
 
   // Plain holes in a colour of their own are ordinary.
   await page.getByRole('button', { name: 'New', exact: true }).click();

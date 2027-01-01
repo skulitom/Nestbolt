@@ -1064,7 +1064,10 @@ fn an_outline_in_another_colour_that_breaks_a_part_up_is_named() {
         []
     );
     let rgb = red(FRAME).replacen("62\n1\n", "420\n16711680\n", 1);
-    assert_eq!(splits(&[red(PLATE), rgb, red(HOLE)], &automatic), []);
+    assert_eq!(
+        splits(&[red(PLATE), rgb.clone(), red(HOLE)], &automatic),
+        []
+    );
     // On a layer of its own the layer is asked about, and not the colour too.
     let layers = [plate(), coloured("MARK", 1, FRAME), rectangle("0", HOLE)];
     assert_eq!(splits(&layers, &automatic), []);
@@ -1076,6 +1079,17 @@ fn an_outline_in_another_colour_that_breaks_a_part_up_is_named() {
     // Engraving all that is red must not take a part with it, or one side of the plate.
     let second = [marked.concat(), red([200.0, 0.0, 300.0, 80.0])];
     assert_eq!(splits(&second, &automatic), split(0, true));
+    // Nor with one that is red by its number, when the outline is so by its value: the value names both.
+    let by_value = [
+        plate(),
+        rgb.clone(),
+        rectangle("0", HOLE),
+        red(CORNER),
+        red([200.0, 0.0, 300.0, 80.0]),
+    ];
+    let value = |shared| vec![("#ff0000".to_owned(), 1, 1, shared)];
+    assert_eq!(splits(&by_value, &automatic), value(true));
+    assert_eq!(splits(&by_value[..4], &automatic), value(false));
     let [x0, y0, x1, y1] = PLATE;
     let side = |tail: &str| {
         let red_side = line("0", [x0, y1, x0, y0]).replacen("8\n0\n", tail, 1);

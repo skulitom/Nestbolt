@@ -1100,9 +1100,11 @@ fn assemble(
             found.outlines += 1;
         }
         for (name, found) in &mut splitting {
-            let holes = cut_out.iter().filter(|(hole, _)| color(*hole) == *name);
+            // All that engraving takes by this name: `#ff0000` is colour number 1 too.
+            let named = |key: &str| engraving::names_color(name, key);
+            let holes = cut_out.iter().filter(|(hole, _)| named(color(*hole)));
             found.holes = holes.count() - found.outlines;
-            found.shared = draws_parts(&|source| source.color == *name)?;
+            found.shared = draws_parts(&|source| named(&source.color))?;
         }
         let splitting = splitting.into_values().collect();
         report.holes_from_other_layers = (found.holes > 0).then_some(found);

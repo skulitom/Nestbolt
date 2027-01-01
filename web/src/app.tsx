@@ -1101,7 +1101,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     // What was typed or picked for the last project, such as a file name, goes with it.
     setOpened((n) => n + 1);
     setLightburnOutline(p.lightburnOutline ?? true); setSheetMarks(p.sheetMarks ?? false); setDxfArcs(p.dxfArcs ?? false); setDxfInches(p.dxfInches ?? false); setOffcutLine(p.offcutLine);
-    setLastFiles([]); setHolesToCut([]); setFailures((p.unopened ?? []).map(file => ({ file, message: '' })));
+    setLastFiles([]); setHolesToCut([]); setSplitsToCut([]); setFailures((p.unopened ?? []).map(file => ({ file, message: '' })));
     setImportChoices(p.choices ?? {}); setImportInventory([]);
     setSheetMessages([]);
     setCloseGaps(false);
