@@ -1116,7 +1116,7 @@ fn assemble(
                     && key.starts_with("aci:")
                     && engraving::names_color(name, key)
             });
-            let keys: Vec<&str> = numbers.chain([&*name]).copied().collect();
+            let keys: Vec<&str> = numbers.chain([name]).copied().collect();
             let named = |key: &str| keys.contains(&key);
             let holes = cut_out.iter().filter(|(hole, _)| named(color(*hole)));
             found.holes = holes.count() - found.outlines;
