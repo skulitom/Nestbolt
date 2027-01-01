@@ -64,11 +64,14 @@ self.onmessage = async (event: MessageEvent<{ project: Project; includeProject: 
           for (const { format, name } of sheet.files) {
             if (folder && format !== 'dxf') continue;
             // Who unpacks the ZIP would keep one of the two, without a word. Only ids from elsewhere, such as a:1 and a*1, get that far.
-            if (names.has(name)) throw new Error(`Two sheets would be saved as ${name}. Give them other ids, without signs that a file name cannot have.`);
-            names.add(name);
+            const isTaken = names.has(name);
+            if (isTaken && !includeProject) throw new Error(`Two sheets would be saved as ${name}. Give them other ids, without signs that a file name cannot have.`);
+            // A project in progress is always portable.
+            const own = isTaken ? `${done + 1}-${name}` : name;
+            names.add(own);
             const outline = format === 'lbrn2' ? (project.lightburnOutline ?? true) : !!project.sheetMarks;
             const file = checked.sheet(sheet.id, format, outline);
-            await archive.add(folder ? name : `sheets/${name}`, file);
+            await archive.add(folder ? own : `sheets/${own}`, file);
             files++;
           }
           done++;
