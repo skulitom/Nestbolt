@@ -107,22 +107,31 @@ fn short_side_note(job: &Job, layout: &Layout, last: &Stock, id: &str) -> Option
 
 /// The result in words, so that its two percentages are not mistaken for each other.
 pub fn outcome(job: &Job, layout: &Layout, report: &Report) -> String {
-    outcome_as_cut(job, layout, report, None)
+    told(job, layout, report, Left::Strip)
 }
 
-/// The same for a layout whose skeleton is cut up: then only what an offcut line cuts off is
-/// kept as an offcut.
-pub fn outcome_as_cut(
-    job: &Job,
-    layout: &Layout,
-    report: &Report,
-    skeleton: Option<&crate::skeleton_cuts::Plan>,
-) -> String {
-    let metrics = match skeleton {
-        Some(plan) => &plan.metrics,
-        None => &report.metrics,
+/// The same for a finished nest, whose offcut line and skeleton cuts say what is left.
+pub fn outcome_as_cut(job: &Job, layout: &Layout, cutting: &super::CuttingReport) -> String {
+    let last = (cutting.validation.metrics.as_ref()).and_then(|m| m.last_sheet_id.as_deref());
+    let left = match last {
+        Some(id) if cutting.behind_line(id).is_some() => Left::BehindLine,
+        Some(id) if cutting.nothing_left(id) => Left::Nothing,
+        _ => Left::Strip,
     };
-    let Some(m) = metrics else {
+    told(job, layout, &cutting.as_cut(), left)
+}
+
+/// What is left of the last sheet.
+#[derive(Clone, Copy, PartialEq)]
+enum Left {
+    /// The strip above its parts.
+    Strip,
+    BehindLine,
+    Nothing,
+}
+
+fn told(job: &Job, layout: &Layout, report: &Report, left: Left) -> String {
+    let Some(m) = &report.metrics else {
         return String::new();
     };
     if m.placed_parts == 0 {
@@ -193,15 +202,14 @@ pub fn outcome_as_cut(
         .find(|s| Some(&s.id) == m.last_sheet_id.as_ref())
         .and_then(|s| stock(&s.stock_id))
         .filter(|s| s.outline.is_empty() && s.defects.is_empty());
-    let cut_up = (m.last_sheet_id.as_deref())
-        .is_some_and(|id| skeleton.is_some_and(|plan| plan.breaks_up(id)));
-    if cut_up && m.trailing_offcut_area > 0.0 {
+    if left == Left::BehindLine {
         text += &format!(
             ", or {:.1}% of the material used when what the offcut line cuts off {} is kept",
             100.0 * m.utilization,
             m.last_sheet_id.as_deref().unwrap_or_default()
         );
-    } else if let Some(last) = last.filter(|_| !cut_up && m.trailing_offcut_area > 0.0) {
+    } else if let Some(last) = last.filter(|_| left == Left::Strip && m.trailing_offcut_area > 0.0)
+    {
         text += &format!(
             ", or {:.1}% of the material used when the top {} × {:.1} mm of {} is kept as an offcut",
             100.0 * m.utilization,
@@ -229,7 +237,7 @@ pub fn outcome_as_cut(
     }
     let id = m.last_sheet_id.as_deref().unwrap_or_default();
     text += &last
-        .filter(|_| !cut_up)
+        .filter(|_| left == Left::Strip)
         .and_then(|s| short_side_note(job, layout, s, id))
         .unwrap_or_default();
     text += &near_own_edges(job, layout).unwrap_or_default();

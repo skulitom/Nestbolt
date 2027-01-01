@@ -336,10 +336,10 @@ async fn common_line_parameter_controls_spacing_and_export_report() {
         assert!(summary.contains("into 3 pieces of up to 200 × 100 mm"), "{summary}");
         assert!(!summary.contains("offcut"), "{summary}");
         let exported = call("export_layout", json!({"layout_path":nested["layout_path"],"out_dir":"broken-export",
-            "format":"svg","skeleton_cuts":{"pieces":2,"direction":"vertical","gap_mm":1}}))
+            "format":"svg","skeleton_cuts":{"pieces":2,"direction":"vertical","kerf_mm":1}}))
             .await.unwrap().structured_content.unwrap();
-        assert_eq!(exported["skeleton_cuts"]["kerf_range_mm"], json!([1.0, 2.0]));
-        assert!(exported["note"].as_str().unwrap().contains("right for a cut 1 to 2 mm wide"), "{exported}");
+        assert_eq!(exported["skeleton_cuts"]["kerf_range_mm"], json!([0.75, 1.5]));
+        assert!(exported["note"].as_str().unwrap().contains("for a cut 1 mm wide"), "{exported}");
         let svg = std::fs::read_to_string(workspace.join(exported["files"][0].as_str().unwrap())).unwrap();
         assert!(svg.contains(r#"<g id="SKELETON""#));
         let left = call("export_offcut", json!({"layout_path":nested["layout_path"],"out_dir":"broken-left"}))

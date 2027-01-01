@@ -21,7 +21,8 @@ use crate::export::{remnant_dxf, remnant_svg};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum OffcutMode {
-    /// Slab above the highest part (+ edge clearance + top margin), or what `offcut_line` cuts off.
+    /// Slab above the highest part (+ edge clearance + top margin). With `offcut_line`, what that
+    /// line cuts off, in either mode.
     #[default]
     Rectangular,
     /// The sheet without defects, parts and their clearance.
@@ -103,8 +104,7 @@ pub struct OffcutReport {
     pub min_dimension_mm: f64,
     pub total_area_mm2: f64,
     pub remnants: Vec<Remnant>,
-    /// Sheets whose skeleton `skeleton_cuts` breaks up: only what an offcut line cuts off is
-    /// left of them, in either mode.
+    /// Sheets of which `skeleton_cuts` leave nothing, as no offcut line keeps a piece of them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cut_up: Vec<String>,
 }
@@ -166,10 +166,7 @@ pub fn for_request(
     let prepared = request.prepare(library)?;
     let report = prepared.report(layout)?;
     let cuts = report.lead_footprints(layout)?;
-    let broken = |plan: &crate::skeleton_cuts::Plan| -> Vec<String> {
-        let broken = plan.sheets.iter().filter(|s| s.count > 0);
-        broken.map(|s| s.sheet_id.clone()).collect()
-    };
+    let cut_up = layout.sheets.iter().filter(|s| report.nothing_left(&s.id));
     extract_checked(
         &prepared.job,
         layout,
@@ -178,11 +175,7 @@ pub fn for_request(
         &report.validation,
         &cuts,
         report.offcut_lines.as_deref().unwrap_or_default(),
-        report
-            .skeleton_cuts
-            .as_ref()
-            .map(broken)
-            .unwrap_or_default(),
+        cut_up.map(|s| s.id.clone()).collect(),
     )
 }
 
@@ -250,9 +243,7 @@ fn extract_checked(
         let line = lines.iter().find(|l| l.sheet_id == sheet.id);
         let leftover = match options.mode {
             // What the offcut line cuts off, as the machine leaves it.
-            _ if line.is_some_and(|l| !l.pieces.is_empty())
-                && (options.mode == OffcutMode::Rectangular || cut_up.contains(&sheet.id)) =>
-            {
+            _ if line.is_some_and(|l| !l.pieces.is_empty()) => {
                 let corners = |[x, y]: [f64; 2]| [x / scale, y / scale];
                 let pieces = line.into_iter().flat_map(|l| &l.pieces);
                 let pieces: Vec<_> = pieces

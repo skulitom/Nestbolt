@@ -210,21 +210,19 @@ export interface SkeletonCutsOptions {
   direction?: 'horizontal' | 'vertical';
   /** Pieces that they divide a sheet into, 2 to 50 (default 4). */
   pieces?: number;
-  /** Distance from the parts, 0.05 to 10; otherwise three quarters of the kerf of `lead_in` or
-   *  `common_line`, or 0.2 without one. Right for a cut one to two times as wide. */
-  gap_mm?: number | null;
+  /** Width of the cut, 0.05 to 20: the cuts end three quarters of it before the parts. Leave it out with
+   *  `lead_in` or `common_line`, whose kerf then counts; otherwise 0.3. */
+  kerf_mm?: number | null;
 }
 /** The cuts that break up the scrap of a layout's sheets. */
 export interface SkeletonCuts {
   direction: 'horizontal' | 'vertical';
   pieces: number;
+  kerf_mm: number;
+  /** The distance kept from parts and defects. */
   gap_mm: number;
-  /** A wider cut reaches into the parts, a narrower one can leave the scrap joined. */
+  /** Right for a real cut this wide. A wider one goes into the parts, a narrower one can leave the scrap joined. */
   kerf_range_mm: [number, number];
-  /** The distance is 1.5 times the known kerf or more: the scrap stays in one piece. */
-  stays_joined?: boolean;
-  /** The layout's metrics when only what an offcut line cuts off is kept. */
-  metrics: Metrics | null;
   sheets: {
     sheet_id: string;
     no_cuts?: 'remnant' | 'no_scrap';
@@ -295,6 +293,8 @@ export interface ValidationReport {
   lead_in?: LeadReport;
   offcut_lines?: OffcutLine[];
   skeleton_cuts?: SkeletonCuts;
+  /** With an offcut line or skeleton cuts: the metrics that count what is really left of the sheets. Compare layouts by the others. */
+  metrics_as_cut?: Metrics;
 }
 export interface CommonLineReport {
   sheet_id: string;
@@ -353,6 +353,8 @@ export interface NestResult {
   /** Present when the request asked for an offcut line. */
   offcut_lines?: OffcutLine[];
   skeleton_cuts?: SkeletonCuts;
+  /** With an offcut line or skeleton cuts: the metrics that count what is really left of the sheets. Compare layouts by the others. */
+  metrics_as_cut?: Metrics;
   /** Present when the request asked for a placement anchor, in layout sheet order. */
   placement_anchor?: AnchorMove[];
   /** The search that produced the layout, as `report.json` names it: `nestbolt-fill-count-v1` for "as many as fit". */
@@ -431,7 +433,7 @@ export interface Remnant {
 export interface OffcutReport extends Required<OffcutOptions> {
   remnants: Remnant[];
   total_area_mm2: number;
-  /** Sheets that skeleton cuts break up: only what an offcut line cuts off is left of them. */
+  /** Sheets of which skeleton cuts leave nothing. */
   cut_up?: string[];
 }
 /** Find reusable stock. A null or omitted sheetId selects every used sheet. */
@@ -510,7 +512,9 @@ export interface JobQuote extends CutTotals {
   /** A machine rate or a pierce time was given without a `cut_speed_mm_per_min`: `estimated_cut_seconds` and
    * `machine_cost` leave out the cut length. */
   cut_uncounted?: boolean;
-  /** What skeleton cuts add to the cut length and the pierces. The offcut figures then count only what an offcut line cuts off. */
+  /** The offcut figures count what the offcut line cuts off the last sheet. */
+  offcut_behind_line?: boolean;
+  /** What skeleton cuts add to the cut length and the pierces. */
   skeleton_cuts?: { cuts: number; length_mm: number };
   /** What to know before the costs go to a customer, such as sheets without a price or cutting without a speed. */
   warnings?: string[];

@@ -50,7 +50,7 @@ pub struct Options {
 
 /// Leaves a serde default out of the schema, where a schema-driven client
 /// would fill it in although it is valid only with some other settings.
-fn without_default(schema: &mut schemars::Schema) {
+pub(crate) fn without_default(schema: &mut schemars::Schema) {
     schema.remove("default");
 }
 

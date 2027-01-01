@@ -3065,7 +3065,10 @@ fn skeleton_cuts_break_up_the_scrap() {
         "5",
     ]);
     let plan = &read(&nested.join("report.json"))["skeleton_cuts"];
-    assert_eq!((&plan["pieces"], &plan["gap_mm"]), (&json!(5), &json!(0.2)));
+    assert_eq!(
+        (&plan["pieces"], &plan["kerf_mm"]),
+        (&json!(5), &json!(0.3))
+    );
     let sheet = &plan["sheets"][0];
     assert_eq!(sheet["piece_height_mm"], 100.0);
     assert_eq!(
@@ -3073,11 +3076,11 @@ fn skeleton_cuts_break_up_the_scrap() {
         sheet["cuts_mm"].as_array().unwrap().len()
     );
     assert!(
-        told.contains("divide sheet-0 into 5 pieces of up to 300 × 100 mm"),
+        told.contains("divide the scrap of sheet-0 into 5 pieces of up to 300 × 100 mm"),
         "{told}"
     );
     assert!(
-        told.contains("right for a cut 0.2 to 0.4 mm wide"),
+        told.contains("for a cut 0.3 mm wide and end 0.225 mm before the parts"),
         "{told}"
     );
     assert!(!told.contains("kept as an offcut"), "{told}");
@@ -3093,7 +3096,7 @@ fn skeleton_cuts_break_up_the_scrap() {
         "3",
         "--skeleton-direction",
         "vertical",
-        "--skeleton-gap",
+        "--skeleton-kerf",
         "1",
         "--offcut-line",
         "straight",

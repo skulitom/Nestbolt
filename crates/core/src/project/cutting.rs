@@ -1,7 +1,7 @@
 //! One preparation/report path for CLI, MCP, browser and standalone exports.
 use super::*;
 use crate::explain;
-use nestbolt_validator::job::{Layout, Report};
+use nestbolt_validator::job::{Layout, Metrics, Report};
 use std::collections::HashSet;
 
 pub(super) use crate::sheets::ProgressCallback;
@@ -36,6 +36,8 @@ pub struct PreparedRequest {
     common_options: Option<crate::common_line::Options>,
     offcut_line: Option<crate::offcut_line::Options>,
     skeleton_cuts: Option<crate::skeleton_cuts::Options>,
+    /// The width of the cut that leads or common lines name, or 0.
+    kerf_mm: f64,
     /// How far a drawn curve can lie outside the polygon of its part.
     tolerance_mm: f64,
     quick_start: bool,
@@ -61,6 +63,10 @@ pub struct CuttingReport {
     pub offcut_lines: Option<Vec<crate::offcut_line::Line>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skeleton_cuts: Option<crate::skeleton_cuts::Plan>,
+    /// With an offcut line or skeleton cuts: the metrics that count what is really left of the
+    /// sheets. Layouts are compared by those in `validation`, which know of neither.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metrics_as_cut: Option<Metrics>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub placement_anchor: Option<Vec<AnchorMove>>,
     #[serde(skip)]
@@ -114,6 +120,7 @@ impl Request {
             common_options: self.common_line,
             offcut_line: self.offcut_line,
             skeleton_cuts: self.skeleton_cuts,
+            kerf_mm: self.kerf_mm(),
             tolerance_mm: library.tolerance,
             quick_start: self.quick_start,
             placement_anchor: self.placement_anchor,
@@ -144,6 +151,7 @@ impl PreparedRequest {
                 lead_in: None,
                 offcut_lines: None,
                 skeleton_cuts: None,
+                metrics_as_cut: None,
                 placement_anchor: None,
                 sources: None,
             });
@@ -176,31 +184,29 @@ impl PreparedRequest {
             lead_in,
             offcut_lines: None,
             skeleton_cuts: None,
+            metrics_as_cut: None,
             placement_anchor: None,
             sources: self.cutting_sidecars.then(|| self.sources.clone()),
         };
-        let kerf = |kerf: Option<f64>| kerf.unwrap_or(0.0);
-        let kerf = kerf(self.lead_options.map(|o| o.kerf_mm))
-            .max(kerf(self.common_options.map(|o| o.kerf_mm)));
         report.offcut_lines = self
             .offcut_line
             .map(|options| {
                 let leads = report.lead_footprints(layout)?;
-                crate::offcut_line::plan_checked(&self.job, layout, options, kerf, &leads)
+                crate::offcut_line::plan_checked(&self.job, layout, options, self.kerf_mm, &leads)
             })
             .transpose()?;
         report.skeleton_cuts = self
             .skeleton_cuts
             .map(|options| {
                 let known = crate::skeleton_cuts::Known {
-                    kerf_mm: kerf,
+                    kerf_mm: self.kerf_mm,
                     tolerance_mm: self.tolerance_mm,
                     offcut_lines: report.offcut_lines.as_deref().unwrap_or_default(),
                 };
-                let checked = &report.validation;
-                crate::skeleton_cuts::plan_checked(&self.job, layout, checked, options, &known)
+                crate::skeleton_cuts::plan_checked(&self.job, layout, options, &known)
             })
             .transpose()?;
+        report.metrics_as_cut = report.count_what_is_left(&self.job, layout);
         Ok(report)
     }
 
@@ -431,14 +437,57 @@ impl PreparedRequest {
 }
 
 impl CuttingReport {
-    /// The check, with the material figures as the sheets are cut: nothing is kept of a sheet
-    /// with skeleton cuts but what an offcut line cuts off.
+    /// The check, with the metrics that count what is really left: for a finished result only.
     pub fn as_cut(&self) -> Report {
         let mut report = self.validation.clone();
-        if let Some(plan) = &self.skeleton_cuts {
-            report.metrics = plan.metrics.clone();
+        if let Some(metrics) = &self.metrics_as_cut {
+            report.metrics = Some(metrics.clone());
         }
         report
+    }
+
+    /// What the offcut line cuts off a sheet, if it does.
+    pub(crate) fn behind_line(&self, sheet_id: &str) -> Option<&crate::offcut_line::Line> {
+        let mut lines = self.offcut_lines.iter().flatten();
+        lines.find(|l| l.sheet_id == sheet_id && !l.pieces.is_empty())
+    }
+
+    /// Whether skeleton cuts leave nothing of a sheet, since no offcut line keeps a piece.
+    pub(crate) fn nothing_left(&self, sheet_id: &str) -> bool {
+        let plan = self.skeleton_cuts.as_ref();
+        plan.is_some_and(|p| p.breaks_up(sheet_id)) && self.behind_line(sheet_id).is_none()
+    }
+
+    /// The validator counts the strip above the last sheet's parts as saved. With an offcut
+    /// line that is what the line cuts off, and with skeleton cuts alone it is nothing.
+    fn count_what_is_left(&self, job: &Job, layout: &Layout) -> Option<Metrics> {
+        if self.offcut_lines.is_none() && self.skeleton_cuts.is_none() {
+            return None;
+        }
+        let mut metrics = self.validation.metrics.clone()?;
+        let Some(last) = metrics.last_sheet_id.as_deref() else {
+            return Some(metrics);
+        };
+        let (area, height) = match self.behind_line(last) {
+            Some(line) => {
+                let heights = line.pieces.iter().map(|p| p.height_mm);
+                let area = line.pieces.iter().map(|p| p.area_mm2).sum();
+                (area, heights.fold(0.0, f64::max))
+            }
+            None if self.nothing_left(last) => (0.0, 0.0),
+            None => return Some(metrics),
+        };
+        let sheet = layout.sheets.iter().find(|s| s.id == last)?;
+        let stock = job.stocks.iter().find(|s| s.id == sheet.stock_id)?;
+        metrics.last_sheet_used_height = (stock.height - height / job.units.to_mm()).max(0.0);
+        let before = metrics.material_area;
+        metrics.trailing_offcut_area = area;
+        metrics.material_area = (metrics.full_stock_area - area).max(0.0);
+        if before > 0.0 && metrics.material_area > 0.0 {
+            metrics.normalized_material *= metrics.material_area / before;
+            metrics.utilization = metrics.placed_area / metrics.material_area;
+        }
+        Some(metrics)
     }
 
     /// The space that placed leads take, by sheet, in the layout's own coordinates.

@@ -459,10 +459,11 @@ struct SkeletonCuts {
     /// Direction of those cuts on the sheet, which has its height upwards [default: horizontal].
     #[arg(long, value_name = "DIRECTION", value_parser = ["horizontal", "vertical"], requires = "skeleton_cuts")]
     skeleton_direction: Option<String>,
-    /// Distance of those cuts from the parts in mm [default: three quarters of --kerf, or 0.2
-    /// without it]. Half the width of your cut is the least that does not reach into a part.
+    /// Width of your cut (kerf) in mm, 0.05 to 20: those cuts end three quarters of it before the
+    /// parts. A real cut more than 1.5 times as wide goes into the parts, a much narrower one
+    /// leaves the scrap in one piece [default: --kerf, or 0.3 without it].
     #[arg(long, value_name = "MM", requires = "skeleton_cuts")]
-    skeleton_gap: Option<f64>,
+    skeleton_kerf: Option<f64>,
 }
 
 impl SkeletonCuts {
@@ -478,7 +479,7 @@ impl SkeletonCuts {
                 Direction::Horizontal
             },
             pieces,
-            gap_mm: self.skeleton_gap,
+            kerf_mm: self.skeleton_kerf,
         });
     }
 }
@@ -646,9 +647,14 @@ fn run() -> Result<()> {
                     hole_angle_degrees: lead_hole_angle,
                 });
             }
+            if let (Some(cuts), Some(kerf), false) =
+                (&mut request.skeleton_cuts, kerf, common_line || lead_in)
+            {
+                cuts.kerf_mm.get_or_insert(kerf);
+            }
             ensure!(
-                kerf.is_none() || common_line || lead_in,
-                "--kerf requires --common-line or --lead-in"
+                kerf.is_none() || common_line || lead_in || request.skeleton_cuts.is_some(),
+                "--kerf requires --common-line, --lead-in or --skeleton-cuts"
             );
             let prepared = request.prepare(&library)?;
             let job = &prepared.job;
@@ -710,12 +716,8 @@ fn run() -> Result<()> {
             }
             let skipped = library.skipped_at_import();
             let undefined = library.undefined_blocks();
-            let summary = nestbolt_core::project::outcome_as_cut(
-                job,
-                &result.layout,
-                &result.validation,
-                cutting.skeleton_cuts.as_ref(),
-            ) + &nestbolt_core::project::skipped_at_import_note(&skipped)
+            let summary = nestbolt_core::project::outcome_as_cut(job, &result.layout, &cutting)
+                + &nestbolt_core::project::skipped_at_import_note(&skipped)
                 + &nestbolt_core::project::undefined_blocks_note(&undefined)
                 + &left_out_note
                 + &nestbolt_core::project::same_sheets_note(&result.layout, &request.cut_sheets)
@@ -744,6 +746,7 @@ fn run() -> Result<()> {
             let engraving = library.engraving(&request, &result.layout);
             let mut report = nestbolt_core::project::NestReport::new(result, seconds, names);
             report.searches = searches as u32;
+            report.validation.metrics = cutting.as_cut().metrics;
             report.common_line = cutting.common_line;
             report.lead_in = cutting.lead_in;
             report.offcut_lines = cutting.offcut_lines;

@@ -4,34 +4,34 @@
 machine. Skeleton cuts divide it: straight lines at even distances across the whole sheet that run only through the scrap between
 the parts. Nestbolt works them out from the finished layout. They move no part, and you can turn them on after nesting.
 
-- **Browser app:** tick **Skeleton cuts** above the sheets, then choose the direction, the number of pieces and the distance from
-  the parts. The cuts are drawn on each sheet, with the size of the pieces.
-- **Command line:** `nestbolt nest … --skeleton-cuts 4`, or `nestbolt export RUN --out-dir DIR --skeleton-cuts 4
-  --skeleton-direction vertical --skeleton-gap 1.1` for a layout that you have already.
-- **Requests (CLI, MCP, npm):** `"skeleton_cuts": {"direction": "horizontal", "pieces": 4, "gap_mm": 0.2}`; `export_layout` takes
+- **Browser app:** tick **Skeleton cuts** above the sheets, then choose the direction, the number of pieces and the width of your
+  cut. The cuts are drawn on each sheet, with the size of the pieces.
+- **Command line:** `nestbolt nest … --skeleton-cuts 4 --skeleton-kerf 1.5`, or `nestbolt export RUN --out-dir DIR
+  --skeleton-cuts 4 --skeleton-direction vertical` for a layout that you have already.
+- **Requests (CLI, MCP, npm):** `"skeleton_cuts": {"direction": "horizontal", "pieces": 4, "kerf_mm": 1.5}`; `export_layout` takes
   it too.
 
 `direction` is that of the cuts, on the sheet as the app draws it: width from left to right, height upwards. A sheet of
 1500 × 6000 mm in 4 pieces gets three horizontal cuts at 1500, 3000 and 4500 mm, or three vertical ones at 375, 750 and 1125 mm.
 `pieces` is 2 to 50. Every part that a line meets divides it, so three lines are often twenty cuts or more, each with its own pierce.
 
-## The distance from the parts
+## The width of your cut
 
-`gap_mm` has to suit the width of your cut, the kerf. **Three quarters of it is right**, and Nestbolt takes that by itself when the
-request names a kerf for [lead-ins](LEAD_INS.md) or [common lines](COMMON_LINES.md). Otherwise it takes 0.2 mm, which suits a cut 0.2 to
-0.4 mm wide.
+`kerf_mm`, from 0.05 to 20, decides how near to a part a cut ends: at **three quarters of the kerf**. There it meets the slot round the part,
+so that the scrap falls apart, and it does not touch the part. That holds for machines that cut beside the outline and for those that cut on it.
 
-| Distance | What happens |
+| Your real cut, against the `kerf_mm` that you gave | What happens |
 | --- | --- |
-| less than half of your kerf | The end of the cut burns into the part. Nestbolt never goes below half of a kerf that it knows. |
-| about three quarters | The cut meets the slot round the part, and the skeleton falls apart. |
-| 1.5 times and more | A thin neck stays at every part, and the skeleton stays in one piece. With a known kerf, Nestbolt says so. |
+| more than 1.5 times as wide | The cuts burn into the parts. |
+| from 0.75 to 1.5 times as wide | Right. |
+| much narrower | A thin neck stays at every part, and the scrap stays in one piece. |
 
-For a plasma cut 1.5 mm wide, enter 1.1 mm. The app, the command line and the MCP server say for which width a distance is right.
+Without `kerf_mm`, Nestbolt takes the kerf of [lead-ins](LEAD_INS.md) or [common lines](COMMON_LINES.md) in the same job, and otherwise 0.3 mm:
+right for a cut from 0.23 to 0.45 mm wide. **Plasma and flame cut wider than that, so give their kerf.** The check below can't see a wrong one.
 
 ## Where the cuts run
 
-- They end before the outer outline of each part and before a defect. Nothing is cut inside a part's window: that scrap falls out
+- They end before the outer outline of each part and before a defect, at that distance. Nothing is cut inside a part's window: that scrap falls out
   by itself. A defect in the way leaves the skeleton joined at that place, and Nestbolt names the sheet.
 - Lead-ins don't stop them. A lead lies in the scrap, and its slot would otherwise hold the skeleton together.
 - With an [offcut line](OFFCUT_LINE.md), only the used side is divided. The cuts end on that line, and the offcut stays whole.

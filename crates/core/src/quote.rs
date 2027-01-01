@@ -290,8 +290,12 @@ pub struct JobQuote {
     /// `estimated_cut_seconds` and `machine_cost` leave out the cut length.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cut_uncounted: bool,
-    /// With `skeleton_cuts`: what they add to the cut length and the pierces above. The offcut
-    /// figures then count only what an offcut line cuts off.
+    /// The offcut figures count what the offcut line cuts off the last sheet, and not the strip
+    /// above its parts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub offcut_behind_line: bool,
+    /// What `skeleton_cuts` add to the cut length and the pierces above. Without an offcut line
+    /// they leave nothing to credit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skeleton_cuts: Option<SkeletonWork>,
     /// What to know before the costs go to a customer, such as sheets without a price or cutting without a speed.
@@ -654,6 +658,7 @@ fn compute_checked(
         to_cut: None,
         change: None,
         cut_uncounted,
+        offcut_behind_line: false,
         skeleton_cuts: None,
         warnings,
         sheets,
@@ -766,6 +771,8 @@ pub fn for_request(
             Ok(cuts)
         },
     )?;
+    let last = (report.validation.metrics.as_ref()).and_then(|m| m.last_sheet_id.as_deref());
+    quote.offcut_behind_line = last.is_some_and(|id| report.behind_line(id).is_some());
     quote.skeleton_cuts = report.skeleton_cuts.as_ref().map(|plan| SkeletonWork {
         cuts: plan.sheets.iter().map(|s| s.count).sum(),
         length_mm: plan.sheets.iter().map(|s| s.length_mm).sum(),
@@ -957,11 +964,6 @@ impl JobQuote {
         self
     }
 
-    /// Whether skeleton cuts leave nothing of a sheet but what an offcut line cuts off.
-    fn cut_up(&self) -> bool {
-        self.skeleton_cuts.is_some_and(|work| work.cuts > 0)
-    }
-
     /// RFC 4180 CSV summary with one row per sheet plus a TOTAL row.
     pub fn to_csv(&self) -> String {
         let mut out = String::from(
@@ -1031,7 +1033,7 @@ impl JobQuote {
                 format!(
                     " of the sheets, {:.1}% without the offcut {}",
                     self.utilization * 100.0,
-                    if self.cut_up() {
+                    if self.offcut_behind_line {
                         "behind the offcut line"
                     } else {
                         "above the last parts"
@@ -1114,7 +1116,7 @@ impl JobQuote {
             let _ = writeln!(
                 out,
                 "- **{}:** {:.0} cm² ({:.1}% of full stock)",
-                if self.cut_up() {
+                if self.offcut_behind_line {
                     "Offcut behind the offcut line"
                 } else {
                     "Reusable trailing offcut"

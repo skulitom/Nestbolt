@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use anyhow::{Context, Result, ensure};
 use nestbolt_validator::{
     Footprint, Polygon, RigidTransform, Units,
-    job::{Job, Layout, Metrics, Report, rectangle},
+    job::{Job, Layout, rectangle},
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -23,8 +23,8 @@ use crate::{
 const NOISE_MM: f64 = 0.01;
 /// Shorter cuts are left out: 0.01 mm.
 const SHORTEST: Um = 10;
-/// The distance without a known kerf.
-const GAP_MM: f64 = 0.2;
+/// The kerf when nobody says it.
+const KERF_MM: f64 = 0.3;
 /// Whole micrometres.
 type Um = i64;
 const UM: f64 = 1000.0;
@@ -46,11 +46,12 @@ pub struct Options {
     pub direction: Direction,
     /// Pieces that the cuts divide a sheet into, 2 to 50: 4 pieces take 3 lines.
     pub pieces: u32,
-    /// Distance from parts and defects in mm, 0.05 to 10. Without it: three quarters of the
-    /// kerf of `lead_in` or `common_line`, or 0.2 where there is none. Never less than half
-    /// of that kerf.
+    /// Width of the cut in mm, 0.05 to 20: the cuts end three quarters of it before parts and
+    /// defects. Leave it out with `lead_in` or `common_line`, whose kerf then counts; without
+    /// any it is 0.3. Where the real cut is more than 1.5 times as wide, it goes into the parts.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub gap_mm: Option<f64>,
+    #[schemars(transform = crate::common_line::without_default)]
+    pub kerf_mm: Option<f64>,
 }
 
 impl Default for Options {
@@ -58,35 +59,38 @@ impl Default for Options {
         Self {
             direction: Direction::Horizontal,
             pieces: 4,
-            gap_mm: None,
+            kerf_mm: None,
         }
     }
 }
 
 impl Options {
-    pub fn validate(self) -> Result<()> {
+    /// Checks the settings beside the kerf of the request's leads or common lines, 0 if it
+    /// has none, and gives the kerf to go by.
+    pub fn kerf(self, known_mm: f64) -> Result<f64> {
         ensure!(
             (2..=50).contains(&self.pieces),
             "skeleton_cuts pieces must be from 2 to 50"
         );
+        let known = (known_mm > 0.0).then_some(known_mm);
         ensure!(
-            self.gap_mm.is_none_or(|gap| (0.05..=10.0).contains(&gap)),
-            "skeleton_cuts gap_mm must be from 0.05 to 10 mm"
+            (self.kerf_mm.zip(known)).is_none_or(|(own, known)| (own - known).abs() < 1e-9),
+            "skeleton cuts and lead allowances or common lines must use the same kerf; leave kerf_mm out of skeleton_cuts"
         );
-        Ok(())
+        let kerf = self.kerf_mm.or(known).unwrap_or(KERF_MM);
+        ensure!(
+            (0.05..=20.0).contains(&kerf),
+            "skeleton cuts need a kerf_mm from 0.05 to 20 mm, and it is {kerf}"
+        );
+        Ok(kerf)
     }
+}
 
-    /// The distance to keep. Nearer than half of the kerf, the end of a cut reaches into the
-    /// part. At three quarters it meets the part's own cut, whether the machine puts that
-    /// beside the outline or centres it on the line.
-    fn gap(self, kerf_mm: f64) -> f64 {
-        let own = if kerf_mm > 0.0 {
-            0.75 * kerf_mm
-        } else {
-            GAP_MM
-        };
-        self.gap_mm.unwrap_or(own).max(0.5 * kerf_mm)
-    }
+/// How far before a part a cut ends. Nearer than half of the kerf, it reaches into the part;
+/// from 1.5 kerfs on, a neck of scrap stays there. At three quarters it meets the part's own
+/// cut, whether the machine puts that beside the outline or centres it on the line.
+fn gap(kerf_mm: f64) -> f64 {
+    0.75 * kerf_mm
 }
 
 /// Why a sheet has no skeleton cuts.
@@ -133,18 +137,13 @@ impl SheetCuts {
 pub struct Plan {
     pub direction: Direction,
     pub pieces: u32,
+    /// The width of the cut that the distance is for.
+    pub kerf_mm: f64,
     /// The distance kept from parts and defects.
     pub gap_mm: f64,
-    /// Width of cut that this distance is right for. A wider cut reaches into the parts, a
-    /// narrower one can leave the skeleton joined at them.
+    /// Real widths of cut that this distance is right for. A wider cut goes into the parts, a
+    /// narrower one can leave the scrap joined at them.
     pub kerf_range_mm: [f64; 2],
-    /// The distance is at least 1.5 times the kerf that the request names: every cut ends
-    /// short of the parts' own cuts, and the skeleton stays in one piece.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub stays_joined: bool,
-    /// The layout's metrics when nothing is kept of a sheet with skeleton cuts but what an
-    /// offcut line cuts off. Layouts are still compared by their own metrics.
-    pub metrics: Option<Metrics>,
     /// One entry for each sheet of the layout, in its order.
     pub sheets: Vec<SheetCuts>,
 }
@@ -194,24 +193,21 @@ pub fn note(plan: Option<&Plan>, cut: &[String]) -> String {
             None => kinds.push((piece, vec![sheet])),
         }
     }
-    let gap = size(plan.gap_mm);
-    if plan.stays_joined && !kinds.is_empty() {
-        note += &format!(
-            " The skeleton cuts end {gap} mm before the parts. That is 1.5 times the kerf or more, so the \
-             skeleton stays in one piece: three quarters of the kerf is right."
-        );
-    } else if !kinds.is_empty() {
+    if !kinds.is_empty() {
         for (piece, list) in kinds {
             note += &format!(
-                " The skeleton cuts divide {} into {} pieces of up to {piece} mm.",
+                " The skeleton cuts divide the scrap of {} into {} pieces of up to {piece} mm.",
                 named(list),
                 plan.pieces
             );
         }
         let [least, most] = plan.kerf_range_mm.map(size);
         note += &format!(
-            " They end {gap} mm before the parts, which is right for a cut {least} to {most} mm wide. A wider \
-             one would reach into the parts: three quarters of its width is a good distance."
+            " They are for a cut {} mm wide and end {} mm before the parts. Tell Nestbolt the width of your cut if \
+             it is not {least} to {most} mm: a wider one goes into the parts, a narrower one can leave the scrap in \
+             one piece.",
+            size(plan.kerf_mm),
+            size(plan.gap_mm)
         );
     }
     let stopped: Vec<_> = sheets().filter(|s| s.defect_in_the_way).collect();
@@ -252,7 +248,7 @@ fn inside(polygons: &[Polygon], across: usize, at: f64, lower: bool) -> Vec<[f64
             })
             .collect();
         crossed.sort_by(f64::total_cmp);
-        inside.extend(crossed.chunks_exact(2).map(|ends| [ends[0], ends[1]]));
+        inside.extend(crossed.as_chunks::<2>().0);
     }
     inside
 }
@@ -319,25 +315,24 @@ fn blocked(keepouts: &[Keepout], across: usize, at: f64) -> Vec<[Um; 2]> {
 
 /// What the request knows besides the layout.
 pub(crate) struct Known<'a> {
-    /// The width of the cut, or 0.
+    /// The width of the cut of leads or common lines, or 0.
     pub kerf_mm: f64,
     /// How far a drawn curve can lie outside the polygon of its part.
     pub tolerance_mm: f64,
     pub offcut_lines: &'a [Line],
 }
 
-/// The cuts of every sheet of a layout that `report` found valid.
+/// The cuts of every sheet of a valid layout.
 pub(crate) fn plan_checked(
     job: &Job,
     layout: &Layout,
-    report: &Report,
     options: Options,
     known: &Known,
 ) -> Result<Plan> {
-    options.validate()?;
+    let kerf_mm = options.kerf(known.kerf_mm)?;
     let parts: BTreeMap<_, _> = job.parts.iter().map(|p| (p.id.as_str(), p)).collect();
     let scale = job.units.to_mm();
-    let gap_mm = options.gap(known.kerf_mm);
+    let gap_mm = gap(kerf_mm);
     let reach = gap_mm + known.tolerance_mm;
     let across = match options.direction {
         Direction::Horizontal => 1,
@@ -441,17 +436,14 @@ pub(crate) fn plan_checked(
         [cuts.piece_width_mm, cuts.piece_height_mm] = piece;
         sheets.push(cuts);
     }
-    let mut plan = Plan {
+    Ok(Plan {
         direction: options.direction,
         pieces: options.pieces,
+        kerf_mm,
         gap_mm,
         kerf_range_mm: [gap_mm, 2.0 * gap_mm],
-        stays_joined: known.kerf_mm > 0.0 && gap_mm >= 1.5 * known.kerf_mm - 1e-9,
-        metrics: None,
         sheets,
-    };
-    plan.metrics = (report.metrics.as_ref()).map(|m| as_cut(m, job, layout, &plan, known));
-    Ok(plan)
+    })
 }
 
 /// The finished cuts against the outlines themselves, with the independent geometry kernel:
@@ -486,44 +478,6 @@ fn check(
         }
     }
     Ok(())
-}
-
-/// The metrics when of each sheet with skeleton cuts only what its offcut line cuts off is
-/// kept. As in the validator, one sheet's offcut counts: the largest.
-fn as_cut(metrics: &Metrics, job: &Job, layout: &Layout, plan: &Plan, known: &Known) -> Metrics {
-    let mut metrics = metrics.clone();
-    let last = metrics.last_sheet_id.clone().unwrap_or_default();
-    if !plan.breaks_up(&last) {
-        return metrics;
-    }
-    let pieces = (layout.sheets.iter())
-        .filter(|s| plan.breaks_up(&s.id))
-        .filter_map(|s| {
-            let line = known.offcut_lines.iter().find(|l| l.sheet_id == s.id)?;
-            let area = line.pieces.iter().map(|p| p.area_mm2).sum::<f64>();
-            let height = line.pieces.iter().map(|p| p.height_mm).fold(0.0, f64::max);
-            (area > 0.0).then_some((s, area, height))
-        });
-    let largest = pieces.reduce(|a, b| if b.1 > a.1 { b } else { a });
-    let (sheet, area, height) = match largest {
-        Some((sheet, area, height)) => (sheet.id.clone(), area, height),
-        None => (last, 0.0, 0.0),
-    };
-    let before = metrics.material_area;
-    metrics.trailing_offcut_area = area;
-    metrics.material_area = (metrics.full_stock_area - area).max(0.0);
-    if before > 0.0 {
-        metrics.normalized_material *= metrics.material_area / before;
-    }
-    if metrics.material_area > 0.0 {
-        metrics.utilization = metrics.placed_area / metrics.material_area;
-    }
-    let stock = (layout.sheets.iter().find(|s| s.id == sheet))
-        .and_then(|s| job.stocks.iter().find(|stock| stock.id == s.stock_id));
-    metrics.last_sheet_used_height =
-        stock.map_or(0.0, |s| (s.height - height / job.units.to_mm()).max(0.0));
-    metrics.last_sheet_id = Some(sheet);
-    metrics
 }
 
 #[cfg(test)]
@@ -624,17 +578,23 @@ mod tests {
     }
 
     #[test]
-    fn the_distance_follows_the_kerf() {
-        let gap = |gap_mm, kerf| {
+    fn the_kerf_is_the_one_that_the_request_names() {
+        let kerf = |kerf_mm, known| {
             let options = Options {
-                gap_mm,
+                kerf_mm,
                 ..Options::default()
             };
-            options.gap(kerf)
+            options.kerf(known).ok()
         };
-        assert_eq!(gap(None, 0.0), 0.2);
-        assert_eq!(gap(None, 1.5), 1.125);
-        assert_eq!(gap(Some(0.3), 0.2), 0.3);
-        assert_eq!(gap(Some(0.3), 1.5), 0.75, "never into the part");
+        assert_eq!(kerf(None, 0.0), Some(0.3));
+        assert_eq!(kerf(None, 1.5), Some(1.5));
+        assert_eq!(kerf(Some(0.2), 0.0), Some(0.2));
+        assert_eq!(kerf(Some(1.5), 1.5), Some(1.5));
+        assert_eq!(
+            kerf(Some(0.3), 1.5),
+            None,
+            "half a millimetre into the part"
+        );
+        assert_eq!((kerf(None, 0.01), kerf(None, 30.0)), (None, None));
     }
 }

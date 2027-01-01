@@ -820,7 +820,8 @@ pub struct NestReport {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(default)]
     pub offcut_lines: Option<Vec<crate::offcut_line::Line>>,
-    /// The cuts that break up the scrap between the parts, when they were requested.
+    /// The cuts that break up the scrap between the parts, when they were requested. The material
+    /// figures in `validation` then count what is really left of the sheets, as with an offcut line.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(default)]
     pub skeleton_cuts: Option<crate::skeleton_cuts::Plan>,
@@ -1165,6 +1166,12 @@ pub(crate) fn is_false(value: &bool) -> bool {
 }
 
 impl Request {
+    /// The width of the cut that leads or common lines name, or 0.
+    pub(crate) fn kerf_mm(&self) -> f64 {
+        let lead = self.lead_in.map_or(0.0, |o| o.kerf_mm);
+        lead.max(self.common_line.map_or(0.0, |o| o.kerf_mm))
+    }
+
     /// Keep only the sheets of `layout` that are already cut. Copies on its
     /// other sheets are nested again.
     pub fn keep_cut_sheets(
@@ -1263,7 +1270,7 @@ impl Request {
             );
         }
         if let Some(options) = self.skeleton_cuts {
-            options.validate()?;
+            options.kerf(self.kerf_mm())?;
             ensure!(
                 library.lightburn.is_none() || self.lead_in.is_some(),
                 "skeleton cuts go into SVG and DXF files, and a LightBurn project is written as lbrn2; add them in LightBurn"

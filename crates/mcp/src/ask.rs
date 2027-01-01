@@ -148,7 +148,7 @@ impl JsonSchema for Ask {
                     "properties": {
                         "direction": {"enum": ["horizontal", "vertical"]},
                         "pieces": {"type": "integer", "default": 4},
-                        "gap_mm": {"type": "number", "description": "From the parts: three quarters of the user's kerf. Ask for it."}
+                        "kerf_mm": {"type": "number", "description": "Width of the user's cut: ask. Too small, and the cuts go into the parts."}
                     }
                 },
                 "keep": {"type": "object", "description": "Placements that must stay, with their sheets, as in layout.json. For a whole layout or cut sheets, use keep_layout_path."},

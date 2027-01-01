@@ -28,7 +28,8 @@ from one sheet edge exactly to another. Everything else in the files stays as it
 - It is an open line, in one piece. Turn kerf compensation off for it.
 - **Offcut SVG** and **Offcut DXF** then hold what the line cuts off, stepped or straight, on layer SHEET for the next job.
   Take half of your kerf off if that matters to you.
-- The cut length and the pierces of a [quote](AGENT_INTERFACE.md) count the line.
+- The cut length and the pierces of a [quote](AGENT_INTERFACE.md) count the line. Its offcut and the credit are those of the piece behind
+  the line, and so are the utilisation and the last line of a nest. `offcut --mode exact` gives that piece as well.
 - `nestbolt offcut` and `nestbolt quote`, and the MCP server's `export_offcut` and `quote_layout`, use the line that the run was
   nested with. If you added or changed it in `export`, give them the same option.
 

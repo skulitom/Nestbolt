@@ -267,11 +267,12 @@ An offcut is always kept at the top of a sheet. For one across the short side of
 separates that offcut; `"stepped"` follows the parts. `offcut_lines` in the replies has the cuts and the sizes, or why a sheet has none
 (*on main after v0.7.0*). See [offcut line](OFFCUT_LINE.md).
 
-`"skeleton_cuts": {"direction": "horizontal", "pieces": 4, "gap_mm": 0.2}`, in the same places, divides the scrap between the parts of
-each sheet so that it can be lifted off in pieces (*on main after v0.7.0*). Ask the user how wide their cut is, and give three quarters
-of that as `gap_mm`: with 0.2 a cut wider than 0.4 mm reaches into the parts. `skeleton_cuts` in the replies has the size of the pieces and
-the number of cuts on each sheet, or why it has none; `report.json` has every cut. Only what an offcut line cuts off is then left of a
-sheet: `export_offcut` names the others in `cut_up`, and the quote credits nothing for them. See [skeleton cuts](SKELETON_CUTS.md).
+`"skeleton_cuts": {"direction": "horizontal", "pieces": 4, "kerf_mm": 1.5}`, in the same places, divides the scrap between the parts of
+each sheet so that it can be lifted off in pieces (*on main after v0.7.0*). Ask the user how wide their cut is: without `kerf_mm` it
+is 0.3, or the kerf of the job's lead-ins or common lines, and a cut more than 1.5 times as wide goes into the parts. `skeleton_cuts` in
+the replies has the size of the pieces and the number of cuts on each sheet, or why it has none; `report.json` has every cut. Without an
+offcut line nothing is then left of a sheet: `export_offcut` names it in `cut_up`, and the quote credits nothing. See
+[skeleton cuts](SKELETON_CUTS.md).
 
 The search uses the least material overall and ignores the order of the sheets. To use up a leftover
 first, give its request sheet a `count` and `"use_first": true`: it is filled before the other sheets, which take the rest. In `quote_layout`,

@@ -647,7 +647,7 @@ impl Nestbolt {
                 layout,
             } = self.finished(&p.layout_path, p.library_path.as_deref(), p.request)?;
             let report = request.cutting_report(&library, &layout)?;
-            let mut reply = Self::summary(&report.validation);
+            let mut reply = Self::summary(&report.as_cut());
             reply["common_line"] = serde_json::to_value(report.common_line)?;
             reply["lead_in"] = serde_json::to_value(report.lead_in)?;
             if let Some(lines) = report.offcut_lines {
@@ -1037,6 +1037,8 @@ impl Nestbolt {
         let repeatable = result.repeatable;
         let mut report = nestbolt_core::project::NestReport::new(result, budget, names);
         report.searches = searches as u32;
+        let told = outcome_as_cut(&job, &layout, &cutting);
+        report.validation.metrics = cutting.as_cut().metrics;
         report.common_line = cutting.common_line;
         report.lead_in = cutting.lead_in;
         report.offcut_lines = cutting.offcut_lines;
@@ -1084,12 +1086,7 @@ impl Nestbolt {
 
         let mut reply = serde_json::to_value(&report)?;
         reply["summary"] = json!(
-            outcome_as_cut(
-                &job,
-                &layout,
-                &report.validation,
-                report.skeleton_cuts.as_ref()
-            ) + &nestbolt_core::project::skipped_at_import_note(&report.skipped_at_import)
+            told + &nestbolt_core::project::skipped_at_import_note(&report.skipped_at_import)
                 + &nestbolt_core::project::undefined_blocks_note(&report.undefined_blocks)
                 + &left_out
                 + &nestbolt_core::project::guessed_sizes_note(&report.guessed_sizes)
