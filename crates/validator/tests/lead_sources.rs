@@ -485,7 +485,14 @@ fn collision_guard_expands_rounding_slivers_but_refuses_missing_material() {
         RigidTransform::default(),
     )
     .unwrap();
-    for missing_width in [0.0, 0.000001, 0.001] {
+    // What the envelope lacks, and how much wider than itself it may get for it.
+    for (missing_width, margin) in [
+        (0.0, 0.0),
+        (0.000001, 0.000002),
+        (0.000019, 0.00002),
+        (0.000199, 0.0002),
+        (0.001, 0.0),
+    ] {
         let envelope = Footprint::new(
             &rectangle(0.0, 0.0, 10.0 - missing_width, 10.0),
             Units::Mm,
@@ -493,7 +500,7 @@ fn collision_guard_expands_rounding_slivers_but_refuses_missing_material() {
         )
         .unwrap();
         let guarded = leads::collision_polygons(&envelope, &body);
-        if missing_width > 0.000002 {
+        if missing_width > 0.0002 {
             assert!(guarded.is_err());
         } else {
             let rebuilt =
@@ -501,7 +508,7 @@ fn collision_guard_expands_rounding_slivers_but_refuses_missing_material() {
                     .unwrap();
             assert_eq!(body.inside(&rebuilt, 0.0).unwrap().outside_area, 0.0);
             for (a, b) in rebuilt.bounds().into_iter().zip(envelope.bounds()) {
-                assert!((a - b).abs() <= 0.0000021);
+                assert!((a - b).abs() <= margin + 1e-9);
             }
         }
     }

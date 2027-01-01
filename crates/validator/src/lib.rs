@@ -317,10 +317,15 @@ impl Footprint {
     }
 
     pub(crate) fn boundary_tolerance(&self) -> Result<Self> {
+        self.widened(2.0)
+    }
+
+    /// The shape, `grids` steps of the integer grid larger on every side.
+    pub(crate) fn widened(&self, grids: f64) -> Result<Self> {
         let mut engine = ClipperOffset::new(2.0, 0.0, false, false);
         engine.add_paths(&self.paths, JoinType::Miter, EndType::Polygon);
         let mut paths = vec![];
-        engine.execute(2.0, &mut paths);
+        engine.execute(grids, &mut paths);
         ensure!(
             engine.error_code() == 0,
             "container tolerance offset failed"

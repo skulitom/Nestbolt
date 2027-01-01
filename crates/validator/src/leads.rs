@@ -268,8 +268,10 @@ pub struct Owner {
 
 /// Canonical collision polygons must still contain the original material after
 /// integer intersection rounding. Repair a nanometre-scale union sliver with
-/// the kernel's two-grid outward margin, then recheck strict containment. A
-/// genuinely incomplete envelope remains an error; no area tolerance is used.
+/// the kernel's two-grid outward margin, then recheck strict containment. Two
+/// curves that cross at a very small angle, as an arc lead and its hole do, can
+/// be off by a few grid steps more, so a wider margin follows, up to 0.0002 mm.
+/// A genuinely incomplete envelope remains an error; no area tolerance is used.
 ///
 /// The search takes these polygons as the parts of an ordinary job, which may
 /// have `MAX_VERTICES` points each. An envelope with more, a plate with a few
@@ -284,9 +286,12 @@ pub fn collision_polygons(
         envelope.units == Units::Mm && material.units == Units::Mm,
         "lead collision containment requires millimetres"
     );
-    let mut guarded = envelope.clone();
-    for attempt in 0..=1 {
-        let polygons = guarded.polygons()?;
+    for margin in [0.0, 2.0, 20.0, 200.0] {
+        let polygons = if margin == 0.0 {
+            envelope.polygons()?
+        } else {
+            envelope.widened(margin)?.polygons()?
+        };
         if !within_limit(&polygons) {
             return coarser_polygons(envelope, material);
         }
@@ -294,13 +299,8 @@ pub fn collision_polygons(
         if material.inside(&rebuilt, 0.0)?.outside_area == 0.0 {
             return Ok(polygons);
         }
-        ensure!(
-            attempt == 0,
-            "lead collision envelope omits original material after quantization guard"
-        );
-        guarded = guarded.boundary_tolerance()?;
     }
-    unreachable!()
+    anyhow::bail!("lead collision envelope omits original material after quantization guard")
 }
 
 fn within_limit(polygons: &[crate::Polygon]) -> bool {

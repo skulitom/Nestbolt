@@ -932,3 +932,25 @@ fn leads_of_close_parts_make_room_for_each_other() {
     }
     assert!(valid > 100 && moved > 20, "{valid} layouts, {moved} moved");
 }
+
+#[test]
+fn an_arc_lead_in_a_round_hole_is_never_refused_for_a_rounded_crossing() {
+    // An arc lead leaves the hole at a very small angle. Where two such curves
+    // cross, the crossing is rounded to the grid, and the outline with the lead
+    // missed the plate by a few millionths of a millimetre: 3 of these 120.
+    let mut next = numbers(7);
+    let mut refused = vec![];
+    for i in 0..120 {
+        let radius = next(2.0, 12.0);
+        let center = [next(20.0, 60.0), next(20.0, 40.0)];
+        let (original, curves) = plate_with(vec![imported_circle(center, radius)], 80.0);
+        let options = Options {
+            style: Style::Arc,
+            ..options()
+        };
+        if let Err(error) = prepare(&original, &curves, options, &HashMap::new()) {
+            refused.push(format!("{i}: radius {radius} at {center:?}, {error:#}"));
+        }
+    }
+    assert!(refused.is_empty(), "{} of 120: {refused:#?}", refused.len());
+}
