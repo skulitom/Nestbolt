@@ -188,7 +188,8 @@ per-job number, tool revision, seed and the hardware; `python scripts/reproduce.
   (guillotine) or exact (true-shape subtracted) remnants from nested sheets and
   export `SHEET`-layer SVG/DXF files that re-import directly into Nestbolt for
   your next job (CLI `nestbolt offcut`, MCP `export_offcut`, and browser app).
-  An [offcut line](docs/OFFCUT_LINE.md), straight or stepped, separates the unused part of each sheet.
+  An [offcut line](docs/OFFCUT_LINE.md), straight or stepped, separates the unused part of each sheet, and
+  [skeleton cuts](docs/SKELETON_CUTS.md) divide the scrap between the parts into pieces that can be lifted off.
 - **Shop job costing & quoting**: compute exact curve cut lengths (from source
   curves, never flattened polygons), pierce counts, common-line cut savings,
   estimated machine run time, optional trailing-offcut credit and itemized

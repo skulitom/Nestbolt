@@ -3019,3 +3019,181 @@ fn an_offcut_line_separates_what_is_left() {
     assert!(!refused.status.success() && !dir.join("no").exists());
     assert!(String::from_utf8_lossy(&refused.stderr).contains("from 0.1 to 1000 mm"));
 }
+
+/// `--skeleton-cuts` on nest, export, offcut and quote: its own layer, the report, the summary,
+/// the price, and no offcut file of a sheet that is cut up.
+#[test]
+fn skeleton_cuts_break_up_the_scrap() {
+    let dir = temp("skeleton-cuts");
+    fs::write(
+        dir.join("plate.svg"),
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100"><path id="plate" d="M0 0H200V100H0Z"/></svg>"#,
+    )
+    .unwrap();
+    let library = import(&dir, &[dir.join("plate.svg")]);
+    let request = dir.join("request.json");
+    fs::write(
+        &request,
+        json!({"parts": [{"id": "plate-1", "quantity": 2, "rotations": {"kind": "list", "degrees": [0]}}],
+            "sheets": [{"width_mm": 300, "height_mm": 500}], "spacing_mm": 2, "edge_spacing_mm": 1})
+        .to_string(),
+    )
+    .unwrap();
+    let nested = dir.join("nested");
+    let run = |args: &[&str]| {
+        let args: Vec<&std::ffi::OsStr> = args.iter().map(|a| a.as_ref()).collect();
+        let out = nestbolt(&args);
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(out.status.success(), "{said}");
+        (out.stdout, said)
+    };
+    let path = |p: &Path| p.to_str().unwrap().to_owned();
+    let read = |file: &Path| -> Value { serde_json::from_slice(&fs::read(file).unwrap()).unwrap() };
+    let (_, told) = run(&[
+        "nest",
+        "--library",
+        &path(&library),
+        "--request",
+        &path(&request),
+        "--out-dir",
+        &path(&nested),
+        "--seconds",
+        "1",
+        "--threads",
+        "1",
+        "--skeleton-cuts",
+        "5",
+    ]);
+    let plan = &read(&nested.join("report.json"))["skeleton_cuts"];
+    assert_eq!(
+        (&plan["pieces"], &plan["kerf_mm"]),
+        (&json!(5), &json!(0.3))
+    );
+    let sheet = &plan["sheets"][0];
+    assert_eq!(sheet["piece_height_mm"], 100.0);
+    assert_eq!(
+        sheet["count"].as_u64().unwrap() as usize,
+        sheet["cuts_mm"].as_array().unwrap().len()
+    );
+    assert!(
+        told.contains("divide the scrap of sheet-0 into 5 pieces of up to 300 × 100 mm"),
+        "{told}"
+    );
+    assert!(
+        told.contains("for a cut 0.3 mm wide and end 0.225 mm before the parts"),
+        "{told}"
+    );
+    assert!(!told.contains("kept as an offcut"), "{told}");
+    let saved = &read(&nested.join("request.json"))["skeleton_cuts"];
+    assert_eq!(saved, &json!({"direction": "horizontal", "pieces": 5}));
+    let svg = fs::read_to_string(nested.join("sheet-0.svg")).unwrap();
+    assert!(svg.contains(r#"<g id="SKELETON""#));
+
+    // Other cuts for the same layout, without a new nest.
+    let again = dir.join("again");
+    let flags = [
+        "--skeleton-cuts",
+        "3",
+        "--skeleton-direction",
+        "vertical",
+        "--skeleton-kerf",
+        "1",
+        "--offcut-line",
+        "straight",
+    ];
+    let (_, said) = run(&[
+        &["export", &path(&nested), "--out-dir", &path(&again)],
+        &flags[..],
+    ]
+    .concat());
+    assert!(said.contains("into 3 pieces of up to 100 × "), "{said}");
+    let dxf = fs::read_to_string(again.join("sheet-0.dxf")).unwrap();
+    assert!(dxf.rfind("\nSKELETON\n") < dxf.rfind("\nOFFCUT\n"));
+
+    // Other pieces for the same machine: its width of cut stays.
+    let wide = dir.join("wide");
+    let export = |from: &Path, to: &Path, flags: &[&str]| {
+        run(&[&["export", &path(from), "--out-dir", &path(to)], flags].concat()).1
+    };
+    let mut own = read(&nested.join("request.json"));
+    own["skeleton_cuts"]["kerf_mm"] = json!(1.5);
+    fs::create_dir(&wide).unwrap();
+    for file in ["library.json", "layout.json"] {
+        fs::copy(nested.join(file), wide.join(file)).unwrap();
+    }
+    fs::write(wide.join("request.json"), own.to_string()).unwrap();
+    let said = export(&wide, &dir.join("wide-3"), &["--skeleton-cuts", "3"]);
+    assert!(
+        said.contains("into 3 pieces") && said.contains("for a cut 1.5 mm wide"),
+        "{said}"
+    );
+    // Or another width of cut alone. A run without cuts has to be told how many pieces.
+    let said = export(&wide, &dir.join("wide-2"), &["--skeleton-kerf", "2"]);
+    assert!(
+        said.contains("into 5 pieces") && said.contains("for a cut 2 mm wide"),
+        "{said}"
+    );
+    own["skeleton_cuts"] = Value::Null;
+    fs::write(wide.join("request.json"), own.to_string()).unwrap();
+    let alone = nestbolt(&[
+        "quote".as_ref(),
+        wide.as_os_str(),
+        "--skeleton-kerf".as_ref(),
+        "2".as_ref(),
+    ]);
+    assert!(!alone.status.success());
+    assert!(String::from_utf8_lossy(&alone.stderr).contains("add --skeleton-cuts"));
+
+    let offcuts = |to: &str, flags: &[&str]| {
+        let to = path(&dir.join(to));
+        let (out, _) = run(&[
+            &[
+                "offcut",
+                &path(&nested),
+                "--mode",
+                "exact",
+                "--out-dir",
+                &to,
+            ],
+            flags,
+        ]
+        .concat());
+        serde_json::from_slice::<Value>(&out).unwrap()["report"].clone()
+    };
+    let none = offcuts("none", &[]);
+    assert_eq!(
+        (&none["remnants"], &none["cut_up"]),
+        (&json!([]), &json!(["sheet-0"]))
+    );
+    let kept = offcuts("kept", &flags);
+    assert_eq!(kept["remnants"].as_array().unwrap().len(), 1);
+    let quote = |flags: &[&str]| {
+        let (out, _) = run(&[
+            &[
+                "quote",
+                &path(&nested),
+                "--sheet-cost",
+                "10",
+                "--credit-offcut",
+            ],
+            flags,
+        ]
+        .concat());
+        serde_json::from_slice::<Value>(&out).unwrap()
+    };
+    let (own, line) = (quote(&[]), quote(&flags));
+    let credit = |q: &Value| q["costs"]["offcut_credit"].as_f64().unwrap();
+    assert!(credit(&own) == 0.0 && credit(&line) > 0.0, "{own} {line}");
+    assert_eq!(own["skeleton_cuts"]["cuts"], sheet["count"]);
+
+    let refused = nestbolt(&[
+        "export".as_ref(),
+        nested.as_os_str(),
+        "--out-dir".as_ref(),
+        dir.join("no").as_os_str(),
+        "--skeleton-cuts".as_ref(),
+        "1".as_ref(),
+    ]);
+    assert!(!refused.status.success() && !dir.join("no").exists());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("pieces must be from 2 to 50"));
+}

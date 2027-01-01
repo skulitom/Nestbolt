@@ -549,12 +549,13 @@ SVG groups and DXF layers use the locally verified LightBurn palette:
 | CUT | C00 | `#000000` | 7 |
 | COMMON | C01 | `#0000ff` | 5 |
 | LEADIN | C02 | `#ff0000` | 1 |
+| SKELETON | C09 | `#0000a0` | 172 |
 | OFFCUT | C10 | `#a00000` | 12 |
 | SHEET | T1 | `#f36926` | 30 |
 | DEFECT | T2 | `#0c96d9` | 150 |
 
 SHEET, and DEFECT for a sheet's damaged areas (from v0.6.0), are only drawn when the sheet outline is asked for, and OFFCUT
-(after v0.7.0) with an [offcut line](OFFCUT_LINE.md).
+(after v0.7.0) with an [offcut line](OFFCUT_LINE.md), SKELETON (after v0.7.0) with [skeleton cuts](SKELETON_CUTS.md).
 
 *From v0.6.0.* An outline of lines and circular arcs is one polyline (`LWPOLYLINE`), so CAM software does not
 have to join its edges, and a full circle is one `CIRCLE`. Outlines with splines or elliptical arcs are still written

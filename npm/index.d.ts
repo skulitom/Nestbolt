@@ -186,6 +186,8 @@ export interface NestRequest {
   dxf_inches?: boolean;
   /** Add a cut on layer OFFCUT that separates each sheet's unused part. */
   offcut_line?: OffcutLineOptions | null;
+  /** Add cuts on layer SKELETON that break up the scrap between the parts for lifting it off. */
+  skeleton_cuts?: SkeletonCutsOptions | null;
 }
 export interface OffcutLineOptions {
   /** One straight cut (default), or one that follows the parts in steps. */
@@ -202,6 +204,37 @@ export interface OffcutLine {
   paths_mm: Point[][];
   length_mm: number;
   pieces: { width_mm: number; height_mm: number; area_mm2: number; outline_mm: Point[] }[];
+}
+export interface SkeletonCutsOptions {
+  /** Of the cuts, on the sheet with its height upwards (default horizontal). */
+  direction?: 'horizontal' | 'vertical';
+  /** Pieces that they divide a sheet into, 2 to 50 (default 4). */
+  pieces?: number;
+  /** Width of the cut, 0.05 to 20: the cuts end three quarters of it before the parts. Leave it out with
+   *  `lead_in` or `common_line`, whose kerf then counts; otherwise 0.3. */
+  kerf_mm?: number | null;
+}
+/** The cuts that break up the scrap of a layout's sheets. */
+export interface SkeletonCuts {
+  direction: 'horizontal' | 'vertical';
+  pieces: number;
+  kerf_mm: number;
+  /** The distance kept from parts and defects. */
+  gap_mm: number;
+  /** Right for a real cut this wide. A wider one goes into the parts, a narrower one can leave the scrap joined. */
+  kerf_range_mm: [number, number];
+  sheets: {
+    sheet_id: string;
+    no_cuts?: 'remnant' | 'no_scrap';
+    piece_width_mm: number;
+    piece_height_mm: number;
+    count: number;
+    /** Both ends of each cut in mm, Y up. */
+    cuts_mm: [Point, Point][];
+    length_mm: number;
+    /** A defect stops a line: the scrap stays joined there. */
+    defect_in_the_way?: boolean;
+  }[];
 }
 export type PlacementAnchor = 'none' | 'bottom-left' | 'bottom-right';
 /** The translation applied to one layout sheet by a placement anchor, or why it stayed. */
@@ -259,6 +292,9 @@ export interface ValidationReport {
   common_line?: CommonLineReport[];
   lead_in?: LeadReport;
   offcut_lines?: OffcutLine[];
+  skeleton_cuts?: SkeletonCuts;
+  /** With an offcut line or skeleton cuts: the metrics that count what is really left of the sheets. Compare layouts by the others. */
+  metrics_as_cut?: Metrics;
 }
 export interface CommonLineReport {
   sheet_id: string;
@@ -316,6 +352,9 @@ export interface NestResult {
   lead_in: LeadReport | null;
   /** Present when the request asked for an offcut line. */
   offcut_lines?: OffcutLine[];
+  skeleton_cuts?: SkeletonCuts;
+  /** With an offcut line or skeleton cuts: the metrics that count what is really left of the sheets. Compare layouts by the others. */
+  metrics_as_cut?: Metrics;
   /** Present when the request asked for a placement anchor, in layout sheet order. */
   placement_anchor?: AnchorMove[];
   /** The search that produced the layout, as `report.json` names it: `nestbolt-fill-count-v1` for "as many as fit". */
@@ -391,7 +430,12 @@ export interface Remnant {
   origin_mm: Point;
   outline_mm: Polygon[];
 }
-export interface OffcutReport extends Required<OffcutOptions> { remnants: Remnant[]; total_area_mm2: number }
+export interface OffcutReport extends Required<OffcutOptions> {
+  remnants: Remnant[];
+  total_area_mm2: number;
+  /** Sheets of which nothing counts as left: skeleton cuts run across them, and no offcut line keeps a piece. */
+  cut_up?: string[];
+}
 /** Find reusable stock. A null or omitted sheetId selects every used sheet. */
 export function extractOffcuts(library: Document<Library>, request: Document<NestRequest>, layout: Document<Layout>,
   sheetId?: string | null, options?: Document<OffcutOptions>): OffcutReport;
@@ -468,6 +512,10 @@ export interface JobQuote extends CutTotals {
   /** A machine rate or a pierce time was given without a `cut_speed_mm_per_min`: `estimated_cut_seconds` and
    * `machine_cost` leave out the cut length. */
   cut_uncounted?: boolean;
+  /** The offcut figures count what the offcut line cuts off the last sheet. */
+  offcut_behind_line?: boolean;
+  /** What skeleton cuts add to the cut length and the pierces. */
+  skeleton_cuts?: { cuts: number; length_mm: number };
   /** What to know before the costs go to a customer, such as sheets without a price or cutting without a speed. */
   warnings?: string[];
   sheets: SheetQuote[];

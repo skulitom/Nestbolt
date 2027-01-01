@@ -69,6 +69,8 @@ mod scoring;
 pub mod separate;
 #[cfg(feature = "search")]
 pub mod sheets;
+#[cfg(feature = "search")]
+pub mod skeleton_cuts;
 #[cfg(all(feature = "search", not(target_arch = "wasm32")))]
 pub mod strip;
 

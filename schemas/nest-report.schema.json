@@ -135,6 +135,21 @@
       ],
       "type": "object"
     },
+    "Direction": {
+      "description": "Of the cuts, on the sheet as it is drawn: Y up, its width from left to right.",
+      "oneOf": [
+        {
+          "const": "horizontal",
+          "description": "From left to right, across a sheet that stands upright.",
+          "type": "string"
+        },
+        {
+          "const": "vertical",
+          "description": "From the lower edge to the upper one.",
+          "type": "string"
+        }
+      ]
+    },
     "EngravingLayer": {
       "description": "One engraving layer of the DXF files.",
       "properties": {
@@ -382,6 +397,21 @@
       ],
       "type": "object"
     },
+    "NoCuts": {
+      "description": "Why a sheet has no skeleton cuts.",
+      "oneOf": [
+        {
+          "const": "remnant",
+          "description": "The sheet is a remnant with an outline that is no rectangle.",
+          "type": "string"
+        },
+        {
+          "const": "no_scrap",
+          "description": "Parts cover every line from edge to edge.",
+          "type": "string"
+        }
+      ]
+    },
     "NoLine": {
       "description": "Why a sheet has no offcut line.",
       "oneOf": [
@@ -590,6 +620,55 @@
         "contour_count",
         "reservations",
         "flags"
+      ],
+      "type": "object"
+    },
+    "Plan": {
+      "description": "The skeleton cuts of a layout.",
+      "properties": {
+        "direction": {
+          "$ref": "#/$defs/Direction"
+        },
+        "gap_mm": {
+          "description": "The distance kept from parts and defects.",
+          "format": "double",
+          "type": "number"
+        },
+        "kerf_mm": {
+          "description": "The width of the cut that the distance is for.",
+          "format": "double",
+          "type": "number"
+        },
+        "kerf_range_mm": {
+          "description": "Real widths of cut that this distance is right for. A wider cut goes into the parts, a\nnarrower one can leave the scrap joined at them.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "pieces": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sheets": {
+          "description": "One entry for each sheet of the layout, in its order.",
+          "items": {
+            "$ref": "#/$defs/SheetCuts"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "direction",
+        "pieces",
+        "kerf_mm",
+        "gap_mm",
+        "kerf_range_mm",
+        "sheets"
       ],
       "type": "object"
     },
@@ -1032,6 +1111,74 @@
       ],
       "type": "object"
     },
+    "SheetCuts": {
+      "description": "The cuts of one sheet.",
+      "properties": {
+        "count": {
+          "description": "Number of cuts: every part that a line meets divides it.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cuts_mm": {
+          "description": "Ends of each cut in mm, Y up.",
+          "items": {
+            "items": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "defect_in_the_way": {
+          "description": "A defect stops a line, and the skeleton stays joined there.",
+          "type": "boolean"
+        },
+        "length_mm": {
+          "format": "double",
+          "type": "number"
+        },
+        "no_cuts": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NoCuts"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "piece_height_mm": {
+          "format": "double",
+          "type": "number"
+        },
+        "piece_width_mm": {
+          "description": "The largest piece that the lines leave. What an offcut line cuts off is not divided.",
+          "format": "double",
+          "type": "number"
+        },
+        "sheet_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sheet_id",
+        "piece_width_mm",
+        "piece_height_mm",
+        "count",
+        "cuts_mm",
+        "length_mm"
+      ],
+      "type": "object"
+    },
     "SkippedParts": {
       "description": "How many parts of a drawing the import skipped.",
       "properties": {
@@ -1212,6 +1359,17 @@
       "format": "uint64",
       "minimum": 0,
       "type": "integer"
+    },
+    "skeleton_cuts": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Plan"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The cuts that break up the scrap between the parts, when they were requested. The material\nfigures in `validation` then count what is really left of the sheets, as with an offcut line."
     },
     "skipped_at_import": {
       "description": "Parts that the drawings have and the library does not, since an outline\ncrosses or touches itself: no copy is nested. The import says where.",

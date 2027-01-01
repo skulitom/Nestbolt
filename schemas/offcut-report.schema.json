@@ -4,7 +4,7 @@
       "oneOf": [
         {
           "const": "rectangular",
-          "description": "Slab above the highest part (+ edge clearance + top margin), or what `offcut_line` cuts off.",
+          "description": "Slab above the highest part (+ edge clearance + top margin). With `offcut_line`, what that\nline cuts off, in either mode.",
           "type": "string"
         },
         {
@@ -112,6 +112,13 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
+    "cut_up": {
+      "description": "Sheets of which nothing counts as left, since `skeleton_cuts` run across them and no\noffcut line keeps a piece.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "min_area_mm2": {
       "format": "double",
       "type": "number"

@@ -21,7 +21,8 @@ use crate::export::{remnant_dxf, remnant_svg};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum OffcutMode {
-    /// Slab above the highest part (+ edge clearance + top margin), or what `offcut_line` cuts off.
+    /// Slab above the highest part (+ edge clearance + top margin). With `offcut_line`, what that
+    /// line cuts off, in either mode.
     #[default]
     Rectangular,
     /// The sheet without defects, parts and their clearance.
@@ -103,6 +104,10 @@ pub struct OffcutReport {
     pub min_dimension_mm: f64,
     pub total_area_mm2: f64,
     pub remnants: Vec<Remnant>,
+    /// Sheets of which nothing counts as left, since `skeleton_cuts` run across them and no
+    /// offcut line keeps a piece.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cut_up: Vec<String>,
 }
 
 fn gross_minus_defects(stock: &Stock, units: Units) -> Result<Option<Footprint>> {
@@ -146,6 +151,7 @@ pub fn extract(
         &check,
         &BTreeMap::new(),
         &[],
+        vec![],
     )
 }
 
@@ -161,6 +167,7 @@ pub fn for_request(
     let prepared = request.prepare(library)?;
     let report = prepared.report(layout)?;
     let cuts = report.lead_footprints(layout)?;
+    let cut_up = layout.sheets.iter().filter(|s| report.nothing_left(&s.id));
     extract_checked(
         &prepared.job,
         layout,
@@ -169,9 +176,11 @@ pub fn for_request(
         &report.validation,
         &cuts,
         report.offcut_lines.as_deref().unwrap_or_default(),
+        cut_up.map(|s| s.id.clone()).collect(),
     )
 }
 
+#[expect(clippy::too_many_arguments)]
 fn extract_checked(
     job: &Job,
     layout: &Layout,
@@ -180,6 +189,7 @@ fn extract_checked(
     check: &nestbolt_validator::job::Report,
     cuts: &BTreeMap<&str, Vec<Footprint>>,
     lines: &[crate::offcut_line::Line],
+    mut cut_up: Vec<String>,
 ) -> Result<OffcutReport> {
     options.validate()?;
     ensure!(
@@ -234,7 +244,7 @@ fn extract_checked(
         let line = lines.iter().find(|l| l.sheet_id == sheet.id);
         let leftover = match options.mode {
             // What the offcut line cuts off, as the machine leaves it.
-            OffcutMode::Rectangular if line.is_some_and(|l| !l.pieces.is_empty()) => {
+            _ if line.is_some_and(|l| !l.pieces.is_empty()) => {
                 let corners = |[x, y]: [f64; 2]| [x / scale, y / scale];
                 let pieces = line.into_iter().flat_map(|l| &l.pieces);
                 let pieces: Vec<_> = pieces
@@ -247,6 +257,7 @@ fn extract_checked(
                     Footprint::from_polygons(&pieces, job.units, RigidTransform::default())?;
                 base.intersection(&behind)?
             }
+            _ if cut_up.contains(&sheet.id) => None,
             OffcutMode::Rectangular => {
                 // Match `nestbolt_validator::job::validate`: round the straight cut line
                 // upward to the validator grid so cutting geometry stays strictly below it.
@@ -339,13 +350,16 @@ fn extract_checked(
         }
     }
 
-    let total_area_mm2 = remnants.iter().map(|r| r.area_mm2).sum();
+    // An empty sum is -0.0.
+    let total_area_mm2 = remnants.iter().map(|r| r.area_mm2).sum::<f64>() + 0.0;
+    cut_up.retain(|id| sheet_id.is_none_or(|wanted| wanted == id));
     Ok(OffcutReport {
         mode: options.mode,
         min_area_mm2: options.min_area_mm2,
         min_dimension_mm: options.min_dimension_mm,
         total_area_mm2,
         remnants,
+        cut_up,
     })
 }
 

@@ -212,6 +212,12 @@ fn nest_reply(
     if let Some(lines) = cutting.offcut_lines {
         reply["offcut_lines"] = serde_json::json!(lines);
     }
+    if let Some(plan) = cutting.skeleton_cuts {
+        reply["skeleton_cuts"] = serde_json::json!(plan);
+    }
+    if let Some(metrics) = cutting.metrics_as_cut {
+        reply["metrics_as_cut"] = serde_json::json!(metrics);
+    }
     if let Some(moves) = cutting.placement_anchor {
         reply["placement_anchor"] = serde_json::json!(moves);
     }

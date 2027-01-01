@@ -1,5 +1,20 @@
 {
   "$defs": {
+    "Direction": {
+      "description": "Of the cuts, on the sheet as it is drawn: Y up, its width from left to right.",
+      "oneOf": [
+        {
+          "const": "horizontal",
+          "description": "From left to right, across a sheet that stands upright.",
+          "type": "string"
+        },
+        {
+          "const": "vertical",
+          "description": "From the lower edge to the upper one.",
+          "type": "string"
+        }
+      ]
+    },
     "Layout": {
       "additionalProperties": false,
       "properties": {
@@ -129,13 +144,38 @@
       "properties": {
         "gap_mm": {
           "default": 5.0,
-          "description": "Distance from parts, leads and defects in mm, 0.1 to 1000. Never less than the part\nspacing or the kerf of `lead_in` and `common_line`.",
+          "description": "Distance from parts, leads and defects in mm, 0.1 to 1000. Never less than the part\nspacing or the kerf of `lead_in`, `common_line` and `skeleton_cuts`.",
           "format": "double",
           "type": "number"
         },
         "shape": {
           "$ref": "#/$defs/Shape",
           "default": "straight"
+        }
+      },
+      "type": "object"
+    },
+    "Options4": {
+      "additionalProperties": false,
+      "properties": {
+        "direction": {
+          "$ref": "#/$defs/Direction",
+          "default": "horizontal"
+        },
+        "kerf_mm": {
+          "description": "Width of the cut in mm, 0.05 to 20: the cuts end three quarters of it before parts and\ndefects. Leave it out with `lead_in` or `common_line`, whose kerf then counts; without\nany it is 0.3. Where the real cut is more than 1.5 times as wide, it goes into the parts.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "pieces": {
+          "default": 4,
+          "description": "Pieces that the cuts divide a sheet into, 2 to 50: 4 pieces take 3 lines.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "type": "object"
@@ -565,6 +605,17 @@
         "$ref": "#/$defs/RequestSheet"
       },
       "type": "array"
+    },
+    "skeleton_cuts": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Options4"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Add straight cuts at even distances that break up the scrap between the parts, so\nthat it can be lifted off in pieces, on layer SKELETON of the SVG and DXF files.\nThey change no placement. Releases up to v0.7.0 refuse this field as unknown."
     },
     "spacing_mm": {
       "default": 0.0,

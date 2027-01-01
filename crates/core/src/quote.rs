@@ -108,7 +108,7 @@ pub struct SheetQuote {
     pub hole_contours: usize,
     pub open_contours: usize,
     pub pierce_count: usize,
-    /// Every outline, with the leads and the offcut line if the request has them.
+    /// Every outline, with the leads, the skeleton cuts and the offcut line if the request has them.
     pub gross_cut_length_mm: f64,
     pub common_line_saved_mm: f64,
     pub net_cut_length_mm: f64,
@@ -244,6 +244,13 @@ pub struct CostBreakdown {
     pub unpriced_sheets: Vec<UnpricedSheets>,
 }
 
+/// The cuts that break up the scrap between the parts, on all sheets.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct SkeletonWork {
+    pub cuts: usize,
+    pub length_mm: f64,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct JobQuote {
     pub version: u32,
@@ -283,6 +290,14 @@ pub struct JobQuote {
     /// `estimated_cut_seconds` and `machine_cost` leave out the cut length.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cut_uncounted: bool,
+    /// The offcut figures count what the offcut line cuts off the last sheet, and not the strip
+    /// above its parts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub offcut_behind_line: bool,
+    /// What `skeleton_cuts` add to the cut length and the pierces above. Without an offcut line
+    /// they leave nothing to credit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skeleton_cuts: Option<SkeletonWork>,
     /// What to know before the costs go to a customer, such as sheets without a price or cutting without a speed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
@@ -326,6 +341,8 @@ struct SheetCuts {
     lead_mm: f64,
     /// The offcut line: its length, and its paths to pierce.
     offcut_line: (f64, usize),
+    /// The skeleton cuts: their length, and one pierce for each.
+    skeleton: (f64, usize),
     /// Paths to pierce when the export replaces the part outlines, as with
     /// tool-path common lines; otherwise one per contour.
     pierces: Option<usize>,
@@ -451,8 +468,9 @@ fn compute_checked(
         let pierce_count = sheet_cuts
             .pierces
             .unwrap_or(outer_contours + hole_contours + open_contours)
-            + sheet_cuts.offcut_line.1;
-        gross_cut += sheet_cuts.lead_mm + sheet_cuts.offcut_line.0;
+            + sheet_cuts.offcut_line.1
+            + sheet_cuts.skeleton.1;
+        gross_cut += sheet_cuts.lead_mm + sheet_cuts.offcut_line.0 + sheet_cuts.skeleton.0;
         let saved = sheet_cuts.saved_mm.clamp(0.0, gross_cut);
         let net_cut = (gross_cut - saved).max(0.0);
 
@@ -640,6 +658,8 @@ fn compute_checked(
         to_cut: None,
         change: None,
         cut_uncounted,
+        offcut_behind_line: false,
+        skeleton_cuts: None,
         warnings,
         sheets,
     })
@@ -717,13 +737,15 @@ pub fn for_request(
     let mut quote = compute_checked(
         &prepared.job,
         layout,
-        &report.validation,
+        &report.as_cut(),
         |sheet| SheetCuts {
             saved_mm: common.get(sheet).map_or(0.0, |r| r.saved_length_mm),
             lead_mm: lead_lengths.get(sheet).copied().unwrap_or(0.0),
             offcut_line: (report.offcut_lines.iter().flatten())
                 .find(|l| l.sheet_id == sheet)
                 .map_or((0.0, 0), |l| (l.length_mm, l.paths_mm.len())),
+            skeleton: (report.skeleton_cuts.as_ref().and_then(|p| p.sheet(sheet)))
+                .map_or((0.0, 0), |s| (s.length_mm, s.count)),
             pierces: common
                 .get(sheet)
                 .filter(|_| tool_paths)
@@ -749,6 +771,12 @@ pub fn for_request(
             Ok(cuts)
         },
     )?;
+    let last = (report.validation.metrics.as_ref()).and_then(|m| m.last_sheet_id.as_deref());
+    quote.offcut_behind_line = last.is_some_and(|id| report.behind_line(id).is_some());
+    quote.skeleton_cuts = report.skeleton_cuts.as_ref().map(|plan| SkeletonWork {
+        cuts: plan.sheets.iter().map(|s| s.count).sum(),
+        length_mm: plan.sheets.iter().map(|s| s.length_mm).sum(),
+    });
     for part in quote.costs.iter_mut().flat_map(|c| &mut c.parts) {
         let drawn = library.parts.iter().find(|p| p.id == part.part_id);
         part.label = drawn.and_then(|p| p.label.clone());
@@ -1003,8 +1031,13 @@ impl JobQuote {
             100.0 * self.placed_area_mm2 / self.full_stock_area_mm2.max(f64::MIN_POSITIVE),
             if self.trailing_offcut_area_mm2 > 0.0 {
                 format!(
-                    " of the sheets, {:.1}% without the offcut above the last parts",
-                    self.utilization * 100.0
+                    " of the sheets, {:.1}% without the offcut {}",
+                    self.utilization * 100.0,
+                    if self.offcut_behind_line {
+                        "behind the offcut line"
+                    } else {
+                        "above the last parts"
+                    }
                 )
             } else {
                 String::new()
@@ -1021,6 +1054,15 @@ impl JobQuote {
             self.hole_contours,
             self.open_contours
         );
+        if let Some(work) = self.skeleton_cuts.filter(|work| work.cuts > 0) {
+            let _ = writeln!(
+                out,
+                "- **Skeleton cuts, counted above:** {} cut{}, {:.2} m",
+                work.cuts,
+                if work.cuts == 1 { "" } else { "s" },
+                work.length_mm / 1000.0
+            );
+        }
         if self.mark_length_mm > 0.0 {
             let _ = writeln!(
                 out,
@@ -1073,7 +1115,12 @@ impl JobQuote {
         if self.trailing_offcut_area_mm2 > 0.0 {
             let _ = writeln!(
                 out,
-                "- **Reusable trailing offcut:** {:.0} cm² ({:.1}% of full stock)",
+                "- **{}:** {:.0} cm² ({:.1}% of full stock)",
+                if self.offcut_behind_line {
+                    "Offcut behind the offcut line"
+                } else {
+                    "Reusable trailing offcut"
+                },
                 self.trailing_offcut_area_mm2 / 100.0,
                 if self.full_stock_area_mm2 > 0.0 {
                     100.0 * self.trailing_offcut_area_mm2 / self.full_stock_area_mm2

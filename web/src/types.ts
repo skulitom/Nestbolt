@@ -111,6 +111,8 @@ export interface NestRequest {
   dxf_inches?: boolean;
   /** A cut on layer OFFCUT that separates each sheet's unused part. Set for files, prices and the view only. */
   offcut_line?: OffcutLineOptions;
+  /** Cuts on layer SKELETON that break up the scrap between the parts. Set for files, prices and the view only. */
+  skeleton_cuts?: SkeletonCutsOptions;
   /** Placements that stay where they are; the remaining copies are nested around them. */
   keep?: Layout;
   /** Ids of sheets in `keep` that are already cut: nothing is added to them. */
@@ -144,8 +146,36 @@ export interface OffcutLine {
   length_mm: number;
   pieces: { width_mm: number; height_mm: number; area_mm2: number; outline_mm: Point[] }[];
 }
-/** What `validate` returns: the check, with the cutting reports of a valid layout. */
-export type CheckReport = Report & { common_line?: CommonLineReport[] | null; lead_in?: LeadReport | null; offcut_lines?: OffcutLine[] };
+/** `pieces` of each sheet, 2 to 50. The cuts end three quarters of the kerf before the parts: without `kerf_mm`, that of the
+ * lead-ins or common lines, or 0.3. */
+export interface SkeletonCutsOptions { direction: 'horizontal' | 'vertical'; pieces: number; kerf_mm?: number }
+/** The cuts through one sheet's scrap, or why it has none. Without cuts and without `no_cuts`, a defect stops them all. */
+export interface SkeletonSheet {
+  sheet_id: string;
+  no_cuts?: 'remnant' | 'no_scrap';
+  /** The largest piece that the cuts leave. */
+  piece_width_mm: number;
+  piece_height_mm: number;
+  count: number;
+  /** Ends in mm, Y up. */
+  cuts_mm: [Point, Point][];
+  length_mm: number;
+  /** A defect stops a cut: the scrap stays joined there. */
+  defect_in_the_way?: true;
+}
+export interface SkeletonCuts {
+  direction: SkeletonCutsOptions['direction'];
+  pieces: number;
+  kerf_mm: number;
+  /** The distance from the parts. */
+  gap_mm: number;
+  /** The widths of cut that it is right for. */
+  kerf_range_mm: [number, number];
+  sheets: SkeletonSheet[];
+}
+/** What `validate` returns: the check, with the cutting reports of a valid layout. `metrics_as_cut`, with an offcut line or
+ * skeleton cuts, are its figures with what is really left of the sheets: to show, never to compare results. */
+export type CheckReport = Report & { common_line?: CommonLineReport[] | null; lead_in?: LeadReport | null; offcut_lines?: OffcutLine[]; skeleton_cuts?: SkeletonCuts; metrics_as_cut?: Metrics | null };
 export interface CommonLineReport { sheet_id: string; kerf_mm: number; shared_length_mm: number; saved_length_mm: number; saved_fraction: number; cut_length_without_common_mm: number; cut_length_with_common_mm: number; contours_without_common: number; paths_with_common: number }
 export interface LeadOptions { kerf_mm: number; length_mm: number; style: 'line' | 'arc'; outer_angle_degrees: number; hole_angle_degrees: number }
 export type LeadPath = { kind: 'line'; from_mm: Point; to_mm: Point } | { kind: 'arc'; center_mm: Point; radius_mm: number; start_radians: number; sweep_radians: number };
@@ -216,6 +246,8 @@ export interface Project { lightburnOutline?: boolean;
   dxfInches?: boolean;
   /** Cutting files separate each sheet's unused part. */
   offcutLine?: OffcutLineOptions;
+  /** Cutting files break up the scrap between the parts. */
+  skeletonCuts?: SkeletonCutsOptions;
   /** With parts for several boards: the label of the one above, and the others. */
   board?: string;
   boards?: Board[];
@@ -360,6 +392,10 @@ export interface JobQuote {
   change?: { sheets: number; placed_parts: number; estimated_seconds?: number; total_cost?: number };
   /** A machine rate or a pierce time without a cutting speed: the time and the machine cost leave out the cut length. */
   cut_uncounted?: boolean;
+  /** The offcut figures are those of the piece behind the offcut line. */
+  offcut_behind_line?: boolean;
+  /** What skeleton cuts add to the cut length and the pierces above. */
+  skeleton_cuts?: { cuts: number; length_mm: number };
   /** The engine's sentences about what the costs leave out. The app says the same in its own words. */
   warnings?: string[];
   sheets: SheetQuote[];

@@ -11,6 +11,7 @@
   --stock: #efe8d8;
   --margin: #c9bfa5;
   --offcut: rgba(89, 161, 79, 0.18);
+  --skeleton: #1212ee;
   /* Tallest sheet preview; on wide screens the app fits the window. */
   --sheet-max: 70vh;
   color-scheme: light dark;
@@ -29,6 +30,7 @@
     --stock: #2b2a26;
     --margin: #5a5546;
     --offcut: rgba(120, 200, 110, 0.16);
+    --skeleton: #96a2ff;
   }
 }
 * { box-sizing: border-box; }
@@ -190,7 +192,10 @@ button.link { display: block; padding: 2px 0; border: none; background: none; co
 .sheet .defect { fill: var(--danger); opacity: 0.35; }
 .sheet .offcut { fill: var(--offcut); }
 .sheet .offcut-line { fill: none; stroke: #c00000; stroke-width: 2; vector-effect: non-scaling-stroke; }
-.offcut-line-options { display: flex; flex-wrap: wrap; gap: 6px 14px; padding-left: 22px; }
+.sheet .skeleton-cuts path { fill: none; stroke: var(--skeleton); stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.sheet .skeleton-cuts .edge { stroke: var(--panel); stroke-width: 6; pointer-events: none; }
+.offcut-line-options, .skeleton-options { display: flex; flex-wrap: wrap; gap: 6px 14px; padding-left: 22px; }
+.skeleton-options > p:not(.error) { flex-basis: 100%; margin: 0; font-size: 13px; }
 .sheet .grip { outline: none; touch-action: none; }
 .sheet .grip[aria-pressed=false]:focus-visible { outline: 1px dashed var(--text); outline-offset: 3px; }
 .engraving { fill: none; stroke: #1a1a1a; stroke-width: 1; pointer-events: none; }
