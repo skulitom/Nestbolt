@@ -991,3 +991,138 @@ fn a_layer_that_parts_are_drawn_on_too_is_not_offered_for_engraving() {
     assert_eq!(import_dxf(&double, &automatic).unwrap().parts.len(), 2);
     assert_eq!(other_holes(&double, &automatic), some(1, "2", ""));
 }
+
+/// A rectangle with a DXF colour number of its own.
+fn coloured(layer: &str, aci: u8, sides: [f64; 4]) -> String {
+    let on = format!("8\n{layer}\n");
+    rectangle(layer, sides).replacen(&on, &format!("{on}62\n{aci}\n"), 1)
+}
+
+/// Each colour that broke parts up: its outlines, its other holes, and whether parts are drawn in it.
+fn splits(entities: &[String], options: &Options) -> Vec<(String, usize, usize, bool)> {
+    let text = dxf_with_layers("", &entities.concat(), "");
+    let report = import_dxf(&text, options).unwrap().report;
+    (report.splitting_colors.into_iter())
+        .map(|c| (c.color, c.outlines, c.holes, c.shared))
+        .collect()
+}
+
+/// Marking on the layer of the cuts that only its colour tells apart: a square
+/// around the holes of a flange was cut out, and the holes became parts.
+#[test]
+fn an_outline_in_another_colour_that_breaks_a_part_up_is_named() {
+    const HOLE: [f64; 4] = [15.0, 15.0, 20.0, 20.0];
+    const CORNER: [f64; 4] = [100.0, 60.0, 110.0, 70.0];
+    let automatic = Options::default();
+    let split = |holes, shared| vec![("aci:1".to_owned(), 1, holes, shared)];
+    let plate = || rectangle("0", PLATE);
+    let red = |sides| coloured("0", 1, sides);
+    let marked = [plate(), red(FRAME), rectangle("0", HOLE)];
+
+    let text = dxf_with_layers("", &marked.concat(), "");
+    let import = import_dxf(&text, &automatic).unwrap();
+    // What is cut stays as it was.
+    assert_eq!((import.parts.len(), import.parts[0].holes.len()), (2, 1));
+    assert_eq!(
+        import.report.notes(),
+        [
+            "1 closed outline in colour aci:1 is cut out of a part drawn in another colour, and the shapes inside it became parts of their own. If this is marking or engraving, choose its colour for engraving (--engrave-layers, or engrave_layers in MCP). If parts are drawn inside a frame, choose the colours to cut"
+        ]
+    );
+    assert_eq!(import.report.splitting_colors[0].rgb, "#ff0000");
+    // What the note advises keeps the plate whole, with its hole.
+    let engraved = Options {
+        engrave_layers: Some(vec!["aci:1".into()]),
+        ..Default::default()
+    };
+    let import = import_dxf(&text, &engraved).unwrap();
+    assert_eq!((import.parts.len(), import.parts[0].holes.len()), (1, 1));
+    assert!(import.parts[0].artwork.is_some() && import.report.notes().is_empty());
+
+    // A layer's name, or a choice of layers, says nothing about its colours.
+    let on_cut = [
+        rectangle("CUT", PLATE),
+        coloured("CUT", 1, FRAME),
+        rectangle("CUT", HOLE),
+    ];
+    assert_eq!(splits(&on_cut, &automatic), split(0, false));
+    assert_eq!(splits(&marked, &listed(&["0"])), split(0, false));
+    // A choice of colours does.
+    let colors = Options {
+        colors: Some(vec!["1".into(), "7".into()]),
+        ..Default::default()
+    };
+    assert_eq!(splits(&marked, &colors), []);
+
+    // Plain holes in a colour of their own are ordinary, and only count beside such an outline.
+    assert_eq!(splits(&[plate(), red(FRAME), red(CORNER)], &automatic), []);
+    let beside = [marked.concat(), red(CORNER)];
+    assert_eq!(splits(&beside, &automatic), split(1, false));
+    // Nor is a part in a hole of the plate's own colour a question, however that is written.
+    assert_eq!(
+        splits(&[plate(), rectangle("0", FRAME), red(HOLE)], &automatic),
+        []
+    );
+    let rgb = red(FRAME).replacen("62\n1\n", "420\n16711680\n", 1);
+    assert_eq!(
+        splits(&[red(PLATE), rgb.clone(), red(HOLE)], &automatic),
+        []
+    );
+    // Nor are the holes of a sheet, or an SVG drawing.
+    let sheet = [
+        rectangle("SHEET", PLATE),
+        coloured("SHEET", 1, FRAME),
+        rectangle("SHEET", HOLE),
+    ];
+    assert_eq!(splits(&sheet, &automatic), []);
+    let svg = r##"<svg width="120mm" height="80mm" viewBox="0 0 120 80" fill="none" stroke="#000"><path d="M0 0h120v80h-120z"/><path stroke="#f00" d="M10 10h25v20h-25z"/><path d="M15 15h5v5h-5z"/></svg>"##;
+    let import = import_svg(svg, &automatic).unwrap();
+    assert!(import.parts.len() == 2 && import.report.splitting_colors.is_empty());
+    // Many colours are not named one by one.
+    let many: Vec<String> = (0..10u8)
+        .flat_map(|i| {
+            let x = 5.0 + 11.0 * f64::from(i);
+            [
+                coloured("0", 30 + i, [x, 10.0, x + 8.0, 20.0]),
+                rectangle("0", [x + 2.0, 12.0, x + 4.0, 14.0]),
+            ]
+        })
+        .chain([plate()])
+        .collect();
+    let import = import_dxf(&dxf_with_layers("", &many.concat(), ""), &automatic).unwrap();
+    let notes = import.report.notes();
+    assert_eq!((import.report.splitting_colors.len(), notes.len()), (10, 9));
+    assert!(notes[8].starts_with("closed outlines in 2 more colours are cut out"));
+    // On a layer of its own the layer is asked about, and not the colour too.
+    let layers = [plate(), coloured("MARK", 1, FRAME), rectangle("0", HOLE)];
+    assert_eq!(splits(&layers, &automatic), []);
+    assert_eq!(
+        other_holes(&dxf_with_layers("", &layers.concat(), ""), &automatic),
+        Some((1, "MARK".into(), String::new()))
+    );
+
+    // Engraving all that is red must not take a part with it, or one side of the plate.
+    let second = [marked.concat(), red([200.0, 0.0, 300.0, 80.0])];
+    assert_eq!(splits(&second, &automatic), split(0, true));
+    // Nor with one that is red by its number, when the outline is so by its value: the value names both.
+    let by_value = [
+        plate(),
+        rgb.clone(),
+        rectangle("0", HOLE),
+        red(CORNER),
+        red([200.0, 0.0, 300.0, 80.0]),
+    ];
+    let value = |shared| vec![("#ff0000".to_owned(), 1, 1, shared)];
+    assert_eq!(splits(&by_value, &automatic), value(true));
+    assert_eq!(splits(&by_value[..4], &automatic), value(false));
+    let [x0, y0, x1, y1] = PLATE;
+    let side = |tail: &str| {
+        let red_side = line("0", [x0, y1, x0, y0]).replacen("8\n0\n", tail, 1);
+        let black = line("0", [x0, y0, x1, y0])
+            + &line("0", [x1, y0, x1, y1])
+            + &line("0", [x1, y1, x0, y1]);
+        [black, red_side, red(FRAME), rectangle("0", HOLE)]
+    };
+    assert_eq!(splits(&side("8\n0\n62\n1\n"), &automatic), split(0, true));
+    assert_eq!(splits(&side("8\n0\n"), &automatic), split(0, false));
+}

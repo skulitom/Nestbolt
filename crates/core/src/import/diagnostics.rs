@@ -144,6 +144,8 @@ pub enum ImportEntry {
 pub(super) struct Origin {
     pub label: String,
     pub location: ImportSource,
+    /// The colour's key, once the drawing's cuts are chosen.
+    pub color: String,
 }
 
 impl Origin {
@@ -151,6 +153,7 @@ impl Origin {
         Self {
             label: format!("{layer}:{entity}"),
             location: ImportSource::new(layer, entity, None),
+            color: String::new(),
         }
     }
 }

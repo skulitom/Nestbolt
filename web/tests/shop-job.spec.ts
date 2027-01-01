@@ -136,6 +136,50 @@ test('an engraving frame is asked about when no layer name settles what is cut',
   await expect(question('two.dxf')).toContainText('2 shapes in two.dxf are cut out');
 });
 
+test('marking on the layer of the cuts is asked about when it breaks the part up', async ({ page }) => {
+  const red = (drawn: string) => drawn.replace('\n8\n0\n', '\n8\n0\n62\n1\n');
+  const hole = (x: number, y: number) => entity('CIRCLE', '0', [[10, x], [20, y], [40, 5]]);
+  const marked = [box('0', 0, 0, 120, 80), red(box('0', 20, 20, 80, 40)), hole(40, 40), hole(80, 40)];
+  const open = (...entities: string[]) => page.locator('.drop input[type=file]').setInputFiles({ name: 'flange.dxf', mimeType: 'image/vnd.dxf',
+    buffer: Buffer.from(['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES', ...entities, '0', 'ENDSEC', '0', 'EOF', ''].join('\n')) });
+  const rows = page.locator('table.parts tbody tr');
+  const question = page.getByRole('group', { name: 'Outlines in another colour in flange.dxf' });
+  const inTheList = page.getByText('became parts of their own. If this is marking');
+
+  await page.goto('/');
+  await open(...marked, red(hole(110, 70)));
+  await expect(rows).toHaveCount(3);
+  await expect(question).toContainText('One outline in flange.dxf is cut out of a part drawn in another colour');
+  await expect(question).toContainText('One other hole in this colour would not be cut either.');
+  await expect(question.locator('.swatch')).toHaveCSS('background-color', 'rgb(255, 0, 0)');
+  await expect(question.getByRole('button')).toHaveText([/Keep aci:1 on the part/, 'Cut it out']);
+  await expect(inTheList).toHaveCount(0);
+  await question.getByRole('button', { name: 'Keep aci:1 on the part' }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(question).toHaveCount(0);
+
+  // A part is drawn in red too: keeping red would take it off the list, so that is not offered. The answer leaves the message in the list.
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await open(...marked, red(box('0', 200, 0, 100, 80)));
+  await expect(question).toContainText('Keeping all that is aci:1 could take a part or a piece of an outline along.');
+  await expect(question.getByRole('button')).toHaveText(['Cut it out']);
+  await question.getByRole('button', { name: 'Cut it out' }).click();
+  await expect(question).toHaveCount(0);
+  await expect(inTheList).toHaveCount(1);
+  await expect(inTheList).not.toContainText('--engrave-layers');
+  await expect(rows).toHaveCount(4);
+  // It is an answer for this job: the same drawing in a new project is asked about again.
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await open(...marked, red(box('0', 200, 0, 100, 80)));
+  await expect(question).toHaveCount(1);
+
+  // Plain holes in a colour of their own are ordinary.
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await open(box('0', 0, 0, 120, 80), red(hole(40, 40)), red(hole(80, 40)));
+  await expect(rows).toHaveCount(1);
+  await expect(question).toHaveCount(0);
+});
+
 test('the questions can be read in a dark colour scheme', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('/');
