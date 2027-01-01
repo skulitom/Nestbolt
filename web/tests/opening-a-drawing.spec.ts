@@ -102,6 +102,80 @@ test('a drawing that was not opened stays named, whatever is opened after it, un
   expect((await sheetsZip(page)).note).toBe('');
 });
 
+for (const kind of ['DXF', 'SVG'] as const) {
+  test(`a missing ${kind === 'DXF' ? 'block' : 'symbol'} is told whatever other layer is ticked, until its own layer is unticked by hand`, async ({ page }) => {
+    const insert = (layer: string, block: string) => ['0', 'INSERT', '8', layer, '2', block, '10', '30', '20', '20'];
+    const group = (label: string, body: string) => `<g inkscape:groupmode="layer" inkscape:label="${label}">${body}</g>`;
+    // FRAME has an outline, but beside CUT it is not cut by itself. HOLES has nothing but the block.
+    const job = (w: number) => (kind === 'DXF'
+      ? dxf('job.dxf', plate('CUT', 0, 0, w, 40), plate('SKETCH', 100, 0, 30, 30), plate('FRAME', 200, 0, 20, 20), insert('HOLES', 'SLOT'), insert('FRAME', 'NOTCH'))
+      : { name: 'job.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="300mm" height="100mm" viewBox="0 0 300 100">${
+        [group('CUT', `<rect width="${w}" height="40"/>`), group('SKETCH', '<rect x="100" width="30" height="30"/>'), group('FRAME', '<rect x="200" width="20" height="20"/><use href="#NOTCH"/>'), group('HOLES', '<use href="#SLOT"/>')].join('')}</svg>`) });
+    const { name } = job(80);
+    const layers = page.locator('.import-channels').filter({ hasText: name });
+    const open = async () => { if (await layers.getAttribute('open') === null) await layers.locator('summary').click(); };
+    const box = async (layer: string, on: boolean) => {
+      await open();
+      await page.getByLabel(`Layer ${layer} in ${name}`, { exact: true }).setChecked(on);
+    };
+    const told = async () => {
+      await nest(page);
+      const { note } = await sheetsZip(page);
+      return ['SLOT', 'NOTCH'].filter((missing) => note.includes(missing));
+    };
+    await page.goto('/');
+    await page.getByLabel('Time').fill('1');
+    await give(page, job(80));
+    expect(await told()).toEqual(['SLOT', 'NOTCH']);
+    await box('SKETCH', true);
+    await importAgain(page, 'Apply import options');
+    await expect(page.getByLabel(/^Quantity of job-/)).toHaveCount(2);
+    expect(await told()).toEqual(['SLOT', 'NOTCH']);
+    await box('HOLES', true);
+    await box('HOLES', false);
+    await importAgain(page, 'Apply import options');
+    expect(await told()).toEqual(['NOTCH']);
+    await box('FRAME', true);
+    await importAgain(page, 'Apply import options');
+    await expect(page.getByLabel(/^Quantity of job-/)).toHaveCount(3);
+    await box('FRAME', false);
+    await importAgain(page, 'Apply import options');
+    expect(await told()).toEqual([]);
+    // The next version has the choice, and so does the project on another PC.
+    await give(page, job(81));
+    expect(await told()).toEqual([]);
+    const [saved] = await Promise.all([page.waitForEvent('download'), press(page, 'Project ZIP')]);
+    const zip = readFileSync((await saved.path())!);
+    await page.reload();
+    await importing(page, () => page.locator('input[type=file][accept=".zip"]').setInputFiles({ name: 'job.zip', mimeType: 'application/zip', buffer: zip }));
+    expect((await sheetsZip(page)).note).toBe('');
+    await give(page, job(82));
+    expect(await told()).toEqual([]);
+    await open();
+    await layers.getByRole('button', { name: /^Use automatic selection/ }).click();
+    await importAgain(page, 'Apply import options');
+    expect(await told()).toEqual(['SLOT', 'NOTCH']);
+  });
+}
+
+test('a missing block that one board has left out stays told for the other, and once the boards are put together', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Time').fill('1');
+  await give(page, dxf('job.dxf', plate('PLY3', 0, 0, 80, 40), plate('PLY6', 200, 0, 60, 50), ['0', 'INSERT', '8', 'HOLES', '2', 'SLOT', '10', '30', '20', '20']));
+  await press(page, 'Nest each layer on its own sheets');
+  for (const label of ['PLY3', 'PLY6']) { await board(page, label); await nest(page); }
+  expect((await sheetsZip(page)).note).toContain('SLOT');
+  const layers = page.locator('.import-channels').filter({ hasText: 'job.dxf' });
+  if (await layers.getAttribute('open') === null) await layers.locator('summary').click();
+  for (const on of [true, false]) await page.getByLabel('Layer HOLES in job.dxf', { exact: true }).setChecked(on);
+  await importAgain(page, 'Apply import options');
+  await nest(page);
+  expect((await sheetsZip(page)).note).toContain('SLOT');
+  await press(page, 'Put all parts together again');
+  await nest(page);
+  expect((await sheetsZip(page)).note).toContain('SLOT');
+});
+
 test('a drawing repaired after the job was split goes by its layer, not to the board on screen', async ({ page }) => {
   await page.goto('/');
   await give(page, dxf('two.dxf', plate('PLY3', 0, 0, 80, 40), plate('PLY6', 200, 0, 60, 50)), dxf('late.dxf', gap('PLY6', 0.03, 70, 30)));

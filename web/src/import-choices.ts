@@ -52,14 +52,15 @@ type Import = NonNullable<Library['imports']>[number];
 export function choicesOfAll(newest: Import, all: Import[]): Pick<Import, 'options' | 'chosen' | 'drawing'> {
   const wishes = all.map((i) => i.chosen ?? i.options ?? {});
   const list = (names?: string[]) => JSON.stringify(names && [...names].sort());
-  const alike = (kind: 'layers' | 'colors' | 'sheetLayers') => wishes.every((w) => list(w[kind]) === list(wishes[0][kind]));
+  const alike = (kind: 'layers' | 'unticked' | 'colors' | 'sheetLayers') => wishes.every((w) => list(w[kind]) === list(wishes[0][kind]));
   const unit = (w: ImportSelection) => `${w.dxfUnitMm} ${w.svgUnitMm}`;
-  if (alike('layers') && alike('colors') && alike('sheetLayers') && wishes.every((w) => engraveAlike(w, wishes[0]) && unit(w) === unit(wishes[0]))) {
+  if (alike('layers') && alike('unticked') && alike('colors') && alike('sheetLayers') && wishes.every((w) => engraveAlike(w, wishes[0]) && unit(w) === unit(wishes[0]))) {
     return { ...(newest.options ? { options: newest.options } : {}), ...(newest.chosen ? { chosen: newest.chosen } : {}) };
   }
   const own = newest.chosen ?? newest.options ?? {};
   const other = new Set([...(own.layers && alike('layers') ? own.layers : []), ...(own.sheetLayers ?? [])].map((name) => name.toLowerCase()));
-  return { drawing: undefined, options: { ...own, layers: alike('layers') ? own.layers : undefined, colors: alike('colors') ? own.colors : undefined,
+  return { drawing: undefined, options: { ...own, layers: alike('layers') ? own.layers : undefined,
+    unticked: own.unticked?.filter((name) => wishes.every((w) => w.unticked?.includes(name))), colors: alike('colors') ? own.colors : undefined,
     engraveLayers: [...new Set(wishes.flatMap((w) => w.engraveLayers ?? []))].filter((name) => !other.has(name.toLowerCase())) } };
 }
 

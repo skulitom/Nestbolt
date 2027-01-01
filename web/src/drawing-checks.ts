@@ -57,9 +57,12 @@ export function drawingChecks(job: Job): DrawingChecks {
   // once, even if the board in view contains none of this drawing's parts.
   for (const { library, label } of jobs) for (const { file, report, newer, options } of library?.imports ?? []) {
     if (!listed.has(file)) continue;
-    const layers = options?.layers && new Set(options.layers.map(l => l.toLowerCase()));
+    // Only a layer that someone unticked is left out on purpose. Without an outline of its own, or beside a layer
+    // called CUT, its box never was ticked, and the shapes of a missing block can be on any layer.
+    const cut = options?.layers?.map(l => l.toLowerCase());
+    const off = new Set(cut && options?.unticked?.map(l => l.toLowerCase()).filter(l => !cut.includes(l)));
     for (const e of report.entries ?? []) {
-      if ('source' in e && ((newer && e.source.layer !== label) || (layers && !layers.has(e.source.layer.toLowerCase())))) continue;
+      if ('source' in e && ((newer && e.source.layer !== label) || off.has(e.source.layer.toLowerCase()))) continue;
       const reason = omission(file, e);
       if (reason) add(file, reason);
     }

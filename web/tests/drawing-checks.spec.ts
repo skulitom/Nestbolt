@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { drawingChecks } from '../src/drawing-checks.js';
+import { choicesOfAll } from '../src/import-choices.js';
 import { drawingNote } from '../src/cutting-list.js';
 import type { ImportEntry, Library, NestRequest } from '../src/types.js';
 
@@ -10,7 +11,7 @@ function job(entries?: ImportEntry[]) {
     version: 1, tolerance: 0.005, warnings: [],
     parts: [{ source: file + '#frame', id: 'panel', holes: [], polygon: { outer: [[0, 0], [20, 0], [0, 20]], holes: [] },
       area_mm2: 200, bounds_mm: [0, 0, 20, 20] }],
-    imports: [{ file, options: { layers: ['cut'] }, report: {
+    imports: [{ file, options: { layers: ['cut'], unticked: ['notes'] }, report: {
       entries, silent_join_mm: 0.05, close_gaps_mm: null, open_contours: [], closed_gaps: [],
     } }],
   };
@@ -35,6 +36,32 @@ test('the handoff distinguishes unreadable geometry from normal import choices a
     current.request.parts = [];
     expect(drawingChecks(current).size).toBe(0);
   }
+});
+
+test('a warning goes with its layer only when someone took that layer out by hand', () => {
+  const current = job([{ kind: 'unknown_block', source: { entity: 'INSERT', layer: 'Holes' }, block: 'SLOT' }]);
+  const [drawing] = current.library.imports!;
+  const said = () => [...drawingChecks(current).get(file) ?? []].join(' ').includes('SLOT');
+  // Other boxes were ticked or unticked. Holes never was, since nothing but the block is on it.
+  for (const options of [undefined, {}, { layers: ['cut'] }, { layers: ['cut', 'Sketch'], unticked: [] }, { layers: ['cut'], unticked: ['Notes'] }]) {
+    drawing.options = options;
+    expect(said(), JSON.stringify(options)).toBe(true);
+  }
+  drawing.options = { layers: ['cut'], unticked: ['HOLES'] };
+  expect(said()).toBe(false);
+  // Ticked again, or chosen automatically again because nothing was left to cut.
+  drawing.options = { layers: ['cut', 'holes'], unticked: ['Holes'] };
+  expect(said()).toBe(true);
+  drawing.options = { unticked: ['Holes'] };
+  expect(said()).toBe(true);
+});
+
+test('boards that are put together leave a layer out only if each of them did', () => {
+  const board = (...unticked: string[]) => ({ file: 'job.dxf', options: { layers: ['CUT'], unticked } }) as unknown as Parameters<typeof choicesOfAll>[0];
+  const both = (a: ReturnType<typeof board>, b: ReturnType<typeof board>) => choicesOfAll(a, [a, b]).options;
+  expect(both(board('HOLES'), board('NOTES'))).toMatchObject({ layers: ['CUT'], unticked: [] });
+  expect(both(board('HOLES', 'NOTES'), board('NOTES'))).toMatchObject({ layers: ['CUT'], unticked: ['NOTES'] });
+  expect(both(board('HOLES', 'NOTES'), board('NOTES', 'HOLES'))).toMatchObject({ layers: ['CUT'], unticked: ['HOLES', 'NOTES'] });
 });
 
 test('the ZIP note includes every distinct missing reference without leaking external paths', () => {
