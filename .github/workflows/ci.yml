@@ -91,7 +91,7 @@ jobs:
           fi
           python scripts/maker_freeze.py --rebuild
 
-  # scripts/check.py, in jobs side by side. On each system they run all three of its parts: tests, release and rest.
+  # scripts/check.py, in jobs side by side. On each system they run all four of its parts: units, tests, release and rest.
   checks:
     name: ${{ matrix.name }}
     if: ${{ !inputs.windows_picker && !inputs.windows_workshop }}
@@ -99,9 +99,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: checks (ubuntu-latest), os: ubuntu-latest, part: tests rest }
-          - { name: checks-ubuntu-builds, os: ubuntu-latest, part: release }
+          - { name: checks (ubuntu-latest), os: ubuntu-latest, part: units tests }
+          - { name: checks-ubuntu-builds, os: ubuntu-latest, part: release rest }
           - { name: checks (windows-latest), os: windows-latest, part: tests }
+          - { name: checks-windows-units, os: windows-latest, part: units }
           - { name: checks-windows-builds, os: windows-latest, part: release }
           - { name: checks-windows-rest, os: windows-latest, part: rest }
     runs-on: ${{ matrix.os }}
