@@ -81,7 +81,7 @@ button.icon { padding: 0 6px; border: none; background: none; font-size: 18px; l
 .folder-files label + label { border-top: 1px solid var(--line); }
 .folder-files label:hover, .folder-files label:focus-within { background: var(--bg); }
 .folder-files small { margin-left: auto; }
-.folder-reopen { font-size: 14px; background: var(--ask); border-radius: 4px; padding: 8px 10px; }
+.folder-reopen, .folder-left { font-size: 14px; background: var(--ask); border-radius: 4px; padding: 8px 10px; }
 .examples { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; margin-top: 8px; }
 .examples p { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 13px; }
 .example { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 8px 10px; }

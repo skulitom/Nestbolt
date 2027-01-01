@@ -22,6 +22,9 @@ For a folder with a mix of files, use **Open DXF folder**. Select the job
 folder itself. All its DXFs start checked, and subfolders are skipped so an
 older drawing in a backup folder stays out of the job. Clear any drawings you
 want to leave out. **Reopen** means a file will replace an earlier import.
+*On main after v0.7.0,* the window also names the SVG drawings and LightBurn
+projects that it leaves out. Add the SVG drawings with **Choose files**. Open a
+LightBurn project by itself, since it replaces the open job.
 
 If the folder has one CSV or TSV and you have no pending order, tick
 **Review quantities from** beside the filename. Leave it unticked to
