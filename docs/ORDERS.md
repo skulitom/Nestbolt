@@ -40,6 +40,9 @@ For a batch, the file count starts again at each step as Nestbolt reads the
 drawings, checks the layers and imports the parts. Wait for the parts list or
 the order preview before switching projects or saving. Nestbolt temporarily
 disables those actions so a slow USB drive cannot mix two jobs.
+It also opens no file that you drop or paste meanwhile, or during a nest.
+*On main after v0.7.0,* it names those files, and the names stay until you add
+files, press **Nest** or open another job.
 
 ## A first job
 

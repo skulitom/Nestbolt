@@ -394,6 +394,90 @@ test('a slow drawing batch shows file progress and cannot spill into a new proje
   await expect(page.locator('table.parts tbody tr, .order-start')).toHaveCount(0);
 });
 
+/** Hands files to the page as a person does, and true if the page took them. */
+const hand = (page: Page, how: 'paste' | 'drop', ...files: { name: string; buffer: Buffer }[]) => page.evaluate(({ how, files }) => {
+  const data = new DataTransfer();
+  for (const { name, text } of files) data.items.add(new File([text], name));
+  const event = how === 'paste' ? new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })
+    : new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true });
+  document.body.dispatchEvent(event);
+  return event.defaultPrevented;
+}, { how, files: files.map(({ name, buffer }) => ({ name, text: buffer.toString() })) });
+const resume = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('resume-read')));
+
+test('a file that comes while others are read or nested is named until the next step, beside what the import says', async ({ page, browserName }) => {
+  const late = page.locator('.run-bar').getByRole('alert').filter({ hasText: 'because Nestbolt was busy' });
+  const refused = page.locator('.run-bar').getByRole('alert').filter({ hasText: 'Bad.dxf was not opened' });
+  await pauseRead(page, 'Side.dxf');
+  await drop(page).setInputFiles([plate, { ...plate, name: 'Bad.dxf', buffer: Buffer.from('junk') }, box('Side.dxf')]);
+  await checkBusy(page);
+  // Firefox empties the clipboardData of a script-made paste.
+  expect(await hand(page, browserName === 'firefox' ? 'drop' : 'paste', box('Late.dxf'))).toBe(true);
+  await expect(late).toHaveText('Late.dxf was not opened, because Nestbolt was busy. Add it again once this has finished or been stopped.');
+  await expect(late).toBeInViewport();
+  await hand(page, 'drop', box('Late.dxf'), box('Left.dxf'), box('Right.dxf'), csv('Plate,2'));
+  await expect(late).toContainText('Late.dxf, Left.dxf, Right.dxf and 1 more were not opened');
+  await resume(page);
+  await expect(refused).toBeVisible();
+  await expect(late).toHaveText('Late.dxf, Left.dxf, Right.dxf and 1 more were not opened, because Nestbolt was busy. Add them again.');
+  await qty(page).fill('2');
+  await expect(late).toBeVisible();
+  // Adding files answers it, and so does going on without them.
+  await drop(page).setInputFiles(box('Late.dxf'));
+  await expect(qty(page, 'Late')).toHaveCount(1);
+  await expect(late).toHaveCount(0);
+  await expect(refused).toBeVisible();
+  await button(page, 'Nest').click();
+  await hand(page, 'drop', rail);
+  await expect(late).toContainText('Rail, short.dxf was not opened');
+  await expect(page.locator('.summary')).toContainText('4/4', { timeout: 60_000 });
+  await expect(late).toHaveText('Rail, short.dxf was not opened, because Nestbolt was busy. Add it again.');
+  await button(page, 'Nest').click();
+  await expect(late).toHaveCount(0);
+  await expect(page.locator('.summary')).toContainText('4/4', { timeout: 60_000 });
+});
+
+test('a file that came during an import that failed, an example or a saved project is named too', async ({ page }) => {
+  const late = page.getByRole('alert').filter({ hasText: 'Late.dxf was not opened, because Nestbolt was busy' });
+  const project = { name: 'a.lbrn2', mimeType: 'application/xml', buffer: Buffer.from('<LightBurnProject/>') };
+  await pauseRead(page, 'b.lbrn2');
+  await drop(page).setInputFiles([project, { ...project, name: 'b.lbrn2' }]);
+  await checkBusy(page);
+  await hand(page, 'drop', box('Late.dxf'));
+  await resume(page);
+  await expect(page.getByRole('alert').filter({ hasText: 'Open one LightBurn project at a time' })).toBeVisible();
+  await expect(late).toBeVisible();
+  // An example is nested as soon as it is read.
+  let load = () => {};
+  const asked = new Promise<void>((seen) => page.route(/examples\/.*\.(svg|dxf|lbrn2)$/, async (route) => {
+    await new Promise<void>((go) => { load = go; seen(); });
+    await route.continue();
+  }));
+  await page.getByRole('button', { name: 'Try an example: two finger-jointed boxes' }).click();
+  await asked;
+  await expect(late).toHaveCount(0);
+  await hand(page, 'drop', box('Late.dxf'));
+  load();
+  await page.getByRole('button', { name: 'Stop and use this layout' }).click({ timeout: 60_000 });
+  await expect(page.locator('.summary')).toContainText('12/12');
+  await expect(late).toBeVisible();
+  const buffer = readFileSync(await download(page, 'Project ZIP'));
+  await button(page, 'New').click();
+  await expect(late).toHaveCount(0);
+  await pauseRead(page, 'job.zip');
+  await page.locator('input[accept=".zip"]').setInputFiles({ name: 'job.zip', mimeType: 'application/zip', buffer });
+  await expect(page.locator('.pending')).toContainText('Opening project');
+  await hand(page, 'drop', box('Late.dxf'));
+  await resume(page);
+  await expect(page.locator('.summary')).toContainText('12/12');
+  await expect(late).toBeVisible();
+  // With a layout on screen, an order alone is no new work, but it is added all the same.
+  await drop(page).setInputFiles(csv('Plate,2'));
+  await expect(dialog(page)).toBeVisible();
+  await button(page, 'Cancel').click();
+  await expect(late).toHaveCount(0);
+});
+
 test('a slow project ZIP finishes opening before another job can start', async ({ page }) => {
   const name = page.getByLabel('Project name');
   await name.fill('From USB');

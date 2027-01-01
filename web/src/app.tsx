@@ -240,6 +240,9 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     showBusy(activity);
   }
   const [error, setError] = useState<string | null>(null);
+  /** Files that came while the app was at work. They are named apart from what that work says of itself, which neither hides
+   * them nor is hidden by them, until files are added, Nest is pressed or another job is opened. */
+  const [passedOver, setPassedOver] = useState<string[]>([]);
   const [dropping, setDropping] = useState(false);
   const [lightburnOutline, setLightburnOutline] = useState(true);
   const [closeGaps, setCloseGaps] = useState(false);
@@ -292,6 +295,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   const keepShown = useRef(false);
   const errorBox = useRef<HTMLDivElement>(null);
   useEffect(() => { if (error) errorBox.current?.scrollIntoView({ block: 'nearest' }); }, [error]);
+  const passedBox = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (passedOver.length) passedBox.current?.scrollIntoView({ block: 'nearest' }); }, [passedOver]);
   const failureBox = useRef<HTMLDivElement>(null);
   useEffect(() => { if (failures.length) failureBox.current?.scrollIntoView({ block: 'nearest' }); }, [failures]);
   const zipInput = useRef<HTMLInputElement>(null);
@@ -521,8 +526,12 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   }
 
   async function onFiles(list: FileList | File[] | null) {
-    if (!list?.length || busyNow.current) return;
+    if (!list?.length) return;
     const batch = [...list];
+    if (busyNow.current || nestingNow.current > 0) {
+      setPassedOver((names) => [...new Set([...names, ...batch.map((f) => f.name)])]);
+      return;
+    }
     if (batch.some((f) => /\.(xlsx?|xlsm|ods)$/i.test(f.name))) {
       setError('Copy the drawing names and quantities from your spreadsheet and paste them here, or save the order as CSV UTF-8.');
       return;
@@ -542,6 +551,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       if (names.has(name)) { setError(`Two drawings are named ${name}. Give each a different filename and try again.`); return; }
       names.add(name);
     }
+    setPassedOver([]);
     // A dropped spreadsheet opens a preview. In particular, dropping a revision alone leaves a good layout intact.
     if (drawings.length) await readDrawings(drawings);
     if (sheet) {
@@ -615,7 +625,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   useLayoutEffect(() => {
     function paste(event: ClipboardEvent) {
       const target = event.target instanceof Element ? event.target : document.activeElement;
-      if (busyNow.current || nestingNow.current > 0 || !event.clipboardData || target?.closest('input:not([type=file]), textarea') || document.querySelector('dialog[open]')
+      if (!event.clipboardData || target?.closest('input:not([type=file]), textarea') || document.querySelector('dialog[open]')
         || (target instanceof HTMLElement && target.isContentEditable)) return;
       const files = pastedDrawings(event.clipboardData);
       const orders = Array.from(event.clipboardData.files).filter((file) => /\.(csv|tsv)$/i.test(file.name));
@@ -646,7 +656,6 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       if (!holdsFiles(event)) return;
       event.preventDefault();
       if (document.querySelector('dialog[open]')) return;
-      if (busyNow.current || nestingNow.current > 0) { setError('Wait for this to finish, or stop it, before dropping another drawing.'); return; }
       void pasteImport.current(event.dataTransfer!.files);
     };
     document.addEventListener('dragover', over);
@@ -906,6 +915,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     const base = fresh ? null : before && locked.size ? keptLayout(before.layout, locked) : kept;
     const problem = quantityProblem(req.parts, copiesByPart(base));
     if (problem) { setError(problem); return; }
+    // The nest of an example follows its import at once.
+    if (!fresh) setPassedOver([]);
     const keep = base ? fitting(base, req) : null;
     const done = keep?.sheets.filter((s) => cut.has(s.id)).map((s) => s.id) ?? [];
     const asked: NestRequest = keep?.placements.length ? { ...req, keep, ...(done.length ? { cut_sheets: done } : {}) } : req;
@@ -1028,7 +1039,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
 
   /** A bundled example drawing (web/public/examples, see its LICENSES.txt), nested at once. */
   async function tryExample(example: Example) {
-    setError(null); setFailures([]);
+    setError(null); setPassedOver([]); setFailures([]);
     const [w, h] = example.sheet;
     const sheet = blankSheet(w, h);
     sheet.margins_mm = { left: example.margin, right: example.margin, bottom: example.margin, top: example.margin };
@@ -1134,6 +1145,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     setRequest(p.request);
     restore(p);
     setError(null);
+    // Files can come while a saved project is read, too.
+    if (!busyNow.current) setPassedOver([]);
   }
 
   /** Leave out the drawings that were not opened. Their parts give up the places that Nest would wait for, on every board. */
@@ -1330,7 +1343,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   // A late ZIP or IndexedDB read must never replace a newer job.
   async function openProject(load: () => Promise<unknown>) {
     if (busyNow.current) return;
-    setBusy('Opening project…');
+    setPassedOver([]); setBusy('Opening project…');
     try {
       const next = await load();
       if (next === undefined) throw new Error('That saved project is no longer available.');
@@ -2056,6 +2069,9 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                   run(library, next, seconds);
                 }}>Retry with Quick initial layout</button>
               ) : null}
+            </div> : null}
+            {passedOver.length ? <div class="error-box" ref={passedBox}>
+              <p class="error" role="alert"><bdi {...NAME}>{passedOver.slice(0, 3).join(', ')}</bdi>{passedOver.length > 3 ? ` and ${passedOver.length - 3} more` : ''} {passedOver.length === 1 ? 'was' : 'were'} not opened, because Nestbolt was busy. Add {passedOver.length === 1 ? 'it' : 'them'} again{busy ? ' once this has finished or been stopped' : ''}.</p>
             </div> : null}
             <div class="run">
               {busy === 'Nesting…' ? (
