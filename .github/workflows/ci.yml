@@ -160,18 +160,14 @@ jobs:
       - name: Install locked npm packages
         working-directory: web
         run: npm ci
-      - name: Install test browsers
-        if: ${{ !inputs.windows_workshop }}
-        working-directory: web
-        run: npx playwright install --with-deps chromium firefox
-      - name: Build the browser app and run this part of the Chromium and Firefox tests
+      - name: Build the browser app, install the test browsers and run this part of the Chromium and Firefox tests
         if: ${{ !inputs.windows_workshop }}
         env:
           CI: 'true'
         # Were a part written twice, left out or run on two systems, tests would be missing. Its number then isn't its place.
         run: |
           test ${{ matrix.part }} -eq $((${{ strategy.job-index }} + 1))
-          python scripts/build_web.py --test --shard ${{ matrix.part }}/${{ strategy.job-total }}
+          python scripts/build_web.py --test --install-browsers --shard ${{ matrix.part }}/${{ strategy.job-total }}
       - name: Pack the WebAssembly package and run its README example from an empty folder
         if: ${{ !inputs.windows_workshop }}
         run: python scripts/npm_package.py --pack "${{ runner.temp }}/npm-pack"
