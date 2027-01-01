@@ -47,7 +47,8 @@ export const splitParts = (file: string, report: ImportReport): SplitParts | nul
 
 /** Whether an import message says only what `found` asks about. */
 export const isSplitParts = (warning: string, found: SplitParts[]): boolean => found.some(({ file, colors }) =>
-  warning.startsWith(`${file}: `) && colors.some(({ color }) => new RegExp(`^\\d+ closed outlines? in colour ${color} (is|are) cut out of a part drawn in another colour, `).test(warning.slice(file.length + 2))));
+  warning.startsWith(`${file}: `) && (/^closed outlines in \d+ more colours? are cut out of parts the same way$/.test(warning.slice(file.length + 2))
+    || colors.some(({ color }) => new RegExp(`^\\d+ closed outlines? in colour ${color} (is|are) cut out of a part drawn in another colour, `).test(warning.slice(file.length + 2)))));
 
 /** The message about them names the command line's option; here the choice has a place of its own. */
 export const inApp = (warning: string) =>

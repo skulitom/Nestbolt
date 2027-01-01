@@ -1026,7 +1026,7 @@ fn an_outline_in_another_colour_that_breaks_a_part_up_is_named() {
     assert_eq!(
         import.report.notes(),
         [
-            "1 closed outline in colour aci:1 is cut out of a part drawn in another colour, and the shapes inside it became parts of their own. If this is marking or engraving, choose its colour for engraving (--engrave-layers, or engrave_layers in MCP). If parts are drawn inside a frame, choose the colours to cut"
+            "1 closed outline in colour aci:1 is cut out of a part drawn in another colour, and the shapes inside it became separate parts. If this is marking or engraving, choose its colour for engraving (--engrave-layers, or engrave_layers in MCP). If parts are drawn inside a frame, choose the colours to cut"
         ]
     );
     assert_eq!(import.report.splitting_colors[0].rgb, "#ff0000");
