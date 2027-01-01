@@ -43,6 +43,8 @@ test('the address sizes only the initial sheet, and saved sheets keep their size
   await page.getByRole('button', { name: 'Remove sheet size 1', exact: true }).click();
   await page.getByLabel('Project name').fill('Diode bed');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
+  // The list names the project once it is stored; a reload before that loses it.
+  await expect(page.getByLabel('Open saved project').locator('option', { hasText: 'Diode bed' })).toHaveCount(1, { timeout: 20_000 });
   const [archive] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP' }).click()]);
 
   await page.reload();
