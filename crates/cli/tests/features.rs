@@ -537,10 +537,7 @@ fn lightburn_import_and_direct_nest_preserve_editable_units_and_sheet_files() {
         let files = run.report["files"].as_array().unwrap();
         assert!(files.len() >= 2);
         for (i, file) in files.iter().enumerate() {
-            assert_eq!(
-                file.as_str().unwrap(),
-                format!("roundtrip-sheet-{}.lbrn2", i + 1)
-            );
+            assert_eq!(file.as_str().unwrap(), format!("roundtrip_sheet-{i}.lbrn2"));
             let xml = fs::read_to_string(run.dir.join(file.as_str().unwrap())).unwrap();
             assert!(xml.contains("Original MIT rigid-unit integration fixture"));
             assert!(xml.contains("<kerf Value=\"0.2\""));
@@ -635,8 +632,8 @@ fn legacy_lightburn_nests_and_exports_modern_paths() {
         "1",
     );
     assert_eq!(run.metrics()["placed_parts"], 1);
-    assert_eq!(run.report["files"], json!(["legacy-sheet-1.lbrn2"]));
-    let xml = fs::read_to_string(run.dir.join("legacy-sheet-1.lbrn2")).unwrap();
+    assert_eq!(run.report["files"], json!(["legacy_sheet-0.lbrn2"]));
+    let xml = fs::read_to_string(run.dir.join("legacy_sheet-0.lbrn2")).unwrap();
     let doc = nestbolt_core::lightburn::Document::read(&xml, 0.005).unwrap();
     assert_eq!(doc.scene.format_version, 1);
     assert_eq!(xml.matches("<VertList>").count(), 2);

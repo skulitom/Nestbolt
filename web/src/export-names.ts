@@ -1,4 +1,4 @@
-import type { Board, Layout, Library } from './types.js';
+import type { Board, Library } from './types.js';
 
 /** What a new project is called until someone names it. */
 export const UNTITLED = 'Untitled project';
@@ -28,11 +28,13 @@ export function boardStems(project: string, labels: string[]): Map<string, strin
 /** Whether a board has a layout that can be cut, so that its sheets are in the ZIP of the job. */
 export const isNested = ({ result }: Pick<Board, 'result'>): boolean => !!result?.validation.valid;
 
-/** Same source-stem and sheet-order naming as the native preserving exporter. */
-export function exportFilename(library: Library, layout: Layout, sheet: string, format: 'svg' | 'dxf' | 'lbrn2'): string {
+/** A sheet's file has the sheet's own id, which stays with it when others are cut, added or gone. Up to v0.7.0 the files of
+ * a LightBurn project counted the sheets, "name-sheet-1" for sheet-0. The "_" tells these names apart, so that no sheet
+ * gets the name of a file that was cut then. The engine's `lightburn_filename` gives the same. */
+export function exportFilename(library: Library, sheet: string, format: 'svg' | 'dxf' | 'lbrn2'): string {
   if (!library.lightburn) return `${sheet}.${format}`;
   const basename = library.lightburn.file.split(/[\\/]/).pop() || 'project';
   const stem = basename.replace(/\.[^.]*$/, '');
   const safe = Array.from(stem).map(c => /[a-zA-Z0-9_-]/.test(c) ? c : '-').join('');
-  return `${safe}-sheet-${layout.sheets.findIndex(s => s.id === sheet) + 1}${format === 'lbrn2' ? '' : '-cuts'}.${format}`;
+  return `${safe}_${sheet}${format === 'lbrn2' ? '' : '-cuts'}.${format}`;
 }

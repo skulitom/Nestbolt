@@ -132,6 +132,9 @@ For a LightBurn source, enabling leads exports three files per sheet:
   checked starts and the LEADIN review layer. They do not carry engraving,
   images or the project's operation settings. Apply the setup above to these files.
 
+*On main after v0.7.0,* these names are `<name>_sheet-<k>.lbrn2` and `<name>_sheet-<k>-cuts.svg` and `.dxf`, where `sheet-<k>` is
+the sheet's name in the app and the cutting list. See [editable LightBurn projects](IMPORTING.md#editable-lightburn-projects).
+
 Use the cutting file for the cut pass and retain the project for its editable
 artwork. If combining them in CAM, disable the project's duplicate cut paths.
 The browser offers all three downloads and includes them in its ZIP exports;

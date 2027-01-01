@@ -80,7 +80,7 @@ fn rigid_components_and_source_settings_survive_library_and_per_sheet_exports() 
         .map(|n| &SOURCE[n.range()])
         .collect();
     for (i, file) in files.iter().enumerate() {
-        assert_eq!(file.name, format!("roundtrip-sheet-{}.lbrn2", i + 1));
+        assert_eq!(file.name, format!("roundtrip_s{i}.lbrn2"));
         assert!(settings.iter().all(|s| file.text.contains(s)));
         let reread = Document::read(&file.text, 0.005).unwrap();
         assert!(reread.scene.mirror_x);
@@ -130,6 +130,40 @@ fn rigid_components_and_source_settings_survive_library_and_per_sheet_exports() 
             .iter()
             .any(|s| s.bounds_mm == Some([0.0, 0.0, 40.0, 32.0]))
     );
+}
+
+/// The number was the sheet's place in the layout. With `sheet-1` cut, the next nest lists it first, and its new
+/// `sheet-0` got the name of the file that was cut.
+#[test]
+fn a_sheet_keeps_its_file_name_when_another_one_is_cut() {
+    let (library, mut request, mut layout) = fixture();
+    for sheet in &mut layout.sheets {
+        sheet.id = sheet.id.replace('s', "sheet-");
+    }
+    for placement in &mut layout.placements {
+        placement.sheet_id = placement.sheet_id.replace('s', "sheet-");
+    }
+    let names = |request: &Request, layout: &Layout| -> Vec<String> {
+        let files = library.export_files(request, layout, None, None).unwrap();
+        files.into_iter().map(|f| f.name).collect()
+    };
+    assert_eq!(
+        names(&request, &layout),
+        [
+            "roundtrip_sheet-0.lbrn2",
+            "roundtrip_sheet-1.lbrn2",
+            "roundtrip_sheet-2.lbrn2"
+        ]
+    );
+    request
+        .keep_cut_sheets(layout.clone(), vec!["sheet-1".into()])
+        .unwrap();
+    layout.sheets.swap(0, 1);
+    assert_eq!(
+        names(&request, &layout),
+        ["roundtrip_sheet-0.lbrn2", "roundtrip_sheet-2.lbrn2"]
+    );
+    assert!(library.lightburn_filename(&layout, "sheet-3").is_err());
 }
 
 #[test]

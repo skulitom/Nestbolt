@@ -941,10 +941,10 @@ test('LightBurn with lead-ins distinguishes the editable project from the files 
   await nest(page);
   const zip = await download(page, 'Download all sheets (ZIP)');
   const list = zipEntry(zip, 'cutting-list.csv');
-  expect(list).toContain('lead-group-sheet-1-cuts.dxf,lead-group-sheet-1-cuts.svg,lead-group-sheet-1.lbrn2,');
+  expect(list).toContain('lead-group_sheet-0-cuts.dxf,lead-group_sheet-0-cuts.svg,lead-group_sheet-0.lbrn2,');
   expect(list).toContain('editing only,yes,2,no,');
   await button(page, 'Cutting list').click();
-  await expect(dialog(page)).toContainText('lead-group-sheet-1-cuts.svg or lead-group-sheet-1-cuts.dxf');
-  await expect(dialog(page)).toContainText('Keep lead-group-sheet-1.lbrn2 for editing');
+  await expect(dialog(page)).toContainText('lead-group_sheet-0-cuts.svg or lead-group_sheet-0-cuts.dxf');
+  await expect(dialog(page)).toContainText('Keep lead-group_sheet-0.lbrn2 for editing');
   await expect(dialog(page)).toContainText('2 flags need manual attention');
 });

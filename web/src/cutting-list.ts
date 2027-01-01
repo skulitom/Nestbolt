@@ -21,7 +21,7 @@ export function cuttingFiles(project: Project) {
     const cut = new Set(cutSheets);
     const sheets = result.layout.sheets.filter((s) => !cut.has(s.id)).map((s) => ({
       ...s, files: formats.map((format) => ({
-        format, name: (stem ? stem + '-' : '') + exportFilename(library, result.layout, s.id, format),
+        format, name: (stem ? stem + '-' : '') + exportFilename(library, s.id, format),
       })),
     }));
     return [{ library, request, result, label, sheets }];

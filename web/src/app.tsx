@@ -444,7 +444,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   };
   /** LightBurn's own names already start with its project file's. */
   const cutName = (sheet: string, format: 'svg' | 'dxf') => {
-    const file = exportFilename(library!, result!.layout, sheet, format);
+    const file = exportFilename(library!, sheet, format);
     return library!.lightburn ? file : named(file);
   };
   async function downloadOffcut(sheetId: string, mode: OffcutMode, format: 'svg' | 'dxf') {
@@ -2322,7 +2322,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                           : null;
                       })()}
                       {isCutUp(s.id) || offcutLines?.find((l) => l.sheet_id === s.id)?.pieces.length ? null : <button type="button" disabled={blocked} title="Download exact true-shape leftover remnant on the SHEET layer" onClick={guarded(() => downloadOffcut(s.id, 'exact', 'svg'))}>Remnant SVG</button>}
-                      {library.lightburn && !cut.has(s.id) ? <button disabled={blocked} onClick={guarded(async () => download(exportFilename(library, result.layout, s.id, 'lbrn2'), await exportSheet(library, request, result.layout, s.id, 'lbrn2', lightburnOutline), 'application/xml'))}>LightBurn</button> : null}
+                      {library.lightburn && !cut.has(s.id) ? <button disabled={blocked} onClick={guarded(async () => download(exportFilename(library, s.id, 'lbrn2'), await exportSheet(library, request, result.layout, s.id, 'lbrn2', lightburnOutline), 'application/xml'))}>LightBurn</button> : null}
                       {(!library.lightburn || lead) && !cut.has(s.id) ? <>
                         <button disabled={blocked} onClick={guarded(async () => download(cutName(s.id, 'svg'), await exportSheet(library, withLine(request), result.layout, s.id, 'svg', sheetMarks), 'image/svg+xml'))}>{library.lightburn ? 'Cutting SVG' : 'SVG'}</button>
                         <button disabled={blocked} onClick={guarded(async () => download(cutName(s.id, 'dxf'), await exportSheet(library, forFiles(library, request, { dxfArcs, dxfInches, offcutLine: line, skeletonCuts: cuts }), result.layout, s.id, 'dxf', sheetMarks), 'application/dxf'))}>{library.lightburn ? 'Cutting DXF' : 'DXF'}</button>

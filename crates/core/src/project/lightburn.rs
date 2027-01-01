@@ -320,18 +320,18 @@ impl Library {
         ))
     }
 
-    /// Canonical filename, independent of stock ids or user-supplied paths.
+    /// A sheet's file: the source's name and the sheet's id, which stays with the sheet when others are cut, added or
+    /// gone. Up to v0.7.0 the files counted the sheets, `name-sheet-1` for `sheet-0`. The `_` tells these names apart, so
+    /// that no sheet gets the name of a file that was cut then. `exportFilename` of the browser app gives the same.
     pub fn lightburn_filename(&self, layout: &Layout, sheet_id: &str) -> Result<String> {
         let project = self
             .lightburn
             .as_ref()
             .context("this library has no LightBurn project")?;
-        let number = layout
-            .sheets
-            .iter()
-            .position(|s| s.id == sheet_id)
-            .context("unknown sheet")?
-            + 1;
+        ensure!(
+            layout.sheets.iter().any(|s| s.id == sheet_id),
+            "unknown sheet"
+        );
         let stem = std::path::Path::new(&project.file)
             .file_stem()
             .and_then(|n| n.to_str())
@@ -346,7 +346,7 @@ impl Library {
                 }
             })
             .collect();
-        Ok(format!("{stem}-sheet-{number}.lbrn2"))
+        Ok(format!("{stem}_{sheet_id}.lbrn2"))
     }
 
     /// Export one independently valid sheet without discarding project content.
