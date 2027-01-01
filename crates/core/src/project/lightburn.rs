@@ -205,6 +205,11 @@ impl Library {
                     !name.contains(['/', '\\']) && name != "." && name != "..",
                     "sheet id cannot contain a path separator"
                 );
+                // Ids from elsewhere, such as `a:1` and `a*1`, can make one name. Nothing is written then.
+                ensure!(
+                    files.iter().all(|f: &ExportFile| f.name != name),
+                    "two sheets would be saved as {name}; give them other ids, without signs that a file name cannot have"
+                );
                 let text = checked.render(&sheet.id, format, sheet_outline, &review)?;
                 files.push(ExportFile { name, text });
             }
