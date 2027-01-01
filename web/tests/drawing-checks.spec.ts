@@ -54,6 +54,11 @@ test('a warning goes with its layer only when someone took that layer out by han
   expect(said()).toBe(true);
   drawing.options = { unticked: ['Holes'] };
   expect(said()).toBe(true);
+  // Not cut, since it is engraved or a sheet outline: a missing pocket or outline matters as much.
+  for (const kind of ['engraveLayers', 'sheetLayers'] as const) {
+    drawing.options = { layers: ['cut'], unticked: ['Holes'], [kind]: ['HOLES'] };
+    expect(said(), kind).toBe(true);
+  }
 });
 
 test('boards that are put together leave a layer out only if each of them did', () => {

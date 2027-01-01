@@ -397,15 +397,15 @@ test('a slow drawing batch shows file progress and cannot spill into a new proje
 
 /** Hands files to the page as a person does, and true if the page took them. The same file has the same date each time.
  * A small nest can be over before the next step of a test, so that one is started in the same step. */
-const hand = (page: Page, how: 'paste' | 'drop' | 'nest and drop', ...files: { name: string; buffer: Buffer }[]) => page.evaluate(({ how, files }) => {
+const hand = (page: Page, how: 'paste' | 'drop' | 'nest and drop', ...files: { name: string; buffer: Buffer; date?: number }[]) => page.evaluate(({ how, files }) => {
   const data = new DataTransfer();
-  for (const { name, text } of files) data.items.add(new File([text], name, { lastModified: 1 }));
+  for (const { name, text, date } of files) data.items.add(new File([text], name, { lastModified: date }));
   const event = how === 'paste' ? new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })
     : new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true });
   if (how === 'nest and drop') document.querySelector<HTMLElement>('.run .primary')!.click();
   document.body.dispatchEvent(event);
   return event.defaultPrevented;
-}, { how, files: files.map(({ name, buffer }) => ({ name, text: buffer.toString() })) });
+}, { how, files: files.map(({ name, buffer, date = 1 }) => ({ name, text: buffer.toString(), date })) });
 const resume = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('resume-read')));
 const patient = expect.configure({ timeout: 60_000 });
 const passedOver = (page: Page) => page.locator('.run-bar').getByRole('alert').filter({ hasText: 'because Nestbolt was busy' });
@@ -480,6 +480,11 @@ test('a file dropped again while it is read is being opened, and a newer one of 
   await checkBusy(page);
   await hand(page, 'drop', plate, box('Side.dxf'), box('Left.dxf'));
   await expect(late).toContainText('Left.dxf was not opened');
+  // A corrected drawing can have the same name and size, and only a later date.
+  await hand(page, 'drop', { ...plate, date: 2 });
+  await expect(late).toContainText('Plate.dxf, Left.dxf were not opened');
+  await button(page, 'Close').click();
+  await hand(page, 'drop', box('Left.dxf'));
   await hand(page, 'drop', box('Side.dxf', 600));
   await expect(late).toContainText('Side.dxf, Left.dxf were not opened');
   await resume(page);
