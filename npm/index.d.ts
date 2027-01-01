@@ -451,6 +451,8 @@ export interface CostBreakdown {
   cost_per_part?: number | null;
   /** Each design's own price; copies times price add up to the total. */
   parts?: { part_id: string; label?: string; copies: number; cost_each: number }[];
+  /** Sheets of the layout without a price: these costs leave them out. */
+  unpriced_sheets?: { stock_id: string; width_mm: number; height_mm: number; sheets: number }[];
 }
 export interface JobQuote extends CutTotals {
   version: number;
@@ -463,6 +465,11 @@ export interface JobQuote extends CutTotals {
   costs?: CostBreakdown | null;
   /** With `since`: how much more, or less if negative, than the earlier layout. */
   change?: QuoteChange;
+  /** A machine rate or a pierce time was given without a `cut_speed_mm_per_min`: `estimated_cut_seconds` and
+   * `machine_cost` leave out the cut length. */
+  cut_uncounted?: boolean;
+  /** What to know before the costs go to a customer, such as sheets without a price or cutting without a speed. */
+  warnings?: string[];
   sheets: SheetQuote[];
 }
 export interface QuoteChange {

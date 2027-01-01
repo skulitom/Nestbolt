@@ -67,6 +67,10 @@ test('the engine says in Chinese why a nest failed', () => {
 test('messages that are put together stay readable', () => {
   const say = translator(chinese);
   expect(say('Material USD 12.00 · Machine 3.00 · Setup 1.00 · Total USD 16.00 (USD 1.60/part)')).not.toMatch(/[{}]/);
+  expect(say('Cut summary & quote — 3.84 m cut · 12 pierces · USD 20.00, without cutting time'))
+    .toBe('切割汇总与报价 — 切割 3.84 m · 穿孔 12 次 · USD 20.00（未计入切割时间）');
+  expect(say('3.84 m of cutting is not in the time. Enter the Cut speed to add it.')).toBe('3.84 m 的切割长度未计入时间。输入“切割速度”即可计入。');
+  expect(say('3.84 m of cutting is not in the time or this price. Enter the Cut speed to add it.')).toBe('3.84 m 的切割长度未计入时间，也未计入此价格。输入“切割速度”即可计入。');
   expect(say('5 of 40 placed copies')).toBe('已排入的 40 件中找到 5 件');
   expect(say('3 sheets')).toBe('3 张板材');
   expect(say('plate-1 #1 and plate-1 #2 overlap')).toBe('plate-1 #1 与 plate-1 #2 重叠');

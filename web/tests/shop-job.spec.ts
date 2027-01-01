@@ -304,10 +304,37 @@ test('a quote has a price per sheet size and design, and says what it leaves out
   await quote.locator('summary').click();
   await expect(page.getByLabel('Sheet cost', { exact: true })).toHaveCount(0);
   await page.getByLabel('Cost of a 100 × 60 sheet to use first').fill('0');
-  await page.getByLabel(/^Cost of a .* sheet$/).fill('9.5');
+  const unpriced = quote.locator('.price-gap').filter({ hasText: 'no price' });
+  await expect(unpriced).toHaveText('These sheets have no price and are not in this total: 600 × 400 mm. Enter their price, or 0 if they cost you nothing.');
+  // The closed line gives the total too, so it says the same.
+  await expect(quote.locator('summary')).toContainText(/USD 0\.00 without 1 unpriced sheet$/);
+  const full = page.getByLabel(/^Cost of a .* sheet$/);
+  await full.fill('9.5');
+  await expect(unpriced).toHaveCount(0);
+  await expect(quote.locator('summary')).toContainText(/USD 9\.50$/);
+  // An emptied box is no price, now and after the page is loaded again; a typed 0 is one.
+  await full.press('ControlOrMeta+a');
+  await full.press('Backspace');
+  await expect(unpriced).toHaveCount(1);
+  await full.blur();
+  await expect(full).toHaveValue('');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('nestbolt.shopPricing.v1')!).sizes['600x400'])).toBe(null);
+  await full.fill('0');
+  await expect(unpriced).toHaveCount(0);
+  await full.fill('9.5');
   await expect(quote.locator('.quote-totals')).toContainText('Material USD 9.50');
   await expect(quote.locator('.price-gap')).toContainText('are not in this price');
+  // Nor does cutting without a speed pass for free, or the pierces' minute for the time of the job.
+  const uncounted = quote.locator('.price-gap').filter({ hasText: 'of cutting' });
+  await page.getByLabel('Pierce seconds').fill('30');
+  await expect(uncounted).toHaveText('0.48 m of cutting is not in the time. Enter the Cut speed to add it.');
+  await page.getByLabel('Machine rate per hour').fill('60');
+  await expect(uncounted).toHaveText('0.48 m of cutting is not in the time or this price. Enter the Cut speed to add it.');
+  await expect(quote.locator('summary')).toContainText(/1\.0 min · USD 10\.50, without cutting time$/);
+  await page.getByLabel('Pierce seconds').fill('0');
   await page.getByLabel('Cut speed mm per min', { exact: true }).fill('600');
+  await expect(uncounted).toHaveCount(0);
+  await expect(quote.locator('summary')).not.toContainText('without');
   await page.getByLabel('Machine rate per hour').fill('60');
   await expect(quote.locator('.quote-totals')).toContainText('Machine 0.80');
   await page.getByLabel('Engraving speed mm per min').fill('100');
@@ -326,6 +353,35 @@ test('a quote has a price per sheet size and design, and says what it leaves out
   const once = await total();
   await page.getByLabel('Cutting passes').fill('3');
   await expect.poll(total).toBeCloseTo(3 * once, 1);
+});
+
+test('a change in cost says when sheets of the order before it have no price', async ({ page }) => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="180mm" height="180mm" viewBox="0 0 180 180"><path d="M0 0H180V180H0Z"/></svg>`;
+  await page.goto('/');
+  await page.locator('.drop input[type=file]').setInputFiles({ name: 'plate.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg) });
+  await page.getByLabel('Quantity of plate-1').fill('7');
+  await page.getByLabel('Time').fill('1');
+  await page.getByLabel('Add a sheet size').selectOption({ label: 'Same size again: 600 × 400 mm' });
+  const small = page.getByRole('group', { name: 'Sheet size 2' });
+  await small.getByLabel('Width').fill('300');
+  await small.getByLabel('Height').fill('200');
+  await small.getByLabel('Count').fill('1');
+  await nest(page);
+  await expect(page.locator('.summary')).toContainText('7/7');
+  await page.locator('.quote-report summary').click();
+  await page.getByLabel('Cost of a 600 × 400 sheet', { exact: true }).fill('60');
+  await page.locator('figure', { hasText: '600 × 400 mm' }).getByLabel(/is already cut$/).check();
+
+  // The small sheet has no price, and goes: a second full one takes its plate.
+  const gap = page.locator('.quote-report .price-gap');
+  await expect(gap).toHaveText(/^These sheets have no price/);
+  await page.getByRole('button', { name: 'Remove sheet size 2' }).click();
+  await nest(page);
+  await expect(page.locator('.summary')).toContainText('7/7');
+  if (!(await page.locator('.quote-report[open]').count())) await page.locator('.quote-report summary').click();
+  await expect(page.locator('.quote-totals')).toContainText('Material USD 120.00');
+  await expect(page.locator('.quote-change')).toContainText('USD +60.00');
+  await expect(gap).toHaveText('Some sheets that the order needed then have no price, so the change in cost leaves them out.');
 });
 
 test('a price typed after a change is that of the order before it, and stays when the other size goes', async ({ page }) => {
@@ -413,6 +469,12 @@ test('a price is of a sheet size, and a leftover\'s is not the price of the next
   expect(costs(free, full)).toEqual([0]);
   expect(costs(onlyPrice(free, job([500, 400]).sheets[0], 60), full)).toEqual([60]);
 
+  // Emptied beside other sizes, it has no price at all: not that of the one box, nor of a leftover's size.
+  const blank = { sheet_cost: 60, sizes: { '600x400': null, '300x200': 20, '300x200 first': null } };
+  expect(costs(blank, job([400, 600], [300, 200, true]))).toEqual([]);
+  expect(costs(blank, job([600, 400], [300, 200], [500, 400]))).toEqual([20, 60]);
+  expect(enginePricing(blank, job([600, 400], [300, 200])).sheet_cost).toBe(undefined);
+  expect(costs(blank, full)).toEqual([60]);
   // An emptied box is no price, not an earlier one.
   expect(costs({ ...shop, ...onlyPrice(shop, full.sheets[0], undefined) }, full)).toEqual([]);
   expect(costs(onlyPrice(two, job([400, 600]).sheets[0], 0), full)).toEqual([0]);

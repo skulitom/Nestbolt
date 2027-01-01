@@ -20,7 +20,7 @@ keep the original arcs and curves.
 | How many sheets will this order need, roughly, before I buy material? | `estimate_sheets` (a lower bound), then `nest` for a real layout |
 | Is this layout file still valid for these parts and sheets? | `validate_layout` |
 | What is left of the sheet as a reusable offcut file? | `export_offcut` (rectangular remnants by default, or `exact` ones; pieces under 2,500 mm² or 25 mm are left out unless asked for) |
-| How long is the cut, how many pierces, what does the job cost? | `quote_layout` (speed in mm per minute, so 20 mm/s is 1200; without prices it gives lengths, pierces, areas and the offcut) |
+| How long is the cut, how many pierces, what does the job cost? | `quote_layout` (speed in mm per minute, so 20 mm/s is 1200; without prices it gives lengths, pierces, areas and the offcut; pass on its `quote.warnings`, such as sheets without a price, or cutting without a speed, that the total leaves out) |
 | Write the cut files again as DXF | `export_layout` |
 | Generating tool paths or G-code, feeds and speeds, or machine settings | Not Nestbolt: it writes nested SVG or DXF files (or LightBurn projects, a preview feature) for the user's CAM or laser software. Drawings whose lines are already the tool paths can still be nested: see `tool_paths` below |
 | A guarantee that parts fit the machine or are safe to cut | Not given: Nestbolt gives no machine-safety or fit certification |

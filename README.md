@@ -422,7 +422,9 @@ can come from a drawing imported with the parts: a `SHEET` layer, whose name `im
 
 In the browser, tick **Use first** beside the sheet's count. For a price, `nestbolt quote run --sheet-cost 38 --stock-cost
 leftover=0` makes that stock free; without `--stock-cost` (from v0.6.0) it is charged like a full sheet.
-The browser's quote has a price box for each sheet size: enter 0 for the leftover.
+The browser's quote has a price box for each sheet size: enter 0 for the leftover. *On main after v0.7.0,* a quote names
+the sheets that have no price, since its total leaves them out. It also says when a machine rate or pierce time came
+without a cutting speed, since the cut length is then not in the time or the cost.
 
 `nestbolt completions <shell>` prints a completion script for bash, zsh, fish,
 elvish or PowerShell, for example

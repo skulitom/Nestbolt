@@ -2273,6 +2273,24 @@ fn drawings_nest_in_one_step_and_the_run_folder_is_enough() {
 
     let (quote, _) = done(&["quote", "parts-nested"]);
     assert!(serde_json::from_str::<Value>(&quote).unwrap().is_object());
+    // A machine rate without a cutting speed prices no cutting: every format says so, the CSV beside it.
+    let words =
+        "The cut length is not in the time or the cost. Give the cutting speed to count it.";
+    for format in ["json", "markdown", "csv"] {
+        let costs = ["--sheet-cost", "8", "--machine-rate", "60"];
+        let run = ["quote", "parts-nested", "--format", format];
+        let (quote, stderr) = done(&[&run[..], &costs].concat());
+        assert_eq!(stderr.matches("cut length").count(), 1, "{stderr}");
+        assert!(stderr.contains("--cut-speed MM_PER_MIN"), "{stderr}");
+        assert!(stderr.contains(words), "{stderr}");
+        let said = usize::from(format != "csv");
+        assert_eq!(quote.matches(words).count(), said, "{quote}");
+        if format == "json" {
+            let quote: Value = serde_json::from_str(&quote).unwrap();
+            assert_eq!(quote["warnings"], json!([words]));
+            assert_eq!(quote["cut_uncounted"], true);
+        }
+    }
     // From three washers to all eleven parts, at one price.
     let prices = ["--cut-speed", "600", "--machine-rate", "60"];
     let quoted = |more: &[&str]| -> Value {
@@ -2852,6 +2870,16 @@ fn a_leftover_is_filled_first_and_can_be_free() {
         material(&["--stock-cost", "leftover=0"]),
         (38.0, String::new())
     );
+    // A free leftover, and nothing said of the full sheet: every format says so, the CSV beside it.
+    let words = "1 sheet has no price and is not in the total: 1 of 300 × 200 mm (full).";
+    for format in ["json", "markdown", "csv"] {
+        let free = ["quote", "step2", "--stock-cost", "leftover=0"];
+        let (quote, stderr) = done(&[&free[..], &["--format", format]].concat());
+        assert!(stderr.contains(words), "{stderr}");
+        assert_eq!(quote.contains(words), format != "csv", "{quote}");
+    }
+    let (quote, stderr) = done(&["quote", "step2", "--cut-speed", "600"]);
+    assert!(!quote.contains("no price") && stderr.is_empty(), "{stderr}");
     for (wrong, reason) in [
         ("scrap=0", "this job has leftover, full"),
         ("leftover", "give a stock id and its cost"),
