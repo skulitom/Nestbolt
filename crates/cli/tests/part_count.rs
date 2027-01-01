@@ -226,6 +226,73 @@ fn every_sheet_file_holds_the_copies_placed_on_it() {
     folder.nest(3, &[&job[..], &["--lead-in", "--kerf", "0.2"]].concat());
 }
 
+/// A leftover to use first and what goes on after it hold every copy between them.
+#[test]
+fn copies_on_a_sheet_that_is_used_first_and_on_the_next_add_up() {
+    let plate = dxf(&[("CUT", [0.0, 0.0, 60.0, 40.0])]);
+    let folder = Folder::new("first", &[("plate.dxf", plate)]);
+    let request = json!({"parts": [{"id": "plate-1", "quantity": 5}], "spacing_mm": 1, "sheets": [
+        {"id": "stock", "width_mm": 300, "height_mm": 200, "count": 1},
+        {"id": "leftover", "width_mm": 130, "height_mm": 45, "count": 1, "use_first": true}]});
+    fs::write(folder.0.join("request.json"), request.to_string()).unwrap();
+    folder.nest(1, &["plate.dxf", "--request", "request.json"]);
+    let layout = fs::read_to_string(folder.0.join("run/layout.json")).unwrap();
+    let layout: Value = serde_json::from_str(&layout).unwrap();
+    let on = |stock: &str| {
+        let sheets = layout["sheets"].as_array().unwrap().iter();
+        let ids: Vec<_> = (sheets.filter(|s| s["stock_id"] == stock))
+            .map(|s| &s["id"])
+            .collect();
+        let copies = layout["placements"].as_array().unwrap().iter();
+        copies.filter(|p| ids.contains(&&p["sheet_id"])).count()
+    };
+    assert_eq!((on("leftover"), on("stock")), (2, 3));
+}
+
+/// Both files would give a part "lid-1", and one would go missing: refused with the way out, and nothing is written.
+#[test]
+fn two_drawings_that_differ_only_in_their_ending_are_refused() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="50mm" height="40mm" viewBox="0 0 50 40"><path d="M0 0H50V40H0Z"/></svg>"#;
+    let plate = dxf(&[("CUT", [0.0, 0.0, 80.0, 60.0])]);
+    let folder = Folder::new("ending", &[("lid.dxf", plate), ("lid.svg", svg.to_owned())]);
+    let out = Command::new(env!("CARGO_BIN_EXE_nestbolt"))
+        .args(["nest", "lid.dxf", "lid.svg", "--sheet", "600x400"])
+        .args(["--seconds", "1", "--out-dir", "run"])
+        .current_dir(&folder.0)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        !out.status.success() && stderr.contains("rename a file if two share a name"),
+        "{stderr}"
+    );
+    assert!(!folder.0.join("run").exists());
+}
+
+/// Every copy has its engraving in the files, and none of it counts as a part or a hole.
+#[test]
+fn engraved_outlines_come_with_every_copy_and_are_no_parts() {
+    let frame = [
+        ("CUT", [0.0, 0.0, 80.0, 60.0]),
+        ("MARK", [10.0, 10.0, 60.0, 40.0]),
+        ("CUT", [100.0, 0.0, 30.0, 20.0]),
+    ];
+    let folder = Folder::new("engraved", &[("frame.dxf", dxf(&frame))]);
+    let job = ["frame.dxf", "--sheet", "170x130", "--quantity", "3"];
+    let (report, _) = folder.nest(2, &[&job[..], &["--engrave-layers", "MARK"]].concat());
+    let files = report["files"].as_array().unwrap().iter();
+    let marks: usize = (files.map(|f| f.as_str().unwrap()))
+        .filter(|f| f.ends_with(".dxf"))
+        .map(|f| fs::read_to_string(folder.0.join("run").join(f)).unwrap())
+        .map(|text| {
+            let lines: Vec<_> = text.lines().map(str::trim).collect();
+            let pairs = lines.as_chunks::<2>().0.iter();
+            pairs.filter(|pair| **pair == ["8", "MARK"]).count()
+        })
+        .sum();
+    assert_eq!(marks, 3);
+}
+
 #[test]
 fn a_fill_mode_names_the_design_without_a_copy() {
     // The plank fits, but not beside the plates that cover more.
