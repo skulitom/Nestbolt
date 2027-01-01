@@ -731,7 +731,6 @@ fn first_look(
             0.0,
             until,
             options.seconds,
-            None,
             Fit::Require,
         )
         .ok()
@@ -1203,7 +1202,6 @@ fn optimize_job(
                             finish,
                             finish,
                             options.seconds,
-                            material,
                             fit,
                         )?;
                         if more.best.complete
@@ -1388,17 +1386,7 @@ fn single_size_start(
     {
         return Ok(Some((single_stock(job, stock), None)));
     }
-    let parts: f64 = job
-        .parts
-        .iter()
-        .map(|p| {
-            f64::from(p.quantity)
-                * p.geometry
-                    .iter()
-                    .map(crate::curves::polygon_area)
-                    .sum::<f64>()
-        })
-        .sum();
+    let parts = parts_area(job);
     let sizes: Vec<_> = job
         .stocks
         .iter()
@@ -1423,7 +1411,6 @@ fn single_size_start(
             now + share,
             (now + 2.0 * share).min(finish),
             options.seconds,
-            None,
             Fit::Grid,
         ) else {
             continue;
@@ -1450,24 +1437,26 @@ fn sparrow_shaped(job: &Job) -> bool {
     };
     let m = stock.margins;
     let usable = (stock.width - m.left - m.right) * (stock.height - m.bottom - m.top);
-    let area: f64 = job
-        .parts
-        .iter()
-        .map(|p| {
-            f64::from(p.quantity)
-                * p.geometry
-                    .iter()
-                    .map(crate::curves::polygon_area)
-                    .sum::<f64>()
-        })
-        .sum();
     stock.outline.is_empty()
         && stock.defects.is_empty()
         && job
             .parts
             .iter()
             .all(|p| p.geometry.iter().all(|g| g.holes.is_empty()))
-        && area <= usable
+        && parts_area(job) <= usable
+}
+
+/// Net area of all copies of a job's parts.
+fn parts_area(job: &Job) -> f64 {
+    job.parts
+        .iter()
+        .map(|p| f64::from(p.quantity) * part_area(p))
+        .sum()
+}
+
+/// Net area of one copy.
+pub(crate) fn part_area(part: &nestbolt_validator::job::Part) -> f64 {
+    part.geometry.iter().map(crate::curves::polygon_area).sum()
 }
 
 /// The job with only `stock` available.
@@ -1570,7 +1559,6 @@ fn rectangle_warm_start(
 /// trials use [`Fit::Grid`]: like before the scan, a size too small for a part
 /// is tried and skipped, and a size that a part fits only between quarter
 /// turns is skipped too when another size takes it at a quarter turn.
-#[allow(clippy::too_many_arguments)]
 fn warm_start(
     job: &Job,
     seed: u64,
@@ -1578,7 +1566,6 @@ fn warm_start(
     warm_until: f64,
     finish: f64,
     seconds: f64,
-    material: Option<&crate::scoring::MaterialAreas>,
     fit: Fit,
 ) -> Result<crate::optimize::SearchResult> {
     warm_start_reporting(
@@ -1589,7 +1576,7 @@ fn warm_start(
         finish,
         finish,
         seconds,
-        material,
+        None,
         None,
         fit,
         &mut |_, _| {},
@@ -2063,7 +2050,7 @@ mod tests {
         job.stocks[0].count = Some(1);
         job.parts[0].quantity = 20;
         let clock = Clock::new(Timing::Work, 30.0);
-        let warm = warm_start(&job, 0, &clock, 0.0, 30.0, 30.0, None, Fit::Require).unwrap();
+        let warm = warm_start(&job, 0, &clock, 0.0, 30.0, 30.0, Fit::Require).unwrap();
         assert!(!warm.validation.valid);
         assert_eq!(warm.completed_passes, 1);
         assert!(!clock.hit_hard_limit());
@@ -2078,7 +2065,7 @@ mod tests {
             false,
         );
         let clock = Clock::new(Timing::Work, 0.0);
-        let result = warm_start(&job, 0, &clock, 0.1, 1.0, 1.0, None, Fit::Require);
+        let result = warm_start(&job, 0, &clock, 0.1, 1.0, 1.0, Fit::Require);
         assert!(clock.hit_hard_limit());
         let error = result.expect_err("an expired deadline must stop the initial construction");
         assert!(error.to_string().contains("allow more time"), "{error:#}");

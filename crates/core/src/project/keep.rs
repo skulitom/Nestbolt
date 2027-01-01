@@ -17,7 +17,7 @@ use std::collections::HashSet;
 use super::cutting::ProgressCallback;
 use super::*;
 use crate::clock::Timing;
-use crate::sheets::{Options, Progress, SheetResult, Stats};
+use crate::sheets::{Options, Progress, SheetResult, Stats, part_area};
 use jagua_rs::Instant;
 use nestbolt_validator::Footprint;
 use nestbolt_validator::job::{Layout, Placement, Sheet, validate};
@@ -145,10 +145,6 @@ fn usable_area(stock: &Stock) -> f64 {
         polygons(&stock.outline)
     };
     open - polygons(&stock.defects)
-}
-
-fn part_area(part: &Part) -> f64 {
-    part.geometry.iter().map(crate::curves::polygon_area).sum()
 }
 
 /// The ordinary search time and the allowance for its first layout, both

@@ -62,12 +62,6 @@ fn could_fit(job: &Job) -> bool {
     let stock = &job.stocks[0];
     let m = stock.margins;
     let usable = (stock.width - m.left - m.right) * (stock.height - m.bottom - m.top);
-    let parts: f64 = (job.parts.iter())
-        .map(|p| {
-            let one: f64 = p.geometry.iter().map(crate::curves::polygon_area).sum();
-            f64::from(p.quantity) * one
-        })
-        .sum();
-    (stock.count).is_some_and(|c| c > 0 && f64::from(c) * usable >= parts)
+    (stock.count).is_some_and(|c| c > 0 && f64::from(c) * usable >= parts_area(job))
         && Model::check(job).is_ok()
 }

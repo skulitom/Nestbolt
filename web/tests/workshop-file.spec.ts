@@ -7,7 +7,7 @@ import { nest } from './nest.js';
 import { checkDxfFolder, openDxfFolder } from './open-folder.js';
 import { writeWorkshopDxf } from './usb-job.js';
 import { zipEntry, zipNames } from './zip-entry.js';
-import { zip } from '../src/zip.js';
+import { makeZip } from './make-zip.js';
 
 const kit = new URL('../../target/workshop/', import.meta.url);
 const path = (name: string) => fileURLToPath(new URL(name, kit));
@@ -252,7 +252,7 @@ test('a failed attempt can be recorded without saving filenames or file contents
   const { unexpected } = await start(page);
   await page.locator('input[type=file]').setInputFiles({
     name: 'private.zip', mimeType: 'application/zip',
-    buffer: Buffer.from(zip([{ name: 'project.json', data: 'Confidential contents' }])),
+    buffer: Buffer.from(await makeZip([{ name: 'project.json', data: 'Confidential contents' }])),
   });
   await expect(page.getByRole('alert')).toContainText('editable project');
   await button(page, 'I couldn’t finish').click();

@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { zip as makeZip } from '../src/zip.js';
 import { cutBoxes, expectCounted } from './count.js';
+import { makeZip } from './make-zip.js';
 import { nest } from './nest.js';
 import { checkDxfFolder } from './open-folder.js';
 import { zipEntry, zipNames } from './zip-entry.js';
@@ -175,7 +175,7 @@ test('check a sheets ZIP from disk without replacing the job or keeping a pass a
   // A valid ZIP that lost one format, changed one quantity and gained an extra sheet.
   const files = zipNames(original).filter(n => !n.endsWith('.svg')).map(name =>
     ({ name, data: name === 'order-check.csv' ? zipEntry(original, name).replace(',2,2,', ',3,2,') : zipEntry(original, name) }));
-  const buffer = Buffer.from(makeZip([...files, { name: 'sheets/old.dxf', data: zipEntry(original, /\.dxf$/) }]));
+  const buffer = Buffer.from(await makeZip([...files, { name: 'sheets/old.dxf', data: zipEntry(original, /\.dxf$/) }]));
   await input.setInputFiles({ name: 'Wrong job.zip', mimeType: 'application/zip', buffer });
   await expect(error).toContainText('Missing from this ZIP (1)');
   await expect(error).toContainText('sheets/sheet-0.svg');
@@ -418,7 +418,7 @@ test('an unreadable or incomplete project cannot replace the current layout or o
     [JSON.stringify({ ...original, order: [{}] }), 'saved order is unreadable'],
     [new Uint8Array([123, 34, 255, 34, 58, 48, 125]), 'project.json in this ZIP is unreadable'],
   ] as const) {
-    const buffer = Buffer.from(makeZip([{ name: 'project.json', data }]));
+    const buffer = Buffer.from(await makeZip([{ name: 'project.json', data }]));
     await input.setInputFiles({ name: 'damaged.zip', mimeType: 'application/zip', buffer });
     await expect(page.getByRole('alert')).toContainText(reason);
     await expect(button(page, 'Project ZIP')).toBeEnabled();
@@ -451,7 +451,7 @@ test('a damaged board list cannot hide designs or lose them on the next save', a
     { boards: [a, { ...b, label: a.label }] }, { boards: [a, { ...b, at: a.at }] },
     { boards: [a, { ...b, at: -1 }] }, { boards: [a, { ...b, at: 3 }] },
   ]) {
-    const buffer = Buffer.from(makeZip([{ name: 'project.json', data: JSON.stringify({ ...saved, ...change }) }]));
+    const buffer = Buffer.from(await makeZip([{ name: 'project.json', data: JSON.stringify({ ...saved, ...change }) }]));
     await input.setInputFiles({ name: 'damaged.zip', mimeType: 'application/zip', buffer });
     await expect(button(page, 'Project ZIP')).toBeEnabled();
     await expect(page.getByRole('alert')).toContainText('current job is unchanged');
@@ -477,7 +477,7 @@ test('a reopened project uses the real layout for counts and catches overlap des
   await nest(page);
   const saved = JSON.parse(zipEntry(await download(page, 'Project ZIP'), 'project.json'));
   const reopen = async (title: string) => {
-    const buffer = Buffer.from(makeZip([{ name: 'project.json', data: JSON.stringify({ ...saved, name: title }) }]));
+    const buffer = Buffer.from(await makeZip([{ name: 'project.json', data: JSON.stringify({ ...saved, name: title }) }]));
     await page.locator('input[accept=".zip"]').setInputFiles({ name: 'job.zip', mimeType: 'application/zip', buffer });
   };
   saved.result.validation.metrics.placed_parts = 17;
@@ -811,7 +811,7 @@ test('order revisions span boards and protect every board from a difference on a
   expect(saved.boards[0].label).toBe('Steel');
   const placements = saved.boards[0].result.layout.placements;
   placements[1].transform = placements[0].transform;
-  const buffer = Buffer.from(makeZip([{ name: 'project.json', data: JSON.stringify(saved) }]));
+  const buffer = Buffer.from(await makeZip([{ name: 'project.json', data: JSON.stringify(saved) }]));
   const input = page.locator('input[accept=".zip"]');
   await input.setInputFiles({ name: 'stale.zip', mimeType: 'application/zip', buffer });
   await expect(page.locator('.order-difference')).toContainText('2 copies need a sheet');
@@ -866,7 +866,7 @@ test('a large order stays portable on separate boards and can be joined at exact
   for (const lines of [joined.order, joined.request.parts]) {
     lines.find((line: { id: string }) => line.id === 'plate-1').quantity = 6300;
   }
-  const buffer = Buffer.from(makeZip([{ name: 'project.json', data: JSON.stringify(joined) }]));
+  const buffer = Buffer.from(await makeZip([{ name: 'project.json', data: JSON.stringify(joined) }]));
   await button(page, 'New').click();
   await page.locator('input[accept=".zip"]').setInputFiles({ name: 'large.zip', mimeType: 'application/zip', buffer });
   await expect(page.locator('.order-errors')).toContainText('Over 10,000');
