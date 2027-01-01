@@ -63,7 +63,7 @@ impl Canvas {
             }
         }
         if outline {
-            for (a, b) in edges().collect::<Vec<_>>() {
+            for (a, b) in edges() {
                 self.line(a, b);
             }
         }

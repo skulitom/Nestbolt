@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { layoutBounds, previewParts, svgMatrix } from '../src/preview-geometry.js';
-import { zip } from '../src/zip.js';
+import { makeZip } from './make-zip.js';
 import type { Layout, Library, Point, Polygon, Project, Transform } from '../src/types.js';
 
 const frame: Polygon = { outer: [[-10.123456789, -5], [10, -5], [10, 5], [-10.123456789, 5]],
@@ -88,7 +88,7 @@ test('actual sheet previews keep references unique and render rotated mirrored m
       validation: { valid: false, violation_count: 0, violations: [], metrics: null } } };
   await page.goto('/');
   await page.locator('input[type=file][accept=".zip"]').setInputFiles({ name: 'preview.zip', mimeType: 'application/zip',
-    buffer: Buffer.from(zip([{ name: 'project.json', data: JSON.stringify(project) }])) });
+    buffer: Buffer.from(await makeZip([{ name: 'project.json', data: JSON.stringify(project) }])) });
   await expect(page.locator('.summary, [role=alert]').first()).toContainText('4/4');
   await expect(page.locator('.summary dd').last()).toHaveText('valid');
   await expect(page.locator('svg.sheet use.part')).toHaveCount(4);

@@ -21,58 +21,8 @@ function crc32(bytes: Uint8Array): number {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-export function zip(files: { name: string; data: string | Uint8Array }[]): Uint8Array {
-  const encoder = new TextEncoder();
-  const local: Uint8Array[] = [];
-  const central: Uint8Array[] = [];
-  let offset = 0;
-  for (const file of files) {
-    const name = encoder.encode(file.name);
-    const data = typeof file.data === 'string' ? encoder.encode(file.data) : file.data;
-    const crc = crc32(data);
-    const header = new DataView(new ArrayBuffer(30));
-    header.setUint32(0, 0x04034b50, true);
-    header.setUint16(4, 20, true);
-    header.setUint16(6, 0x0800, true); // UTF-8 names
-    header.setUint16(12, zipDate, true);
-    header.setUint32(14, crc, true);
-    header.setUint32(18, data.length, true);
-    header.setUint32(22, data.length, true);
-    header.setUint16(26, name.length, true);
-    local.push(new Uint8Array(header.buffer), name, data);
-    const entry = new DataView(new ArrayBuffer(46));
-    entry.setUint32(0, 0x02014b50, true);
-    entry.setUint16(4, 20, true);
-    entry.setUint16(6, 20, true);
-    entry.setUint16(8, 0x0800, true);
-    entry.setUint16(14, zipDate, true);
-    entry.setUint32(16, crc, true);
-    entry.setUint32(20, data.length, true);
-    entry.setUint32(24, data.length, true);
-    entry.setUint16(28, name.length, true);
-    entry.setUint32(42, offset, true);
-    central.push(new Uint8Array(entry.buffer), name);
-    offset += 30 + name.length + data.length;
-  }
-  const size = central.reduce((n, a) => n + a.length, 0);
-  const end = new DataView(new ArrayBuffer(22));
-  end.setUint32(0, 0x06054b50, true);
-  end.setUint16(8, files.length, true);
-  end.setUint16(10, files.length, true);
-  end.setUint32(12, size, true);
-  end.setUint32(16, offset, true);
-  const parts = [...local, ...central, new Uint8Array(end.buffer)];
-  const out = new Uint8Array(parts.reduce((n, a) => n + a.length, 0));
-  let at = 0;
-  for (const p of parts) {
-    out.set(p, at);
-    at += p.length;
-  }
-  return out;
-}
-
-/** Stored ZIP with the same byte format as zip(), without a final contiguous
- * copy or retained input strings. Build off the main thread for large exports. */
+/** Stored ZIP, built without a final contiguous copy or retained input strings.
+ * Build off the main thread for large exports. */
 export class ZipBuilder {
   private local: Blob[] = [];
   private central: Uint8Array[] = [];
@@ -91,7 +41,7 @@ export class ZipBuilder {
     const header = new DataView(new ArrayBuffer(30));
     header.setUint32(0, 0x04034b50, true);
     header.setUint16(4, 20, true);
-    header.setUint16(6, 0x0800, true);
+    header.setUint16(6, 0x0800, true); // UTF-8 names
     header.setUint16(12, zipDate, true);
     header.setUint32(14, crc, true);
     header.setUint32(18, data.length, true);
@@ -126,7 +76,7 @@ export class ZipBuilder {
   }
 }
 
-/** Read the stored entries of a ZIP written by `zip`. When checking a USB copy
+/** Read the stored entries of a ZIP written by `ZipBuilder`. When checking a USB copy
  * of an original download, also reject gaps, hidden entries and conflicting
  * local headers. Project recovery can still read the older stored format. */
 export function unzip(bytes: Uint8Array, original = false): Map<string, Uint8Array> {

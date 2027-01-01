@@ -5,7 +5,6 @@ use std::collections::HashMap;
 use super::ImportedPart;
 
 /// A line of text with the rectangle that it fills, in mm.
-#[derive(Clone, Debug)]
 pub(super) struct Label {
     pub text: String,
     /// Capital height.

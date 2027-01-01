@@ -20,16 +20,6 @@ struct Batch {
     kept: Vec<Vec<Placement>>,
 }
 
-/// Area of all copies of a job's parts.
-fn area(job: &Job) -> f64 {
-    let part = |p: &nestbolt_validator::job::Part| f64::from(p.quantity) * area_of(p);
-    job.parts.iter().map(part).sum()
-}
-
-fn area_of(part: &nestbolt_validator::job::Part) -> f64 {
-    part.geometry.iter().map(crate::curves::polygon_area).sum()
-}
-
 /// Search a fraction of an order that fills a few sheets, repeat those sheets, and
 /// construct what is left over. The result covers the whole job but has not been
 /// checked. `None` when too few parts repeat, or time runs out.
@@ -40,12 +30,12 @@ pub(super) fn start(
     clock: &Clock,
     finish: f64,
 ) -> Result<Option<Layout>> {
-    let enough = area(job) * REPEATED;
+    let enough = parts_area(job) * REPEATED;
     let Some((part, times)) = (SIZE..=options.window.max(SIZE))
         .filter_map(|size| u32::try_from(sheets.div_ceil(size)).ok())
         .filter(|&times| times > 1)
         .map(|times| (share_of(job, times), times))
-        .find(|(part, times)| area(part) * f64::from(*times) >= enough)
+        .find(|(part, times)| parts_area(part) * f64::from(*times) >= enough)
     else {
         return Ok(None);
     };
@@ -79,7 +69,7 @@ pub(super) fn start(
     if !rest.parts.is_empty() {
         let now = clock.now();
         let until = now + (finish - now).max(0.0) * 0.1;
-        let Some(last) = construct(&rest, options, clock, until, finish)? else {
+        let Some(last) = construct(&rest, options, clock, until, finish) else {
             return Ok(None);
         };
         whole.sheets.extend(last.sheets);
@@ -113,16 +103,15 @@ fn construct(
     clock: &Clock,
     until: f64,
     finish: f64,
-) -> Result<Option<Layout>> {
+) -> Option<Layout> {
     if clock.now() >= finish {
-        return Ok(None);
+        return None;
     }
     let (seed, seconds) = (options.seed, options.seconds);
-    let made = warm_start(job, seed, clock, until, finish, seconds, None, Fit::Require);
-    Ok(made
-        .ok()
+    let made = warm_start(job, seed, clock, until, finish, seconds, Fit::Require);
+    made.ok()
         .filter(|made| made.best.complete && made.validation.valid)
-        .map(|made| made.best.layout))
+        .map(|made| made.best.layout)
 }
 
 /// One of `times` equal parts of an order, without the copies that do not divide.
@@ -144,7 +133,7 @@ fn search(
 ) -> Result<Option<Vec<Vec<Placement>>>> {
     let now = clock.now();
     let until = now + (finish - now) * options.warm_fraction;
-    let Some(layout) = construct(job, options, clock, until, finish)? else {
+    let Some(layout) = construct(job, options, clock, until, finish) else {
         return Ok(None);
     };
     let model = Model::new(job)?;
@@ -171,7 +160,7 @@ fn search(
             let parts = held
                 .iter()
                 .filter_map(|p| job.parts.iter().find(|part| part.id == p.part_id));
-            (parts.map(area_of).sum(), held)
+            (parts.map(part_area).sum(), held)
         })
         .collect();
     sheets.sort_by(|a, b| b.0.total_cmp(&a.0));

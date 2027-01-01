@@ -449,7 +449,6 @@ impl Item {
         }
     }
 
-    /// Whether the item has something to place.
     /// Draw an engraved `<text>` as single lines, in its own colour. False, and
     /// it stays text, if its layout or a character of it cannot be drawn.
     pub fn draw_text(&mut self, node: Node, style: &Style, rules: &[Rule], page: &Page) -> bool {
@@ -476,6 +475,7 @@ impl Item {
             && self.markup.as_ref().is_some_and(|m| m.starts_with("<path"))
     }
 
+    /// Whether the item has something to place.
     pub fn has_content(&self) -> bool {
         !self.pieces.is_empty() || self.markup.is_some()
     }
