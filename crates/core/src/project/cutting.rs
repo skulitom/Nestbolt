@@ -4,9 +4,7 @@ use crate::explain;
 use nestbolt_validator::job::{Layout, Report};
 use std::collections::HashSet;
 
-/// What a search reports while it runs: its figures, and the layout on request.
-pub(super) type ProgressCallback<'a> =
-    dyn FnMut(&crate::sheets::Progress, &dyn Fn() -> Option<Layout>) + 'a;
+pub(super) use crate::sheets::ProgressCallback;
 
 /// Hold the engine's shared helper threads, used for parts inside holes, to
 /// `threads`. Only the first call in a program counts.

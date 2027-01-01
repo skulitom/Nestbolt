@@ -3,6 +3,7 @@
 --offline also folds the app into one HTML file that works from disk with no
 network, target/offline-app/nestbolt-app.html.
 --workshop adds the offline trial ZIP and a separate HTML report viewer.
+--shard I/N, with --test, runs one of N parts of the browser tests, and everything else.
 --deploy-test runs only the browser tests tagged @deploy, on the bundle for the site.
 The Pages workflow uses it for a commit that has passed --test already.
 
@@ -81,7 +82,10 @@ def main():
     parser.add_argument('--workshop', action='store_true', help='also build the offline workshop trial ZIP and report viewer')
     parser.add_argument('--test', action='store_true', help='test the npm package, then both forms of the app in Chromium and Firefox')
     parser.add_argument('--deploy-test', action='store_true', help='test only the bundle for the site, with the tests tagged @deploy')
+    parser.add_argument('--shard', metavar='I/N', help='with --test, run only part I of N of the browser tests')
     args = parser.parse_args()
+    if args.shard and not args.test:
+        parser.error('--shard names a part of the browser tests, which only --test runs')
     if args.deploy_test and (args.skip_bundle or args.test):
         parser.error('--deploy-test tests the bundle for the site, and is a part of --test')
     lock = (ROOT/'Cargo.lock').read_text(encoding='utf-8')
@@ -108,7 +112,10 @@ def main():
     if args.test:
         npm_package.test()
         run(['npx', 'tsc', '-p', 'tsconfig.tests.json'], cwd=ROOT/'web')
-        run(['npx', 'playwright', 'test'], cwd=ROOT/'web')
+        if args.shard:
+            # Playwright ends well when a part finds no tests. Listing all of them is an error when there are none.
+            run(['npx', 'playwright', 'test', '--list'], cwd=ROOT/'web')
+        run(['npx', 'playwright', 'test', *([f'--shard={args.shard}'] if args.shard else [])], cwd=ROOT/'web')
     elif args.deploy_test:
         run(['npx', 'playwright', 'test', '--grep', '@deploy'], cwd=ROOT/'web')
 

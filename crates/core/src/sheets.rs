@@ -532,6 +532,9 @@ fn better(candidate: &Metrics, incumbent: &Metrics) -> bool {
             && candidate.material_area < incumbent.material_area)
 }
 
+/// What a search reports while it runs: its figures, and the layout on request.
+pub(crate) type ProgressCallback<'a> = dyn FnMut(&Progress, &dyn Fn() -> Option<Layout>) + 'a;
+
 struct Search<'a, 'm, F> {
     model: &'m Model<'a>,
     rng: Xoshiro256PlusPlus,
@@ -783,6 +786,28 @@ fn optimize_with_areas_switched(
     bonus: Option<&crate::common_line::search::Bonus<'_>>,
     fill_count: bool,
     mut progress: impl FnMut(&Progress, &dyn Fn() -> Option<Layout>),
+) -> Result<SheetResult> {
+    search_sheets(
+        job,
+        options,
+        allow_part_in_hole,
+        material,
+        bonus,
+        fill_count,
+        &mut progress,
+    )
+}
+
+/// The search behind every entry point. It takes one type of callback: were it generic too,
+/// each closure passed in, as dozens of tests do, would compile the whole search again.
+fn search_sheets(
+    job: &Job,
+    options: Options,
+    allow_part_in_hole: bool,
+    material: Option<&crate::scoring::MaterialAreas>,
+    bonus: Option<&crate::common_line::search::Bonus<'_>>,
+    fill_count: bool,
+    mut progress: &mut ProgressCallback<'_>,
 ) -> Result<SheetResult> {
     ensure!(
         options.seconds > 0.0 && options.seconds <= 300.0,
