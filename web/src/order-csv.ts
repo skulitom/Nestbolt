@@ -90,10 +90,12 @@ const CHINESE_QUANTITY = '数量 总数 总数量 件数 个数 份数 套数 �
 
 /** An amount of any sort, such as 每套数量, 数量/套, 库存数量 or 数量（kg）: only one of the quantities above is the number to cut. */
 const AMOUNT = /(?:[数數用]量|[总總件个個份套台臺][数數]|^[每单單][套台臺机機]|(?:量|件|个|個|pcs|qty|quantity)[/／每][套台臺机機])$/;
-/** A number of sets is the number to cut only where nothing else may say how many go into one. So beside 套数 or 数量（套）
- * every other header that speaks of an amount counts as one, such as 数量 Qty, Qty/set or 每套件. */
-const SETS = /[套台臺][数數]$|[(（][套台臺][)）]$/;
-const MAY_BE_AMOUNT = /[数數套台臺]|[单單每][机機]|(?:^|[^重质質])量|pcs|qty|quantity|pieces/;
+/** A number of sets, such as 套数 or 数量（套）. It is the number to cut only where no other column may say how many go
+ * into one. Such a column has many names (Each, 每件, 单耗), so any column of numbers is taken for one, but for those
+ * that surely are something else: a missed name then stops an order, and cuts no wrong amount. */
+const SETS = /[套台臺份][数數]$|[(（][套台臺份][)）]$/;
+const NO_AMOUNT = /[号號]$|^序$|[项項行]次$|[厚价價]|金[额額]|重量|[单單总總毛净淨]重|^重$|^(?:[长長宽寬高]|no|line)$|[长長宽寬高]度|日期|交期|price|cost|weight|thickness|width|height|length|date/;
+const NUMBER = /^[x×*]?\s*\d+(?:[.,]\d+)?\s*(?:[件个個只片块塊张張支根条條把]|pcs?|ea)?\s*(?:[/／每][套台臺份组組])?$/i;
 
 const plain = (name: string) => name.toLowerCase().replace(/[\s_.-]/g, '');
 const column = (name: string) => {
@@ -116,9 +118,6 @@ function columnsOf(headers: string[]): Column[] {
     if (CHINESE_QUANTITY.includes(key)) columns[i] = 'quantity';
     else if (AMOUNT.test(key.replace(/[(（][^()（）]*[)）]$/, ''))) columns[i] = 'amount';
   });
-  if (headers.some((h, i) => columns[i] === 'quantity' && SETS.test(plain(h)))) keys.forEach((key, i) => {
-    if (!columns[i] && MAY_BE_AMOUNT.test(key) && !CHINESE_NAMES.some(([, names]) => names.includes(key))) columns[i] = 'amount';
-  });
   for (const [field, names] of CHINESE_NAMES) {
     const at = columns.some(isName) ? -1 : keys.findIndex((key) => names.includes(key));
     if (at >= 0) columns[at] = field;
@@ -133,7 +132,15 @@ export function parseOrder(text: string, unread: string[] = []): OrderRow[] {
   const columns = columnsOf(headers);
   const names = columns.filter(isName);
   const header = names.length && columns.includes('quantity');
-  const amounts = headers.filter((_, i) => columns[i] === 'quantity' || columns[i] === 'amount');
+  // An order whose names are in an English column is read as it always was.
+  const inChinese = !headers.some((h) => isName(column(h)));
+  const sets = headers.findIndex((h, i) => SETS.test(plain(h)) && (columns[i] === 'quantity' || (inChinese && !columns[i])));
+  if (header && sets >= 0) headers.forEach((h, i) => {
+    const key = plain(h);
+    if (i === sets || (!columns[i] && !NO_AMOUNT.test(key) && !CHINESE_NAMES.some(([, all]) => all.includes(key))
+      && rows.slice(1).some(({ fields }) => NUMBER.test(fields[i] ?? '')))) columns[i] ??= 'amount';
+  });
+  const amounts = headers.filter((_, i) => columns[i] === 'quantity' || columns[i] === 'amount').map((h) => h || '–');
   if (names.length && amounts.length > 1) {
     throw new Error(`Use one quantity column, with the total to cut of each part. Found: ${amounts.join(', ')}`);
   }
