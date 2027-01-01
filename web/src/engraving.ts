@@ -39,6 +39,17 @@ export interface OtherHoles { file: string; holes: number; layers: string[]; sha
 export const otherHoles = (file: string, report: ImportReport): OtherHoles | null =>
   report.holes_from_other_layers ? { file, ...report.holes_from_other_layers } : null;
 
+/** Colours whose closed outlines broke a part up: they were cut out of it, and the shapes inside became parts. */
+export interface SplitParts { file: string; colors: NonNullable<ImportReport['splitting_colors']> }
+
+export const splitParts = (file: string, report: ImportReport): SplitParts | null =>
+  report.splitting_colors?.length ? { file, colors: report.splitting_colors } : null;
+
+/** Whether an import message says only what `found` asks about. */
+export const isSplitParts = (warning: string, found: SplitParts[]): boolean => found.some(({ file, colors }) =>
+  warning.startsWith(`${file}: `) && (/^closed outlines in \d+ more colours? are cut out of parts the same way$/.test(warning.slice(file.length + 2))
+    || colors.some(({ color }) => new RegExp(`^\\d+ closed outlines? in colour ${color} (is|are) cut out of a part drawn in another colour, `).test(warning.slice(file.length + 2)))));
+
 /** The message about them names the command line's option; here the choice has a place of its own. */
 export const inApp = (warning: string) =>
   warning.replace(' (--engrave-layers, or engrave_layers in MCP)', ' under “Layers and colours”');

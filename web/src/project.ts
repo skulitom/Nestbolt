@@ -63,6 +63,9 @@ function hasImports({ imports }: Pick<Library, 'imports'>) {
     if (report.entries !== undefined && !(Array.isArray(report.entries) && report.entries.every(hasEntry))) return false;
     const holes = report.holes_from_other_layers;
     if (holes !== undefined && !(strings(holes?.layers) && strings(holes.shared) && Number.isFinite(holes.holes))) return false;
+    const splitting = report.splitting_colors;
+    if (splitting !== undefined && !(Array.isArray(splitting) && splitting.every(c => typeof c?.color === 'string'
+      && /^#[0-9a-f]{6}$/.test(c.rgb) && Number.isFinite(c.outlines) && Number.isFinite(c.holes)))) return false;
     for (const list of [report.layers, report.colors]) {
       if (list !== undefined && !(Array.isArray(list) && list.every(c => typeof c?.name === 'string'))) return false;
     }

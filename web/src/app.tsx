@@ -8,7 +8,7 @@ import { changeText, enginePricing, oneBox, onlyPrice, pricesWithout, sheetPrice
 import { exportFilename, exportOffcut, exportSheet, extractOffcuts, importFiles, importSheet, inspectFiles, mirroredId, mirrorPart, quoteLayout, readDrawingFile, validate, Portfolio } from './engine';
 import { SheetCanvas } from './canvas';
 import { ILLUSTRATOR_MM, PIXEL_MM, guessedSize, isUnitMessage, sizeQuestions, unitChosen, withSvgOrDxfUnit } from './drawing-size';
-import { describe, engravedLines, isCovered, isEngravedLines, unengraved, isLeftLayer, inApp, isOtherHoles, leftLayers, missingFrom, otherHoles } from './engraving';
+import { describe, engravedLines, isCovered, isEngravedLines, unengraved, isLeftLayer, inApp, isOtherHoles, isSplitParts, leftLayers, missingFrom, otherHoles, splitParts } from './engraving';
 import { PALETTE, PartThumb, SheetPreview, sheetUsage, stockOf } from './preview';
 import type { SheetEdit } from './preview';
 import { createSheetViews, partScale, revealCopy } from './sheet-view';
@@ -247,6 +247,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   const [lastFiles, setLastFiles] = useState<{ name: string; text: string }[]>([]);
   /** The drawings, by their text, whose holes from other layers someone wants cut. */
   const [holesToCut, setHolesToCut] = useState<string[]>([]);
+  const [splitsToCut, setSplitsToCut] = useState<string[]>([]);
   const repairGap = useMemo(() => gapForAll(failures.filter(f => lastFiles.some(g => g.name === f.file))), [failures, lastFiles]);
   const [importChoices, setImportChoices] = useState<Record<string, ImportSelection>>({});
   const [sheetMarks, setSheetMarks] = useState(false);
@@ -1100,7 +1101,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     // What was typed or picked for the last project, such as a file name, goes with it.
     setOpened((n) => n + 1);
     setLightburnOutline(p.lightburnOutline ?? true); setSheetMarks(p.sheetMarks ?? false); setDxfArcs(p.dxfArcs ?? false); setDxfInches(p.dxfInches ?? false); setOffcutLine(p.offcutLine);
-    setLastFiles([]); setHolesToCut([]); setFailures((p.unopened ?? []).map(file => ({ file, message: '' })));
+    setLastFiles([]); setHolesToCut([]); setSplitsToCut([]); setFailures((p.unopened ?? []).map(file => ({ file, message: '' })));
     setImportChoices(p.choices ?? {}); setImportInventory([]);
     setSheetMessages([]);
     setCloseGaps(false);
@@ -1456,6 +1457,9 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   const holed = library?.lightburn ? [] : (library?.imports ?? [])
     .filter(({ file }) => lastFiles.some((f) => f.name === file && !holesToCut.includes(f.text)))
     .flatMap(({ file, report }) => otherHoles(file, report) ?? []);
+  const broken = library?.lightburn ? [] : (library?.imports ?? [])
+    .filter(({ file }) => lastFiles.some((f) => f.name === file && !splitsToCut.includes(f.text)))
+    .flatMap(({ file, report }) => splitParts(file, report) ?? []);
   // Asked only where the answer can be applied: the drawing itself is at hand.
   const sizes = library?.lightburn ? [] : (library?.imports ?? []).filter(({ file }) => lastFiles.some((f) => f.name === file))
     .flatMap(({ file, report }) => guessedSize(file, report, importChoices[file]) ?? []);
@@ -1487,7 +1491,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
         ...older.filter((n) => n.board === b.label).map((n) => (b.library!.parts.some((p) => drawingName(p) === n.file)
           ? `Board ${b.label} is in the ZIP as it was before ${n.file} changed.` : `Board ${b.label} is in the ZIP without its parts of ${n.file}.`))];
     })];
-  const importMessages = (library?.warnings ?? []).filter((w) => !isCovered(w, marks) && !isLeftOut(w, lostParts) && !isLeftLayer(w, leftOut) && !isOtherHoles(w, holed) && !unitSettled.some((file) => isUnitMessage(w, file)));
+  const importMessages = (library?.warnings ?? []).filter((w) => !isCovered(w, marks) && !isLeftOut(w, lostParts) && !isLeftLayer(w, leftOut) && !isOtherHoles(w, holed) && !isSplitParts(w, broken) && !unitSettled.some((file) => isUnitMessage(w, file)));
   const engraved = engravedLines(importMessages);
   const messages = shortMessages(importMessages.filter((w) => !isEngravedLines(w))).map(inApp);
   function settleUnit(files: string[], mm: number, apply: boolean) {
@@ -1665,6 +1669,21 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                 <small class="hint">If the parts are drawn inside a frame, choose the layers to cut under Layers and colours, below.</small>
               </div>;
             })}
+            {broken.map(({ file, colors }) => {
+              const outlines = colors.reduce((n, c) => n + c.outlines, 0), one = outlines === 1;
+              const own = colors.filter((c) => !c.shared), shared = colors.filter((c) => c.shared);
+              const text = lastFiles.find((f) => f.name === file)!.text;
+              return <div key={file} class="engrave" role="group" aria-label={`Outlines in another colour in ${file}`}>
+                <p>{one ? 'One outline' : `${outlines} outlines`} in {file} {one ? 'is' : 'are'} cut out of a part drawn in another colour, and the shapes inside became separate parts. {one ? 'Is it' : 'Are they'} marking or engraving to keep on the part?</p>
+                <ul class="left-layers">{own.slice(0, 8).map((c) => <li key={c.color}>
+                  <button disabled={!!busy} onClick={() => keepLayers(file, [c.color])}><span class="swatch" style={{ background: c.rgb }} /> <span>Keep {c.color} on the part</span></button>
+                  {c.holes ? <small class="hint"> {c.holes === 1 ? 'One other hole' : `${c.holes} other holes`} in this colour would not be cut either.</small> : null}</li>)}
+                  <li><button disabled={!!busy} onClick={() => setSplitsToCut([...splitsToCut, text])}>Cut {one ? 'it' : 'them'} out</button></li></ul>
+                {shared.length ? <p class="hint">Keeping all that is {shared.slice(0, 8).map((c) => c.color).join(', ')}{shared.length > 8 ? ` and ${shared.length - 8} more` : ''} could take a part or a piece of an outline along. To keep marking in that colour, give it a layer of its own in the drawing.</p> : null}
+                {own.length > 8 ? <p class="hint">And {own.length - 8} more colour{own.length === 9 ? '' : 's'} under Layers and colours, below.</p> : null}
+                <small class="hint">If the parts are drawn inside a frame, choose the colours to cut under Layers and colours, below.</small>
+              </div>;
+            })}
             {leftOut.map(({ file, layers }) => <div key={file} class="engrave" role="group" aria-label={`Other layers in ${file}`}>
               <p>{layers.length === 1 ? 'One layer' : `${layers.length} layers`} in {file} {layers.length === 1 ? 'is' : 'are'} not cut, and will be missing from {missingFrom(file)}. Keep pockets, drilling and engraving:</p>
               <ul class="left-layers">{layers.slice(0, 8).map(({ name, count }) => <li key={name}>
@@ -1683,7 +1702,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
               <p>The parts are drawn on {layers.length} layers: {layers.map((l) => `${l.layer} (${l.parts})`).join(', ')}. Are they different boards, such as 18 mm and 6 mm?</p>
               <button type="button" disabled={!!busy || mixed.length > 0} onClick={split}>Nest each layer on its own sheets</button>
               {mixed.length ? <small class="hint"> {mixed.join(', ')} {mixed.length === 1 ? 'is' : 'are'} already cut with parts of several layers, so they stay one job.</small> : null}
-              {holed.length || leftOut.length || marks.length ? <small class="hint"> Keep pockets and engraving first.</small> : null}
+              {holed.length || broken.length || leftOut.length || marks.length ? <small class="hint"> Keep pockets and engraving first.</small> : null}
             </div> : null}
             {engraved || messages.length ? <ul class="warnings">{engraved ? <li>{engraved}</li> : null}{messages.slice(0, 5).map((w) => <li>{w}</li>)}</ul> : null}
             {library?.warnings.some((w) => inMm(w)) ? engineNote() : null}
