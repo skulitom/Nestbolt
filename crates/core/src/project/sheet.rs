@@ -123,6 +123,7 @@ impl SheetImport {
         for import in &mut library.imports {
             // Holes in a sheet are where no part may lie, whatever their layer.
             import.report.holes_from_other_layers = None;
+            import.report.splitting_colors = vec![];
         }
         let mut outlines = vec![];
         for (i, part) in library.parts.iter().enumerate() {

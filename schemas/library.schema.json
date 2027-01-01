@@ -724,6 +724,13 @@
           "format": "double",
           "type": "number"
         },
+        "splitting_colors": {
+          "description": "Outlines that can be marking, but were cut out of parts and took what\nlies inside them along.",
+          "items": {
+            "$ref": "#/$defs/SplittingColor"
+          },
+          "type": "array"
+        },
         "units": {
           "anyOf": [
             {
@@ -1274,6 +1281,42 @@
           "type": "string"
         }
       ]
+    },
+    "SplittingColor": {
+      "description": "A colour of closed outlines that a DXF import cut out of parts drawn in\nanother colour on the same layer, although further outlines lie inside them.\nThose became parts of their own: a hole with parts in it, or marking that\nonly its colour tells apart, which broke the part up.",
+      "properties": {
+        "color": {
+          "description": "As in the report's `colors`, and its `#rrggbb`.",
+          "type": "string"
+        },
+        "holes": {
+          "description": "All other holes in this colour: engraving it would keep them too.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "outlines": {
+          "description": "The outlines of this colour that have others inside.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rgb": {
+          "type": "string"
+        },
+        "shared": {
+          "description": "Whether parts are drawn in it too, so that engraving all of it would\nlose or open a part's outline.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "color",
+        "rgb",
+        "outlines",
+        "holes",
+        "shared"
+      ],
+      "type": "object"
     },
     "UnitReport": {
       "properties": {

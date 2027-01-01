@@ -236,6 +236,7 @@ impl Drawing {
                         &mut scratch,
                         true,
                         false,
+                        false,
                     )
                     .unwrap_or_default();
                     let shapes: Vec<&[Piece]> = filled
@@ -345,14 +346,17 @@ impl Drawing {
                         0,
                         Exclusion::NotSelected {
                             layer: e.layer.clone(),
-                            color,
+                            color: color.clone(),
                         },
                     )
                 });
                 *count += 1;
             }
             if selected && !inspect_only {
-                pieces.extend(e.pieces?);
+                pieces.extend(e.pieces?.into_iter().map(|mut piece| {
+                    piece.source.color.clone_from(&color);
+                    piece
+                }));
             }
         }
         report.layers = layers.into_values().collect();
@@ -424,6 +428,7 @@ impl Drawing {
                 &mut report,
                 self.artwork_rule == ArtworkRule::Svg || engraving::engraves_open(options),
                 self.artwork_rule == ArtworkRule::Dxf && !explicit && !named,
+                self.artwork_rule == ArtworkRule::Dxf && options.colors.is_none(),
             )?
         };
         super::labels::name(&mut parts, &self.labels);
