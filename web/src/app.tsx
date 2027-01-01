@@ -8,7 +8,7 @@ import { changeText, enginePricing, oneBox, onlyPrice, pricesWithout, sheetPrice
 import { exportFilename, exportOffcut, exportSheet, extractOffcuts, importFiles, importSheet, inspectFiles, mirroredId, mirrorPart, quoteLayout, readDrawingFile, validate, Portfolio } from './engine';
 import { SheetCanvas } from './canvas';
 import { ILLUSTRATOR_MM, PIXEL_MM, guessedSize, isUnitMessage, sizeQuestions, unitChosen, withSvgOrDxfUnit } from './drawing-size';
-import { describe, isCovered, unengraved, isLeftLayer, inApp, isOtherHoles, leftLayers, missingFrom, otherHoles } from './engraving';
+import { describe, engravedLines, isCovered, isEngravedLines, unengraved, isLeftLayer, inApp, isOtherHoles, leftLayers, missingFrom, otherHoles } from './engraving';
 import { PALETTE, PartThumb, SheetPreview, sheetUsage, stockOf } from './preview';
 import type { SheetEdit } from './preview';
 import { createSheetViews, partScale, revealCopy } from './sheet-view';
@@ -1488,7 +1488,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
           ? `Board ${b.label} is in the ZIP as it was before ${n.file} changed.` : `Board ${b.label} is in the ZIP without its parts of ${n.file}.`))];
     })];
   const importMessages = (library?.warnings ?? []).filter((w) => !isCovered(w, marks) && !isLeftOut(w, lostParts) && !isLeftLayer(w, leftOut) && !isOtherHoles(w, holed) && !unitSettled.some((file) => isUnitMessage(w, file)));
-  const messages = shortMessages(importMessages).map(inApp);
+  const engraved = engravedLines(importMessages);
+  const messages = shortMessages(importMessages.filter((w) => !isEngravedLines(w))).map(inApp);
   function settleUnit(files: string[], mm: number, apply: boolean) {
     const choices = { ...importChoices };
     for (const file of files) choices[file] = amended(choices[file], withSvgOrDxfUnit(file, undefined, mm));
@@ -1684,7 +1685,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
               {mixed.length ? <small class="hint"> {mixed.join(', ')} {mixed.length === 1 ? 'is' : 'are'} already cut with parts of several layers, so they stay one job.</small> : null}
               {holed.length || leftOut.length || marks.length ? <small class="hint"> Keep pockets and engraving first.</small> : null}
             </div> : null}
-            {messages.length ? <ul class="warnings">{messages.slice(0, 5).map((w) => <li>{w}</li>)}</ul> : null}
+            {engraved || messages.length ? <ul class="warnings">{engraved ? <li>{engraved}</li> : null}{messages.slice(0, 5).map((w) => <li>{w}</li>)}</ul> : null}
             {library?.warnings.some((w) => inMm(w)) ? engineNote() : null}
             {importMessages.length > 5 || messages.length !== importMessages.length ? <details><summary>Show all import messages ({importMessages.length})</summary>
               <ul class="warnings">{importMessages.map((w) => <li>{inApp(w)}</li>)}</ul></details> : null}

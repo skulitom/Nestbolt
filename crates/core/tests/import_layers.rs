@@ -745,13 +745,30 @@ fn polylines_without_seqend_read_like_finished_ones() {
     );
     assert_eq!(open.warnings, ended.warnings);
 
-    // A download that broke off ends inside a polyline: its last corners are unknown.
+    // A file that breaks off, at any letter, can lack corners. It is never read as a smaller part.
     let whole = dxf(&drawing(""), "");
-    let cut = &whole[..whole.rfind("0\nVERTEX").unwrap()];
-    let e = import_dxf(cut, &Options::default())
-        .unwrap_err()
-        .to_string();
-    assert!(e.contains("ends in the middle of a POLYLINE"), "{e}");
+    let finished = dxf(&drawing("0\nSEQEND\n8\nCUT\n"), "");
+    for (text, last) in [(&whole, "0\nENDSEC"), (&finished, "EQEND\n8")] {
+        let polyline = text.rfind("POLYLINE").unwrap() + "POLYLINE".len();
+        for end in polyline..text.rfind(last).unwrap() {
+            assert!(
+                import_dxf(&text[..end], &Options::default()).is_err(),
+                "{:?}",
+                &text[polyline..end]
+            );
+        }
+    }
+    // Nor are corners that stand behind something else in the middle of a polyline.
+    let corner = "0\nVERTEX\n8\nCUT\n10\n50\n20\n0\n";
+    let line = "0\nLINE\n8\nCUT\n10\n0\n20\n0\n11\n9\n21\n0\n";
+    for strange in ["0\nVertex\n10\n50\n20\n9\n", "0\nFOO\n", line] {
+        let broken = whole.replacen(corner, &format!("{corner}{strange}"), 1);
+        assert_ne!(broken, whole);
+        let e = import_dxf(&broken, &Options::default())
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("missing its SEQEND"), "{strange}: {e}");
+    }
 }
 
 #[test]

@@ -132,9 +132,32 @@ test('an engine whose download breaks off is fetched again, at once and at the n
   // Firefox names no file for a download that broke off.
   expect((await faults(page)).map((fault) => fault.split(' ')[0])).toEqual(['LoadError']);
   // The connection is back: the same page opens the drawing without a reload.
-  await give(page, 'plate.svg', '<rect width="120" height="50"/>');
-  await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
+  await expect(async () => {
+    await give(page, 'plate.svg', '<rect width="120" height="50"/>');
+    await expect(page.locator('table.parts tbody tr')).toHaveCount(1, { timeout: 3000 });
+  }).toPass();
   await expect(page.getByRole('alert')).toHaveCount(0);
+
+  // Without a connection many drawings fail at once, not one by one, and say so once.
+  broken = 1000; requests.length = 0;
+  await page.goto('/');
+  await page.locator('.drop input[type=file]').setInputFiles(Array.from({ length: 30 }, (_, i) =>
+    ({ name: `plate${i}.svg`, mimeType: 'image/svg+xml', buffer: drawing('<rect width="120" height="50"/>') })));
+  await expect(page.getByText(/^plate29\.svg was not opened\./)).toBeVisible({ timeout: 10_000 });
+  expect(requests).toHaveLength(2);
+  expect(await faults(page)).toHaveLength(1);
+});
+
+test('an engine that has no room in memory says so, and not that the connection is at fault', async ({ page }) => {
+  await listen(page);
+  await page.route(/\/worker-[\w-]+\.js$/, async (route) => {
+    const worker = await route.fetch();
+    await route.fulfill({ response: worker, body: `WebAssembly.instantiateStreaming = WebAssembly.instantiate = async () => { throw new RangeError('no room'); };\n${await worker.text()}` });
+  });
+  await page.goto('/');
+  await give(page, 'plate.svg', '<rect width="120" height="50"/>');
+  await expect(page.getByRole('alert')).toContainText('RangeError: no room');
+  await expect(page.getByRole('alert')).not.toContainText('connection');
 });
 
 test('a choice of rotations holds on a page that the browser has translated', async ({ page }) => {

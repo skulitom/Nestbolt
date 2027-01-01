@@ -252,7 +252,8 @@ in drawing units. A zero count or zero spacing makes one copy on that axis.
 Expansion across nested block instances and arrays is limited to one million
 records per drawing. Split a larger drawing into smaller jobs before importing.
 *On main after v0.7.0,* a `POLYLINE` without its closing `SEQEND`, as LightBurn's **Convert Arcs to Lines** writes many, ends at the next
-record. One with fewer than two vertices, or at the end of a file that breaks off, requires a corrected export. Text,
+outline, line or text. It requires a corrected export where corners can be missing: in a file that breaks off, with something unknown between
+its vertices, or with fewer than two of them. Text,
 dimensions, hatches, leaders, solids, attributes and images appear in the
 inventory. Bend, extent, construction, hidden and paper-space entities are
 reported and excluded from cutting. A chosen layer is still read when it is

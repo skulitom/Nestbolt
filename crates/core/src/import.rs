@@ -2145,6 +2145,28 @@ fn charge_block_records(
     Ok(())
 }
 
+/// Whether what follows its vertices ends a POLYLINE as well as the SEQEND that is not there, which LightBurn leaves out
+/// of many when it exports arcs as lines. Another word, or a vertex further on, means that corners are missing.
+fn ends_without_seqend(rest: &[Entity]) -> bool {
+    let known = [
+        "ARC",
+        "CIRCLE",
+        "ELLIPSE",
+        "INSERT",
+        "LINE",
+        "LWPOLYLINE",
+        "POINT",
+        "POLYLINE",
+        "SPLINE",
+        "TEXT",
+    ];
+    let next = rest
+        .iter()
+        .find(|e| matches!(e.kind, "POLYLINE" | "VERTEX"));
+    rest.first().is_none_or(|e| known.contains(&e.kind))
+        && next.is_none_or(|e| e.kind == "POLYLINE")
+}
+
 #[allow(clippy::too_many_arguments)]
 fn dxf_pieces(
     entities: &[Entity],
@@ -2234,14 +2256,12 @@ fn dxf_pieces(
                     }
                     i += 1;
                 }
-                // LightBurn leaves SEQEND out of many polylines when it exports arcs as lines. The next
-                // record ends the vertices just as well.
                 if entities.get(i + 1).is_some_and(|e| e.kind == "SEQEND") {
                     i += 1;
                 } else {
                     ensure!(
-                        vertices.len() > 1,
-                        "POLYLINE on layer {:?} is missing its vertices and SEQEND; repair or re-export this DXF with polylines intact",
+                        vertices.len() > 1 && ends_without_seqend(&entities[i + 1..]),
+                        "POLYLINE on layer {:?} is missing its SEQEND; repair or re-export this DXF with polylines intact",
                         style.layer
                     );
                 }
@@ -2497,13 +2517,18 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
             .get("ENTITIES")
             .context("DXF has no ENTITIES section")?,
     );
-    ensure!(
-        unfinished != "ENTITIES"
-            || !entities
-                .last()
-                .is_some_and(|e| matches!(e.kind, "POLYLINE" | "VERTEX")),
-        "the DXF ends in the middle of a POLYLINE; save or export it again"
-    );
+    if unfinished == "ENTITIES" {
+        let mut after = entities.iter().filter(|e| e.kind != "VERTEX").skip(1);
+        let has_end = entities
+            .iter()
+            .filter(|e| e.kind != "VERTEX")
+            .all(|e| after.next().is_some_and(|e| e.kind == "SEQEND") || e.kind != "POLYLINE");
+        // The file can have broken off anywhere, so nothing tells whether the last corners are there.
+        ensure!(
+            has_end,
+            "the DXF breaks off before the end of its ENTITIES section, and a POLYLINE in it is missing its SEQEND; save or export it again"
+        );
+    }
     let mut drawing = Drawing {
         listed_layers_override_names: true,
         artwork_rule: if inspect_only {

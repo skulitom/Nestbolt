@@ -55,10 +55,13 @@ export function plainReason({ file, message }: ImportFailure, unit: Unit, engrav
   };
   if (/open path from/.test(own)) {
     const open = Number(/(\d+) selected contour\(s\) remain open/.exec(own)?.[1] ?? (own.match(/open path from/g) ?? []).length);
-    const place = near(/open path from \(([-\d.]+), ([-\d.]+)\)/.exec(own), open > 1);
+    const places = [...own.matchAll(/open path from \(([-\d.]+), ([-\d.]+)\)(?:(?!open path from)[\s\S])*/g)];
+    const place = near(places[0], open > 1);
     if (engraved && hasOpenLines({ file, message })) {
-      return say(open > 1 ? `${open} open lines cross the edge of a part or lie on no part, so they cannot be engraved.`
-        : 'An open line crosses the edge of a part or lies on no part, so it cannot be engraved.', place,
+      // An outline that nearly closes is never engraved: Close gaps is for that one. Not every line need be in the message.
+      const lines = places.filter(([text]) => /automatic repair is limited/.test(text)), isOne = open === places.length && lines.length === 1;
+      return say(isOne ? 'An open line crosses the edge of a part or lies on no part, so it cannot be engraved.'
+        : 'Several open lines cross the edge of a part or lie on no part, so they cannot be engraved.', near(lines[0], !isOne),
       'Join the lines if they are an outline.', 'If not, take them out of the drawing, or leave out their layer or colour below “Layers and colours”.');
     }
     const limit = suggestedGap(own);
