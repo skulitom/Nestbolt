@@ -161,7 +161,7 @@ test('marking on the layer of the cuts is asked about when it breaks the part up
   // A part is drawn in red too: keeping red would take it off the list, so that is not offered. The answer leaves the message in the list.
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await open(...marked, red(box('0', 200, 0, 100, 80)));
-  await expect(question).toContainText('Parts are drawn in aci:1 too.');
+  await expect(question).toContainText('Keeping all that is aci:1 could take a part or a piece of an outline along.');
   await expect(question.getByRole('button')).toHaveText(['Cut it out']);
   await question.getByRole('button', { name: 'Cut it out' }).click();
   await expect(question).toHaveCount(0);

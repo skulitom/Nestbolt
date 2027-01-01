@@ -6,7 +6,7 @@
 //! end to end; anything still open is reported and skipped. Nesting polygons
 //! are chord flattenings within `tolerance` of the exact curves; callers widen
 //! clearances by that tolerance so the true curves keep the requested gaps.
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::f64::consts::{PI, TAU};
 
 use anyhow::{Context, Result, bail, ensure};
@@ -265,8 +265,9 @@ pub struct SplittingColor {
     pub outlines: usize,
     /// All other holes in this colour: engraving it would keep them too.
     pub holes: usize,
-    /// Whether parts are drawn in it too, so that engraving all of it would
-    /// lose or open a part's outline.
+    /// Whether engraving all of it could lose a part or open an outline that is
+    /// drawn in it too. After twenty layers and colours that need a full check,
+    /// the others that do are counted as such unchecked.
     pub shared: bool,
 }
 
@@ -307,7 +308,7 @@ impl ImportReport {
                 list(&found.layers)
             ));
         }
-        for found in &self.splitting_colors {
+        for found in self.splitting_colors.iter().take(8) {
             let color = &found.color;
             let (outlines, are, inside) = match found.outlines {
                 1 => ("1 closed outline".to_owned(), "is", "it"),
@@ -315,7 +316,7 @@ impl ImportReport {
             };
             let way = if found.shared {
                 format!(
-                    "give it a layer of its own in the drawing, since parts are drawn in {color} too"
+                    "give it a layer of its own in the drawing: without all that is {color}, a part or a piece of an outline could be missing"
                 )
             } else {
                 let holes = match found.holes {
@@ -329,6 +330,11 @@ impl ImportReport {
             };
             notes.push(format!(
                 "{outlines} in colour {color} {are} cut out of a part drawn in another colour, and the shapes inside {inside} became parts of their own. If this is marking or engraving, {way}. If parts are drawn inside a frame, choose the colours to cut"
+            ));
+        }
+        if let Some(more @ 1..) = self.splitting_colors.len().checked_sub(8) {
+            notes.push(format!(
+                "closed outlines in {more} more colours are cut out of parts the same way; the report names them"
             ));
         }
         notes
@@ -1099,9 +1105,19 @@ fn assemble(
                 });
             found.outlines += 1;
         }
+        let colors: BTreeSet<&str> = match splitting.is_empty() {
+            true => BTreeSet::new(),
+            false => original.iter().map(|p| p.source.color.as_str()).collect(),
+        };
         for (name, found) in &mut splitting {
             // All that engraving takes by this name: `#ff0000` is colour number 1 too.
-            let named = |key: &str| engraving::names_color(name, key);
+            let numbers = colors.iter().filter(|key| {
+                name.starts_with('#')
+                    && key.starts_with("aci:")
+                    && engraving::names_color(name, key)
+            });
+            let keys: Vec<&str> = numbers.chain([&*name]).copied().collect();
+            let named = |key: &str| keys.contains(&key);
             let holes = cut_out.iter().filter(|(hole, _)| named(color(*hole)));
             found.holes = holes.count() - found.outlines;
             found.shared = draws_parts(&|source| named(&source.color))?;

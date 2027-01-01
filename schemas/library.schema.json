@@ -1305,7 +1305,7 @@
           "type": "string"
         },
         "shared": {
-          "description": "Whether parts are drawn in it too, so that engraving all of it would\nlose or open a part's outline.",
+          "description": "Whether engraving all of it could lose a part or open an outline that is\ndrawn in it too. After twenty layers and colours that need a full check,\nthe others that do are counted as such unchecked.",
           "type": "boolean"
         }
       },

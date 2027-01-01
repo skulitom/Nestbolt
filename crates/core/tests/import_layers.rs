@@ -1068,6 +1068,31 @@ fn an_outline_in_another_colour_that_breaks_a_part_up_is_named() {
         splits(&[red(PLATE), rgb.clone(), red(HOLE)], &automatic),
         []
     );
+    // Nor are the holes of a sheet, or an SVG drawing.
+    let sheet = [
+        rectangle("SHEET", PLATE),
+        coloured("SHEET", 1, FRAME),
+        rectangle("SHEET", HOLE),
+    ];
+    assert_eq!(splits(&sheet, &automatic), []);
+    let svg = r##"<svg width="120mm" height="80mm" viewBox="0 0 120 80" fill="none" stroke="#000"><path d="M0 0h120v80h-120z"/><path stroke="#f00" d="M10 10h25v20h-25z"/><path d="M15 15h5v5h-5z"/></svg>"##;
+    let import = import_svg(svg, &automatic).unwrap();
+    assert!(import.parts.len() == 2 && import.report.splitting_colors.is_empty());
+    // Many colours are not named one by one.
+    let many: Vec<String> = (0..10u8)
+        .flat_map(|i| {
+            let x = 5.0 + 11.0 * f64::from(i);
+            [
+                coloured("0", 30 + i, [x, 10.0, x + 8.0, 20.0]),
+                rectangle("0", [x + 2.0, 12.0, x + 4.0, 14.0]),
+            ]
+        })
+        .chain([plate()])
+        .collect();
+    let import = import_dxf(&dxf_with_layers("", &many.concat(), ""), &automatic).unwrap();
+    let notes = import.report.notes();
+    assert_eq!((import.report.splitting_colors.len(), notes.len()), (10, 9));
+    assert!(notes[8].starts_with("closed outlines in 2 more colours are cut out"));
     // On a layer of its own the layer is asked about, and not the colour too.
     let layers = [plate(), coloured("MARK", 1, FRAME), rectangle("0", HOLE)];
     assert_eq!(splits(&layers, &automatic), []);

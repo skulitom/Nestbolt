@@ -235,7 +235,7 @@ engraving or pockets. The browser asks, and offers **Keep … on the part** for 
 named for holes, such as `HOLES` or `INNER`, need no message. *On main after v0.7.0,* the same question comes for marking on
 the layer of the cuts that only its colour tells apart: when a closed outline in another colour than its part is cut out of
 it and has further outlines inside, those become parts of their own, and the message names the colour. The browser offers
-to keep that colour on the part, unless a part is drawn in it too. Plain holes in another colour need no message, and once
+to keep that colour on the part, unless a part, or a piece of an outline, could be drawn in it too. Plain holes in another colour need no message, and once
 you choose cut colours there is none. SVG drawings get neither message. Choose individual
 layers or colours and press **Apply import options**. Choices apply per file;
 when both filters are set, an entity must match both. **Use automatic selection**

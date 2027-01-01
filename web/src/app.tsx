@@ -1675,11 +1675,12 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
               const text = lastFiles.find((f) => f.name === file)!.text;
               return <div key={file} class="engrave" role="group" aria-label={`Outlines in another colour in ${file}`}>
                 <p>{one ? 'One outline' : `${outlines} outlines`} in {file} {one ? 'is' : 'are'} cut out of a part drawn in another colour, and the shapes inside became parts of their own. {one ? 'Is it' : 'Are they'} marking or engraving to keep on the part?</p>
-                <ul class="left-layers">{own.map((c) => <li key={c.color}>
+                <ul class="left-layers">{own.slice(0, 8).map((c) => <li key={c.color}>
                   <button disabled={!!busy} onClick={() => keepLayers(file, [c.color])}><span class="swatch" style={{ background: c.rgb }} /> <span>Keep {c.color} on the part</span></button>
                   {c.holes ? <small class="hint"> {c.holes === 1 ? 'One other hole' : `${c.holes} other holes`} in this colour would not be cut either.</small> : null}</li>)}
                   <li><button disabled={!!busy} onClick={() => setSplitsToCut([...splitsToCut, text])}>Cut {one ? 'it' : 'them'} out</button></li></ul>
-                {shared.length ? <p class="hint">Parts are drawn in {shared.map((c) => c.color).join(', ')} too. To keep marking in that colour, give it a layer of its own in the drawing.</p> : null}
+                {shared.length ? <p class="hint">Keeping all that is {shared.slice(0, 8).map((c) => c.color).join(', ')} could take a part or a piece of an outline along. To keep marking in that colour, give it a layer of its own in the drawing.</p> : null}
+                {own.length > 8 ? <p class="hint">And {own.length - 8} more colours under Layers and colours, below.</p> : null}
                 <small class="hint">If the parts are drawn inside a frame, choose the colours to cut under Layers and colours, below.</small>
               </div>;
             })}

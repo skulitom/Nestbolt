@@ -358,4 +358,11 @@ fn the_note_on_holes_from_another_layer_is_for_parts_and_not_for_a_sheet() {
     let sheet = SheetImport::read("a.dxf", &text, &options).unwrap();
     assert!(!sheet.warnings.iter().any(|w| w.contains("closed outline")));
     assert!(sheet.imports[0].report.holes_from_other_layers.is_none());
+    // The same for a hole in another colour, with a defect drawn inside it.
+    let red = square("1", 10.0, 20.0).replacen("8\n1\n", "8\n1\n62\n1\n", 1);
+    let split = text.replace(&square("2", 10.0, 20.0), &(red + &square("1", 15.0, 5.0)));
+    let parts = Library::import(&[("a.dxf".into(), split.clone())], &options).unwrap();
+    assert_eq!(parts.imports[0].report.splitting_colors.len(), 1);
+    let sheet = SheetImport::read("a.dxf", &split, &options).unwrap();
+    assert!(sheet.imports[0].report.splitting_colors.is_empty());
 }
