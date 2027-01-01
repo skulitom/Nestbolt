@@ -188,57 +188,33 @@ fn reused_owner_fit_checks_keep_copy_obstacles_and_exclusions_independent() {
     let sources = source::from_outlines(&original, &HashMap::new()).unwrap();
     for style in [Style::Line, Style::Arc] {
         let options = Options { style, ..options() };
-        let mut cache = OwnerFitCache::new();
+        let part =
+            || PartSource::new(&original.parts[0], original.units, &sources, options).unwrap();
+        let mut reused = part();
         for (accept, exclude) in [(true, false), (false, false), (true, true), (true, false)] {
-            let exclusions = if exclude {
-                HashMap::from([(
-                    "plate".into(),
-                    vec![Exclusion {
-                        contour_index: 0,
-                        from_mm: 0.0,
-                        to_mm: 100.0,
-                    }],
-                )])
-            } else {
-                HashMap::new()
+            let exclusion = Exclusion {
+                contour_index: 0,
+                from_mm: 0.0,
+                to_mm: 100.0,
             };
-            let cached = prepare_filtered(
-                &original,
-                &sources,
-                options,
-                &exclusions,
-                &mut cache,
-                |_, _, _| Ok(accept),
-            )
-            .unwrap();
-            let fresh = prepare_filtered(
-                &original,
-                &sources,
-                options,
-                &exclusions,
-                &mut OwnerFitCache::new(),
-                |_, _, _| Ok(accept),
-            )
-            .unwrap();
+            let exclusions = if exclude { vec![exclusion] } else { vec![] };
+            let plan = |source: &mut PartSource| {
+                let (plan, shapes) = source.plan(&exclusions, |_| Ok(accept)).unwrap();
+                let room: Vec<_> = shapes.iter().map(|s| s.polygons().unwrap()).collect();
+                (plan, serde_json::to_value(room).unwrap())
+            };
+            let (cached, room) = plan(&mut reused);
+            let (fresh, fresh_room) = plan(&mut part());
             assert_eq!(
-                serde_json::to_value(&cached.parts).unwrap(),
-                serde_json::to_value(&fresh.parts).unwrap()
+                serde_json::to_value(&cached).unwrap(),
+                serde_json::to_value(&fresh).unwrap()
             );
-            assert_eq!(
-                serde_json::to_value(&cached.collision_job).unwrap(),
-                serde_json::to_value(&fresh.collision_job).unwrap()
-            );
-            assert_eq!(
-                cached.parts[0].reservations.len(),
-                usize::from(accept && !exclude)
-            );
-            assert_eq!(
-                cached.parts[0].flags.len(),
-                2 - usize::from(accept && !exclude)
-            );
+            assert_eq!(room, fresh_room);
+            assert_eq!(cached.reservations.len(), usize::from(accept && !exclude));
+            assert_eq!(cached.flags.len(), 2 - usize::from(accept && !exclude));
         }
-        assert!(cache.values().any(|fits| !fits));
-        assert!(cache.values().any(|fits| *fits));
+        assert!(reused.fits.values().any(|fits| !fits));
+        assert!(reused.fits.values().any(|fits| *fits));
     }
 }
 
@@ -885,4 +861,74 @@ proptest! {
         prop_assert!((a.area()-b.area()).abs()<1e-5);
         for (x,y) in a.bounds().iter().zip(b.bounds()) {prop_assert!((x-y).abs()<1e-6);}
     }
+}
+
+/// Numbers between two others, the same row of them for the same seed.
+fn numbers(mut seed: u64) -> impl FnMut(f64, f64) -> f64 {
+    move |from, to| {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        from + (to - from) * ((seed >> 33) as f64 / f64::from(1_u32 << 31))
+    }
+}
+
+#[test]
+fn leads_of_close_parts_make_room_for_each_other() {
+    use nestbolt_validator::job::{Layout, Placement, Sheet};
+    // Four plates close together, each layout another way. The check at the end
+    // refuses a lead in another part or across another lead, so the starts that
+    // are chosen before it must already keep clear of both.
+    let mut original = job(rectangle(0.0, 0.0, 12.0, 8.0));
+    original.parts[0].quantity = 4;
+    let initial = prepare_plain(&original, options());
+    let first = initial.parts[0].reservations[0].start.segment;
+    let mut next = numbers(11);
+    let (mut valid, mut moved) = (0, 0);
+    for i in 0..300 {
+        let placements = (0..4).map(|k| {
+            let (column, row) = (f64::from(k % 2), f64::from(k / 2));
+            let turned = next(0.0, 1.0) < 0.5;
+            let mirrored = next(0.0, 1.0) < 0.5;
+            // The middle of the plate, about 1 mm from the next one.
+            let x = 30.0 + column * 13.0 + next(-0.8, 0.8);
+            let y = 30.0 + row * 9.0 + next(-0.8, 0.8);
+            let (sx, sy) = (
+                if turned != mirrored { 6.0 } else { -6.0 },
+                if turned { 4.0 } else { -4.0 },
+            );
+            Placement {
+                part_id: "plate".into(),
+                copy_index: k as u32,
+                sheet_id: "sheet-0".into(),
+                transform: RigidTransform {
+                    translation: [x + sx, y + sy],
+                    rotation_radians: if turned { PI } else { 0.0 },
+                    mirrored,
+                },
+            }
+        });
+        let layout = Layout {
+            version: 1,
+            units: Units::Mm,
+            sheets: vec![Sheet {
+                id: "sheet-0".into(),
+                stock_id: "sheet".into(),
+            }],
+            placements: placements.collect(),
+        };
+        if !nestbolt_validator::job::validate(&original, &layout)
+            .unwrap()
+            .valid
+        {
+            continue;
+        }
+        valid += 1;
+        let curves = HashMap::new();
+        let report = finalize(&original, &curves, &layout, options(), &initial, &[])
+            .unwrap_or_else(|error| panic!("layout {i}: {error:#}"));
+        let starts = report.parts.iter().flat_map(|p| &p.plan.reservations);
+        moved += starts.filter(|r| r.start.segment != first).count();
+    }
+    assert!(valid > 100 && moved > 20, "{valid} layouts, {moved} moved");
 }

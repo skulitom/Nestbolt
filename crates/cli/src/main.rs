@@ -493,14 +493,10 @@ impl SkeletonCuts {
     }
 }
 
-fn exports(
-    library: &nestbolt_core::project::Library,
-    request: &nestbolt_core::project::Request,
-    layout: &nestbolt_validator::job::Layout,
+fn write_files(
+    exports: Vec<nestbolt_core::project::ExportFile>,
     out_dir: &std::path::Path,
-    sheet_outline: Option<bool>,
 ) -> Result<Vec<String>> {
-    let exports = library.export_files(request, layout, None, sheet_outline)?;
     let mut written = vec![];
     for file in exports {
         let path = out_dir.join(file.name);
@@ -681,6 +677,8 @@ fn run() -> Result<()> {
                 None if repeatable => 1,
                 None => prepared.default_searches(),
             };
+            let began = std::time::Instant::now();
+            let mut checking = None;
             let (result, cutting) = prepared
                 .optimize_best(
                     nestbolt_core::sheets::Options {
@@ -696,7 +694,14 @@ fn run() -> Result<()> {
                     },
                     searches,
                     |p| {
+                        let leads = p.stage == nestbolt_core::sheets::LEADS_STAGE;
+                        if leads {
+                            checking = Some(std::time::Instant::now());
+                        }
                         note(&serde_json::json!(p), || {
+                            if leads {
+                                return format!("{:6.1} s  checking the leads", p.elapsed_seconds);
+                            }
                             format!(
                                 "{:6.1} s  {} sheet{}, {:.3} sheets of material",
                                 p.elapsed_seconds,
@@ -708,6 +713,11 @@ fn run() -> Result<()> {
                     },
                 )
                 .inspect_err(|_| folder.abandon())?;
+            let lead_time_note = nestbolt_core::project::lead_time_note(
+                checking.map(|since| since.elapsed().as_secs_f64()),
+                began.elapsed().as_secs_f64(),
+                time_limit.unwrap_or(seconds),
+            );
             if fills && result.layout.placements.is_empty() {
                 folder.abandon();
                 let id = &job.parts[0].id;
@@ -750,7 +760,9 @@ fn run() -> Result<()> {
                 &out_dir.join("layout.json"),
                 serde_json::to_string_pretty(&result.layout)?.as_bytes(),
             )?;
-            let files = exports(&library, &request, &result.layout, out_dir, sheet_outline)?;
+            let found = (&prepared, &result.layout, &cutting);
+            let files = library.export_nested(&request, found, None, sheet_outline)?;
+            let files = write_files(files, out_dir)?;
             let names = files
                 .iter()
                 .filter_map(|f| std::path::Path::new(f).file_name())
@@ -779,7 +791,8 @@ fn run() -> Result<()> {
                     &request.cut_sheets,
                 )
                 + &nestbolt_core::project::guessed_sizes_note(&report.guessed_sizes)
-                + &engraving.as_ref().map(|e| e.note()).unwrap_or_default();
+                + &engraving.as_ref().map(|e| e.note()).unwrap_or_default()
+                + &lead_time_note;
             report.engraving = engraving;
             write_new(
                 &out_dir.join("report.json"),
@@ -822,7 +835,8 @@ fn run() -> Result<()> {
                 report.violations
             );
             fs::create_dir_all(&out_dir)?;
-            let files = exports(&library, &request, &layout, &out_dir, sheet_outline)?;
+            let files = library.export_files(&request, &layout, None, sheet_outline)?;
+            let files = write_files(files, &out_dir)?;
             let cutting = request.cutting_report(&library, &layout)?;
             if let Some(lines) = cutting.offcut_lines {
                 let told = nestbolt_core::offcut_line::note(&lines, &request.cut_sheets);

@@ -449,15 +449,11 @@ impl Nestbolt {
         })
     }
 
-    fn exports(
+    fn write_files(
         &self,
-        library: &Library,
-        request: &Request,
-        layout: &nestbolt_validator::job::Layout,
+        exports: Vec<nestbolt_core::project::ExportFile>,
         dir: &Path,
-        options: (Option<&str>, Option<bool>),
     ) -> Result<Vec<String>> {
-        let exports = library.export_files(request, layout, options.0, options.1)?;
         let mut files = vec![];
         for file in exports {
             let path = dir.join(file.name);
@@ -692,13 +688,9 @@ impl Nestbolt {
                 "the layout does not satisfy the request; run validate_layout for details"
             );
             let dir = self.new_dir(Some(&p.out_dir), "export")?;
-            let files = self.exports(
-                &library,
-                &request,
-                &layout,
-                &dir,
-                (p.format.as_deref(), p.sheet_outline),
-            )?;
+            let files =
+                library.export_files(&request, &layout, p.format.as_deref(), p.sheet_outline)?;
+            let files = self.write_files(files, &dir)?;
             let cutting = request.cutting_report(&library, &layout)?;
             let mut reply = json!({"files": files,
                 "common_line": request.common_line_reports(&library, &layout)?,
@@ -957,7 +949,7 @@ impl Nestbolt {
             format!("{now}-seed{seed}")
         });
         let dir = self.new_dir(p.out_dir.as_deref(), &stamp)?;
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(f64, f64)>();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(f64, String)>();
         ensure!(
             p.threads.is_none_or(|n| (1..=64).contains(&n)),
             "threads must be between 1 and 64"
@@ -966,7 +958,9 @@ impl Nestbolt {
             .threads
             .map_or_else(|| prepared.default_searches(), |n| n as usize);
         let handle = tokio::task::spawn_blocking(move || {
-            prepared.optimize_best(
+            let began = std::time::Instant::now();
+            let mut checking = None;
+            let found = prepared.optimize_best(
                 nestbolt_core::sheets::Options {
                     seconds: budget,
                     seed,
@@ -976,23 +970,41 @@ impl Nestbolt {
                 },
                 searches,
                 |progress| {
-                    let _ = tx.send((progress.elapsed_seconds, progress.material));
+                    // The search is over, so the leads come at the full time.
+                    let leads = progress.stage == nestbolt_core::sheets::LEADS_STAGE;
+                    let (at, said) = if leads {
+                        checking = Some(std::time::Instant::now());
+                        (budget, "checking the leads".into())
+                    } else {
+                        let material = format!("material {:.4} sheets", progress.material);
+                        (progress.elapsed_seconds, material)
+                    };
+                    let _ = tx.send((at, said));
                 },
-            )
+            );
+            let lead_time_note = nestbolt_core::project::lead_time_note(
+                checking.map(|since| since.elapsed().as_secs_f64()),
+                began.elapsed().as_secs_f64(),
+                time_limit.unwrap_or(budget),
+            );
+            (prepared, found, lead_time_note)
         });
         let token = meta.get_progress_token();
-        while let Some((at, material)) = rx.recv().await {
+        // Progress may not go back, and each of several searches has a clock of its own.
+        let mut furthest = 0.0_f64;
+        while let Some((at, said)) = rx.recv().await {
+            furthest = furthest.max(at.min(budget));
             if let Some(token) = &token {
                 let _ = client
                     .notify_progress(
-                        ProgressNotificationParam::new(token.clone(), at.min(budget))
+                        ProgressNotificationParam::new(token.clone(), furthest)
                             .with_total(budget)
-                            .with_message(format!("material {material:.4} sheets")),
+                            .with_message(said),
                     )
                     .await;
             }
         }
-        let searched = handle.await.context("search task failed")?;
+        let (prepared, searched, lead_time_note) = handle.await.context("search task failed")?;
         let (result, cutting) = match searched {
             Ok(found) => found,
             Err(error) => {
@@ -1034,7 +1046,9 @@ impl Nestbolt {
             &dir.join("layout.json"),
             serde_json::to_string_pretty(&layout)?.as_bytes(),
         )?;
-        let files = self.exports(&library, &request, &layout, &dir, (None, p.sheet_outline))?;
+        let found = (&prepared, &layout, &cutting);
+        let files = library.export_nested(&request, found, None, p.sheet_outline)?;
+        let files = self.write_files(files, &dir)?;
         let names = files
             .iter()
             .map(|f| f.rsplit('/').next().unwrap_or(f).to_owned())
@@ -1102,6 +1116,7 @@ impl Nestbolt {
                 )
                 + &nestbolt_core::skeleton_cuts::note(report.skeleton_cuts.as_ref(), &cut_sheets)
                 + &engraving.unwrap_or_default()
+                + &lead_time_note
         );
         if let Some(plan) = &report.skeleton_cuts {
             reply["skeleton_cuts"] = plan.brief()?;

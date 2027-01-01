@@ -365,14 +365,11 @@ impl Owner {
             // safe merely because the protected set is empty.
             return Ok(false);
         };
-        if envelope.compare(protected, 0.0)?.overlap_area > 0.0 {
+        if protected.overlaps(&envelope)? {
             return Ok(false);
         }
         if let Some(interior) = &self.centre_protected
-            && footprint(paths, 2.0 * GRID)?
-                .compare(interior, 0.0)?
-                .overlap_area
-                > 0.0
+            && interior.overlaps(&footprint(paths, 2.0 * GRID)?)?
         {
             return Ok(false);
         }
@@ -395,7 +392,7 @@ impl Owner {
             ensure!(offset.error_code() == 0, "lead pierce check failed");
             let disc =
                 Footprint::from_paths(paths, Units::Mm).context("lead pierce check collapsed")?;
-            if disc.compare(&self.body, 0.0)?.overlap_area > 0.0 {
+            if self.body.overlaps(&disc)? {
                 return Ok(false);
             }
         }
@@ -533,7 +530,7 @@ fn validate_impl(
         for (other, body) in &originals {
             if other.sheet_id == sheet
                 && (other.part_id.as_str(), other.copy_index) != key
-                && shape.compare(body, 0.0)?.overlap_area > 0.0
+                && body.overlaps(&shape)?
             {
                 issue(format!(
                     "{owner}: lead overlaps part {}#{}",
@@ -586,12 +583,10 @@ fn reserved_metrics(
     positioned.placements.clear();
     let by_id: HashMap<_, _> = job.parts.iter().map(|p| (p.id.as_str(), p)).collect();
     for (placement, original) in originals {
-        let mut combined = original.clone();
-        for (lead, _, shape) in built {
-            if lead.part_id == placement.part_id && lead.copy_index == placement.copy_index {
-                combined = combined.union(shape)?;
-            }
-        }
+        let own = built.iter().filter(|(lead, _, _)| {
+            lead.part_id == placement.part_id && lead.copy_index == placement.copy_index
+        });
+        let combined = original.union_all(own.map(|(_, _, shape)| shape))?;
         let mut part = by_id[placement.part_id.as_str()].clone();
         part.id = format!(
             "{}#{} with its leads",

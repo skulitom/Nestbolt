@@ -138,14 +138,14 @@ pub fn finalize_sources(
     }
     let mut parts = vec![];
     let mut selected: Vec<(&str, Footprint)> = vec![];
-    let mut owner_fit = OwnerFitCache::new();
+    let mut ready: HashMap<&str, PartSource> = HashMap::new();
     let mut expected = 0;
     let mut reserved = 0;
     let mut flagged = 0;
     for placement in &layout.placements {
         let part = by_id[placement.part_id.as_str()];
         let key = format!("{}#{}", part.id, placement.copy_index);
-        let exclusions = common
+        let exclusions: Vec<_> = common
             .iter()
             .filter(|r| r.sheet_id == placement.sheet_id)
             .flat_map(|r| &r.shared_edges)
@@ -157,58 +157,50 @@ pub fn finalize_sources(
                 to_mm: c.to_mm,
             })
             .collect();
-        let single = Job {
-            parts: vec![part.clone()],
-            ..job.clone()
+        let source = match ready.entry(part.id.as_str()) {
+            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                entry.insert(PartSource::new(part, job.units, sources, options)?)
+            }
         };
-        let prepared = prepare_filtered(
-            &single,
-            sources,
-            options,
-            &HashMap::from([(part.id.clone(), exclusions)]),
-            &mut owner_fit,
-            |_, _, paths| {
-                let shape = world(paths, placement, job.units, options.kerf_mm)?;
-                let inside = shape.inside(
-                    &stocks[placement.sheet_id.as_str()],
-                    job.edge_clearance * job.units.to_mm(),
-                )?;
-                if inside.outside_area > 0.0 || inside.clearance_violation {
+        let (plan, _) = source.plan(&exclusions, |paths| {
+            let shape = world(paths, placement, job.units, options.kerf_mm)?;
+            let inside = shape.inside(
+                &stocks[placement.sheet_id.as_str()],
+                job.edge_clearance * job.units.to_mm(),
+            )?;
+            if inside.outside_area > 0.0 || inside.clearance_violation {
+                return Ok(false);
+            }
+            for (other, body) in &obstacles {
+                if other.sheet_id == placement.sheet_id
+                    && (other.part_id != placement.part_id
+                        || other.copy_index != placement.copy_index)
+                    && body.overlaps(&shape)?
+                {
                     return Ok(false);
                 }
-                for (other, body) in &obstacles {
-                    if other.sheet_id == placement.sheet_id
-                        && (other.part_id != placement.part_id
-                            || other.copy_index != placement.copy_index)
-                        && shape.compare(body, 0.0)?.overlap_area > 0.0
-                    {
-                        return Ok(false);
-                    }
+            }
+            for (sheet, body) in &selected {
+                if *sheet == placement.sheet_id && shape.compare(body, 0.0)?.overlap_area > 0.0 {
+                    return Ok(false);
                 }
-                for (sheet, body) in &selected {
-                    if *sheet == placement.sheet_id && shape.compare(body, 0.0)?.overlap_area > 0.0
-                    {
-                        return Ok(false);
-                    }
-                }
-                Ok(true)
-            },
-        )?;
-        let plan = prepared
-            .parts
-            .into_iter()
-            .next()
-            .context("empty lead plan")?;
+            }
+            Ok(true)
+        })?;
         let count = sources
             .get(&part.id)
             .context("part has no original cutting source")?
             .contour_count();
-        let mut reserved_body =
-            Footprint::from_polygons(&part.geometry, job.units, placement.transform)?
-                .with_units(Units::Mm);
+        let mut bounds_mm =
+            Footprint::from_polygons(&part.geometry, job.units, placement.transform)?.bounds();
         for lead in &plan.reservations {
             let shape = world(&lead.paths, placement, job.units, options.kerf_mm)?;
-            reserved_body = reserved_body.union(&shape)?;
+            let reach = shape.bounds();
+            for k in 0..2 {
+                bounds_mm[k] = bounds_mm[k].min(reach[k]);
+                bounds_mm[k + 2] = bounds_mm[k + 2].max(reach[k + 2]);
+            }
             selected.push((placement.sheet_id.as_str(), shape));
         }
         expected += count;
@@ -217,7 +209,7 @@ pub fn finalize_sources(
         parts.push(PlacedPartPlan {
             copy_index: placement.copy_index,
             sheet_id: placement.sheet_id.clone(),
-            bounds_mm: reserved_body.bounds(),
+            bounds_mm,
             plan,
         });
     }

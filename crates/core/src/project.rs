@@ -28,7 +28,7 @@ mod lightburn;
 pub use anchor::{AnchorMove, AnchorReason, PlacementAnchor};
 #[cfg(not(target_family = "wasm"))]
 pub use cutting::limit_threads;
-pub use cutting::{CuttingReport, PreparedRequest};
+pub use cutting::{CuttingReport, PreparedRequest, lead_time_note};
 mod sheet;
 pub use lightburn::{ExportFile, LightBurnProject, SheetExport};
 pub use sheet::{SheetImport, SheetOutline};

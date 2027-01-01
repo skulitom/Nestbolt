@@ -459,7 +459,9 @@ upgrade" part) and nest a few of your own jobs again. GitHub also lists the rele
   that line usually comes after a tenth of the search time; from v0.6.0, the first layout is reported when it is
   found, usually as `"stage": "first"` (with `--keep` and every part to be placed, only if it holds them all), and the
   finished layouts of repeatable runs are the same as before. In a
-  repeatable run the `elapsed_seconds` in those lines is the work clock, not real time.
+  repeatable run the `elapsed_seconds` in those lines is the work clock, not real time. With `--lead-in`, a line
+  with `"stage": "leads"` after the others says that the search is over and that the leads of its layout are still being
+  checked, which the time limit does not cover: about a second for a plate with a hundred holes, and more with many copies.
 - **Repeatable results.** Three runs of `--repeatable --seed 1` wrote the same `layout.json` (SHA-256 `9024b98e…`); `--seed 2` wrote a
   different one. It holds only when `report.json` says `"repeatable": true`: the work has to finish before the real-time limit
   (`--time-limit`, by default `--seconds`). On a busy or slower computer it may not: when six copies of the command above were started

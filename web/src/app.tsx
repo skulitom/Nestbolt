@@ -181,12 +181,13 @@ function BatchStatus({ step }: { step: { current: ImportStep | null } }) {
 
 // Keep time locally so ticking the bar or the wait message doesn't redraw
 // every row of a large order. Both read the same start, including worker setup.
-function SearchClock({ started, seconds }: { started: number; seconds?: number }) {
+function SearchClock({ started, seconds, leads }: { started: number; seconds?: number; leads?: boolean }) {
   const [elapsed, setElapsed] = useState(0);
   useEffect(() => {
     const tick = setInterval(() => setElapsed((performance.now() - started) / 1000), 250);
     return () => clearInterval(tick);
   }, [started]);
+  if (leads) return `Checking the leads… ${elapsed.toFixed(0)} s`;
   if (seconds !== undefined) return <progress max={seconds} value={elapsed} aria-label="Search progress" />;
   return elapsed < 1 ? 'Starting the search…' : `Finding a first layout… ${elapsed.toFixed(0)} s`;
 }
@@ -222,6 +223,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   const chooseUnit = (next: Unit) => { setUnit(next); saveUnit(next); };
   const [seconds, setSeconds] = useState(30);
   const [searchClock, setSearchClock] = useState({ started: 0, seconds: 30 });
+  /** Since when the search is over and the leads of its layout are checked. */
+  const [leadsSince, setLeadsSince] = useState<number | null>(null);
   const [chosenWorkers, setWorkers] = useState<number>();
   const [seed, setSeed] = useState(0);
   const [repeatable, setRepeatable] = useState(false);
@@ -1008,6 +1011,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     }, 250);
     const timeLimitSeconds = repeatable && waitLimit !== undefined ? Math.max(budget, waitLimit) : undefined;
     setSearchClock({ started, seconds: timeLimitSeconds ?? budget });
+    setLeadsSince(null);
     setLive(null);
     keepShown.current = false;
     try {
@@ -1026,7 +1030,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
               finishAt = performance.now() + 1000 * (Math.max(0, budget - t) + previewInterval);
             if (ofShown) best = material;
           }
-        }).catch(async (e) => {
+        }, () => setLeadsSince(performance.now())).catch(async (e) => {
           if (checked) return checked;
           // Stopped for the layout on screen, or the search failed after showing one: keep it.
           if (!shown || (String(e).includes('cancelled') && !keepShown.current)) throw e;
@@ -2158,8 +2162,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
             <div class="run">
               {busy === 'Nesting…' ? (
                 <>
-                  <SearchClock {...searchClock} />
-                  <span>{bestMaterial !== null && !live?.missing ? `best ${bestMaterial.toFixed(3)} sheets` : 'searching…'}</span>
+                  {leadsSince === null ? <SearchClock {...searchClock} /> : <progress aria-label="Search progress" />}
+                  <span>{leadsSince !== null ? <SearchClock started={leadsSince} leads /> : bestMaterial !== null && !live?.missing ? `best ${bestMaterial.toFixed(3)} sheets` : 'searching…'}</span>
                   <button onClick={stop}>{usable ? 'Stop and use this layout' : 'Cancel'}</button>
                 </>
               ) : <>
@@ -2194,7 +2198,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
           {busy && !(busy === 'Nesting…' && live) ? (
             <Pending sheet={request.sheets[0]} batch={importStep.current ? importStep : undefined} label={busy !== 'Nesting…'
               ? (busy === 'Importing…' ? 'Reading the drawing…' : busy)
-              : <SearchClock started={searchClock.started} />} />
+              : leadsSince === null ? <SearchClock started={searchClock.started} /> : <SearchClock started={leadsSince} leads />} />
           ) : null}
           {busy === 'Nesting…' && live && library ? (
             <div class="live" aria-live="off">

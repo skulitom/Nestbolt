@@ -46,14 +46,30 @@ pub struct ExportFile {
     pub text: String,
 }
 
+/// What an export needs: its own, or what a search in this process just used.
+enum Held<'a, T> {
+    Own(Box<T>),
+    Lent(&'a T),
+}
+
+impl<T> std::ops::Deref for Held<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        match self {
+            Self::Own(own) => own,
+            Self::Lent(lent) => lent,
+        }
+    }
+}
+
 /// One checked board, with the exact inputs that passed the check. A browser
 /// worker owns these for the duration of a ZIP or folder check. Native callers
 /// can borrow the same inputs without cloning the layout or a LightBurn file.
 pub struct SheetExport<'a> {
     library: Cow<'a, Library>,
     layout: Cow<'a, Layout>,
-    prepared: PreparedRequest,
-    report: CuttingReport,
+    prepared: Held<'a, PreparedRequest>,
+    report: Held<'a, CuttingReport>,
     options: crate::export::Options,
 }
 
@@ -65,10 +81,25 @@ impl<'a> SheetExport<'a> {
     ) -> Result<Self> {
         let prepared = request.prepare(&library)?;
         let report = prepared.report(&layout)?;
+        let (prepared, report) = (Held::Own(prepared.into()), Held::Own(report.into()));
+        Self::checked(library, request, layout, prepared, report)
+    }
+
+    fn checked(
+        library: Cow<'a, Library>,
+        request: &Request,
+        layout: Cow<'a, Layout>,
+        prepared: Held<'a, PreparedRequest>,
+        report: Held<'a, CuttingReport>,
+    ) -> Result<Self> {
         ensure!(
             report.validation.valid,
             "layout failed independent validation: {:?}",
             report.validation.violations
+        );
+        ensure!(
+            report.layout == *layout,
+            "the cutting report is of another layout"
         );
         Ok(Self {
             library,
@@ -165,6 +196,36 @@ impl Library {
         sheet_outline: Option<bool>,
     ) -> Result<Vec<ExportFile>> {
         let checked = SheetExport::prepare(Cow::Borrowed(self), request, Cow::Borrowed(layout))?;
+        self.files(request, &checked, format, sheet_outline)
+    }
+
+    /// The same files right after a search, from the check that `optimize` made
+    /// of its layout: the leads of a large order take a while to check.
+    pub fn export_nested(
+        &self,
+        request: &Request,
+        (prepared, layout, report): (&PreparedRequest, &Layout, &CuttingReport),
+        format: Option<&str>,
+        sheet_outline: Option<bool>,
+    ) -> Result<Vec<ExportFile>> {
+        let checked = SheetExport::checked(
+            Cow::Borrowed(self),
+            request,
+            Cow::Borrowed(layout),
+            Held::Lent(prepared),
+            Held::Lent(report),
+        )?;
+        self.files(request, &checked, format, sheet_outline)
+    }
+
+    fn files(
+        &self,
+        request: &Request,
+        checked: &SheetExport,
+        format: Option<&str>,
+        sheet_outline: Option<bool>,
+    ) -> Result<Vec<ExportFile>> {
+        let layout = checked.layout.as_ref();
         let sidecars = self.lightburn.is_some() && request.lead_in.is_some();
         let formats = match (self.lightburn.is_some(), format) {
             (true, None) if sidecars => vec!["lbrn2", "svg", "dxf"],
