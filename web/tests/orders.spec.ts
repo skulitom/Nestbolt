@@ -450,7 +450,7 @@ test('the newest of many files that were not opened is in sight, with the button
   await drop(page).setInputFiles([plate, box('Side.dxf')]);
   await checkBusy(page);
   const inSight = async (first: string) => {
-    await expect(late).toContainText(new RegExp(`^${first}, .*, Cabinet side panel 60\\.dxf were not opened`));
+    await expect(late).toContainText(new RegExp(`^${first}, .* were not opened`));
     await expect(button(page, 'Close')).toBeInViewport({ ratio: 0.9 });
     // The first words of the list, which scrolls by itself.
     await expect.poll(() => late.locator('bdi').evaluate((names) => {
@@ -461,6 +461,10 @@ test('the newest of many files that were not opened is in sight, with the button
     })).toBe(true);
   };
   await page.setViewportSize({ width: 1280, height: 600 });
+  const long = 'Left side panel of the tall cabinet with the two drawers, birch plywood 18 mm, grain along the long side, ';
+  await hand(page, 'drop', ...Array.from({ length: 8 }, (_, i) => box(`${long}${i + 1}.dxf`)));
+  await inSight(`${long}1.dxf`);
+  await expect(button(page, 'Nest')).toBeInViewport({ ratio: 0.9 });
   await hand(page, 'drop', ...Array.from({ length: 60 }, (_, i) => box(`Cabinet side panel ${i + 1}.dxf`)));
   await inSight('Cabinet side panel 1.dxf');
   await expect(button(page, 'Nest')).toBeInViewport({ ratio: 0.9 });
@@ -534,6 +538,32 @@ test('files that were not opened are named until another job is open, and those 
   await expect(late).toContainText('Right.dxf was not opened');
   await button(page, 'New').click();
   await expect(late).toHaveCount(0);
+});
+
+test('a LightBurn project takes the names of files for the job before away once it is open', async ({ page }) => {
+  const late = passedOver(page);
+  const project = { name: 'job.lbrn2', mimeType: 'application/xml', buffer: readFileSync(new URL('../public/examples/desk-kit.lbrn2', import.meta.url)) };
+  await pauseRead(page, 'Side.dxf');
+  await drop(page).setInputFiles([plate, box('Side.dxf')]);
+  await checkBusy(page);
+  await hand(page, 'drop', box('Late.dxf'), box('Left.dxf'));
+  await resume(page);
+  await patient(button(page, 'Nest')).toBeEnabled();
+  // One that cannot be read leaves the job and the names.
+  await importing(page, () => drop(page).setInputFiles({ ...project, buffer: Buffer.from('<?xml version="1.0"?><broken') }));
+  await expect(page.getByRole('alert').filter({ hasText: 'job.lbrn2' })).toBeVisible();
+  await expect(qty(page)).toHaveCount(1);
+  await expect(late).toContainText('Late.dxf, Left.dxf were not opened');
+  await pauseRead(page, 'job.lbrn2');
+  await drop(page).setInputFiles([project, csv('front,2')]);
+  await checkBusy(page);
+  await hand(page, 'drop', box('Right.dxf'));
+  await expect(late).toContainText('Right.dxf, Late.dxf, Left.dxf were not opened');
+  await resume(page);
+  await patient(dialog(page)).toBeVisible();
+  await button(page, 'Cancel').click();
+  await expect(qty(page)).toHaveCount(0);
+  await expect(late).toContainText('Right.dxf was not opened');
 });
 
 test('a slow project ZIP finishes opening before another job can start', async ({ page }) => {

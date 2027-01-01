@@ -45,7 +45,7 @@ import type { CheckReport, OrderLine } from './types';
 import { alsoText, awaited, changedParts, changedSaid, changesText, cutAcrossLayers, cutLayers, earlierIds, fingerprint, freedText, goneSaid, heldOn, joinBoards, namedSizes, outdated, ownIds, partsFor, restocked, secondRows, splitBoards, stillChanged, stillDrawn, stillGone, stockId, strayText, withNewer, withoutAwaited, withSecondRows } from './boards';
 import type { Said } from './boards';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
-import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
+import { parseBedSize, pastedDrawings, samePaste, webToolHost } from './webtool';
 import { canFinishOnPreview, defaultWorkers, workersFor } from './worker-policy';
 import { TranslationNote } from './translation-note';
 import type { Failed, Board, Example, ImportSelection, Layout, Library, LibraryPart, Metrics, Mode, NestRequest, NestResult, OffcutLine, OffcutLineOptions, OffcutMode, Placement, Project, QuoteResult, RequestPart, RequestSheet, Rotations, SheetOutline, SheetPreset, ShopPricing, SkeletonCuts, SkeletonCutsOptions, Transform } from './types';
@@ -531,7 +531,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     if (!list?.length) return;
     const batch = [...list];
     if (busyNow.current || nestingNow.current > 0) {
-      const late = batch.filter((f) => !opening.current.some((g) => g.name === f.name && g.size === f.size && g.lastModified === f.lastModified));
+      const late = batch.filter((f) => !opening.current.some((g) => samePaste(f, g) || (g.name === f.name && g.size === f.size && g.lastModified === f.lastModified)));
       setPassedOver((files) => [...late, ...files.filter((f) => !late.some((g) => g.name === f.name))]);
       return;
     }
@@ -554,7 +554,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       if (names.has(name)) { setError(`Two drawings are named ${name}. Give each a different filename and try again.`); return; }
       names.add(name);
     }
-    setPassedOver((files) => files.filter((f) => !batch.some((g) => g.name === f.name)));
+    setPassedOver((files) => files.filter((f) => !batch.some((g) => g.name === f.name || samePaste(f, g))));
     // A dropped spreadsheet opens a preview. In particular, dropping a revision alone leaves a good layout intact.
     if (drawings.length) {
       opening.current = batch;
@@ -708,7 +708,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
         const now = stillDrawn(next.parts, known, was);
         if (held) next.warnings.unshift(...freedText(known.filter((p) => drawingName(p) === files[0].name), held, now, cut));
         setBoard(null); setBoards([]);
-        setLibrary(next); setImportInventory([]); setCloseGaps(false); setLightburnOutline(true);
+        setLibrary(next); forgetPassedOver(); setImportInventory([]); setCloseGaps(false); setLightburnOutline(true);
         setName(files[0].name.replace(/\.lbrn2?$/i, '')); setFailures(unread);
         if (notes) onStep?.('drawing_opened');
         update({ parts: typed(next.parts, was) });
@@ -2077,7 +2077,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
               ) : null}
             </div> : null}
             {passedOver.length ? <div class="error-box" ref={passedBox}>
-              <p class={`error${passedOver.length > 8 ? ' many' : ''}`} role="alert"><bdi {...NAME}>{passedOver.map((f) => f.name).join(', ')}</bdi> {passedOver.length === 1 ? 'was' : 'were'} not opened, because Nestbolt was busy. Add {passedOver.length === 1 ? 'it' : 'them'} again{busy ? ' once this has finished or been stopped' : ''}.</p>
+              <p class="error passed-over" role="alert"><bdi {...NAME}>{passedOver.map((f) => f.name).join(', ')}</bdi> {passedOver.length === 1 ? 'was' : 'were'} not opened, because Nestbolt was busy. Add {passedOver.length === 1 ? 'it' : 'them'} again{busy ? ' once this has finished or been stopped' : ''}.</p>
               <div class="choices"><button type="button" onClick={() => setPassedOver([])}>Close</button></div>
             </div> : null}
             <div class="run">

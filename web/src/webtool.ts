@@ -49,13 +49,20 @@ function wellFormed(text: string) {
 // Each pasted text gets a name of its own (pasted-1.svg, pasted-2.svg, ...): importing a name again replaces that
 // name's parts, and a failed import removes them, so a shared name would let one paste undo another.
 let pastes = 0;
+const pastedText = new WeakMap<File, string>();
+/** Whether two pastes hold the same drawing. Their names never say so. */
+export const samePaste = (a: File, b: File) => pastedText.has(a) && pastedText.get(a) === pastedText.get(b);
 
 export function pastedDrawings(data: DataTransfer): File[] {
   const files = Array.from(data.files).filter(file => /\.(svg|dxf)$/i.test(file.name));
   if (files.length) return files;
   for (const type of ['image/svg+xml', 'text/plain']) {
     const text = data.getData(type).trim();
-    if (isSvgDocument(text) && wellFormed(text)) return [new File([text], `pasted-${++pastes}.svg`, { type: 'image/svg+xml' })];
+    if (isSvgDocument(text) && wellFormed(text)) {
+      const file = new File([text], `pasted-${++pastes}.svg`, { type: 'image/svg+xml' });
+      pastedText.set(file, text);
+      return [file];
+    }
   }
   return [];
 }

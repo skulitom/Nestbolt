@@ -140,6 +140,26 @@ test('paste respects focus and busy imports, keeps file names and gives each raw
   await expect(parts(page).locator('td[title^="plate.DXF#"]').first()).toBeAttached();
 });
 
+test('a pasted drawing that was not opened is named until the same drawing is pasted again', async ({ page, browserName }) => {
+  test.skip(browserName === 'firefox', 'Firefox empties the clipboardData of a script-made paste event');
+  const plate = (width: number) => ({ text: `<svg xmlns="http://www.w3.org/2000/svg" width="90mm" height="90mm" viewBox="0 0 90 90"><rect width="${width}" height="20"/></svg>` });
+  const late = page.getByRole('alert').filter({ hasText: 'because Nestbolt was busy' });
+  const patient = expect.configure({ timeout: 60_000 });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Try an example: two finger-jointed boxes' })).toBeAttached();
+  expect(await paste(page, { ...plate(40), file: 'plate.svg' }, plate(20), plate(30))).toEqual([true, true, true]);
+  await patient(parts(page)).toHaveCount(1);
+  await expect(late).toContainText('pasted-2.svg, pasted-1.svg were not opened');
+  // Both are of one length.
+  await paste(page, plate(20));
+  await patient(parts(page)).toHaveCount(2);
+  await expect(late).toContainText('pasted-2.svg was not opened');
+  // Twice in a row, as by an impatient hand: the second is being opened.
+  await paste(page, plate(30), plate(30));
+  await patient(parts(page)).toHaveCount(3);
+  await expect(late).toHaveCount(0);
+});
+
 test('the first SVG file box takes design.svg and Offcut SVG downloads with the quote open at 900 × 600', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 900, height: 600 });
   await page.goto('/');
