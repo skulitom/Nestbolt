@@ -130,6 +130,13 @@ turn by 15°. Hold Alt with the keyboard shortcut to turn by 1°.
 If the turn causes an overlap or crosses the sheet edge, move the part or
 press **Undo**. Cutting downloads wait for a valid layout.
 
+*On main after v0.7.0,* Ctrl+Z does the same as **Undo**, also after a
+button such as **Rotate left** or **Fit sheet**. While the cursor is in a
+text or number field, the key takes back what you typed since the nest, and
+your layout stays. If you typed after your last edit, click a part before you
+press the key, or press **Undo**. Up to v0.7.0 it can change a number that you typed before
+the nest and clear your layout: use the **Undo** button there.
+
 The controls explain when a copy has a fixed angle, is locked or has
 already been cut. Always leave finished sheets marked **Already cut**.
 
@@ -177,6 +184,11 @@ back in view, wait half a second and the wheel zooms again.
 From v0.6.4, wheel zoom and panning take the keyboard out of number
 fields. A click that slips a few pixels selects a part without moving
 it. Drag at least four screen pixels to start moving a part.
+
+*On main after v0.7.0,* the wheel over a number field, such as **Width**,
+scrolls the page and leaves the number alone. Up to v0.7.0, in Chrome and
+Edge, move the pointer off the field before you turn the wheel, or the number
+changes and your layout is cleared.
 
 **In the v0.6.3 download**, click **+** or **Pan** after using a number
 field. If **Width** still has focus, an arrow key can change the sheet size

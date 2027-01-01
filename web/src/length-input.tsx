@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 import type { JSX } from 'preact';
+import { keepOnWheel } from './number-input';
 import { fromMm, toMm } from './units';
 import type { LengthLimits, Unit } from './units';
 
@@ -30,6 +31,6 @@ export function LengthInput(props: Passed & {
         setTyped(text);
         onMm(toMm(Number(text), unit), text);
       }}
-      onBlur={() => setTyped(null)} />
+      onWheel={keepOnWheel} onBlur={() => setTyped(null)} />
   );
 }

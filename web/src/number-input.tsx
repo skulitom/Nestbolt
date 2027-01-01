@@ -3,6 +3,19 @@ import type { JSX } from 'preact';
 
 type Passed = Omit<JSX.InputHTMLAttributes<HTMLInputElement>, 'type' | 'value' | 'onInput' | 'onBlur'>;
 
+/** For every number box: Chromium changes the number in a box that has the focus when the wheel turns over it. Read-only
+ * for that moment, the box keeps its number and the focus, so the next digit lands in it, and the page scrolls. */
+export function keepOnWheel(e: JSX.TargetedWheelEvent<HTMLInputElement>) {
+  const box = e.currentTarget;
+  box.readOnly = true;
+  const free = () => {
+    box.readOnly = false;
+    removeEventListener('keydown', free, true);
+  };
+  addEventListener('keydown', free, true);
+  setTimeout(free);
+}
+
 /**
  * A number box for a stored number (not a length: lengths use `LengthInput`).
  * While it has focus it keeps the text as typed: a box redrawn from the stored number on every key
@@ -29,6 +42,6 @@ export function NumberInput<T extends number | null | undefined>(props: Passed &
         setTyped(text);
         onValue(toValue(text));
       }}
-      onBlur={() => setTyped(null)} />
+      onWheel={keepOnWheel} onBlur={() => setTyped(null)} />
   );
 }

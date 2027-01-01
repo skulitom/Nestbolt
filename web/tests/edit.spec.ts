@@ -492,6 +492,119 @@ test('the letter shortcuts work in a keyboard layout without Latin letters, and 
   await expect.poll(async () => (await now()).rotation_radians - before.rotation_radians).toBeCloseTo(Math.PI / 180, 9);
 });
 
+test('Ctrl+Z undoes the last hand edit, whatever was pressed beside the sheet, and leaves the typed numbers alone', async ({ page }) => {
+  // One copy to a sheet.
+  await setUp(page, { 'parts-4': 2 }, 50, 35);
+  await page.getByLabel('Allow mirroring parts-4').check();
+  await page.getByLabel('Rotations of parts-4').selectOption({ label: 'Free' });
+  // Typed, not filled: the browser's own undo would take this back, and the layout with it.
+  const quantity = page.getByLabel('Quantity of parts-4');
+  await quantity.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('2');
+  await nest(page);
+  const press = (name: string) => page.getByRole('button', { name, exact: true }).first().click();
+  const sheetOf = page.getByLabel('Sheet of the selected part');
+  const now = async () => (await project(page)).result?.layout.placements;
+  const start = await now();
+  const nudge = async () => { await part(page, 'parts-4', 1).focus(); await page.keyboard.press('ArrowUp'); };
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  const edits: Record<string, () => Promise<unknown>> = {
+    'Rotate left': () => press('Rotate left'),
+    'Rotate right': () => press('Rotate right'),
+    Mirror: () => press('Mirror'),
+    'another sheet': async () => sheetOf.selectOption((await sheetOf.inputValue()) === 'sheet-0' ? 'sheet-1' : 'sheet-0'),
+    // Gone once it is pressed.
+    'Fit sheet': async () => { await nudge(); await press('Zoom to part'); await press('Fit sheet'); },
+    // Disabled once it is pressed.
+    'Zoom out': async () => { await nudge(); await press('Zoom in'); await press('Zoom out'); },
+    Lock: async () => { await nudge(); await press('Lock'); await press('Unlock'); },
+  };
+  for (const [name, edit] of Object.entries(edits)) {
+    await part(page, 'parts-4', 1).focus();
+    await edit();
+    await expect(undo, name).toBeEnabled();
+    expect(await now(), name).not.toEqual(start);
+    // Saving the project took the focus.
+    await undo.click();
+    await expect.poll(now, name).toEqual(start);
+    await part(page, 'parts-4', 1).focus();
+    await edit();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(undo, name).toBeDisabled();
+    await expect(quantity, name).toHaveValue('2');
+    expect(await now(), name).toEqual(start);
+  }
+  // With no edit left the key does nothing.
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(quantity).toHaveValue('2');
+  await expect(page.locator('.summary')).toBeVisible();
+
+  // Shift makes it redo, a dialog hides the sheet, and in a text field it is for the text.
+  await part(page, 'parts-4', 1).focus();
+  await press('Rotate left');
+  const turned = await now();
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await press('Find part');
+  await page.getByRole('dialog').getByRole('button').first().focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const name = page.getByLabel('Project name');
+  const called = await name.inputValue();
+  // Nothing typed there yet, or a number only stepped: the browser would take the quantity back instead, or bring one again.
+  const stays = async () => { await expect(quantity).toHaveValue('2'); expect(await now()).toEqual(turned); };
+  for (const field of [name, quantity, page.getByLabel('Time')]) {
+    for (const key of ['ControlOrMeta+z', 'ControlOrMeta+y', 'ControlOrMeta+Shift+z']) {
+      await field.click();
+      if (field !== name && field !== quantity) await page.keyboard.press('ArrowUp');
+      await page.keyboard.press(key);
+      await stays();
+    }
+  }
+  await part(page, 'parts-4', 1).focus();
+  for (const key of ['ControlOrMeta+y', 'Alt+Backspace']) { await page.keyboard.press(key); await stays(); }
+  // A price typed after the last hand edit: the key does not take back the edit that came before it. On the sheet it does.
+  await page.locator('.quote-report summary').click();
+  const cost = page.getByLabel('Sheet cost', { exact: true });
+  await cost.click();
+  await page.keyboard.type('45');
+  await page.locator('header').first().click({ position: { x: 3, y: 3 } });
+  await page.keyboard.press('ControlOrMeta+z');
+  await stays();
+  await expect(undo).toBeEnabled();
+  await part(page, 'parts-4', 1).focus();
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(now).not.toEqual(turned);
+  await cost.click();
+  await page.keyboard.type('6');
+  await part(page, 'parts-4', 1).focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(now).toEqual(turned);
+  // What was typed since the nest comes back, also after a click beside it.
+  await press('Import order');
+  const order = page.getByRole('dialog').locator('textarea');
+  await order.click();
+  await page.keyboard.type('parts-4');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Delete');
+  await page.getByRole('dialog').getByRole('heading').first().click();
+  await order.click();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(order).toHaveValue('parts-4');
+  await page.keyboard.press('Escape');
+  await stays();
+  await name.click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('x');
+  await expect(name).toHaveValue(`${called}x`);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(name).toHaveValue(called);
+  await expect(undo).toBeEnabled();
+  await expect(quantity).toHaveValue('2');
+  expect(await now()).toEqual(turned);
+});
+
 test('parts are added to a nested layout without moving what is already placed', async ({ page }) => {
   await setUp(page, { 'parts-3': 2, 'parts-4': 2 }, 220, 160);
   await nest(page);

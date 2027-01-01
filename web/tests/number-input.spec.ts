@@ -18,7 +18,7 @@ async function typeKeys(box: Locator, text: string) {
 async function oneSmallPart(page: Page) {
   await page.goto('/');
   await page.locator('.drop input[type=file]').setInputFiles(example('parts.svg'));
-  await expect(page.locator('table.parts tbody tr').first()).toBeVisible();
+  await expect(page.locator('table.parts tbody tr').first()).toBeVisible({ timeout: 60_000 });
   const ids = await page.locator('table.parts').getByRole('button', { name: /^Remove / }).evaluateAll((buttons) =>
     buttons.map((b) => b.getAttribute('aria-label')!.replace('Remove ', '')));
   for (const id of ids.filter((id) => id !== 'parts-3')) await page.getByRole('button', { name: `Remove ${id}`, exact: true }).click();
@@ -116,4 +116,56 @@ test('the quote boxes keep decimals typed key by key', async ({ page }) => {
   }
   await page.getByLabel('Quote currency', { exact: true }).fill('GBP');
   await expect(quotePanel.locator('.quote-totals')).toContainText('Setup 7.50');
+});
+
+test('the wheel over a number box that has the focus scrolls on and changes neither the number nor the layout', async ({ page }) => {
+  await oneSmallPart(page);
+  await page.evaluate(() => {
+    const seen = document.documentElement.dataset;
+    seen.turns = '0';
+    // Counted once the browser has done with the turn what it does.
+    addEventListener('wheel', () => requestAnimationFrame(() => requestAnimationFrame(() => { seen.turns = String(Number(seen.turns) + 1); })));
+  });
+  // On a busy computer Firefox answers a test up to 21 s late after a turn of the wheel, while the page itself goes on.
+  const patient = expect.configure({ timeout: 60_000 });
+  let turns = 0;
+  const wheel = async (by: number) => {
+    await page.mouse.wheel(0, by);
+    await patient(page.locator('html')).toHaveAttribute('data-turns', String(++turns));
+  };
+  const width = page.locator('fieldset.sheet-row').first().getByLabel('Width');
+  await width.click();
+  await typeKeys(width, '800');
+  const top = async () => (await width.boundingBox())!.y;
+  const from = await top();
+  await wheel(60);
+  await patient(width).toHaveValue('800');
+  await patient.poll(top).toBeLessThan(from);
+  // The caret is still there: what is typed next goes on where the number stopped.
+  await page.keyboard.type('5');
+  await patient(width).toHaveValue('8005');
+  await wheel(-60);
+  await page.keyboard.press('Backspace');
+  await patient(width).toHaveValue('800');
+
+  await page.getByLabel('Repeatable', { exact: true }).check();
+  await page.getByLabel('Close larger gaps').check();
+  await typeKeys(page.getByLabel('Time'), '2');
+  await nest(page);
+  await page.locator('.quote-report summary').click();
+  await page.getByText('Defects (0)').click();
+  await page.getByLabel('Defect x').fill('10');
+  const boxes = page.locator('input[type=number]:visible:enabled');
+  const values = () => boxes.evaluateAll((all) => all.map((box) => (box as HTMLInputElement).value));
+  const before = await values();
+  // Quantity, sheet, defect, spacing, time, advanced and price: each of them.
+  expect(before.length).toBeGreaterThan(18);
+  for (let i = 0; i < before.length; i++) {
+    for (const by of [100, -100]) {
+      await boxes.nth(i).click();
+      await wheel(by);
+      expect(await values()).toEqual(before);
+    }
+  }
+  await patient(page.locator('.summary')).toContainText('valid');
 });
