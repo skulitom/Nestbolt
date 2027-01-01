@@ -21,8 +21,8 @@ jobs:
       checks: read
     steps:
       # The web check (ci.yml) builds this app from the same commit and runs every browser test on it. Only when each web
-      # check on exactly this commit ended well does the short part do here. No check, one that still runs, one that was
-      # cancelled or failed, or no answer from GitHub: every test runs here, as before.
+      # check on exactly this commit ended well does the short part do here. No check (so while the parts it waits for
+      # still run), one that was cancelled, skipped or failed, or no answer from GitHub: every test runs here, as before.
       - name: Ask GitHub whether the web check passed on this commit
         id: web
         env:
