@@ -684,6 +684,114 @@ fn exclusions_wrap_the_source_seam_and_all_excluded_contours_are_flagged() {
     assert!(result.parts[0].reservations.is_empty());
 }
 
+/// A circle as the DXF import stores it: one full arc, then a line back to the
+/// start, which is as long as the rounding of a sine.
+fn imported_circle(center: Point, radius: f64) -> Contour {
+    let start = [center[0] + radius, center[1]];
+    Contour {
+        start,
+        segments: vec![
+            Segment::Arc {
+                center,
+                radii: [radius, radius],
+                rotation: 0.0,
+                start: 0.0,
+                sweep: TAU,
+            },
+            Segment::Line { to: start },
+        ],
+    }
+}
+
+fn plate_with(holes: Vec<Contour>, size: f64) -> (Job, HashMap<String, Outline>) {
+    let mut polygon = rectangle(0.0, 0.0, size, size);
+    polygon.holes = holes.iter().map(|h| h.flatten(0.01).unwrap()).collect();
+    let mut original = job(polygon.clone());
+    original.parts[0].quantity = 1;
+    original.stocks[0].width = size + 40.0;
+    original.stocks[0].height = size + 40.0;
+    let mut outline = Outline::from_polygon(&polygon);
+    outline.holes = holes;
+    (original, HashMap::from([("plate".into(), outline)]))
+}
+
+#[test]
+fn the_closing_line_of_a_curved_hole_is_never_the_start_of_a_lead() {
+    // A tall ellipse starts where it is nearest to its centre, so its closing
+    // line could win there. A circle is equally near all round, and the last
+    // digit chose: about one in 25 stopped the order.
+    let mut tall = imported_circle([60.0, 60.0], 4.0);
+    let Segment::Arc { radii, .. } = &mut tall.segments[0] else {
+        unreachable!()
+    };
+    radii[1] = 30.0;
+    let circles = (0..400).map(|i| {
+        let center = [f64::from(30 + i % 20), f64::from(30 + i / 20)];
+        imported_circle(center, f64::from(3 + i % 23))
+    });
+    for (i, hole) in std::iter::once(tall).chain(circles).enumerate() {
+        let (original, curves) = plate_with(vec![hole.clone()], 120.0);
+        let plan = prepare(&original, &curves, options(), &HashMap::new())
+            .unwrap_or_else(|error| panic!("hole {i}, {hole:?}: {error:#}"));
+        let lead = plan.parts[0]
+            .reservations
+            .iter()
+            .find(|l| l.contour_index == 1)
+            .unwrap();
+        assert_eq!(lead.start.segment, 0, "hole {i}");
+    }
+}
+
+#[test]
+fn a_plate_with_many_round_holes_keeps_a_lead_in_each() {
+    use nestbolt_validator::job::{Layout, Placement, Sheet};
+    // The limit of 10,000 points is for drawings. Here the envelope's own
+    // flattening makes several hundred points of every hole.
+    let holes: Vec<_> = (0..25)
+        .map(|i| {
+            imported_circle(
+                [
+                    24.0 + 28.0 * f64::from(i % 5),
+                    24.0 + 28.0 * f64::from(i / 5),
+                ],
+                9.0,
+            )
+        })
+        .collect();
+    let (original, curves) = plate_with(holes, 160.0);
+    let placed = |x| Layout {
+        version: 1,
+        units: Units::Mm,
+        sheets: vec![Sheet {
+            id: "sheet-0".into(),
+            stock_id: "sheet".into(),
+        }],
+        placements: vec![Placement {
+            part_id: "plate".into(),
+            copy_index: 0,
+            sheet_id: "sheet-0".into(),
+            transform: RigidTransform {
+                translation: [x, 20.0],
+                ..RigidTransform::default()
+            },
+        }],
+    };
+    let initial = prepare(&original, &curves, options(), &HashMap::new()).unwrap();
+    let finish = |x| finalize(&original, &curves, &placed(x), options(), &initial, &[]);
+    let report = finish(20.0).unwrap();
+    assert!(report.validation.valid && report.validation.source_checked);
+    assert_eq!(report.reserved_contours, 26);
+    let metrics = report.validation.metrics.unwrap();
+    let area = nestbolt_validator::job::validate(&original, &placed(20.0))
+        .unwrap()
+        .metrics
+        .unwrap()
+        .placed_area;
+    assert_eq!(metrics.placed_area, area);
+    // The plate itself is still held to its sheet.
+    assert!(!finish(60.0).is_ok_and(|r| r.validation.valid));
+}
+
 #[test]
 fn smooth_round_hole_starts_towards_its_centre_and_keeps_exact_curve_start() {
     let circle = Contour {

@@ -270,6 +270,12 @@ pub struct Owner {
 /// integer intersection rounding. Repair a nanometre-scale union sliver with
 /// the kernel's two-grid outward margin, then recheck strict containment. A
 /// genuinely incomplete envelope remains an error; no area tolerance is used.
+///
+/// The search takes these polygons as the parts of an ordinary job, which may
+/// have `MAX_VERTICES` points each. An envelope with more, a plate with a few
+/// dozen round holes, becomes a coarser one around it, which must hold both
+/// shapes just as strictly. The final check of a layout does not use it: it
+/// goes back to the source curves.
 pub fn collision_polygons(
     envelope: &Footprint,
     material: &Footprint,
@@ -281,6 +287,9 @@ pub fn collision_polygons(
     let mut guarded = envelope.clone();
     for attempt in 0..=1 {
         let polygons = guarded.polygons()?;
+        if !within_limit(&polygons) {
+            return coarser_polygons(envelope, material);
+        }
         let rebuilt = Footprint::from_polygons(&polygons, Units::Mm, RigidTransform::default())?;
         if material.inside(&rebuilt, 0.0)?.outside_area == 0.0 {
             return Ok(polygons);
@@ -292,6 +301,35 @@ pub fn collision_polygons(
         guarded = guarded.boundary_tolerance()?;
     }
     unreachable!()
+}
+
+fn within_limit(polygons: &[crate::Polygon]) -> bool {
+    polygons
+        .iter()
+        .all(|p| p.outer.len() + p.holes.iter().map(Vec::len).sum::<usize>() <= crate::MAX_VERTICES)
+}
+
+/// Polygons within the limit that hold all of both, as close as they can.
+fn coarser_polygons(envelope: &Footprint, material: &Footprint) -> Result<Vec<crate::Polygon>> {
+    for distance in [0.01, 0.02, 0.05] {
+        let polygons = envelope.coarser(distance)?.polygons()?;
+        if !within_limit(&polygons) {
+            continue;
+        }
+        let rebuilt = Footprint::from_polygons(&polygons, Units::Mm, RigidTransform::default())?;
+        for shape in [envelope, material] {
+            ensure!(
+                shape.inside(&rebuilt, 0.0)?.outside_area == 0.0,
+                "lead collision envelope omits original material"
+            );
+        }
+        return Ok(polygons);
+    }
+    anyhow::bail!(
+        "the outline with its leads needs more than {} points; simplify its curves in the \
+         drawing, or cut it without leads",
+        crate::MAX_VERTICES
+    )
 }
 
 impl Owner {
@@ -430,7 +468,7 @@ fn validate_impl(
             let mut shape = if let Some(bodies) = source_bodies_mm {
                 let mut transform = p.transform;
                 transform.translation = transform.translation.map(|v| v * job.units.to_mm());
-                Footprint::from_polygons(&bodies[p.part_id.as_str()], Units::Mm, transform)?
+                Footprint::from_flattened(&bodies[p.part_id.as_str()], Units::Mm, transform)?
             } else {
                 Footprint::from_polygons(
                     &parts[p.part_id.as_str()].geometry,
@@ -547,7 +585,7 @@ fn reserved_metrics(
     let mut positioned = layout.clone();
     positioned.placements.clear();
     let by_id: HashMap<_, _> = job.parts.iter().map(|p| (p.id.as_str(), p)).collect();
-    for (index, (placement, original)) in originals.iter().enumerate() {
+    for (placement, original) in originals {
         let mut combined = original.clone();
         for (lead, _, shape) in built {
             if lead.part_id == placement.part_id && lead.copy_index == placement.copy_index {
@@ -555,7 +593,10 @@ fn reserved_metrics(
             }
         }
         let mut part = by_id[placement.part_id.as_str()].clone();
-        part.id = format!("reserved-copy-{index}");
+        part.id = format!(
+            "{}#{} with its leads",
+            placement.part_id, placement.copy_index
+        );
         part.quantity = 1;
         part.rotations = Rotations::List { degrees: vec![0.0] };
         part.allow_mirror = false;
@@ -579,7 +620,10 @@ fn reserved_metrics(
         });
         physical.parts.push(part);
     }
-    let checked = crate::job::validate(&physical, &positioned)?;
+    // A lead adds points, and the curves here are flattened to
+    // ENVELOPE_TOLERANCE_MM: several hundred points for a round hole. The
+    // limit for drawings that come in would refuse a plate with a dozen holes.
+    let checked = crate::job::validate_up_to(usize::MAX, &physical, &positioned)?;
     ensure!(
         checked.valid,
         "reserved lead geometry failed independent stock accounting: {:?}",

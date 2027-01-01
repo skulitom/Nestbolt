@@ -96,11 +96,15 @@ pub fn validate_complete(
         let body = if source.basis == source::Basis::MaterialBoundaries {
             // Ordinary components must remain disjoint. Only native cutting
             // metadata can include overlapping protected artwork bounds.
-            Footprint::from_polygons(&polygons, Units::Mm, RigidTransform::default())?
+            Footprint::from_flattened(&polygons, Units::Mm, RigidTransform::default())?
         } else {
             let mut body: Option<Footprint> = None;
             for polygon in &polygons {
-                let next = Footprint::new(polygon, Units::Mm, RigidTransform::default())?;
+                let next = Footprint::from_flattened(
+                    std::slice::from_ref(polygon),
+                    Units::Mm,
+                    RigidTransform::default(),
+                )?;
                 body = Some(match body {
                     Some(previous) => previous.union(&next)?,
                     None => next,
@@ -165,7 +169,7 @@ pub fn validate_complete(
         let owner_key = (key.0, a.kerf_mm.to_bits());
         if let std::collections::hash_map::Entry::Vacant(entry) = owners.entry(owner_key) {
             let body =
-                Footprint::from_polygons(&originals[key.0], Units::Mm, RigidTransform::default())?;
+                Footprint::from_flattened(&originals[key.0], Units::Mm, RigidTransform::default())?;
             entry.insert(Owner::new(body, a.kerf_mm)?);
         }
         if !owners[&owner_key].fits(&a.paths)? {

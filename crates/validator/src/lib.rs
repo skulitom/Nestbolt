@@ -3,7 +3,7 @@
 use anyhow::{Result, ensure};
 use clipper2_rust::{
     ClipType, Clipper64, ClipperOffset, EndType, FillRule, JoinType, Path64, Paths64, Point64,
-    PolyTree64, get_bounds_path,
+    PolyTree64, get_bounds_path, ramer_douglas_peucker_paths,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -140,10 +140,32 @@ impl Footprint {
         units: Units,
         transform: RigidTransform,
     ) -> Result<Self> {
+        Self::from_polygons_up_to(MAX_VERTICES, polygons, units, transform)
+    }
+
+    /// The same checks without the limit on points, for outlines that the
+    /// program flattened itself from a drawing already accepted. Lead checks
+    /// flatten a hundred times finer than an import, a round hole to several
+    /// hundred points.
+    pub fn from_flattened(
+        polygons: &[Polygon],
+        units: Units,
+        transform: RigidTransform,
+    ) -> Result<Self> {
+        Self::from_polygons_up_to(usize::MAX, polygons, units, transform)
+    }
+
+    /// The same checks with another limit on a polygon's points.
+    pub(crate) fn from_polygons_up_to(
+        vertices: usize,
+        polygons: &[Polygon],
+        units: Units,
+        transform: RigidTransform,
+    ) -> Result<Self> {
         ensure!(!polygons.is_empty(), "geometry needs at least one polygon");
         let mut components: Vec<Self> = vec![];
         for polygon in polygons {
-            let next = Self::new(polygon, units, transform)?;
+            let next = Self::up_to(vertices, polygon, units, transform)?;
             for previous in &components {
                 ensure!(
                     next.compare(previous, 0.0)?.overlap_area == 0.0,
@@ -265,6 +287,19 @@ impl Footprint {
         self.subtract(&outside.expand(distance)?)
     }
 
+    /// An outline with fewer points that holds all of this one: grown by
+    /// `distance` mm, then simplified by half as much.
+    pub(crate) fn coarser(&self, distance: f64) -> Result<Self> {
+        let grown = self
+            .clone()
+            .with_units(Units::Mm)
+            .expand(distance)?
+            .with_units(self.units);
+        let paths = ramer_douglas_peucker_paths(&grown.paths, distance * SCALE / 2.0);
+        Self::from_paths(paths, self.units)
+            .ok_or_else(|| anyhow::anyhow!("coarser outline has no area"))
+    }
+
     pub(crate) fn boundary_tolerance(&self) -> Result<Self> {
         let mut engine = ClipperOffset::new(2.0, 0.0, false, false);
         engine.add_paths(&self.paths, JoinType::Miter, EndType::Polygon);
@@ -305,6 +340,15 @@ impl Footprint {
     }
 
     pub fn new(polygon: &Polygon, units: Units, transform: RigidTransform) -> Result<Self> {
+        Self::up_to(MAX_VERTICES, polygon, units, transform)
+    }
+
+    fn up_to(
+        vertices: usize,
+        polygon: &Polygon,
+        units: Units,
+        transform: RigidTransform,
+    ) -> Result<Self> {
         ensure!(
             transform.translation.iter().all(|x| x.is_finite())
                 && transform.rotation_radians.is_finite(),
@@ -315,8 +359,8 @@ impl Footprint {
             "rotation exceeds supported numerical range"
         );
         ensure!(
-            polygon.outer.len() + polygon.holes.iter().map(Vec::len).sum::<usize>() <= MAX_VERTICES,
-            "polygon exceeds {MAX_VERTICES} vertices"
+            polygon.outer.len() + polygon.holes.iter().map(Vec::len).sum::<usize>() <= vertices,
+            "polygon exceeds {vertices} vertices"
         );
         let outer = make_ring(&polygon.outer, units, transform, true)?;
         let mut paths = vec![outer];

@@ -43,7 +43,7 @@ impl Source {
                     .map(|h| h.transformed(&scale).flatten(leads::ENVELOPE_TOLERANCE_MM))
                     .collect::<Result<_>>()?,
             };
-            let next = Footprint::new(&polygon, Units::Mm, RigidTransform::default())?;
+            let next = Footprint::from_flattened(&[polygon], Units::Mm, RigidTransform::default())?;
             combined = Some(match combined {
                 Some(body) => body.union(&next)?,
                 None => next,

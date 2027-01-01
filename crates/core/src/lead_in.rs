@@ -450,6 +450,12 @@ fn candidates(c: &Contour, hole: bool, winding: f64) -> Result<Vec<Candidate>> {
         }
         let mut choices = vec![];
         for (i, s) in c.segments.iter().enumerate() {
+            // An imported circle closes with a line of 0 mm. Every point of a
+            // round hole is equally near, so rounding could choose that line,
+            // and it has no direction for the lead.
+            if lengths[i] <= EPS {
+                continue;
+            }
             // Search each of sixteen parameter intervals; ellipses and
             // Beziers can have several distinct minima against the centroid.
             for k in 0..16 {
@@ -726,7 +732,8 @@ fn prepare_filtered(
                 });
             }
         }
-        enlarged.geometry = leads::collision_polygons(&combined, &material)?
+        enlarged.geometry = leads::collision_polygons(&combined, &material)
+            .with_context(|| format!("cannot reserve room for the leads of part {}", part.id))?
             .into_iter()
             .map(|mut polygon| {
                 for p in polygon

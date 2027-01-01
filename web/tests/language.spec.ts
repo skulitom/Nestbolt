@@ -53,6 +53,9 @@ test('the engine says in Chinese why a nest failed', () => {
   expect(say(fits)).toMatch(/^零件 big-1 在.*增加时间也没有用$/);
   expect(say(fits + sizes)).toContain('big-1 为 900.0 × 700.0 mm；最大的板材在边距以内为 590.0 × 390.0 mm');
   expect(say(`${fits + sizes}. With 1.0 mm reserved at each edge, at most 588.0 × 388.0 mm remain on that sheet`)).toContain('每边留出 1.0 mm 后，该板材最多剩 588.0 × 388.0 mm');
+  const leads = '. With its leads the part takes up 590.5 × 391.4 mm; shorter leads or none need less';
+  expect(say(`${fits + sizes}. With 1.0 mm reserved at each edge, at most 588.0 × 388.0 mm remain on that sheet${leads}`)).toMatch(/最多剩 588.0 × 388.0 mm。加上引入线后，该零件占 590.5 × 391.4 mm；/);
+  expect(say(fits + sizes + leads)).toMatch(/为 590.0 × 390.0 mm。加上引入线后，该零件占 590.5 × 391.4 mm；/);
   const time = 'could not place every part in 5 s: allow more time, more sheets or fewer parts';
   expect(say(time)).toBe('5 秒内未能排入全部零件：请增加时间、增加板材或减少零件');
   expect(say(`${time}. The best layout found holds 7 of 12 parts; at that rate all of them take about 4 sheets`))

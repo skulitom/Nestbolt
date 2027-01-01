@@ -229,7 +229,7 @@ impl PreparedRequest {
         progress: impl FnMut(&crate::sheets::Progress, &dyn Fn() -> Option<Layout>),
     ) -> Result<(crate::sheets::SheetResult, CuttingReport)> {
         self.run(options, progress)
-            .map_err(|error| explain::failure(&self.job, error))
+            .map_err(|error| explain::failure(&self.job, self.collision_job(), error))
     }
 
     /// Several independent searches side by side, one thread and one seed each
@@ -305,7 +305,11 @@ impl PreparedRequest {
             }
         }
         let (mut result, report) = best.ok_or_else(|| {
-            explain::failure(&self.job, fullest(failures).expect("a search ended"))
+            explain::failure(
+                &self.job,
+                self.collision_job(),
+                fullest(failures).expect("a search ended"),
+            )
         })?;
         result.repeatable = repeatable;
         Ok((result, report))

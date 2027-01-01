@@ -506,3 +506,184 @@ fn collision_guard_expands_rounding_slivers_but_refuses_missing_material() {
         }
     }
 }
+
+/// A plate whose round holes have more points together, once flattened for the
+/// lead checks, than a polygon of a job may have.
+fn perforated() -> (Job, Layout, Vec<source::Part>, Vec<AttachedAllowance>) {
+    let (mut job, mut layout, _, _) = fixture();
+    let radius = 4.0;
+    let centres: Vec<_> = (0..36)
+        .map(|i| [7.0 + 11.0 * f64::from(i % 6), 7.0 + 11.0 * f64::from(i / 6)])
+        .collect();
+    let ring = |c: &[f64; 2]| -> Vec<[f64; 2]> {
+        (0..64)
+            .map(|i| {
+                let t = TAU * f64::from(i) / 64.0;
+                [c[0] + radius * t.cos(), c[1] + radius * t.sin()]
+            })
+            .collect()
+    };
+    let mut plate = rectangle(0.0, 0.0, 69.0, 69.0);
+    let outer = Component::from_polygon(&plate).unwrap().outer;
+    plate.holes = centres.iter().map(ring).collect();
+    job.parts[0].geometry = vec![plate];
+    layout.placements[0].transform.translation = [10.0, 10.0];
+    let holes = centres
+        .iter()
+        .map(|c| Contour {
+            start: [c[0] + radius, c[1]],
+            segments: vec![Segment::Arc {
+                center: *c,
+                radii: [radius, radius],
+                rotation: 0.0,
+                start: 0.0,
+                sweep: TAU,
+            }],
+        })
+        .collect();
+    let sources = vec![source::Part {
+        part_id: "part".into(),
+        components: vec![Component { outer, holes }],
+        ..Default::default()
+    }];
+    let leads = centres
+        .iter()
+        .enumerate()
+        .map(|(i, c)| AttachedAllowance {
+            allowance: Allowance {
+                part_id: "part".into(),
+                copy_index: 0,
+                contour_index: i + 1,
+                kerf_mm: 0.2,
+                paths: vec![Path::Line {
+                    from_mm: *c,
+                    to_mm: [c[0] + radius, c[1]],
+                }],
+            },
+            start: Start {
+                segment: 0,
+                parameter: 0.0,
+            },
+        })
+        .collect();
+    (job, layout, sources, leads)
+}
+
+#[test]
+fn a_perforated_plate_is_checked_lead_by_lead_like_any_other() {
+    let (mut job, mut layout, sources, leads) = perforated();
+    let check = |job: &Job, layout: &Layout, leads: &[AttachedAllowance]| {
+        leads::validate_complete(job, layout, &sources, leads, &[flag("part", 0)])
+    };
+    let report = check(&job, &layout, &leads).unwrap();
+    assert!(report.valid, "{:?}", report.violations);
+    assert_eq!(report.coverage.unwrap().reserved_contours, 36);
+    assert_eq!(
+        report.metrics.unwrap().placed_area,
+        nestbolt_validator::job::validate(&job, &layout)
+            .unwrap()
+            .metrics
+            .unwrap()
+            .placed_area
+    );
+
+    // A lead from the material side is refused, whatever the number of holes.
+    let mut wrong = leads.clone();
+    let Path::Line { from_mm, to_mm } = &mut wrong[20].allowance.paths[0] else {
+        unreachable!()
+    };
+    from_mm[0] = to_mm[0] + 1.5;
+    let report = check(&job, &layout, &wrong).unwrap();
+    assert!(!report.valid && report.metrics.is_none());
+    assert!(
+        report
+            .violations
+            .iter()
+            .any(|v| v.contains("contour 21") && v.contains("crosses its own original material")),
+        "{:?}",
+        report.violations
+    );
+
+    // So is a part in the way of a lead: a small one inside a hole.
+    let mut small = job.parts[0].clone();
+    small.id = "small".into();
+    small.geometry = vec![rectangle(-1.0, -1.0, 2.0, 2.0)];
+    job.parts.push(small);
+    let mut placement = layout.placements[0].clone();
+    placement.part_id = "small".into();
+    placement.transform.translation = [17.0, 17.0];
+    layout.placements.push(placement);
+    let sources = vec![
+        sources[0].clone(),
+        source::Part {
+            part_id: "small".into(),
+            components: vec![Component::from_polygon(&job.parts[1].geometry[0]).unwrap()],
+            ..Default::default()
+        },
+    ];
+    let report = leads::validate_complete(
+        &job,
+        &layout,
+        &sources,
+        &leads,
+        &[flag("part", 0), flag("small", 0)],
+    )
+    .unwrap();
+    assert!(!report.valid);
+
+    // A job that comes in has the limit as before.
+    let mut large = job.clone();
+    large.parts[0].geometry[0].outer = (0..10_001)
+        .map(|i| {
+            let t = TAU * f64::from(i) / 10_001.0;
+            [1000.0 * t.cos(), 1000.0 * t.sin()]
+        })
+        .collect();
+    assert!(nestbolt_validator::job::validate(&large, &layout).is_err());
+}
+
+#[test]
+fn a_collision_outline_with_too_many_points_becomes_a_coarser_one_around_it() {
+    use nestbolt_validator::Footprint;
+    let (_, _, sources, leads) = perforated();
+    let polygon = Polygon {
+        outer: sources[0].components[0]
+            .outer
+            .flatten_mm(Units::Mm)
+            .unwrap(),
+        holes: sources[0].components[0]
+            .holes
+            .iter()
+            .map(|h| h.flatten_mm(Units::Mm).unwrap())
+            .collect(),
+    };
+    let points = |p: &Polygon| p.outer.len() + p.holes.iter().map(Vec::len).sum::<usize>();
+    assert!(points(&polygon) > 10_000);
+    let shape = |p: &[Polygon]| Footprint::from_flattened(p, Units::Mm, RigidTransform::default());
+    let body = shape(&[polygon]).unwrap();
+    let mut envelope = body.clone();
+    for lead in &leads {
+        envelope = envelope
+            .union(&leads::footprint(&lead.allowance.paths, 0.2).unwrap())
+            .unwrap();
+    }
+    let coarser = leads::collision_polygons(&envelope, &body).unwrap();
+    assert_eq!(coarser.len(), 1);
+    assert_eq!(coarser[0].holes.len(), 36);
+    assert!(points(&coarser[0]) <= 10_000);
+    let coarser = Footprint::from_polygons(&coarser, Units::Mm, RigidTransform::default()).unwrap();
+    // It holds the part and every lead, and is nowhere more than 0.02 mm away.
+    assert_eq!(envelope.inside(&coarser, 0.0).unwrap().outside_area, 0.0);
+    let near = envelope.expand(0.02).unwrap();
+    assert_eq!(coarser.inside(&near, 0.0).unwrap().outside_area, 0.0);
+
+    // Material that the envelope lacks is still an error.
+    let plug = Footprint::new(
+        &rectangle(6.0, 6.0, 2.0, 2.0),
+        Units::Mm,
+        RigidTransform::default(),
+    )
+    .unwrap();
+    let error = leads::collision_polygons(&envelope, &body.union(&plug).unwrap()).unwrap_err();
+    assert!(error.to_string().contains("omits original material"));
+}
