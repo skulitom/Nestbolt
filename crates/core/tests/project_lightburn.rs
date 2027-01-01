@@ -193,6 +193,7 @@ fn a_sheet_file_keeps_the_projects_name_in_every_script() {
             "a\u{200b}b\u{200d}c\u{202e}d\u{2066}e\u{feff}f\u{2010}g.lbrn",
             "a-b-c-d-e-f\u{2010}g",
         ),
+        ("a\u{ad}b\u{61c}c\u{180e}d.lbrn", "a-b-c-d"),
     ] {
         let source = [(file.to_owned(), SOURCE.to_owned())];
         let library = Library::import(&source, &Options::default()).unwrap();

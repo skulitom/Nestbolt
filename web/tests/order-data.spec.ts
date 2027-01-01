@@ -75,7 +75,8 @@ test('an order can have Chinese headers, simplified or traditional', () => {
   for (const header of ['套数', '台数', '套數', '臺數', '台數', '数量（套）', '數量(臺)']) expect(parseOrder(`代號,${header}\nplate,4`)[0]).toMatchObject({ name: 'plate', quantity: '4' });
   // Two quantities are for a person to settle: 2 in a set and 10 sets are 20 to cut.
   for (const header of ['零件号,数量,总数量', '图号,数量,套数', '图号,台数,数量（件）', '圖號,數量,套數', '图号,数量（件）,数量（套）',
-    '图号,每套数量,套数', '图号,每套,总数量', '圖號,單臺數量,數量', '图号,单台用量,每套数量', '图号,库存数量,数量', '图号,数量（kg）,数量']) {
+    '图号,数量/套,套数', '图号,数量／台,台数', '图号,用量/台,台数', '图号,PCS/套,套数', '图号,单机,台数', '图号,每套件,套数', '图号,数量 Qty,套数', '图号,Qty/set,套数',
+    '图号,件/套,数量（套）', '圖號,數量/臺,臺數', '图号,数量/套,总数量', '图号,每套数量,套数', '图号,每套,总数量', '圖號,單臺數量,數量', '图号,单台用量,每套数量', '图号,库存数量,数量', '图号,数量（kg）,数量']) {
     const preview = previewOrder(header + '\nplate,2,10', designs.slice(0, 1));
     expect(preview.problems, header).toEqual([`Use one quantity column, with the total to cut of each part. Found: ${header.split(',').slice(1).join(', ')}`]);
     expect(preview.order, header).toBeUndefined();
@@ -96,7 +97,7 @@ test('a Chinese column beside an English one, or a second name, is passed over a
     ['filename,quantity,图号\nplate,4,A-1', ['图号']], ['part,qty,总数\nplate,4,8', ['总数']], ['数量,part,qty\n8,plate,4', ['数量']],
     ['part,qty,套数\nplate,4,2', ['套数']], ['名称,图号,数量\n板,plate,4', ['名称']], ['品名,代号,图号,数量\n板,plate,A-1,4', ['品名', '图号']],
     ['图号,零件ID,数量\nA-1,Plate-1,4', ['图号']], ['名称,零件ID,图号,文件名,数量\n板,P-9,A-1,plate.dxf,4', ['名称', '零件ID', '图号']],
-    ['图号,名称,数量\nplate,板,4', ['名称']], ['序号,图号,名称,材料,数量,\n1,plate,板,Q235,4,', ['序号', '名称', '材料']],
+    ['图号,零件名称,厚度,重量,套数\nplate,板,3,0.5,4', ['零件名称', '厚度', '重量']], ['图号,名称,数量\nplate,板,4', ['名称']], ['序号,图号,名称,材料,数量,\n1,plate,板,Q235,4,', ['序号', '名称', '材料']],
     ['part,qty,sets,material\nplate,4,2,MDF', ['sets', 'material']], ['filename,quantity\nplate,4', []], ['plate,4', []],
   ] as const) {
     const preview = previewOrder(input, designs.slice(0, 1));

@@ -342,7 +342,7 @@ impl Library {
         let safe = |name: &str| -> String {
             let sign = |c: char| c.is_ascii() && !c.is_ascii_alphanumeric() && c != '-' && c != '_';
             // Browsers change these in the name of a download, and some of them turn letters around.
-            let unseen = |c| matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
+            let unseen = |c| matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
             name.chars()
                 .map(|c| {
                     if sign(c) || unseen(c) || c.is_whitespace() || c.is_control() {

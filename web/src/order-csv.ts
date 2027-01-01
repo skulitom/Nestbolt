@@ -88,8 +88,12 @@ const CHINESE_NAMES: [Field, string[]][] = [
 ];
 const CHINESE_QUANTITY = '数量 总数 总数量 件数 个数 份数 套数 台数 订单数量 订购数量 需求数量 所需数量 數量 總數 總數量 件數 個數 份數 套數 台數 臺數 訂單數量 訂購數量 需求數量 所需數量'.split(' ');
 
-/** An amount of any sort, such as 每套数量, 库存数量 or 数量（kg）: only one of the quantities above is the number to cut. */
-const AMOUNT = /(?:[数數用]量|[总總件个個份套台臺][数數]|^[每单單][套台臺])$/;
+/** An amount of any sort, such as 每套数量, 数量/套, 库存数量 or 数量（kg）: only one of the quantities above is the number to cut. */
+const AMOUNT = /(?:[数數用]量|[总總件个個份套台臺][数數]|^[每单單][套台臺机機]|(?:量|件|个|個|pcs|qty|quantity)[/／每][套台臺机機])$/;
+/** A number of sets is the number to cut only where nothing else may say how many go into one. So beside 套数 or 数量（套）
+ * every other header that speaks of an amount counts as one, such as 数量 Qty, Qty/set or 每套件. */
+const SETS = /[套台臺][数數]$|[(（][套台臺][)）]$/;
+const MAY_BE_AMOUNT = /[数數套台臺]|[单單每][机機]|(?:^|[^重质質])量|pcs|qty|quantity|pieces/;
 
 const plain = (name: string) => name.toLowerCase().replace(/[\s_.-]/g, '');
 const column = (name: string) => {
@@ -111,6 +115,9 @@ function columnsOf(headers: string[]): Column[] {
   if (!columns.includes('quantity')) keys.forEach((key, i) => {
     if (CHINESE_QUANTITY.includes(key)) columns[i] = 'quantity';
     else if (AMOUNT.test(key.replace(/[(（][^()（）]*[)）]$/, ''))) columns[i] = 'amount';
+  });
+  if (headers.some((h, i) => columns[i] === 'quantity' && SETS.test(plain(h)))) keys.forEach((key, i) => {
+    if (!columns[i] && MAY_BE_AMOUNT.test(key) && !CHINESE_NAMES.some(([, names]) => names.includes(key))) columns[i] = 'amount';
   });
   for (const [field, names] of CHINESE_NAMES) {
     const at = columns.some(isName) ? -1 : keys.findIndex((key) => names.includes(key));
