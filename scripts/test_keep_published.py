@@ -1,6 +1,5 @@
-"""Publish small releases one after another to a folder served on this computer."""
+"""Publish small releases one after another to a site on this computer."""
 from datetime import datetime, timedelta, timezone
-from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import contextlib
 import io
@@ -9,14 +8,33 @@ from pathlib import Path
 import shutil
 import tempfile
 import threading
+import time
 import unittest
+from unittest import mock
 
 import keep_published
 
 START = datetime(2027, 1, 1, tzinfo=timezone.utc)
 
 
-class Quiet(SimpleHTTPRequestHandler):
+class Site(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        self.directory = str(self.server.folder)
+        bad = self.server.bad.get(self.path.rpartition('/')[2])
+        if not bad:
+            return super().do_GET()
+        self.server.asked.append(bad)
+        if bad == 'silent':
+            time.sleep(0.5)
+            return
+        self.send_response(200)
+        self.send_header('Content-Length', '100')
+        self.end_headers()
+        for _ in range(50):
+            self.wfile.write(b'.')
+            self.wfile.flush()
+            time.sleep(0.05 if bad == 'slow' else 0)
+
     def log_message(self, *_):
         pass
 
@@ -25,26 +43,30 @@ class KeepPublished(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
-        self.site = self.tmp/'site'
-        self.site.mkdir()
-        server = ThreadingHTTPServer(('127.0.0.1', 0), partial(Quiet, directory=str(self.site)))
+        self.server = server = ThreadingHTTPServer(('127.0.0.1', 0), Site)
+        server.daemon_threads = True
+        server.handle_error = lambda *_: None
+        server.folder, server.bad, server.asked = self.tmp/'none', {}, []
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         self.url = f'http://127.0.0.1:{server.server_port}/'
+        self.releases = 0
+
+    @property
+    def site(self):
+        return self.server.folder
 
     def publish(self, days, *names):
         """Build and publish a release `days` after the first; the site then holds exactly this folder."""
-        dist = self.tmp/'dist'
-        shutil.rmtree(dist, ignore_errors=True)
+        self.releases += 1
+        dist = self.tmp/f'release-{self.releases}'
         (dist/'assets').mkdir(parents=True)
         for name in names:
             (dist/'assets'/name).write_bytes(b'made for ' + name.encode())
         with contextlib.redirect_stdout(io.StringIO()) as said:
             keep_published.keep(dist, self.url, START + timedelta(days=days))
-        for old in self.site.iterdir():
-            shutil.rmtree(old)
-        shutil.copytree(dist/'assets', self.site/'assets')
+        self.server.folder = dist
         return said.getvalue()
 
     def served(self):
@@ -73,6 +95,28 @@ class KeepPublished(unittest.TestCase):
         for broken in ('not json', '[]', '{"worker-BBBBBBBB.js": "yesterday"}', '{"worker-BBBBBBBB.js": 3}', '{"worker-BBBBBBBB.js": "2027-01-01"}'):
             (self.site/'assets'/keep_published.LIST).write_text(broken, encoding='utf-8')
             self.assertIn('no list of earlier files', self.publish(2, 'worker-CCCCCCCC.js'), broken)
+
+    def test_an_answer_that_is_cut_short_is_tried_again_and_never_published(self):
+        self.publish(0, 'worker-AAAAAAAA.js', 'engine-AAAAAAAA.wasm')
+        self.server.bad = {'engine-AAAAAAAA.wasm': 'cut'}
+        self.assertIn('engine-AAAAAAAA.wasm is not kept', self.publish(1, 'worker-BBBBBBBB.js'))
+        self.assertEqual(self.served(), {'worker-AAAAAAAA.js', 'worker-BBBBBBBB.js'})
+        self.assertEqual(self.server.asked, ['cut'] * 3)
+        self.server.bad = {keep_published.LIST: 'cut'}
+        self.assertIn('no list of earlier files', self.publish(2, 'worker-CCCCCCCC.js'))
+        self.assertEqual(self.served(), {'worker-CCCCCCCC.js'})
+
+    def test_a_slow_or_silent_site_ends_in_time_and_the_list_is_written(self):
+        for bad in ('slow', 'silent'):
+            self.server.bad = {}
+            self.publish(0, *(f'worker-{n}AAAAAAA.js' for n in range(9)))
+            self.server.bad = {f'worker-{n}AAAAAAA.js': bad for n in range(1, 9)}
+            with mock.patch.object(keep_published, 'SECONDS', 1):
+                began = time.monotonic()
+                said = self.publish(1, 'worker-BBBBBBBB.js')
+            self.assertLess(time.monotonic() - began, 5, bad)
+            self.assertEqual(said.count('is not kept'), 8, bad)
+            self.assertEqual(self.served(), {'worker-0AAAAAAA.js', 'worker-BBBBBBBB.js'}, bad)
 
     def test_only_built_names_are_fetched(self):
         self.publish(0, 'worker-AAAAAAAA.js')

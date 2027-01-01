@@ -6,33 +6,44 @@ still asks for the old names when it starts a worker, and the engine would not l
     python scripts/keep_published.py web/dist https://skulitom.github.io/Nestbolt/
 
 `assets/published.json` on the site lists its files: null for the newest release, and for an earlier one the time at
-which another release replaced it. A file that cannot be fetched is left out, and the release goes ahead.
+which another release replaced it. A file that cannot be fetched is left out, and the release goes ahead: nothing is
+tried for longer than SECONDS in all.
 """
 import argparse
 from datetime import datetime, timedelta, timezone
+from http.client import HTTPException, IncompleteRead
 import json
 from pathlib import Path
 import re
 import time
-import urllib.error
 import urllib.request
 
 LIST = 'published.json'
 DAYS = 7
+SECONDS = 150
 # The names that Vite gives: a word, a dash and eight characters made from the content.
 NAME = re.compile(r'[\w-]+-[\w-]{8}\.(?:js|css|wasm)', re.ASCII)
 
 
-def fetch(url, tries=3):
-    for left in reversed(range(tries)):
+def fetch(url, until, tries=3):
+    """The whole file, or an error. `until` is the time.monotonic() at which to give up."""
+    while True:
+        tries -= 1
         try:
-            with urllib.request.urlopen(url, timeout=30) as answer:
-                return answer.read()
-        except urllib.error.HTTPError as error:
-            if error.code == 404 or not left:
-                raise
-        except OSError:
-            if not left:
+            if time.monotonic() > until:
+                raise TimeoutError('no time left')
+            with urllib.request.urlopen(url, timeout=10) as answer:
+                parts = []
+                # Piece by piece, so that a slow answer ends in time too. read1 doesn't tell that an answer was cut short.
+                while part := answer.read1(1 << 20):
+                    parts.append(part)
+                    if time.monotonic() > until:
+                        raise TimeoutError('no time left')
+                if answer.length:
+                    raise IncompleteRead(b''.join(parts), answer.length)
+                return b''.join(parts)
+        except (OSError, HTTPException) as error:
+            if not tries or getattr(error, 'code', None) == 404 or time.monotonic() > until:
                 raise
         time.sleep(1)
 
@@ -53,19 +64,19 @@ def keep(dist, site, now):
     if not files:
         raise SystemExit(f'{assets} holds no built file')
     base = f'{site.rstrip("/")}/assets/'
+    until = time.monotonic() + SECONDS
     try:
-        # The query asks past a copy of the list from before the last release.
-        before = earlier(fetch(f'{base}{LIST}?{int(now.timestamp())}'), now)
-    except (OSError, ValueError, TypeError, AttributeError) as error:
-        print(f'no list of earlier files: {error}')
+        before = earlier(fetch(base + LIST, until), now)
+    except (OSError, HTTPException, ValueError, TypeError, AttributeError) as error:
+        print(f'::warning::no list of earlier files: {error}')
         before = {}
     for name, replaced in before.items():
         if name in files:
             continue
         try:
-            content = fetch(base + name)
-        except OSError as error:
-            print(f'{name} is not kept: {error}')
+            content = fetch(base + name, until)
+        except (OSError, HTTPException) as error:
+            print(f'::warning::{name} is not kept: {error}')
             continue
         (assets/name).write_bytes(content)
         files[name] = replaced
