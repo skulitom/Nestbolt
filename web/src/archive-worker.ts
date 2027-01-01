@@ -2,7 +2,7 @@ import init, { SheetExport } from './pkg/nestbolt_wasm.js';
 import { forFiles } from './curves';
 import { countsCsv, cuttingCsv, cuttingFiles, cuttingList, drawingNote } from './cutting-list';
 import { drawingChecks } from './drawing-checks';
-import { faultIn, unloaded, type Fault } from './fault';
+import { faultIn, loadAgain, unloaded, type Fault } from './fault';
 import type { Project } from './types';
 import { ZipBuilder } from './zip';
 import { CheckArchive, type CheckSource } from './check-archive';
@@ -50,7 +50,7 @@ self.onmessage = async (event: MessageEvent<{ project: Project; includeProject: 
       }
     };
     progress();
-    if (nested.length) await init().catch((error) => { fault = unloaded(error); throw error; });
+    if (nested.length) await loadAgain(() => init()).catch((error) => { fault = unloaded(error); throw error; });
     let files = 0;
     for (const { library, request, result, sheets, label } of nested) {
       if (!sheets.length) continue;

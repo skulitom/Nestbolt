@@ -2227,20 +2227,24 @@ fn dxf_pieces(
                 let flags = e.get(70).unwrap_or(0.0) as i64;
                 let mut has_width = polyline_has_width(e, &[40, 41]);
                 let mut vertices = vec![];
-                i += 1;
-                while i < entities.len() && entities[i].kind == "VERTEX" {
-                    let v = &entities[i];
+                while let Some(v) = entities.get(i + 1).filter(|e| e.kind == "VERTEX") {
                     has_width |= polyline_has_width(v, &[40, 41]);
                     if let (Some(x), Some(y)) = (v.get(10), v.get(20)) {
                         vertices.push(([x, y], v.get(42).unwrap_or(0.0)));
                     }
                     i += 1;
                 }
-                ensure!(
-                    i < entities.len() && entities[i].kind == "SEQEND",
-                    "POLYLINE on layer {:?} is missing its SEQEND; repair or re-export this DXF with polylines intact",
-                    style.layer
-                );
+                // LightBurn leaves SEQEND out of many polylines when it exports arcs as lines. The next
+                // record ends the vertices just as well.
+                if entities.get(i + 1).is_some_and(|e| e.kind == "SEQEND") {
+                    i += 1;
+                } else {
+                    ensure!(
+                        vertices.len() > 1,
+                        "POLYLINE on layer {:?} is missing its vertices and SEQEND; repair or re-export this DXF with polylines intact",
+                        style.layer
+                    );
+                }
                 if has_width {
                     warn_polyline_width(warnings, &Origin::dxf(&style.layer, "POLYLINE"));
                 }
@@ -2379,6 +2383,7 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
     let mut warnings = Diagnostics::default();
     let mut unit = None;
     let mut sections: HashMap<&str, Vec<(i32, &str)>> = HashMap::new();
+    let mut unfinished = "";
     let mut i = 0;
     while i + 1 < pairs.len() {
         if pairs[i] == (0, "SECTION") && pairs[i + 1].0 == 2 {
@@ -2386,7 +2391,10 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
             let begin = i + 2;
             let end = (begin..pairs.len())
                 .find(|&j| pairs[j] == (0, "ENDSEC"))
-                .unwrap_or(pairs.len());
+                .unwrap_or_else(|| {
+                    unfinished = name;
+                    pairs.len()
+                });
             sections.insert(name, pairs[begin..end].to_vec());
             i = end + 1;
         } else {
@@ -2488,6 +2496,13 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         sections
             .get("ENTITIES")
             .context("DXF has no ENTITIES section")?,
+    );
+    ensure!(
+        unfinished != "ENTITIES"
+            || !entities
+                .last()
+                .is_some_and(|e| matches!(e.kind, "POLYLINE" | "VERTEX")),
+        "the DXF ends in the middle of a POLYLINE; save or export it again"
     );
     let mut drawing = Drawing {
         listed_layers_override_names: true,

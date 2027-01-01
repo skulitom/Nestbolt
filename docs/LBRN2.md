@@ -255,7 +255,8 @@ The five line-mode legacy DXFs fail ezdxf 1.4.4 (including recovery) with
 `DXFStructureError: Expected DXF entity POLYLINE or SEQEND`. Their original native
 bytes are retained. The raw record stream has unequal POLYLINE/SEQEND counts;
 it also retains CIRCLE records despite the selected line conversion option.
-This is an observed writer output, not a Nestbolt import result. The ordinary
+This is an observed writer output. Nestbolt refused the five up to v0.7.0. On main after it, each gives as many parts
+and holes as the ordinary DXF of its design, with a total area within 0.001%. The ordinary
 15 DXFs parse; at initial collection their bounds agreed with the corresponding
 SVG viewBoxes within 0.000054 mm. After the pre-freeze coupon correction described
 below, actual DXF/SVG vector bounds agree within 0.000008 mm. SVG viewBoxes also

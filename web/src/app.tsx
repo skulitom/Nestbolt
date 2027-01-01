@@ -18,7 +18,7 @@ import { boardStems, fileStem, isNested, UNTITLED } from './export-names';
 import { faultIn, reportFault } from './fault';
 import { fillCountBlocker, fillCountLine, fillQuantity, searchNote } from './fill-count';
 import { fitsNoSheet, quarterTurn, turnedSheets, partSize } from './fit';
-import { gapForAll, isLeftOut, leftOutPart, leftOutParts, leftOutText, plainReason, shortMessages } from './import-failures';
+import { gapForAll, hasOpenLines, isLeftOut, leftOutPart, leftOutParts, leftOutText, plainReason, shortMessages } from './import-failures';
 import { letterOf } from './keys';
 import type { ImportFailure } from './import-failures';
 import { allAsChosen, amended, applied, asChosen, carriedOver, engraveAlike, hasUnit, outsideNote, withoutCuts, withoutUnit } from './import-choices';
@@ -1501,6 +1501,14 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     setImportChoices(choices);
     void importDrawings(lastFiles, choices);
   }
+  const engravesOpen = (file: string) => !!importChoices[file]?.engraveLayers?.includes('open');
+  const withOpenLines = failures.filter((f) => hasOpenLines(f) && !engravesOpen(f.file) && lastFiles.some((g) => g.name === f.file));
+  function engraveOpenLines() {
+    const choices = { ...importChoices };
+    for (const { file } of withOpenLines) choices[file] = amended(choices[file], { engraveLayers: [...(choices[file]?.engraveLayers ?? []), 'open'] });
+    setImportChoices(choices);
+    void importDrawings(lastFiles, choices);
+  }
   function engraveMarks() {
     const choices = { ...importChoices };
     for (const { file, texts, lines } of marks) {
@@ -1704,7 +1712,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                         toValue={Number} onValue={(v) => updatePart(i, { quantity: v })} /></td>
                       <td><select aria-label={`Rotations of ${p.id}`} value={rotationLabel(p.rotations)}
                         onChange={(e) => updatePart(i, { rotations: ROTATIONS.find((o) => o.label === (e.target as HTMLSelectElement).value)!.value })}>
-                        {ROTATIONS.map((o) => <option key={o.label}>{o.label}</option>)}
+                        {/* The value stays when a browser translates the words. */}
+                        {ROTATIONS.map((o) => <option key={o.label} value={o.label}>{o.label}</option>)}
                       </select></td>
                       <td><input type="checkbox" checked={p.allow_mirror} aria-label={`Allow mirroring ${p.id}`}
                         onChange={(e) => updatePart(i, { allow_mirror: (e.target as HTMLInputElement).checked })} /></td>
@@ -1968,7 +1977,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
           <div class="run-bar">
             {notOpened.length ? <div class="error-box" role={error && !failures.length ? undefined : 'alert'} ref={failureBox}>
               {notOpened.map((f) => <div key={`${f.file} ${f.on}`} class="error"><strong>{f.file} was not opened{f.on ? ` on board ${f.on}` : ''}.</strong> {f.message ? <>
-                {plainReason(f, unit)} <details><summary>Details</summary>{f.message}{inMm(f.message) ? engineNote() : null}</details>
+                {plainReason(f, unit, engravesOpen(f.file))} <details><summary>Details</summary>{f.message}{inMm(f.message) ? engineNote() : null}</details>
               </> : `Use Choose files to open it again${f.on ? ' there' : ''} and see what needs fixing.`}</div>)}
               {waitsAnywhere.length ? <p class="hint">{leaveOutText(waitsAnywhere)}</p> : null}
               <div class="choices">
@@ -1976,6 +1985,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                   setCloseGaps(true); setGapLimit(repairGap);
                   void importDrawings(lastFiles, importChoices, repairGap);
                 }}>Close gaps up to {withUnit(repairGap, unit)} and import again</button> : null}
+                {withOpenLines.length ? <button type="button" disabled={!!busy} onClick={engraveOpenLines}>Engrave open lines on parts instead of cutting them, and import again</button> : null}
                 {request.parts.length || waitsAnywhere.length ? <button type="button" onClick={leaveOut}>Leave {notOpened.length > 1 ? 'them' : 'it'} out</button> : null}
               </div>
             </div> : null}

@@ -106,12 +106,51 @@ test('a fault in the page, in the engine and in its loading is reported, and the
   await page.goto('/');
   await give(page, 'plate.svg', '<rect width="120" height="50"/>');
   await expect.poll(() => faults(page)).toEqual(['LoadError engine']);
-  await expect(page.getByText('engine worker failed').first()).toBeVisible();
+  await expect(page.getByText('The engine did not load.').first()).toBeVisible();
   await page.unroute(/\/worker-[\w-]+\.js$/);
   await page.route(/\.wasm$/, (route) => route.fulfill({ status: 404, body: '' }));
   await page.goto('/');
   await give(page, 'plate.svg', '<rect width="120" height="50"/>');
   await expect.poll(() => faults(page).then((all) => all[0])).toBe('LoadError worker');
+});
+
+test('an engine whose download breaks off is fetched again, at once and at the next try', async ({ page }) => {
+  await listen(page);
+  const requests: string[] = [];
+  let broken = 1;
+  await page.route(/\.wasm$/, (route) => { requests.push(route.request().url()); return broken-- > 0 ? route.abort() : route.continue(); });
+  await page.goto('/');
+  await give(page, 'plate.svg', '<rect width="120" height="50"/>');
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
+  expect(requests).toHaveLength(2);
+  expect(await faults(page)).toEqual([]);
+
+  broken = 2;
+  await page.goto('/');
+  await give(page, 'plate.svg', '<rect width="120" height="50"/>');
+  await expect(page.getByRole('alert')).toContainText('The engine did not load. Check the connection and try again.');
+  // Firefox names no file for a download that broke off.
+  expect((await faults(page)).map((fault) => fault.split(' ')[0])).toEqual(['LoadError']);
+  // The connection is back: the same page opens the drawing without a reload.
+  await give(page, 'plate.svg', '<rect width="120" height="50"/>');
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('a choice of rotations holds on a page that the browser has translated', async ({ page }) => {
+  await listen(page);
+  await page.goto('/');
+  await give(page, 'plate.svg', '<rect width="120" height="50"/>');
+  const rotations = page.getByLabel('Rotations of plate-1');
+  await expect(rotations).toBeVisible();
+  const words = await rotations.locator('option').allTextContents();
+  // A browser's translation changes the words in place.
+  await rotations.evaluate((select) => { for (const o of (select as HTMLSelectElement).options) o.firstChild!.nodeValue = `译 ${o.index}`; });
+  await rotations.selectOption({ index: words.length - 1 });
+  await expect(rotations).toHaveValue(words.at(-1)!);
+  await rotations.selectOption({ index: 0 });
+  await expect(rotations).toHaveValue(words[0]);
+  expect(await faults(page)).toEqual([]);
 });
 
 test('a fault while a ZIP is made is reported, also when its engine or worker does not load', async ({ page }) => {

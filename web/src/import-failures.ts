@@ -37,25 +37,42 @@ export interface ImportFailure {
   beforeSplit?: boolean;
 }
 
-/** The reason in a sentence or two. The engine's own message has every position, layer and colour. */
-export function plainReason({ file, message }: ImportFailure, unit: Unit): string {
+/** Whether a DXF was refused for open lines that no repair closes. Bend lines are often drawn on the layer of the cuts;
+ * those that lie on a part can be engraved instead. In an SVG they never stop an import. */
+export const hasOpenLines = ({ file, message }: ImportFailure) =>
+  /\.dxf$/i.test(file) && /open path from/.test(message) && /automatic repair is limited/.test(message);
+
+/** The reason in a sentence or two. The engine's own message has every position, layer and colour. `engraved` tells that
+ * open lines on parts are engraved already, so that only others are left. */
+export function plainReason({ file, message }: ImportFailure, unit: Unit, engraved = false): string {
   const own = message.replace(`cannot import ${file}: `, '').replace(`${file}: `, '');
+  // Whole sentences, so that each can be translated by itself.
+  const say = (...sentences: string[]) => sentences.filter(Boolean).join(' ');
+  const near = (at: RegExpExecArray | RegExpMatchArray | null | undefined, several: boolean) => {
+    if (!at) return '';
+    const place = placeText(file, [Number(at[1]), Number(at[2])], unit);
+    return several ? `The first is near ${place}.` : `It is near ${place}.`;
+  };
   if (/open path from/.test(own)) {
     const open = Number(/(\d+) selected contour\(s\) remain open/.exec(own)?.[1] ?? (own.match(/open path from/g) ?? []).length);
-    const at = /open path from \(([-\d.]+), ([-\d.]+)\)/.exec(own);
-    const place = at ? ` ${open > 1 ? 'The first is near' : 'It is near'} ${placeText(file, [Number(at[1]), Number(at[2])], unit)}.` : '';
+    const place = near(/open path from \(([-\d.]+), ([-\d.]+)\)/.exec(own), open > 1);
+    if (engraved && hasOpenLines({ file, message })) {
+      return say(open > 1 ? `${open} open lines cross the edge of a part or lie on no part, so they cannot be engraved.`
+        : 'An open line crosses the edge of a part or lies on no part, so it cannot be engraved.', place,
+      'Join the lines if they are an outline.', 'If not, take them out of the drawing, or leave out their layer or colour below “Layers and colours”.');
+    }
     const limit = suggestedGap(own);
-    const outlines = open > 1 ? `${open} outlines are not closed.` : 'An outline is not closed.';
-    return /automatic repair is limited/.test(own) || !limit
-      ? `${outlines}${place} The gap is too large to close here: join the lines in the drawing, or leave out their layer or colour below “Layers and colours” if they are not cut.`
-      : `${outlines}${place} The gap is ${withUnit(limit, unit)} or less.`;
+    return say(open > 1 ? `${open} outlines are not closed.` : 'An outline is not closed.', place,
+      /automatic repair is limited/.test(own) || !limit
+        ? 'The gap is too large to close here: join the lines in the drawing, or leave out their layer or colour below “Layers and colours” if they are not cut.'
+        : `The gap is ${withUnit(limit, unit)} or less.`);
   }
   // Every part of the drawing was left out. The message holds the first few, so it gives no number.
   const crossed = [...own.matchAll(/outline crosses or touches itself(?: at \(([-\d.]+), ([-\d.]+)\) mm)?; part skipped/g)];
   if (/^no closed part outlines found/.test(own) && crossed.length) {
-    const at = crossed.find((m) => m[1]);
-    const place = at ? ` ${crossed.length > 1 ? 'The first is near' : 'It is near'} ${placeText(file, [Number(at[1]), Number(at[2])], unit)}.` : '';
-    return `${crossed.length > 1 ? 'Several outlines cross or touch themselves' : 'An outline crosses or touches itself'}, and no part is left.${place} Correct ${crossed.length > 1 ? 'them' : 'it'} in the drawing and open it again.`;
+    const several = crossed.length > 1, place = near(crossed.find((m) => m[1]), several);
+    return several ? say('Several outlines cross or touch themselves, and no part is left.', place, 'Correct them in the drawing and open it again.')
+      : say('An outline crosses or touches itself, and no part is left.', place, 'Correct it in the drawing and open it again.');
   }
   if (/^no cutting geometry selected/.test(own)) {
     if (/ignored \d+ (text|TEXT|MTEXT) /.test(own)) return 'There is no outline to cut, only text. Convert the text to paths in your drawing program, and save it again.';

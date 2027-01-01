@@ -29,7 +29,9 @@ contour remains open, the UI, CLI and MCP reject the import without producing a
 partial library. Exclude score/construction layers or repair the cut outlines
 and import again. In an SVG, an open path lying on a part is not an error: it
 is [artwork that moves with the part](#svg-scores-engraves-and-text-move-with-their-part),
-unless it nearly closes. Low-level geometry inspection still returns the
+unless it nearly closes. *On main after v0.7.0:* in a DXF, bend lines on the layer of the cuts are such open lines: when the browser app refuses one
+for them, it offers **Engrave open lines on parts instead of cutting them, and import again**, which is the name
+[`open`](#engraving-in-dxf-files) of the command line and MCP. Low-level geometry inspection still returns the
 open-contour report. In the browser, a failed re-import removes those files' earlier parts
 and clears the previous layout; unrelated files stay available.
 The browser keeps the other drawings opened with such a file, and shows what was left
@@ -249,7 +251,8 @@ row and column axes. Scaling changes each copy's geometry. Grid spacing stays
 in drawing units. A zero count or zero spacing makes one copy on that axis.
 Expansion across nested block instances and arrays is limited to one million
 records per drawing. Split a larger drawing into smaller jobs before importing.
-Malformed model-space POLYLINE sequences require a corrected export. Text,
+*On main after v0.7.0,* a `POLYLINE` without its closing `SEQEND`, as LightBurn's **Convert Arcs to Lines** writes many, ends at the next
+record. One with fewer than two vertices, or at the end of a file that breaks off, requires a corrected export. Text,
 dimensions, hatches, leaders, solids, attributes and images appear in the
 inventory. Bend, extent, construction, hidden and paper-space entities are
 reported and excluded from cutting. A chosen layer is still read when it is

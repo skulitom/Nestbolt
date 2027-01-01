@@ -1,9 +1,9 @@
 // One Nestbolt engine per worker: the main thread never runs geometry.
-import { faultIn, unloaded } from './fault';
+import { faultIn, loadAgain, unloaded } from './fault';
 import init, { decode_drawing, export_offcut, export_sheet, extract_offcuts, import_files_with_options, import_sheet, inspect_files, memory_bytes, mirror_part, nest, nest_job, quote_layout, validate } from './pkg/nestbolt_wasm.js';
 
 let loaded = false;
-const ready = init().then(() => { loaded = true; });
+const ready = loadAgain(() => init()).then(() => { loaded = true; });
 
 self.onmessage = async (event: MessageEvent) => {
   const { id, type, args } = event.data;

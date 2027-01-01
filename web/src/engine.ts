@@ -4,6 +4,8 @@ import type { ArchiveReport, CheckSource } from './check-archive';
 import { reportFault, unloaded } from './fault';
 
 type Progress = (t: number, material: number, layout?: Layout) => void;
+/** Said where a file of the app could not be downloaded. */
+const NOT_LOADED = 'The engine did not load. Check the connection and try again. If it still does not load, save your work and reload this page.';
 type Pending = { resolve: (v: string) => void; reject: (e: Error) => void; progress?: Progress };
 
 /** A Web Worker running the WebAssembly engine, addressed by request ids. */
@@ -28,13 +30,16 @@ class EngineWorker {
         if (type === 'done') p.resolve(event.data.value);
         else {
           reportFault(event.data.fault);
-          p.reject(new Error(event.data.message));
+          const unusable = event.data.fault?.name === 'LoadError';
+          p.reject(new Error(unusable ? NOT_LOADED : event.data.message));
+          // A worker without its engine fails every request. The next one gets a worker that loads it anew.
+          if (unusable) this.terminate(NOT_LOADED);
         }
       }
     };
     this.worker.onerror = (event) => {
       if (!event.message) reportFault(unloaded());
-      this.terminate(event.message || 'engine worker failed');
+      this.terminate(event.message || NOT_LOADED);
     };
     this.worker.onmessageerror = () => this.terminate('The engine could not return its result.');
   }
@@ -174,12 +179,13 @@ function archiveWorker<T extends Blob | ArchiveReport>(request: { project: Proje
       if (event.data.type === 'done' && accepts(event.data.value)) resolve(event.data.value);
       else {
         reportFault(event.data.fault);
-        reject(new Error(event.data.message?.replace(/^Error: /, '') || 'The archive worker returned no result.'));
+        reject(new Error(event.data.fault?.name === 'LoadError' ? NOT_LOADED
+          : event.data.message?.replace(/^Error: /, '') || 'The archive worker returned no result.'));
       }
     };
     worker.onerror = event => {
       if (!event.message) reportFault(unloaded());
-      reject(new Error(event.message || 'archive worker failed'));
+      reject(new Error(event.message || NOT_LOADED));
     };
     worker.onmessageerror = () => reject(new Error('The archive worker could not return its result.'));
     worker.postMessage(request);

@@ -714,6 +714,46 @@ fn malformed_polyline_has_a_reexport_fix() {
     );
 }
 
+/// LightBurn's "Convert Arcs to Lines" export ends only some of its polylines with SEQEND.
+#[test]
+fn polylines_without_seqend_read_like_finished_ones() {
+    let square = |x: f64, size: f64| {
+        let corners = [[x, 0.0], [x + size, 0.0], [x + size, size], [x, size]];
+        corners.iter().fold(
+            String::from("0\nPOLYLINE\n8\nCUT\n70\n1\n"),
+            |all, [x, y]| all + &format!("0\nVERTEX\n8\nCUT\n10\n{x}\n20\n{y}\n"),
+        )
+    };
+    let circle = "0\nCIRCLE\n8\nCUT\n10\n5\n20\n5\n40\n3\n";
+    let drawing = |end: &str| {
+        let entities = [
+            square(0.0, 10.0),
+            square(20.0, 30.0),
+            circle.into(),
+            square(60.0, 5.0),
+        ];
+        entities
+            .map(|e| if e == circle { e } else { e + end })
+            .concat()
+    };
+    let read = |end: &str| import_dxf(&dxf(&drawing(end), ""), &Options::default()).unwrap();
+    let (open, ended) = (read(""), read("0\nSEQEND\n8\nCUT\n"));
+    assert_eq!((open.parts.len(), open.parts[0].holes.len()), (3, 1));
+    assert_eq!(
+        serde_json::to_value(&open.parts).unwrap(),
+        serde_json::to_value(&ended.parts).unwrap()
+    );
+    assert_eq!(open.warnings, ended.warnings);
+
+    // A download that broke off ends inside a polyline: its last corners are unknown.
+    let whole = dxf(&drawing(""), "");
+    let cut = &whole[..whole.rfind("0\nVERTEX").unwrap()];
+    let e = import_dxf(cut, &Options::default())
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("ends in the middle of a POLYLINE"), "{e}");
+}
+
 #[test]
 fn incomplete_polyline_in_paper_block_keeps_model_geometry() {
     let block = "0\nBLOCK\n2\nPAGE\n0\nPOLYLINE\n8\n0\n0\nVERTEX\n10\n12\n20\n5\n0\nENDBLK\n";
