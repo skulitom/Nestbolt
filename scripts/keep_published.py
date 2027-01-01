@@ -6,8 +6,8 @@ still asks for the old names when it starts a worker, and the engine would not l
     python scripts/keep_published.py web/dist https://skulitom.github.io/Nestbolt/
 
 `assets/published.json` on the site lists its files: null for the newest release, and for an earlier one the time at
-which another release replaced it. A file that cannot be fetched is left out, and the release goes ahead: nothing is
-tried for longer than SECONDS in all.
+which another release replaced it. A file that cannot be fetched is left out, and the release goes ahead. After SECONDS
+in all no further file is asked for.
 """
 import argparse
 from datetime import datetime, timedelta, timezone
@@ -33,6 +33,8 @@ def fetch(url, until, tries=3):
             if time.monotonic() > until:
                 raise TimeoutError('no time left')
             with urllib.request.urlopen(url, timeout=10) as answer:
+                if answer.length is None and not answer.chunked:
+                    raise HTTPException('an answer without its length can have been cut short')
                 parts = []
                 # Piece by piece, so that a slow answer ends in time too. read1 doesn't tell that an answer was cut short.
                 while part := answer.read1(1 << 20):
@@ -75,7 +77,7 @@ def keep(dist, site, now):
             continue
         try:
             content = fetch(base + name, until)
-        except (OSError, HTTPException) as error:
+        except (OSError, HTTPException, ValueError) as error:
             print(f'::warning::{name} is not kept: {error}')
             continue
         (assets/name).write_bytes(content)

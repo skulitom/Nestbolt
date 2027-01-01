@@ -28,6 +28,10 @@ class Site(SimpleHTTPRequestHandler):
             time.sleep(0.5)
             return
         self.send_response(200)
+        if bad == 'cut in the headers':
+            self.send_header('Content-Le', '')
+            self.flush_headers()
+            return
         self.send_header('Content-Length', '100')
         self.end_headers()
         for _ in range(50):
@@ -98,10 +102,13 @@ class KeepPublished(unittest.TestCase):
 
     def test_an_answer_that_is_cut_short_is_tried_again_and_never_published(self):
         self.publish(0, 'worker-AAAAAAAA.js', 'engine-AAAAAAAA.wasm')
-        self.server.bad = {'engine-AAAAAAAA.wasm': 'cut'}
-        self.assertIn('engine-AAAAAAAA.wasm is not kept', self.publish(1, 'worker-BBBBBBBB.js'))
-        self.assertEqual(self.served(), {'worker-AAAAAAAA.js', 'worker-BBBBBBBB.js'})
-        self.assertEqual(self.server.asked, ['cut'] * 3)
+        for day, bad in enumerate(['cut', 'cut in the headers'], 1):
+            self.server.bad = {'engine-AAAAAAAA.wasm': bad}
+            self.assertIn('engine-AAAAAAAA.wasm is not kept', self.publish(day, 'worker-BBBBBBBB.js'))
+            self.assertEqual(self.served(), {'worker-AAAAAAAA.js', 'worker-BBBBBBBB.js'})
+            self.assertEqual(self.server.asked, [bad] * 3)
+            self.server.bad, self.server.asked = {}, []
+            self.publish(0, 'worker-AAAAAAAA.js', 'engine-AAAAAAAA.wasm')
         self.server.bad = {keep_published.LIST: 'cut'}
         self.assertIn('no list of earlier files', self.publish(2, 'worker-CCCCCCCC.js'))
         self.assertEqual(self.served(), {'worker-CCCCCCCC.js'})
