@@ -2215,6 +2215,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                   {unpricedCount ? <p class="price-gap">These sheets have no price and are not in this total: {[...new Set(unpriced.map((s) =>
                     `${lengthText(s.width_mm, unit)} × ${lengthText(s.height_mm, unit)} ${unit}`))].join(', ')}. Enter their price, or 0 if they cost you nothing.</p> : null}
                   {priceChange ? <p class="quote-change">Since you marked the first sheet as cut: <strong>{priceChange}</strong></p> : null}
+                  {priceChange && quote.quote.warnings?.some((w) => w.startsWith('Sheets of the earlier layout have no price'))
+                    ? <p class="price-gap">Some sheets that the order needed then have no price, so the change in cost leaves them out.</p> : null}
                   {(quote.quote.costs?.parts?.length ?? 0) > 1 ? <table class="part-costs"><thead><tr><th>Part</th><th>Copies</th><th>Each ({quote.quote.costs!.currency})</th></tr></thead>
                     <tbody>{quote.quote.costs!.parts!.map((p) => <tr key={p.part_id}><td>{label(p.part_id)}</td><td>{p.copies}</td><td>{p.cost_each.toFixed(2)}</td></tr>)}</tbody></table> : null}
                   <div class="quote-actions">

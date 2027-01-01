@@ -355,6 +355,35 @@ test('a quote has a price per sheet size and design, and says what it leaves out
   await expect.poll(total).toBeCloseTo(3 * once, 1);
 });
 
+test('a change in cost says when sheets of the order before it have no price', async ({ page }) => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="180mm" height="180mm" viewBox="0 0 180 180"><path d="M0 0H180V180H0Z"/></svg>`;
+  await page.goto('/');
+  await page.locator('.drop input[type=file]').setInputFiles({ name: 'plate.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg) });
+  await page.getByLabel('Quantity of plate-1').fill('7');
+  await page.getByLabel('Time').fill('1');
+  await page.getByLabel('Add a sheet size').selectOption({ label: 'Same size again: 600 × 400 mm' });
+  const small = page.getByRole('group', { name: 'Sheet size 2' });
+  await small.getByLabel('Width').fill('300');
+  await small.getByLabel('Height').fill('200');
+  await small.getByLabel('Count').fill('1');
+  await nest(page);
+  await expect(page.locator('.summary')).toContainText('7/7');
+  await page.locator('.quote-report summary').click();
+  await page.getByLabel('Cost of a 600 × 400 sheet', { exact: true }).fill('60');
+  await page.locator('figure', { hasText: '600 × 400 mm' }).getByLabel(/is already cut$/).check();
+
+  // The small sheet has no price, and goes: a second full one takes its plate.
+  const gap = page.locator('.quote-report .price-gap');
+  await expect(gap).toHaveText(/^These sheets have no price/);
+  await page.getByRole('button', { name: 'Remove sheet size 2' }).click();
+  await nest(page);
+  await expect(page.locator('.summary')).toContainText('7/7');
+  if (!(await page.locator('.quote-report[open]').count())) await page.locator('.quote-report summary').click();
+  await expect(page.locator('.quote-totals')).toContainText('Material USD 120.00');
+  await expect(page.locator('.quote-change')).toContainText('USD +60.00');
+  await expect(gap).toHaveText('Some sheets that the order needed then have no price, so the change in cost leaves them out.');
+});
+
 test('a price typed after a change is that of the order before it, and stays when the other size goes', async ({ page }) => {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="180mm" height="180mm" viewBox="0 0 180 180"><path d="M0 0H180V180H0Z"/></svg>`;
   const nested = async (placed: string) => { await nest(page); await expect(page.locator('.summary')).toContainText(placed); };

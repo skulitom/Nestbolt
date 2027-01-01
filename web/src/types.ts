@@ -360,6 +360,8 @@ export interface JobQuote {
   change?: { sheets: number; placed_parts: number; estimated_seconds?: number; total_cost?: number };
   /** A machine rate or a pierce time without a cutting speed: the time and the machine cost leave out the cut length. */
   cut_uncounted?: boolean;
+  /** The engine's sentences about what the costs leave out. The app says the same in its own words. */
+  warnings?: string[];
   sheets: SheetQuote[];
 }
 /** What this browser remembers: `sizes` has the price of sheet sizes, by `sizeKey`. One that was emptied is null: it has
