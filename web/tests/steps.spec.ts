@@ -148,6 +148,28 @@ test('an engine whose download breaks off is fetched again, at once and at the n
   expect(await faults(page)).toHaveLength(1);
 });
 
+test('a search engine that does not load keeps nothing back from the layout that the others found', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 4 })); // Three engines search.
+  await page.goto('/');
+  await give(page, 'plate.svg', '<rect width="120" height="50"/>');
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
+  let asked = 0;
+  await page.route(/\.wasm$/, async (route) => {
+    const turn = ++asked;
+    if (turn === 1) return route.abort();
+    if (turn < 4) return route.continue();
+    // The others have ended, so the layout is there at the very moment that this engine gives up.
+    await new Promise((done) => setTimeout(done, 4000));
+    return route.abort();
+  });
+  await page.getByLabel('Time').fill('1');
+  await page.getByText('Advanced', { exact: true }).click();
+  await page.getByLabel('Repeatable', { exact: true }).check(); // A timed search would end without that engine.
+  await page.getByRole('button', { name: 'Nest', exact: true }).click();
+  await expect(page.getByText('Cut summary & quote')).toBeVisible({ timeout: 20_000 });
+  expect(asked).toBe(4);
+});
+
 test('an engine that has no room in memory says so, and not that the connection is at fault', async ({ page }) => {
   await listen(page);
   await page.route(/\/worker-[\w-]+\.js$/, async (route) => {

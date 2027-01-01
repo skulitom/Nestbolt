@@ -34,7 +34,10 @@ class EngineWorker {
           const unusable = event.data.fault?.name === 'LoadError', message = unusable ? notLoaded(event.data.message) : event.data.message;
           p.reject(new Error(message));
           // A worker without its engine fails every request. The next one gets a worker that loads it anew.
-          if (unusable) { this.terminate(message); down = { until: performance.now() + 300, message }; }
+          if (unusable) {
+            if (utility === this) down = { until: performance.now() + 300, message };
+            this.terminate(message);
+          }
         }
       }
     };
