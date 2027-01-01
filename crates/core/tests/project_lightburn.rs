@@ -164,6 +164,13 @@ fn a_sheet_keeps_its_file_name_when_another_one_is_cut() {
         ["roundtrip_sheet-0.lbrn2", "roundtrip_sheet-2.lbrn2"]
     );
     assert!(library.lightburn_filename(&layout, "sheet-3").is_err());
+
+    // Windows takes what follows a colon for the name of a hidden stream, and writes an empty file.
+    layout.sheets[0].id = "plate:1/a*b".into();
+    assert_eq!(
+        library.lightburn_filename(&layout, "plate:1/a*b").unwrap(),
+        "roundtrip_plate-1-a-b.lbrn2"
+    );
 }
 
 /// Every character but a-z, A-Z, 0-9, _ and - was a dash, so two projects with Chinese names of one length had one file

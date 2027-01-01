@@ -681,7 +681,9 @@ The count follows the list of sheets, which changes once one is **Already cut**:
 file that was cut.
 *On main after v0.7.0,* the file has the sheet's own name, as the app and the cutting list show it: `<project>_sheet-0.lbrn2`
 is `sheet-0`, and stays so when other sheets are cut or added. The `_` tells these files from the earlier ones,
-so a job that was half cut with v0.7.0 can go on. `<project>` keeps the letters of every script, as in `法兰盘_sheet-0.lbrn2`,
+so a job that was half cut with v0.7.0 can go on. Delete its old `-sheet-<k>` files that are not cut yet before you download
+again: `flange-sheet-1` and `flange_sheet-1` are different sheets.
+`<project>` keeps the letters of every script, as in `法兰盘_sheet-0.lbrn2`,
 where each of them was a dash before; spaces and ASCII signs still become dashes. The CLI and MCP name the files the same way.
 
 CLI accepts the original project directly:

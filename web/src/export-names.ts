@@ -36,6 +36,7 @@ export function exportFilename(library: Library, sheet: string, format: 'svg' | 
   if (!library.lightburn) return `${sheet}.${format}`;
   const basename = library.lightburn.file.split(/[\\/]/).pop() || 'project';
   const stem = basename.replace(/\.[^.]*$/, '');
-  const safe = stem.replace(/(?![\w-])[\0-\x7f]|[\p{White_Space}\p{Cc}]/gu, '-');
-  return `${safe}_${sheet}${format === 'lbrn2' ? '' : '-cuts'}.${format}`;
+  // A layout from elsewhere can have ids with signs that a file name cannot.
+  const [name, id] = [stem, sheet].map((s) => s.replace(/(?![\w-])[\0-\x7f]|[\p{White_Space}\p{Cc}]/gu, '-'));
+  return `${name}_${id}${format === 'lbrn2' ? '' : '-cuts'}.${format}`;
 }

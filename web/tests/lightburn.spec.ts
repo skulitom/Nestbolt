@@ -326,6 +326,8 @@ test('no LightBurn file has a name that v0.7.0 gave to another sheet', () => {
     expect(exportFilename(library, id, format)).toBe(`lb-01_${id}${format === 'lbrn2' ? '' : '-cuts'}.${format}`);
     expect(exportFilename(library, id, format)).not.toMatch(/-sheet-\d+(-cuts)?\./);
   }
+  // Ids of a layout from elsewhere, as in the engine's test.
+  expect(exportFilename(library, 'plate:1/a*b', 'lbrn2')).toBe('lb-01_plate-1-a-b.lbrn2');
 });
 
 test('a LightBurn file keeps the name of its project in every script, as in the engine', () => {

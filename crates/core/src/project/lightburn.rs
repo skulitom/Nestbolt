@@ -337,18 +337,20 @@ impl Library {
             .file_stem()
             .and_then(|n| n.to_str())
             .unwrap_or("project");
-        let stem: String = stem
-            .chars()
-            .map(|c| {
-                let sign = c.is_ascii() && !c.is_ascii_alphanumeric() && c != '-' && c != '_';
-                if sign || c.is_whitespace() || c.is_control() {
-                    '-'
-                } else {
-                    c
-                }
-            })
-            .collect();
-        Ok(format!("{stem}_{sheet_id}.lbrn2"))
+        // A layout from elsewhere can have ids with signs that a file name cannot.
+        let safe = |name: &str| -> String {
+            let sign = |c: char| c.is_ascii() && !c.is_ascii_alphanumeric() && c != '-' && c != '_';
+            name.chars()
+                .map(|c| {
+                    if sign(c) || c.is_whitespace() || c.is_control() {
+                        '-'
+                    } else {
+                        c
+                    }
+                })
+                .collect()
+        };
+        Ok(format!("{}_{}.lbrn2", safe(stem), safe(sheet_id)))
     }
 
     /// Export one independently valid sheet without discarding project content.
