@@ -25,7 +25,8 @@ test('CSV quoting, mixed line breaks, separators and spreadsheet headers keep th
   expect(parseOrder('a;3\rb;4').map((r) => r.quantity)).toEqual(['3', '4']);
   expect(parseOrder('board,part_id,count\nMDF,cap-3,5')[0]).toMatchObject({ board: 'MDF', name: 'cap-3', quantity: '5' });
   expect(parseOrder('plate,4,5')[0].problem).toContain('two columns');
-  expect(() => parseOrder('filename,qty,quantity\nplate,2,4')).toThrow('once');
+  expect(() => parseOrder('filename,qty,quantity\nplate,2,4')).toThrow('Use one quantity column, with the total to cut of each part. Found: qty, quantity');
+  expect(() => parseOrder('filename,part,quantity\nplate,plate,4')).toThrow('once');
   expect(() => parseOrder('filename,qty')).toThrow('at least one');
   expect(() => parseOrder('filename,qty\n"abc,4')).toThrow('row 2');
   expect(() => parseOrder('a,4\n"x"y,2')).toThrow('row 2');
@@ -71,8 +72,18 @@ test('an order can have Chinese headers, simplified or traditional', () => {
     expect(preview.order?.map((r) => [r.id, r.quantity]).sort(), input).toEqual([['Plate-1', 4], ['Rail, short-1', 8]]);
   }
   expect(pastedOrder('图号\t件数\nplate\t4')?.name).toMatch(/\.tsv$/);
-  // Two quantities are for a person to settle, as in English.
-  expect(() => parseOrder('零件号,数量,总数量\nplate,2,4')).toThrow('once');
+  for (const header of ['套数', '台数', '套數', '臺數', '台數']) expect(parseOrder(`代號,${header}\nplate,4`)[0]).toMatchObject({ name: 'plate', quantity: '4' });
+  // Two quantities are for a person to settle: 2 in a set and 10 sets are 20 to cut.
+  for (const header of ['零件号,数量,总数量', '图号,数量,套数', '图号,台数,数量（件）', '圖號,數量,套數']) {
+    const preview = previewOrder(header + '\nplate,2,10', designs.slice(0, 1));
+    expect(preview.problems, header).toEqual([`Use one quantity column, with the total to cut of each part. Found: ${header.split(',').slice(1).join(', ')}`]);
+    expect(preview.order, header).toBeUndefined();
+  }
+  // What one set or machine needs is no total.
+  for (const header of ['每套数量', '每台数量', '单套数量', '单台数量']) {
+    expect(previewOrder(`图号,${header}\nplate,4`, designs.slice(0, 1)).order, header).toBeUndefined();
+    expect(previewOrder(`图号,${header},数量\nplate,2,4`, designs.slice(0, 1))).toMatchObject({ unread: [header], total: 4 });
+  }
   // Without a header the first row is an order, also of a drawing that is called like one.
   expect(parseOrder('法兰,3\n图纸,2').map((r) => [r.field, r.name, r.quantity])).toEqual([['design', '法兰', '3'], ['design', '图纸', '2']]);
   expect(parseOrder('苹果,梨\n法兰,3')).toHaveLength(2);
@@ -82,6 +93,8 @@ test('a Chinese column beside an English one, or a second name, is passed over a
   for (const [input, unread] of [
     ['filename,名称,quantity\nplate,板,4', ['名称']], ['名称,filename,quantity\n板,plate,4', ['名称']],
     ['filename,quantity,图号\nplate,4,A-1', ['图号']], ['part,qty,总数\nplate,4,8', ['总数']], ['数量,part,qty\n8,plate,4', ['数量']],
+    ['part,qty,套数\nplate,4,2', ['套数']], ['名称,图号,数量\n板,plate,4', ['名称']], ['品名,代号,图号,数量\n板,plate,A-1,4', ['品名', '图号']],
+    ['图号,零件ID,数量\nA-1,Plate-1,4', ['图号']], ['名称,零件ID,图号,文件名,数量\n板,P-9,A-1,plate.dxf,4', ['名称', '零件ID', '图号']],
     ['图号,名称,数量\nplate,板,4', ['名称']], ['序号,图号,名称,材料,数量,\n1,plate,板,Q235,4,', ['序号', '名称', '材料']],
     ['part,qty,sets,material\nplate,4,2,MDF', ['sets', 'material']], ['filename,quantity\nplate,4', []], ['plate,4', []],
   ] as const) {

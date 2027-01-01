@@ -237,9 +237,10 @@ quantities and the cutting checks unchanged.
   such as notes are ignored. Use at most 2 MB and 20,000 order rows.
   *On main after v0.7.0,* the preview names the columns that are not read, such as `material`, and
   Chinese headers work too, simplified or traditional: `文件名`, `图纸`, `图号` or `零件号` for the
-  drawing, and `数量`, `件数` or `总数量`, also as `数量（件）`. A Chinese header beside an English one
-  for the same is not read; of several for the drawing, the first counts. For separate boards, keep the template's
-  `board` column.
+  drawing, and `数量`, `件数`, `总数量` or `套数`, also as `数量（件）`. A Chinese header beside an English one
+  for the same is not read. Of several for the drawing, one counts: a file name before a `零件ID`, that before a
+  number such as `图号`, and a name such as `名称` last. Two quantities, such as `数量` and `套数`, stop the order: keep one
+  column with the total to cut. For separate boards, keep the template's `board` column.
 - Quantities must be positive whole numbers. Each board can have up to 10,000
   copies in total. Keep boards separate if together they would exceed that
   limit. To leave a part out, remove it from Parts and update the

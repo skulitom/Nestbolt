@@ -57,6 +57,10 @@ test('the preview names the columns it does not read, in both languages, and the
   await button(page, '导入订单').click();
   await dialog(page).locator('textarea').fill('图号,sets,数量\nPlate,2,5');
   await expect(dialog(page)).toContainText('未读取的列：sets。');
+  await dialog(page).locator('textarea').fill('图号,数量,套数\nPlate,2,5');
+  await expect(dialog(page).getByRole('alert')).toHaveText('只使用一列数量，填写每种零件要切割的总数。现有数量列：数量, 套数');
+  await expect(dialog(page).locator('.primary')).toBeDisabled();
+  await dialog(page).locator('textarea').fill('图号,sets,数量\nPlate,2,5');
   await expect(dialog(page).locator('.primary')).toBeEnabled();
 });
 
