@@ -283,9 +283,9 @@ test('a quote has a price per sheet size and design, and says what it leaves out
   // Nor does cutting without a speed pass for free, or the pierces' minute for the time of the job.
   const uncounted = quote.locator('.price-gap').filter({ hasText: 'of cutting' });
   await page.getByLabel('Pierce seconds').fill('30');
-  await expect(uncounted).toHaveText('0.48 m of cutting are not in the time. Enter the Cut speed to add them.');
+  await expect(uncounted).toHaveText('0.48 m of cutting is not in the time. Enter the Cut speed to add it.');
   await page.getByLabel('Machine rate per hour').fill('60');
-  await expect(uncounted).toHaveText('0.48 m of cutting are not in the time or this price. Enter the Cut speed to add them.');
+  await expect(uncounted).toHaveText('0.48 m of cutting is not in the time or this price. Enter the Cut speed to add it.');
   await expect(quote.locator('summary')).toContainText(/1\.0 min · USD 10\.50, without cutting time$/);
   await page.getByLabel('Pierce seconds').fill('0');
   await page.getByLabel('Cut speed mm per min', { exact: true }).fill('600');

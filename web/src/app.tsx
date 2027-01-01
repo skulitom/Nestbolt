@@ -2179,7 +2179,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                   </div>
                   {sheetSizes(request).length > 1 ? <p class="hint">Each size has its own price. Enter 0 for a leftover that costs you nothing.</p> : null}
                   {pricing.cut_speed_mm_per_min ? <p class="hint">Cutting at {lengthText(pricing.cut_speed_mm_per_min / 60, unit)} {unit} per second{(pricing.passes ?? 1) > 1 ? `, ${pricing.passes} passes` : ''}{quote.quote.estimated_mark_seconds && pricing.mark_speed_mm_per_min ? `, score and engraving lines at ${lengthText(pricing.mark_speed_mm_per_min / 60, unit)}` : ''}.</p> : null}
-                  {quote.quote.cut_uncounted ? <p class="price-gap">{cutLengthText(quote.quote.net_cut_length_mm, unit)} of cutting are not in the time{pricing.machine_rate_per_hour ? ' or this price' : ''}. Enter the Cut speed to add them.</p> : null}
+                  {quote.quote.cut_uncounted ? <p class="price-gap">{cutLengthText(quote.quote.net_cut_length_mm, unit)} of cutting is not in the time{pricing.machine_rate_per_hour ? ' or this price' : ''}. Enter the Cut speed to add it.</p> : null}
                   {quote.quote.mark_length_mm ? quote.quote.estimated_mark_seconds
                     ? <p class="hint">Filled engraving takes longer than its lines: enter a lower speed for it, or add it to Setup.</p>
                     : <p class="price-gap">{cutLengthText(quote.quote.mark_length_mm, unit)} of score and engraving lines {quote.quote.costs ? 'are not in this price' : 'are not counted'}. Enter their speed to add them.</p> : null}

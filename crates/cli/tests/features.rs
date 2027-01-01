@@ -2281,6 +2281,7 @@ fn drawings_nest_in_one_step_and_the_run_folder_is_enough() {
         let run = ["quote", "parts-nested", "--format", format];
         let (quote, stderr) = done(&[&run[..], &costs].concat());
         assert_eq!(stderr.matches("cut length").count(), 1, "{stderr}");
+        assert!(stderr.contains("--cut-speed MM_PER_MIN"), "{stderr}");
         assert!(stderr.contains(words), "{stderr}");
         let said = usize::from(format != "csv");
         assert_eq!(quote.matches(words).count(), said, "{quote}");

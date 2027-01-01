@@ -915,7 +915,15 @@ fn run() -> Result<()> {
                 quote = quote.since(&before);
             }
             for warning in &quote.warnings {
-                note(&serde_json::json!({"warning": warning}), || warning.clone());
+                // The core's sentence can't name an option of this program.
+                if quote.cut_uncounted && warning.starts_with("The cut length") {
+                    note(
+                        &serde_json::json!({"warning": warning, "change_with": "--cut-speed MM_PER_MIN"}),
+                        || format!("{warning} (--cut-speed)"),
+                    );
+                } else {
+                    note(&serde_json::json!({"warning": warning}), || warning.clone());
+                }
             }
             match format.as_str() {
                 "csv" => print!("{}", quote.to_csv()),
