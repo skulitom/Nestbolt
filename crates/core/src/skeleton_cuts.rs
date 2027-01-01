@@ -231,14 +231,26 @@ pub fn note(plan: Option<&Plan>, cut: &[String]) -> String {
                 plan.pieces
             );
         }
-        let [least, most] = plan.kerf_range_mm.map(size);
+        let ([least, most], [kerf, gap]) = (plan.kerf_range_mm, [plan.kerf_mm, plan.gap_mm]);
         note += &format!(
-            " They are for a cut {} mm wide and end {} mm before the parts. Tell Nestbolt the width of your cut if \
-             it is not {least} to {most} mm: a wider one goes into the parts, a narrower one can leave the scrap in \
-             one piece.",
-            size(plan.kerf_mm),
-            size(plan.gap_mm)
+            " They are for a cut {} mm wide and end {} mm before the parts.",
+            size(kerf),
+            size(gap)
         );
+        note += &if least > kerf {
+            format!(
+                " The import tolerance is too coarse for that: the scrap can stay joined at curved parts. Import the \
+                 drawings with a finer one. A cut wider than {} mm goes into the parts.",
+                size(most)
+            )
+        } else {
+            format!(
+                " Tell Nestbolt the width of your cut if it is not {} to {} mm: a wider one goes into the parts, a \
+                 narrower one can leave the scrap in one piece.",
+                size(least),
+                size(most)
+            )
+        };
     }
     let stopped: Vec<_> = sheets().filter(|s| s.defect_in_the_way).collect();
     if !stopped.is_empty() {

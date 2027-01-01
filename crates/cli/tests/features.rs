@@ -3127,6 +3127,22 @@ fn skeleton_cuts_break_up_the_scrap() {
         said.contains("into 3 pieces") && said.contains("for a cut 1.5 mm wide"),
         "{said}"
     );
+    // Or another width of cut alone. A run without cuts has to be told how many pieces.
+    let said = export(&wide, &dir.join("wide-2"), &["--skeleton-kerf", "2"]);
+    assert!(
+        said.contains("into 5 pieces") && said.contains("for a cut 2 mm wide"),
+        "{said}"
+    );
+    own["skeleton_cuts"] = Value::Null;
+    fs::write(wide.join("request.json"), own.to_string()).unwrap();
+    let alone = nestbolt(&[
+        "quote".as_ref(),
+        wide.as_os_str(),
+        "--skeleton-kerf".as_ref(),
+        "2".as_ref(),
+    ]);
+    assert!(!alone.status.success());
+    assert!(String::from_utf8_lossy(&alone.stderr).contains("add --skeleton-cuts"));
 
     let offcuts = |to: &str, flags: &[&str]| {
         let to = path(&dir.join(to));

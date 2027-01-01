@@ -456,21 +456,29 @@ struct SkeletonCuts {
     /// run's own; `offcut` and `quote` then go by those.
     #[arg(long, value_name = "PIECES")]
     skeleton_cuts: Option<u32>,
-    /// Direction of those cuts on the sheet, which has its height upwards [default: horizontal].
-    #[arg(long, value_name = "DIRECTION", value_parser = ["horizontal", "vertical"], requires = "skeleton_cuts")]
+    /// Direction of those cuts on the sheet, which has its height upwards [default: as the run
+    /// has it, or horizontal].
+    #[arg(long, value_name = "DIRECTION", value_parser = ["horizontal", "vertical"])]
     skeleton_direction: Option<String>,
     /// Width of your cut (kerf) in mm, 0.05 to 20: those cuts end three quarters of it before the
     /// parts. A real cut more than 1.5 times as wide goes into the parts, a much narrower one
-    /// leaves the scrap in one piece [default: --kerf, or 0.3 without it].
-    #[arg(long, value_name = "MM", requires = "skeleton_cuts")]
+    /// leaves the scrap in one piece [default: as the run has it, or the kerf of its leads or
+    /// common lines, or 0.3].
+    #[arg(long, value_name = "MM")]
     skeleton_kerf: Option<f64>,
 }
 
 impl SkeletonCuts {
-    fn apply(self, request: &mut nestbolt_core::project::Request) {
+    fn apply(self, request: &mut nestbolt_core::project::Request) -> Result<()> {
         use nestbolt_core::skeleton_cuts::{Change, Direction};
         if self.skeleton_cuts.is_none() {
-            return;
+            if self.skeleton_direction.is_none() && self.skeleton_kerf.is_none() {
+                return Ok(());
+            }
+            ensure!(
+                request.skeleton_cuts.is_some(),
+                "--skeleton-direction and --skeleton-kerf change cuts that are there; add --skeleton-cuts with the number of pieces"
+            );
         }
         let change = Change {
             direction: self.skeleton_direction.map(|d| match d.as_str() {
@@ -481,6 +489,7 @@ impl SkeletonCuts {
             kerf_mm: self.skeleton_kerf,
         };
         request.skeleton_cuts = Some(change.of(request.skeleton_cuts));
+        Ok(())
     }
 }
 
@@ -602,7 +611,7 @@ fn run() -> Result<()> {
             request.dxf_arcs |= dxf_arcs;
             request.dxf_inches |= dxf_inches;
             offcut_line.apply(&mut request);
-            skeleton_cuts.apply(&mut request);
+            skeleton_cuts.apply(&mut request)?;
             if let Some(keep) = keep {
                 ensure!(
                     request.keep.is_none(),
@@ -804,7 +813,7 @@ fn run() -> Result<()> {
             request.dxf_arcs |= dxf_arcs;
             request.dxf_inches |= dxf_inches;
             offcut_line.apply(&mut request);
-            skeleton_cuts.apply(&mut request);
+            skeleton_cuts.apply(&mut request)?;
             let (job, _) = request.job(&library)?;
             let report = nestbolt_validator::job::validate(&job, &layout)?;
             ensure!(
@@ -847,7 +856,7 @@ fn run() -> Result<()> {
         } => {
             let (library, mut request, layout) = run.open()?;
             offcut_line.apply(&mut request);
-            skeleton_cuts.apply(&mut request);
+            skeleton_cuts.apply(&mut request)?;
             let report = nestbolt_core::offcut::for_request(
                 &request,
                 &library,
@@ -921,7 +930,7 @@ fn run() -> Result<()> {
         } => {
             let (library, mut request, layout) = run.open()?;
             offcut_line.apply(&mut request);
-            skeleton_cuts.apply(&mut request);
+            skeleton_cuts.apply(&mut request)?;
             let (job, _) = request.job(&library)?;
             for (id, _) in &stock_costs {
                 ensure!(

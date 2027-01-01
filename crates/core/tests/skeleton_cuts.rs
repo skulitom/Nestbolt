@@ -911,7 +911,14 @@ fn an_outline_that_touches_itself_does_not_stop_the_nest() {
         let library = Library::import(&[("joint.svg".into(), svg.into())], &options).unwrap();
         let mut board = Board::new(&library, [400.0, 300.0], json!({}));
         assert!(board.put("joint", [20.0, 110.0], 0.0, 1.0));
-        let cuts = board.cuts(json!({"skeleton_cuts": {"pieces": 2}}));
+        let plan = board.plan(json!({"skeleton_cuts": {"pieces": 2}}));
+        let coarse = note(Some(&plan), &[]).contains("tolerance is too coarse");
+        assert_eq!(
+            coarse,
+            tolerance > 0.075,
+            "0.225 and the tolerance against 0.3"
+        );
+        let cuts = &plan.sheets[0];
         assert_eq!(cuts.count, 2, "{tolerance}");
         let gap = 20.0 - cuts.cuts_mm[0][1][0];
         assert!((0.22..0.34).contains(&gap), "{tolerance}: {gap}");
