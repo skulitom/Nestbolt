@@ -240,7 +240,8 @@ quantities and the cutting checks unchanged.
   drawing, and `数量`, `件数`, `总数量` or `套数`, also as `数量（件）`. A Chinese header beside an English one
   for the same is not read. Of several for the drawing, one counts: a file name before a `零件ID`, that before a
   number such as `图号`, and a name such as `名称` last. Two Chinese columns of amounts, such as `数量` and `套数` or
-  `每套数量`, stop the order: keep one column with the total to cut. For separate boards, keep the template's
+  `每套数量`, stop the order, and so does `套数` beside any header that may give an amount for one set: keep one
+  column with the total to cut. For separate boards, keep the template's
   `board` column.
 - Quantities must be positive whole numbers. Each board can have up to 10,000
   copies in total. Keep boards separate if together they would exceed that

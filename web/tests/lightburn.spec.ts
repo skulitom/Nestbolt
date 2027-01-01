@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { exportFilename, fileStem } from '../src/export-names.js';
 import type { Library } from '../src/types.js';
+import { unzip } from '../src/zip.js';
+import { makeZip } from './make-zip.js';
 import { nest } from './nest.js';
 
 const fixture = fileURLToPath(new URL('../../crates/core/tests/fixtures/roundtrip.lbrn2', import.meta.url));
@@ -319,6 +321,27 @@ test('a LightBurn sheet keeps its file name when another one is cut and the job 
   }
 });
 
+test('two sheets with ids from elsewhere that make one file name are refused, and never one file in the ZIP', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.drop input[type=file]').setInputFiles(fixture);
+  await page.getByLabel('Quantity of roundtrip-unit-1').fill('2');
+  const sheet = page.locator('fieldset.sheet-row').first();
+  await sheet.getByLabel('Width').fill('34');
+  await sheet.getByLabel('Height').fill('24');
+  await sheet.getByLabel('Margin').fill('0');
+  await page.getByLabel('Edge spacing').fill('0.5');
+  await page.getByLabel('Time').fill('1');
+  await nest(page);
+  const [saved] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP', exact: true }).click()]);
+  const text = new TextDecoder().decode(unzip(new Uint8Array(readFileSync(await saved.path()))).get('project.json'));
+  const data = text.replaceAll('"sheet-0"', '"a:1"').replaceAll('"sheet-1"', '"a*1"');
+  const zip = Buffer.from(await makeZip([{ name: 'project.json', data }]));
+  await page.locator('input[accept=".zip"]').setInputFiles({ name: 'job.zip', mimeType: 'application/zip', buffer: zip });
+  await expect(page.getByLabel('a:1 is already cut')).toBeVisible();
+  await page.getByRole('button', { name: 'Download all sheets (ZIP)' }).click();
+  await expect(page.getByText('Two sheets would be saved as roundtrip_a-1.lbrn2. Give them other ids')).toBeVisible({ timeout: 30_000 });
+});
+
 test('no LightBurn file has a name that v0.7.0 gave to another sheet', () => {
   const library = { version: 1 as const, tolerance: 0.1, parts: [], warnings: [], lightburn: { file: 'lb-01.lbrn2' } } as unknown as Library;
   // Those counted the sheets from 1: a job half cut with them must not write the next sheet over one of them.
@@ -342,6 +365,7 @@ test('a LightBurn file keeps the name of its project in every script, as in the 
     ['Platte Ø50×3, v1.2 [neu]:*?.lbrn2', 'Platte-Ø50×3--v1-2--neu----'],
     ['a\x7fb\x85c\xa0d\u2028e.lbrn', 'a-b-c-d-e'],
     ['a\u200bb\u200dc\u202ed\u2066e\ufefff\u2010g.lbrn', 'a-b-c-d-e-f\u2010g'],
+    ['a\xadb\u061cc\u180ed.lbrn', 'a-b-c-d'],
   ]) expect(exportFilename({ lightburn: { file } } as unknown as Library, 's0', 'lbrn2')).toBe(`${name}_s0.lbrn2`);
   // The project's own name, in front of the other files, keeps its marks too.
   for (const name of ['cafe\u0301', 'दरवाज़ा', 'กล่อง']) expect(fileStem(name, 'none')).toBe(name);
