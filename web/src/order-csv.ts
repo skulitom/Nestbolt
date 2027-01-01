@@ -78,8 +78,8 @@ export function csvRecords(text: string) {
 }
 
 /** The headers of Chinese orders, simplified and traditional. 材料, the app's word for a board, is left out: in an order
- * that column holds the material, and a board of that name would be looked for. Nor is 每套数量 here: a set's own number
- * is not what to cut. Of those for the drawing the best comes first, since names repeat and numbers don't. */
+ * that column holds the material, and a board of that name would be looked for. Of those for the drawing the best comes
+ * first, since names repeat and numbers don't. */
 const CHINESE_NAMES: [Field, string[]][] = [
   ['file', '文件 文件名 文件名称 图纸 图纸名 图纸名称 图纸文件 图档 dxf文件 檔案 檔案名 檔案名稱 檔名 圖紙 圖紙名稱 圖檔 圖檔名 圖檔名稱 圖面 dxf檔 dxf檔案'.split(' ')],
   ['id', ['零件id']],
@@ -87,6 +87,9 @@ const CHINESE_NAMES: [Field, string[]][] = [
   ['design', '零件 零件名 零件名称 工件 工件名称 名称 品名 零件名稱 工件名稱 名稱'.split(' ')],
 ];
 const CHINESE_QUANTITY = '数量 总数 总数量 件数 个数 份数 套数 台数 订单数量 订购数量 需求数量 所需数量 數量 總數 總數量 件數 個數 份數 套數 台數 臺數 訂單數量 訂購數量 需求數量 所需數量'.split(' ');
+
+/** An amount of any sort, such as 每套数量, 库存数量 or 数量（kg）: only one of the quantities above is the number to cut. */
+const AMOUNT = /(?:[数數用]量|[总總件个個份套台臺][数數]|^[每单單][套台臺])$/;
 
 const plain = (name: string) => name.toLowerCase().replace(/[\s_.-]/g, '');
 const column = (name: string) => {
@@ -97,15 +100,18 @@ const column = (name: string) => {
   if (['quantity', 'qty', 'copies', 'count', 'ordered', 'qtyrequired', 'requiredqty', 'quantityrequired'].includes(key)) return 'quantity';
   if (key === 'board') return 'board';
 };
-type Column = ReturnType<typeof column>;
+type Column = ReturnType<typeof column> | 'amount';
 const isName = (c: Column): c is Field => c === 'file' || c === 'id' || c === 'design';
 
 /** A Chinese header counts only for what no English one names, and of several for the drawing only the best. */
 function columnsOf(headers: string[]): Column[] {
-  const columns = headers.map(column);
+  const columns: Column[] = headers.map(column);
   // A quantity can have its unit beside it: 数量（件）.
-  const keys = headers.map((h) => plain(h).replace(/[(（][件个個][)）]$/, ''));
-  if (!columns.includes('quantity')) keys.forEach((key, i) => { if (CHINESE_QUANTITY.includes(key)) columns[i] = 'quantity'; });
+  const keys = headers.map((h) => plain(h).replace(/[(（][件个個套台臺][)）]$/, ''));
+  if (!columns.includes('quantity')) keys.forEach((key, i) => {
+    if (CHINESE_QUANTITY.includes(key)) columns[i] = 'quantity';
+    else if (AMOUNT.test(key.replace(/[(（][^()（）]*[)）]$/, ''))) columns[i] = 'amount';
+  });
   for (const [field, names] of CHINESE_NAMES) {
     const at = columns.some(isName) ? -1 : keys.findIndex((key) => names.includes(key));
     if (at >= 0) columns[at] = field;
@@ -120,9 +126,9 @@ export function parseOrder(text: string, unread: string[] = []): OrderRow[] {
   const columns = columnsOf(headers);
   const names = columns.filter(isName);
   const header = names.length && columns.includes('quantity');
-  const quantities = headers.filter((_, i) => columns[i] === 'quantity');
-  if (header && quantities.length > 1) {
-    throw new Error(`Use one quantity column, with the total to cut of each part. Found: ${quantities.join(', ')}`);
+  const amounts = headers.filter((_, i) => columns[i] === 'quantity' || columns[i] === 'amount');
+  if (names.length && amounts.length > 1) {
+    throw new Error(`Use one quantity column, with the total to cut of each part. Found: ${amounts.join(', ')}`);
   }
   if (header && (names.length > 1 || new Set(columns.filter(Boolean)).size !== columns.filter(Boolean).length)) {
     throw new Error('Use one drawing or part ID column and one quantity column. Each header must appear once.');
