@@ -27,7 +27,7 @@ so that the scrap falls apart, and it does not touch the part. That holds for ma
 | much narrower | A thin neck stays at every part, and the scrap stays in one piece. |
 
 Without `kerf_mm`, Nestbolt takes the kerf of [lead-ins](LEAD_INS.md) or [common lines](COMMON_LINES.md) in the same job, and otherwise 0.3 mm:
-right for a cut from 0.23 to 0.45 mm wide. **Plasma and flame cut wider than that, so give their kerf.** The check below can't see a wrong one.
+right for a cut from 0.23 to 0.45 mm wide. `export`, `offcut` and `quote` keep the `kerf_mm` that the run was nested with. **Plasma and flame cut wider than that, so give their kerf.** The check below can't see a wrong one.
 
 ## Where the cuts run
 

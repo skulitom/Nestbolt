@@ -3110,6 +3110,24 @@ fn skeleton_cuts_break_up_the_scrap() {
     let dxf = fs::read_to_string(again.join("sheet-0.dxf")).unwrap();
     assert!(dxf.rfind("\nSKELETON\n") < dxf.rfind("\nOFFCUT\n"));
 
+    // Other pieces for the same machine: its width of cut stays.
+    let wide = dir.join("wide");
+    let export = |from: &Path, to: &Path, flags: &[&str]| {
+        run(&[&["export", &path(from), "--out-dir", &path(to)], flags].concat()).1
+    };
+    let mut own = read(&nested.join("request.json"));
+    own["skeleton_cuts"]["kerf_mm"] = json!(1.5);
+    fs::create_dir(&wide).unwrap();
+    for file in ["library.json", "layout.json"] {
+        fs::copy(nested.join(file), wide.join(file)).unwrap();
+    }
+    fs::write(wide.join("request.json"), own.to_string()).unwrap();
+    let said = export(&wide, &dir.join("wide-3"), &["--skeleton-cuts", "3"]);
+    assert!(
+        said.contains("into 3 pieces") && said.contains("for a cut 1.5 mm wide"),
+        "{said}"
+    );
+
     let offcuts = |to: &str, flags: &[&str]| {
         let to = path(&dir.join(to));
         let (out, _) = run(&[

@@ -338,10 +338,20 @@ async fn common_line_parameter_controls_spacing_and_export_report() {
         let exported = call("export_layout", json!({"layout_path":nested["layout_path"],"out_dir":"broken-export",
             "format":"svg","skeleton_cuts":{"pieces":2,"direction":"vertical","kerf_mm":1}}))
             .await.unwrap().structured_content.unwrap();
-        assert_eq!(exported["skeleton_cuts"]["kerf_range_mm"], json!([0.75, 1.5]));
+        let plan = &exported["skeleton_cuts"];
+        assert_eq!((&plan["gap_mm"], &plan["kerf_range_mm"][1]), (&json!(0.75), &json!(1.5)));
         assert!(exported["note"].as_str().unwrap().contains("for a cut 1 mm wide"), "{exported}");
         let svg = std::fs::read_to_string(workspace.join(exported["files"][0].as_str().unwrap())).unwrap();
         assert!(svg.contains(r#"<g id="SKELETON""#));
+        // Other pieces keep the width of cut that the nest was asked with.
+        let mut wide = roomy.clone();
+        wide["skeleton_cuts"] = json!({"kerf_mm":1.5});
+        let wide = call("nest", json!({"library_path":library,"request":wide,"out_dir":"wide","time_budget_s":1}))
+            .await.unwrap().structured_content.unwrap();
+        let more = call("export_layout", json!({"layout_path":wide["layout_path"],"out_dir":"wide-export",
+            "format":"svg","skeleton_cuts":{"pieces":6}})).await.unwrap().structured_content.unwrap();
+        let more = &more["skeleton_cuts"];
+        assert_eq!((&more["pieces"], &more["kerf_mm"]), (&json!(6), &json!(1.5)));
         let left = call("export_offcut", json!({"layout_path":nested["layout_path"],"out_dir":"broken-left"}))
             .await.unwrap().structured_content.unwrap();
         assert_eq!((&left["remnant_count"], &left["cut_up"]), (&json!(0), &json!(["sheet-0"])));

@@ -68,6 +68,13 @@ impl Default for Options {
 }
 
 impl Options {
+    /// These settings in place of earlier ones for the same machine: other pieces or another
+    /// direction don't make the cut narrower, so the kerf that was given stays.
+    pub fn instead_of(mut self, earlier: Option<Self>) -> Self {
+        self.kerf_mm = self.kerf_mm.or(earlier.and_then(|o| o.kerf_mm));
+        self
+    }
+
     /// Checks the settings beside the kerf of the request's leads or common lines, 0 if it
     /// has none, and gives the kerf to go by.
     pub fn kerf(self, known_mm: f64) -> Result<f64> {
@@ -603,6 +610,23 @@ mod tests {
         assert!(upright(50.0).is_ok());
         let why = upright(50.1).unwrap_err().to_string();
         assert!(why.contains("runs into the offcut"), "{why}");
+    }
+
+    #[test]
+    fn new_settings_keep_the_kerf_that_was_given() {
+        let given = |pieces, kerf_mm| Options {
+            direction: Direction::Vertical,
+            pieces,
+            kerf_mm,
+        };
+        let kerf = |now: Options, earlier| now.instead_of(earlier).kerf_mm;
+        assert_eq!(kerf(given(6, None), Some(given(4, Some(1.5)))), Some(1.5));
+        assert_eq!(
+            kerf(given(6, Some(0.2)), Some(given(4, Some(1.5)))),
+            Some(0.2)
+        );
+        assert_eq!(kerf(given(6, None), None), None);
+        assert_eq!(given(6, None).instead_of(Some(given(4, None))).pieces, 6);
     }
 
     #[test]

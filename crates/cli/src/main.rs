@@ -472,7 +472,7 @@ impl SkeletonCuts {
         let Some(pieces) = self.skeleton_cuts else {
             return;
         };
-        request.skeleton_cuts = Some(Options {
+        let asked = Options {
             direction: if self.skeleton_direction.as_deref() == Some("vertical") {
                 Direction::Vertical
             } else {
@@ -480,7 +480,8 @@ impl SkeletonCuts {
             },
             pieces,
             kerf_mm: self.skeleton_kerf,
-        });
+        };
+        request.skeleton_cuts = Some(asked.instead_of(request.skeleton_cuts));
     }
 }
 
@@ -650,7 +651,11 @@ fn run() -> Result<()> {
             if let (Some(cuts), Some(kerf), false) =
                 (&mut request.skeleton_cuts, kerf, common_line || lead_in)
             {
-                cuts.kerf_mm.get_or_insert(kerf);
+                let own = *cuts.kerf_mm.get_or_insert(kerf);
+                ensure!(
+                    (own - kerf).abs() < 1e-9,
+                    "--kerf and the kerf of the skeleton cuts ({own}) must be the same width of cut"
+                );
             }
             ensure!(
                 kerf.is_none() || common_line || lead_in || request.skeleton_cuts.is_some(),
