@@ -40,7 +40,7 @@ pub enum Shape {
 pub struct Options {
     pub shape: Shape,
     /// Distance from parts, leads and defects in mm, 0.1 to 1000. Never less than the part
-    /// spacing or the kerf of `lead_in` and `common_line`.
+    /// spacing or the kerf of `lead_in`, `common_line` and `skeleton_cuts`.
     pub gap_mm: f64,
 }
 

@@ -188,19 +188,32 @@ impl PreparedRequest {
             placement_anchor: None,
             sources: self.cutting_sidecars.then(|| self.sources.clone()),
         };
+        // The width of the cut, where a setting names it: the offcut line keeps that away too.
+        let kerf = self
+            .skeleton_cuts
+            .map(|o| o.kerf(self.kerf_mm))
+            .transpose()?;
+        let kerf = kerf.unwrap_or(self.kerf_mm);
         report.offcut_lines = self
             .offcut_line
             .map(|options| {
                 let leads = report.lead_footprints(layout)?;
-                crate::offcut_line::plan_checked(&self.job, layout, options, self.kerf_mm, &leads)
+                crate::offcut_line::plan_checked(&self.job, layout, options, kerf, &leads)
             })
             .transpose()?;
+        let proxies = HashMap::new();
         report.skeleton_cuts = self
             .skeleton_cuts
             .map(|options| {
                 let known = crate::skeleton_cuts::Known {
                     kerf_mm: self.kerf_mm,
                     tolerance_mm: self.tolerance_mm,
+                    // A LightBurn part's outline is not what its cutting files have.
+                    outlines: if self.cutting_sidecars {
+                        &proxies
+                    } else {
+                        &self.outlines
+                    },
                     offcut_lines: report.offcut_lines.as_deref().unwrap_or_default(),
                 };
                 crate::skeleton_cuts::plan_checked(&self.job, layout, options, &known)

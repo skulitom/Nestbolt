@@ -33,16 +33,18 @@ right for a cut from 0.23 to 0.45 mm wide. **Plasma and flame cut wider than tha
 
 - They end before the outer outline of each part and before a defect, at that distance. Nothing is cut inside a part's window: that scrap falls out
   by itself. A defect in the way leaves the scrap joined at that place, and Nestbolt names the sheet.
-- Where two parts stand nearer together than 1.5 times the kerf, there is no room for a cut. The parts' own cuts meet there when the machine
-  cuts beside the outline; when it cuts on the line, leave more space between the parts.
+- Where two parts stand nearer together than 1.5 times the kerf, or a part nearer to the sheet's edge than three quarters of it, there is
+  no room for a cut. A machine that cuts beside the outline needs none there: the parts' own cuts take that scrap away. One that cuts on
+  the line leaves a thin neck, so give the parts more space.
 - Lead-ins don't stop them. A lead lies in the scrap, and its slot would otherwise hold the scrap together.
 - With an [offcut line](OFFCUT_LINE.md), only the used side is divided. The cuts end on that line, and the offcut stays whole.
 - A remnant with an outline of its own gets none. A rectangle, as a straight offcut line leaves it, is a sheet like any other.
 
 ## What is left of the sheet
 
-Without an offcut line, nothing: the grid and the free end of the sheet are cut up. So Nestbolt then shows no offcut, `offcut` writes no
-file for that sheet (`cut_up` in its report names it), and a [quote](AGENT_INTERFACE.md) credits none. To keep the free end, turn on
+Without an offcut line, Nestbolt counts nothing as left: the lines run across the whole sheet, its free end included. It then shows no
+offcut, `offcut` writes no file for that sheet (`cut_up` in its report names it), and a [quote](AGENT_INTERFACE.md) credits none, also
+where no line happens to meet the free end. To keep the free end, turn on
 the offcut line as well: what it cuts off is then the only piece that is shown, saved and credited.
 
 Sheets that you marked as cut keep their cuts in the view and in the price.

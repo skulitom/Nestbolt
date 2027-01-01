@@ -144,7 +144,7 @@
       "properties": {
         "gap_mm": {
           "default": 5.0,
-          "description": "Distance from parts, leads and defects in mm, 0.1 to 1000. Never less than the part\nspacing or the kerf of `lead_in` and `common_line`.",
+          "description": "Distance from parts, leads and defects in mm, 0.1 to 1000. Never less than the part\nspacing or the kerf of `lead_in`, `common_line` and `skeleton_cuts`.",
           "format": "double",
           "type": "number"
         },

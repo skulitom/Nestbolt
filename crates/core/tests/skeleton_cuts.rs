@@ -457,6 +457,30 @@ fn no_cut_comes_near_a_part_a_defect_or_the_offcut() {
                 );
             }
         }
+        // Nor is one missing: a place on a line that is clear of all that has a cut through it.
+        let along = usize::from(cuts.cuts_mm.is_empty() || direction == "vertical");
+        let mut lines: Vec<f64> = cuts.cuts_mm.iter().map(|cut| cut[0][1 - along]).collect();
+        lines.dedup();
+        for at in lines {
+            for i in 0..200 {
+                let mut place = [at; 2];
+                place[along] = size[along] * (f64::from(i) + 0.5) / 200.0;
+                let to = [place[0] + 1e-9, place[1]];
+                let clear = |ring: &Vec<Point>| {
+                    let next = ring.iter().cycle().skip(1);
+                    let mut edges = ring.iter().zip(next);
+                    !contains(ring, place)
+                        && edges.all(|(&c, &d)| apart([place, to], [c, d]) > gap + 0.03)
+                };
+                let kept = pieces.iter().any(|piece| contains(piece, place));
+                if !kept && rings.iter().all(clear) {
+                    let mut through = (cuts.cuts_mm.iter()).filter(|cut| cut[0][1 - along] == at);
+                    let found =
+                        through.any(|[a, b]| a[along] <= place[along] && b[along] >= place[along]);
+                    assert!(found, "round {round}: no cut at {place:?}");
+                }
+            }
+        }
     }
     assert!(seen > 500 && stopped > 3, "{seen} cuts, {stopped} defects");
 }
@@ -792,13 +816,14 @@ fn the_cuts_go_by_the_kerf_and_say_for_which_cut_they_are() {
     let near = |a: f64, b: f64| (a - b).abs() < 1e-12;
     let plan = board.plan(json!({"skeleton_cuts": {"pieces": 2}}));
     let (kerf, gap, [least, most]) = figures(&plan);
-    assert!(kerf == 0.3 && near(gap, 0.225) && near(least, 0.225) && near(most, 0.45));
+    // The least has the drawing's tolerance in it.
+    assert!(kerf == 0.3 && near(gap, 0.225) && near(least, 0.23) && near(most, 0.45));
     let told = note(Some(&plan), &[]);
     assert!(
         told.contains("for a cut 0.3 mm wide and end 0.225 mm before the parts"),
         "{told}"
     );
-    assert!(told.contains("if it is not 0.225 to 0.45 mm"), "{told}");
+    assert!(told.contains("if it is not 0.23 to 0.45 mm"), "{told}");
     for known in [
         json!({"lead_in": {"kerf_mm": 1.5, "length_mm": 4}}),
         json!({"common_line": {"kerf_mm": 1.5}}),
@@ -809,16 +834,52 @@ fn the_cuts_go_by_the_kerf_and_say_for_which_cut_they_are() {
             extra
         };
         let plan = board.plan(with(json!({"pieces": 2})));
-        assert_eq!(figures(&plan), (1.5, 1.125, [1.125, 2.25]), "{known}");
+        assert_eq!(figures(&plan), (1.5, 1.125, [1.13, 2.25]), "{known}");
         // The same kerf may be said twice, another one would cut into the parts.
         board.plan(with(json!({"kerf_mm": 1.5})));
         let other = board.with(with(json!({"kerf_mm": 0.3})));
         let why = other.job(&library).unwrap_err().to_string();
         assert!(why.contains("must use the same kerf"), "{why}");
     }
+    // A wide cut keeps the offcut line away as well, which would burn into the plate.
+    let both = json!({"skeleton_cuts": {"kerf_mm": 3.0}, "offcut_line": {"gap_mm": 0.1}});
+    let report = board.with(both).cutting_report(&library, &board.layout);
+    assert_eq!(report.unwrap().offcut_lines.unwrap()[0].gap_mm, 3.0);
     // Tool paths name no kerf.
     let drawn = json!({"common_line": {"tool_paths": true}, "skeleton_cuts": {}});
     assert_eq!(board.plan(drawn).kerf_mm, 0.3);
+}
+
+/// An import with a coarse tolerance has polygons that lie well inside the drawn curves. The
+/// cuts go by the curves, so that they neither enter a part nor stop too far before it.
+#[test]
+fn a_coarse_import_changes_neither_the_distance_nor_the_result() {
+    let circle = r#"<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="200mm" viewBox="0 0 200 200"><circle cx="100" cy="100" r="100"/></svg>"#;
+    for tolerance in [0.005, 0.1, 0.5] {
+        let options = Options {
+            tolerance,
+            ..Options::default()
+        };
+        let library = Library::import(&[("disc.svg".into(), circle.into())], &options).unwrap();
+        let mut board = Board::new(&library, [1000.0, 800.0], json!({}));
+        for column in 0..4 {
+            assert!(board.put("disc", [20.0 + 230.0 * f64::from(column), 330.0], 0.0, 5.0));
+        }
+        let cuts = board.cuts(json!({"skeleton_cuts": {"pieces": 2}})).cuts_mm;
+        assert_eq!(cuts.len(), 5, "{tolerance}");
+        // The middle of the drawn circle in the part's own frame.
+        let drawn = library.parts[0].outer.flatten(0.001).unwrap();
+        let [x0, y0, x1, y1] = nestbolt_core::curves::bounds(&drawn);
+        for (i, pair) in cuts.windows(2).enumerate() {
+            let at = board.layout.placements[i].transform.translation;
+            let [x, y] = [at[0] + (x0 + x1) / 2.0, at[1] + (y0 + y1) / 2.0];
+            let half = (100.0_f64.powi(2) - (400.0 - y).powi(2)).sqrt();
+            let gaps = [x - half - pair[0][1][0], pair[1][0][0] - x - half];
+            for gap in gaps {
+                assert!((0.224..0.24).contains(&gap), "{tolerance}: {gap}");
+            }
+        }
+    }
 }
 
 /// The search compares layouts by the validator's own figures, with the cuts or without them.

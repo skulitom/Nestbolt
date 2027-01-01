@@ -4,7 +4,7 @@
 //! out from the finished layout and change nothing in it. Lead-ins don't stop them: a lead
 //! lies in the scrap, and its slot would be a neck that holds the skeleton together.
 //! Ends are on whole micrometres.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use anyhow::{Context, Result, ensure};
 use nestbolt_validator::{
@@ -16,9 +16,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     curves::{Contour, Point, Segment},
+    export::Outline,
     offcut_line::{self, Line},
 };
 
+/// How near to a drawn curve the cuts are worked out, in mm, however coarse the import was.
+const FINE_MM: f64 = 0.005;
 /// What the check of a finished cut forgives, in mm.
 const NOISE_MM: f64 = 0.01;
 /// Shorter cuts are left out: 0.01 mm.
@@ -119,6 +122,7 @@ pub struct SheetCuts {
     pub length_mm: f64,
     /// A defect stops a line, and the skeleton stays joined there.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(default)]
     pub defect_in_the_way: bool,
 }
 
@@ -258,8 +262,9 @@ fn without(free: Vec<[Um; 2]>, mut blocked: Vec<[Um; 2]>) -> Vec<[Um; 2]> {
     blocked.sort_unstable();
     let mut left = vec![];
     for [mut from, to] in free {
-        for &[low, high] in &blocked {
-            if low > from && low < to {
+        // What lies beyond an interval takes nothing from it.
+        for &[low, high] in blocked.iter().take_while(|b| b[0] < to) {
+            if low > from {
                 left.push([from, low]);
             }
             from = from.max(high);
@@ -319,6 +324,8 @@ pub(crate) struct Known<'a> {
     pub kerf_mm: f64,
     /// How far a drawn curve can lie outside the polygon of its part.
     pub tolerance_mm: f64,
+    /// The drawn curves, where the files are written from them.
+    pub outlines: &'a HashMap<String, Outline>,
     pub offcut_lines: &'a [Line],
 }
 
@@ -330,10 +337,29 @@ pub(crate) fn plan_checked(
     known: &Known,
 ) -> Result<Plan> {
     let kerf_mm = options.kerf(known.kerf_mm)?;
-    let parts: BTreeMap<_, _> = job.parts.iter().map(|p| (p.id.as_str(), p)).collect();
     let scale = job.units.to_mm();
     let gap_mm = gap(kerf_mm);
-    let reach = gap_mm + known.tolerance_mm;
+    // A coarse polygon would hold the cuts back from every part, and the skeleton together.
+    let mut error_mm = 0.0_f64;
+    let mut outer = BTreeMap::new();
+    for part in &job.parts {
+        let drawn = (known.outlines.get(&part.id))
+            .filter(|_| known.tolerance_mm > FINE_MM && part.geometry.len() == 1)
+            .and_then(|o| o.outer.flatten(FINE_MM).ok())
+            .filter(|ring| ring.len() <= 10_000);
+        let rings = match drawn {
+            Some(ring) => {
+                error_mm = error_mm.max(FINE_MM);
+                vec![ring.iter().map(|p| p.map(|v| v / scale)).collect()]
+            }
+            None => {
+                error_mm = error_mm.max(known.tolerance_mm);
+                part.geometry.iter().map(|p| p.outer.clone()).collect()
+            }
+        };
+        outer.insert(part.id.as_str(), rings);
+    }
+    let reach = gap_mm + error_mm;
     let across = match options.direction {
         Direction::Horizontal => 1,
         Direction::Vertical => 0,
@@ -391,11 +417,11 @@ pub(crate) fn plan_checked(
 
         let mut shapes = vec![];
         for p in layout.placements.iter().filter(|p| p.sheet_id == sheet.id) {
-            let part = (parts.get(p.part_id.as_str()))
+            let rings = (outer.get(p.part_id.as_str()))
                 .with_context(|| format!("unknown part {}", p.part_id))?;
             // Outer outlines only: what lies in a window falls out by itself.
-            for polygon in &part.geometry {
-                shapes.push(solid(&polygon.outer, p.transform)?);
+            for ring in rings {
+                shapes.push(solid(ring, p.transform)?);
             }
         }
         let defects = (stock.defects.iter())
@@ -441,7 +467,7 @@ pub(crate) fn plan_checked(
         pieces: options.pieces,
         kerf_mm,
         gap_mm,
-        kerf_range_mm: [gap_mm, 2.0 * gap_mm],
+        kerf_range_mm: [reach, 2.0 * gap_mm],
         sheets,
     })
 }
@@ -510,6 +536,8 @@ mod tests {
             [[0, 20], [40, 90], [210, 250], [260, 300]]
         );
         assert_eq!(without(free.clone(), vec![[-5, 400]]), [[0; 2]; 0]);
+        // A part on the right takes nothing from a gap on the left.
+        assert_eq!(without(free.clone(), vec![[150, 180], [400, 500]]), free);
         assert_eq!(without(free.clone(), vec![]), free);
         assert_eq!(common(&free, &[[50, 250]]), [[50, 100], [200, 250]]);
     }
