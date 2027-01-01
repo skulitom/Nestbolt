@@ -144,7 +144,7 @@ test('marking on the layer of the cuts is asked about when it breaks the part up
     buffer: Buffer.from(['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES', ...entities, '0', 'ENDSEC', '0', 'EOF', ''].join('\n')) });
   const rows = page.locator('table.parts tbody tr');
   const question = page.getByRole('group', { name: 'Outlines in another colour in flange.dxf' });
-  const inTheList = page.getByText('became parts of their own. If this is marking');
+  const inTheList = page.getByText('became separate parts. If this is marking');
 
   await page.goto('/');
   await open(...marked, red(hole(110, 70)));

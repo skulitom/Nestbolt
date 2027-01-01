@@ -329,12 +329,13 @@ impl ImportReport {
                 )
             };
             notes.push(format!(
-                "{outlines} in colour {color} {are} cut out of a part drawn in another colour, and the shapes inside {inside} became parts of their own. If this is marking or engraving, {way}. If parts are drawn inside a frame, choose the colours to cut"
+                "{outlines} in colour {color} {are} cut out of a part drawn in another colour, and the shapes inside {inside} became separate parts. If this is marking or engraving, {way}. If parts are drawn inside a frame, choose the colours to cut"
             ));
         }
         if let Some(more @ 1..) = self.splitting_colors.len().checked_sub(8) {
+            let colours = if more == 1 { "colour" } else { "colours" };
             notes.push(format!(
-                "closed outlines in {more} more colours are cut out of parts the same way; the report names them"
+                "closed outlines in {more} more {colours} are cut out of parts the same way"
             ));
         }
         notes
