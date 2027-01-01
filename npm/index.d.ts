@@ -465,7 +465,10 @@ export interface JobQuote extends CutTotals {
   costs?: CostBreakdown | null;
   /** With `since`: how much more, or less if negative, than the earlier layout. */
   change?: QuoteChange;
-  /** What to know before the costs go to a customer, such as sheets without a price. */
+  /** A machine rate or a pierce time was given without a `cut_speed_mm_per_min`: `estimated_cut_seconds` and
+   * `machine_cost` leave out the cut length. */
+  cut_uncounted?: boolean;
+  /** What to know before the costs go to a customer, such as sheets without a price or cutting without a speed. */
   warnings?: string[];
   sheets: SheetQuote[];
 }

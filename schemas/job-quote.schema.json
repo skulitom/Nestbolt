@@ -391,6 +391,10 @@
         }
       ]
     },
+    "cut_uncounted": {
+      "description": "A machine rate or a pierce time was given without a `cut_speed_mm_per_min`:\n`estimated_cut_seconds` and `machine_cost` leave out the cut length.",
+      "type": "boolean"
+    },
     "estimated_cut_seconds": {
       "format": "double",
       "type": [
@@ -500,7 +504,7 @@
       "type": "integer"
     },
     "warnings": {
-      "description": "What to know before the costs go to a customer, such as sheets without a price.",
+      "description": "What to know before the costs go to a customer, such as sheets without a price or cutting without a speed.",
       "items": {
         "type": "string"
       },

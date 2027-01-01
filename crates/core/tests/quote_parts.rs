@@ -119,23 +119,44 @@ fn each_design_and_each_sheet_size_has_its_own_price() {
     let mut one_cut = request.clone();
     one_cut.keep = Some(layout.clone());
     one_cut.cut_sheets = ["sheet-0".to_owned()].into();
-    let no_speed = |pierce_seconds| {
+    let no_speed = |machine_rate_per_hour, pierce_seconds| {
         let pricing = Pricing {
             cut_speed_mm_per_min: None,
+            machine_rate_per_hour,
             pierce_seconds,
             ..pricing.clone()
         };
         let quote = for_request(&one_cut, &library, &layout, &pricing).unwrap();
-        quote.clone().since(&quote).to_markdown()
+        quote.clone().since(&quote)
     };
-    let unsaid = "not in the time or the cost: give cut_speed_mm_per_min";
-    assert!(no_speed(0.0).contains(unsaid));
-    assert!(no_speed(1.0).contains(unsaid));
-    assert!(no_speed(1.0).contains("(3 s), the pierces alone"));
-    assert!(!no_speed(1.0).contains("both together"));
-    assert!(no_speed(1.0).contains("2 pierces. The other figures"));
-    assert!(no_speed(1.0).contains("+0 parts, USD +0.00\n"));
-    assert!(!all.to_markdown().contains("cut_speed_mm_per_min"));
+    let unsaid =
+        "The cut length is not in the time or the cost. Give the cutting speed to count it.";
+    for pierce_seconds in [0.0, 1.0] {
+        let quote = no_speed(Some(60.0), pierce_seconds);
+        assert!(quote.cut_uncounted);
+        assert_eq!(quote.warnings, [unsaid]);
+        assert_eq!(quote.to_markdown().matches("The cut length").count(), 1);
+        assert!(
+            quote
+                .to_markdown()
+                .contains(&format!("- **Warning:** {unsaid}"))
+        );
+    }
+    let text = no_speed(Some(60.0), 1.0).to_markdown();
+    assert!(text.contains("(3 s), the pierces alone"));
+    assert!(!text.contains("both together"));
+    assert!(text.contains("2 pierces. The other figures"));
+    assert!(text.contains("+0 parts, USD +0.00\n"));
+    // Where the machine costs nothing, the cost lacks nothing. Without a pierce time, neither does the time.
+    for rate in [None, Some(0.0)] {
+        let quote = no_speed(rate, 1.0);
+        let words = "The cut length is not in the time. Give the cutting speed to count it.";
+        assert!(quote.cut_uncounted);
+        assert_eq!(quote.warnings, [words]);
+        let quote = no_speed(rate, 0.0);
+        assert!(!quote.cut_uncounted && quote.warnings.is_empty());
+    }
+    assert!(!all.cut_uncounted && all.warnings.is_empty());
 
     // Without the second small part: a sheet and its half minute less to pay before.
     let mut before: nestbolt_validator::job::Layout = layout.clone();

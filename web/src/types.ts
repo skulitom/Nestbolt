@@ -357,6 +357,8 @@ export interface JobQuote {
   costs?: CostBreakdown;
   /** Compared with the order when its first sheet was marked as cut. */
   change?: { sheets: number; placed_parts: number; estimated_seconds?: number; total_cost?: number };
+  /** A machine rate or a pierce time without a cutting speed: the time and the machine cost leave out the cut length. */
+  cut_uncounted?: boolean;
   sheets: SheetQuote[];
 }
 /** What this browser remembers: `sizes` has the price of sheet sizes, by `sizeKey`. One that was emptied is null: it has

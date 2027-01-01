@@ -244,6 +244,10 @@ test('quoteLayout measures both contours and applies only the supplied prices', 
   assert.equal(unpriced.quote.costs.unpriced_sheets[0].sheets, 1);
   assert.match(unpriced.quote.warnings[0], /^1 sheet has no price and is not in the total: /);
   assert.ok(unpriced.markdown.includes(unpriced.quote.warnings[0]));
+  const untimed = quoteLayout(library, request, layout, { ...pricing, machine_rate_per_hour: 60, pierce_seconds: 1 });
+  assert.equal(untimed.quote.cut_uncounted, true);
+  assert.deepEqual(untimed.quote.warnings, ['The cut length is not in the time or the cost. Give the cutting speed to count it.']);
+  assert.ok(untimed.markdown.includes(untimed.quote.warnings[0]));
   const cheaper = { request, layout, pricing: { sheet_cost: 20 } };
   const changed = quoteLayout(library, request, layout, pricing, cheaper);
   assert.equal(changed.quote.change.total_cost, 5);

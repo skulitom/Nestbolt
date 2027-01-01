@@ -2273,9 +2273,23 @@ fn drawings_nest_in_one_step_and_the_run_folder_is_enough() {
 
     let (quote, _) = done(&["quote", "parts-nested"]);
     assert!(serde_json::from_str::<Value>(&quote).unwrap().is_object());
-    // A machine rate without a cutting speed prices no cutting, and that is said.
-    let (_, stderr) = done(&["quote", "parts-nested", "--machine-rate", "60"]);
-    assert!(stderr.contains("--cut-speed MM_PER_MIN"), "{stderr}");
+    // A machine rate without a cutting speed prices no cutting: every format says so, the CSV beside it.
+    let words =
+        "The cut length is not in the time or the cost. Give the cutting speed to count it.";
+    for format in ["json", "markdown", "csv"] {
+        let costs = ["--sheet-cost", "8", "--machine-rate", "60"];
+        let run = ["quote", "parts-nested", "--format", format];
+        let (quote, stderr) = done(&[&run[..], &costs].concat());
+        assert_eq!(stderr.matches("cut length").count(), 1, "{stderr}");
+        assert!(stderr.contains(words), "{stderr}");
+        let said = usize::from(format != "csv");
+        assert_eq!(quote.matches(words).count(), said, "{quote}");
+        if format == "json" {
+            let quote: Value = serde_json::from_str(&quote).unwrap();
+            assert_eq!(quote["warnings"], json!([words]));
+            assert_eq!(quote["cut_uncounted"], true);
+        }
+    }
     // From three washers to all eleven parts, at one price.
     let prices = ["--cut-speed", "600", "--machine-rate", "60"];
     let quoted = |more: &[&str]| -> Value {

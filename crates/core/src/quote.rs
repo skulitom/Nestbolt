@@ -279,12 +279,14 @@ pub struct JobQuote {
     /// What changed since an earlier layout of the order: see `JobQuote::since`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change: Option<Change>,
-    /// What to know before the costs go to a customer, such as sheets without a price.
+    /// A machine rate or a pierce time was given without a `cut_speed_mm_per_min`:
+    /// `estimated_cut_seconds` and `machine_cost` leave out the cut length.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut_uncounted: bool,
+    /// What to know before the costs go to a customer, such as sheets without a price or cutting without a speed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
     pub sheets: Vec<SheetQuote>,
-    #[serde(skip)]
-    cut_uncounted: bool,
 }
 
 /// Compute exact cutting lengths, pierce counts, material utilization and
@@ -589,7 +591,7 @@ fn compute_checked(
         None
     };
     let unpriced = costs.as_ref().map_or(&[][..], |c| &c.unpriced_sheets);
-    let warnings = match unpriced.iter().map(|s| s.sheets).sum() {
+    let mut warnings = match unpriced.iter().map(|s| s.sheets).sum() {
         0_usize => vec![],
         n => vec![format!(
             "{} no price and {} not in the total: {}. Give their price, or 0 for a sheet that costs nothing.",
@@ -602,6 +604,16 @@ fn compute_checked(
             list_unpriced(unpriced)
         )],
     };
+    let charged = pricing.machine_rate_per_hour.is_some_and(|rate| rate > 0.0);
+    let cut_uncounted = pricing.cut_speed_mm_per_min.is_none()
+        && total_net_cut > 0.0
+        && (charged || pricing.pierce_seconds > 0.0);
+    if cut_uncounted {
+        warnings.push(format!(
+            "The cut length is not in the time{}. Give the cutting speed to count it.",
+            if charged { " or the cost" } else { "" }
+        ));
+    }
 
     Ok(JobQuote {
         version: 1,
@@ -627,11 +639,9 @@ fn compute_checked(
         estimated_mark_seconds,
         to_cut: None,
         change: None,
+        cut_uncounted,
         warnings,
         sheets,
-        cut_uncounted: pricing.cut_speed_mm_per_min.is_none()
-            && total_net_cut > 0.0
-            && (pricing.machine_rate_per_hour.is_some() || pricing.pierce_seconds > 0.0),
     })
 }
 
@@ -980,12 +990,6 @@ impl JobQuote {
         out
     }
 
-    /// A machine rate or a pierce time was given without a `cut_speed_mm_per_min`:
-    /// the cut length is in no time and no cost of this quote.
-    pub fn cut_uncounted(&self) -> bool {
-        self.cut_uncounted
-    }
-
     /// Clean Markdown summary suitable for shop job sheets, PRs or agent replies.
     pub fn to_markdown(&self) -> String {
         let mut out = String::new();
@@ -1008,15 +1012,10 @@ impl JobQuote {
         );
         let _ = writeln!(
             out,
-            "- **Cut length:** {:.2} m net ({:.2} m gross, {:.2} m saved via common-line){} | **Pierces:** {} ({} outer, {} holes, {} open)",
+            "- **Cut length:** {:.2} m net ({:.2} m gross, {:.2} m saved via common-line) | **Pierces:** {} ({} outer, {} holes, {} open)",
             self.net_cut_length_mm / 1000.0,
             self.gross_cut_length_mm / 1000.0,
             self.common_line_saved_mm / 1000.0,
-            if self.cut_uncounted {
-                ", not in the time or the cost: give cut_speed_mm_per_min"
-            } else {
-                ""
-            },
             self.total_pierces,
             self.outer_contours,
             self.hole_contours,
