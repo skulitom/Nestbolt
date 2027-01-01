@@ -91,11 +91,14 @@ const CHINESE_QUANTITY = '数量 总数 总数量 件数 个数 份数 套数 �
 /** An amount of any sort, such as 每套数量, 数量/套, 库存数量 or 数量（kg）: only one of the quantities above is the number to cut. */
 const AMOUNT = /(?:[数數用]量|[总總件个個份套台臺][数數]|^[每单單][套台臺机機]|(?:量|件|个|個|pcs|qty|quantity)[/／每][套台臺机機])$/;
 /** A number of sets, such as 套数 or 数量（套）. It is the number to cut only where no other column may say how many go
- * into one. Such a column has many names (Each, 每件, 单耗), so any column of numbers is taken for one, but for those
- * that surely are something else: a missed name then stops an order, and cuts no wrong amount. */
+ * into one. Such a column has many names (Each, 每件, 单耗), so it is taken for one if its header speaks of an amount or
+ * it has a number in it, but for those that surely are something else: a missed name then stops an order, and cuts no
+ * wrong amount. Notes and ratios can hold the amount, so they are not among those. */
 const SETS = /[套台臺份][数數]$|[(（][套台臺份][)）]$/;
-const NO_AMOUNT = /[号號]$|^序$|[项項行]次$|[厚价價]|金[额額]|重量|[单單总總毛净淨]重|^重$|^(?:[长長宽寬高]|no|line)$|[长長宽寬高]度|日期|交期|price|cost|weight|thickness|width|height|length|date/;
-const NUMBER = /^[x×*]?\s*\d+(?:[.,]\d+)?\s*(?:[件个個只片块塊张張支根条條把]|pcs?|ea)?\s*(?:[/／每][套台臺份组組])?$/i;
+const MAY_BE_AMOUNT = /[数數套台臺]|[单單每][机機]|(?:^|[^重质質])量|pcs|qty|quantity|pieces/;
+const NO_AMOUNT = new RegExp(['[号號]$|^序$|[项項行]次$|^[项項]目$|^(?:#|no|line|item|pos|t|thk)$', '[厚价價]|金[额額]|重量|[单單总總毛净淨]重|^重$', '^[长長宽寬高]$|[长長宽寬高]度|(?:尺寸|[规規]格|[直孔外内內][径徑]|周[长長]|面[积積])$',
+  '(?:材[质質料]|[编編条條][码碼]|批次|版本|工序|工[单單]|客[户戶]|[颜顏]色|[电電][话話])$|日期|交期|交[货貨]', 'price|cost|weight|thickness|width|height|length|date|material$|colou?r$'].join('|'));
+const NUMBER = /^[x×*]?\s*\d+(?:[.,]\d+)?\s*(?:[件个個只片块塊张張支根条條把付套组組]|pcs?|ea|nos?)?\s*(?:[/每]\s*(?:[套台臺份组組]|set))?$/i;
 
 const plain = (name: string) => name.toLowerCase().replace(/[\s_.-]/g, '');
 const column = (name: string) => {
@@ -136,9 +139,10 @@ export function parseOrder(text: string, unread: string[] = []): OrderRow[] {
   const inChinese = !headers.some((h) => isName(column(h)));
   const sets = headers.findIndex((h, i) => SETS.test(plain(h)) && (columns[i] === 'quantity' || (inChinese && !columns[i])));
   if (header && sets >= 0) headers.forEach((h, i) => {
-    const key = plain(h);
-    if (i === sets || (!columns[i] && !NO_AMOUNT.test(key) && !CHINESE_NAMES.some(([, all]) => all.includes(key))
-      && rows.slice(1).some(({ fields }) => NUMBER.test(fields[i] ?? '')))) columns[i] ??= 'amount';
+    const key = plain(h), passes = NO_AMOUNT.test(key.replace(/[(（][^()（）]*[)）]$/, '')) || CHINESE_NAMES.some(([, all]) => all.includes(key));
+    // A first column without a header has the numbers of the rows.
+    if (i !== sets && (columns[i] || passes || (!key && !i))) return;
+    if (i === sets || MAY_BE_AMOUNT.test(key) || rows.slice(1).some(({ fields }) => NUMBER.test((fields[i] ?? '').normalize('NFKC')))) columns[i] ??= 'amount';
   });
   const amounts = headers.filter((_, i) => columns[i] === 'quantity' || columns[i] === 'amount').map((h) => h || '–');
   if (names.length && amounts.length > 1) {

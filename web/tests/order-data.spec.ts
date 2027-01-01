@@ -82,10 +82,14 @@ test('an order can have Chinese headers, simplified or traditional', () => {
     expect(preview.problems, header).toEqual([`Use one quantity column, with the total to cut of each part. Found: ${header.split(',').slice(1).join(', ')}`]);
     expect(preview.order, header).toBeUndefined();
   }
-  for (const amount of ['2', 'x2', '2件', '2 pcs', '2个/套', '2.5'])
+  for (const amount of ['2', 'x2', '2件', '2 pcs', '2个/套', '2.5', '２', '2 PCS/SET', '2套', '2付', '2 nos'])
     expect(previewOrder(`图号,用料,套数\nother,,10\nplate,${amount},10`, designs.slice(0, 1)).problems[0]).toContain('用料, 套数');
-  // Numbers that are no amount, and words, say nothing of it. 304 and 3mm are steel and a thickness.
-  expect(previewOrder('序号,图号,材料,板厚,单价,重量(kg),订单号,长,备注,套数\n1,plate,304 不锈钢,3,12.5,0.8,1001,300,急,4', designs.slice(0, 1))).toMatchObject({ problems: [], total: 4 });
+  // Or its header says so, whatever stands below.
+  for (const [header, amount] of [['数量 Qty', '2 PCS/SET'], ['Qty/set', '两件'], ['每套件', '左右各1'], ['单机', '1+1'], ['PCS', '']])
+    expect(previewOrder(`图号,${header},套数\nplate,${amount},10`, designs.slice(0, 1)).problems[0], header).toContain(`${header}, 套数`);
+  // Numbers that are no amount, and words, say nothing of it: 304 is a steel.
+  for (const passed of ['序号,图号,材料,板厚,单价,重量(kg),订单号,长(mm),备注,套数\n1,plate,304 不锈钢,3,12.5,0.8,1001,300,急,4', ',图号,材质,物料编码,规格,直径,版本,Item,Material,T,台数\n1,plate,304,2001,300,50,2,1,304,3,4'])
+    expect(previewOrder(passed, designs.slice(0, 1)), passed).toMatchObject({ problems: [], total: 4 });
   // What one set or machine needs is no total.
   for (const header of ['每套数量', '每台数量', '单套数量', '单台数量', '每套', '單臺', '数量（kg）']) {
     expect(previewOrder(`图号,${header}\nplate,4`, designs.slice(0, 1)).order, header).toBeUndefined();

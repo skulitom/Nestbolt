@@ -321,7 +321,7 @@ test('a LightBurn sheet keeps its file name when another one is cut and the job 
   }
 });
 
-test('two sheets with ids from elsewhere that make one file name are refused, and never one file in the ZIP', async ({ page }) => {
+test('two sheets with ids from elsewhere that make one file name never become one file in the ZIP', async ({ page }) => {
   await page.goto('/');
   await page.locator('.drop input[type=file]').setInputFiles(fixture);
   await page.getByLabel('Quantity of roundtrip-unit-1').fill('2');
@@ -340,6 +340,10 @@ test('two sheets with ids from elsewhere that make one file name are refused, an
   await expect(page.getByLabel('a:1 is already cut')).toBeVisible();
   await page.getByRole('button', { name: 'Download all sheets (ZIP)' }).click();
   await expect(page.getByText('Two sheets would be saved as roundtrip_a-1.lbrn2. Give them other ids')).toBeVisible({ timeout: 30_000 });
+  // The project itself can always be saved, with a file for each sheet.
+  await page.getByRole('button', { name: 'Back to job' }).click();
+  const [again] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP', exact: true }).click()]);
+  expect([...entries(await again.path()).keys()].filter((name) => name.endsWith('.lbrn2')).slice(0, 2)).toEqual(['sheets/roundtrip_a-1.lbrn2', 'sheets/2-roundtrip_a-1.lbrn2']);
 });
 
 test('no LightBurn file has a name that v0.7.0 gave to another sheet', () => {
