@@ -3,7 +3,7 @@ import { placementKey } from './edit';
 import { engravedPaths } from './engraving';
 import { layoutBounds, previewParts, svgMatrix } from './preview-geometry';
 import { SheetView, type SheetViews } from './sheet-view';
-import type { Layout, LeadReport, Library, LibraryPart, NestRequest, OffcutLine, Placement, Point, Polygon, Transform } from './types';
+import type { Layout, LeadReport, Library, LibraryPart, NestRequest, OffcutLine, Placement, Point, Polygon, SkeletonSheet, Transform } from './types';
 import { lengthText, withUnit } from './units';
 import type { Unit } from './units';
 
@@ -71,10 +71,10 @@ export interface SheetEdit {
   onKey?: (key: string, event: KeyboardEvent) => void;
 }
 
-/** Geometry stays in millimetres; `unit` (default mm) is only for the tooltips. */
-export function SheetPreview(props: { library: Library; request: NestRequest; layout: Layout; sheet: string; leads?: LeadReport; line?: OffcutLine; edit?: SheetEdit; unit?: Unit }) {
+/** Geometry stays in millimetres; `unit` (default mm) is only for the tooltips. `cutUp`: no offcut is left but what `line` cuts off. */
+export function SheetPreview(props: { library: Library; request: NestRequest; layout: Layout; sheet: string; leads?: LeadReport; line?: OffcutLine; cuts?: SkeletonSheet; cutUp?: boolean; edit?: SheetEdit; unit?: Unit }) {
   const id = useId();
-  const { library, request, layout, sheet, leads, line, edit, unit = 'mm' } = props;
+  const { library, request, layout, sheet, leads, line, cuts, cutUp, edit, unit = 'mm' } = props;
   // A drag lives here until it ends, so only this sheet redraws while it moves.
   const [drag, setDrag] = useState<{ key: string; transform: Transform } | null>(null);
   const grip = useRef<{ key: string; pointer: number; at: Point; from: Point; origin: Point; moved: boolean } | null>(null);
@@ -169,6 +169,7 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
   }));
   const m = stock.margins_mm;
   const usage = sheetUsage(library, request, layout, sheet, leads);
+  const cutPath = cuts?.cuts_mm.map(([[x0, y0], [x1, y1]]) => `M${x0} ${height - y0}L${x1} ${height - y1}`).join('');
   const drawing = (
     <svg class="sheet" viewBox={`-1 -1 ${width + 2} ${height + 2}`} role="img" aria-label={`Layout of ${sheet}`}
       onPointerDown={editable ? (e) => { if (e.button === 0) edit!.onSelect?.(null); } : undefined}>
@@ -183,7 +184,7 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
       ) : null}
       {line?.pieces.length ? line.pieces.map((piece, i) => (
         <path key={`left${i}`} d={pathData({ outer: piece.outline_mm, holes: [] }, null, height)} class="offcut"><title>{`Offcut ${lengthText(piece.width_mm, unit, 0)} × ${withUnit(piece.height_mm, unit, 0)}`}</title></path>
-      )) : usage && usage.offcut > 0.01 * height ? (
+      )) : usage && !cutUp && usage.offcut > 0.01 * height ? (
         <rect x={0} y={0} width={width} height={usage.offcut} class="offcut"><title>{`Offcut ${lengthText(width, unit, 0)} × ${withUnit(usage.offcut, unit, 0)}`}</title></rect>
       ) : null}
       {stock.defects_mm.map((d, i) => <path key={`d${i}`} d={pathData(d, null, height)} class="defect" />)}
@@ -225,6 +226,8 @@ export function SheetPreview(props: { library: Library; request: NestRequest; la
           </polyline>;
         });
       })}
+      {/* Most cuts are only as long as the gap between two parts: a light edge lets even those show, as a dot. */}
+      {cutPath ? <g class="skeleton-cuts"><title>Skeleton cuts, on layer SKELETON</title><path class="edge" d={cutPath} /><path d={cutPath} /></g> : null}
       {line?.paths_mm.map((path, i) => (
         <polyline key={`cut${i}`} class="offcut-line" points={path.map(([x, y]) => `${x},${height - y}`).join(' ')}><title>Offcut line, on layer OFFCUT</title></polyline>
       ))}

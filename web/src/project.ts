@@ -1,5 +1,6 @@
 import { validOrder } from './order.js';
 import type { Board, CheckReport, ImportEntry, ImportSelection, Layout, Library, NamedSize, NestRequest, NestResult, Project } from './types.js';
+import { isSkeletonCuts } from './skeleton-cuts.js';
 import { unzip } from './zip.js';
 
 export async function readProjectZip(file: File): Promise<unknown> {
@@ -122,7 +123,7 @@ function hasBoardList({ board, boards }: Project): boolean {
 }
 
 export function withCheck(result: NestResult, report: CheckReport): NestResult {
-  const { common_line = null, lead_in = null, offcut_lines: _, ...validation } = report;
+  const { common_line = null, lead_in = null, offcut_lines: _, skeleton_cuts: _cuts, metrics_as_cut: _as_cut, ...validation } = report;
   return { ...result, validation, common_line, lead_in };
 }
 
@@ -136,6 +137,7 @@ export async function checkedProject(value: unknown, check: Check): Promise<Proj
   if (p?.version !== 1 || typeof p.name !== 'string' || !hasJob(p)
     || [p.dxfInches, p.dxfArcs, p.sheetMarks, p.lightburnOutline].some(v => v !== undefined && typeof v !== 'boolean')
     || (p.offcutLine !== undefined && !hasOffcutLine(p.offcutLine))
+    || (p.skeletonCuts !== undefined && !isSkeletonCuts(p.skeletonCuts))
     || (p.unopened !== undefined && (!Array.isArray(p.unopened) || !p.unopened.every(f => typeof f === 'string' && f.length)))) {
     throw new Error('This is an incomplete or unsupported Nestbolt project. Your current job is unchanged.');
   }

@@ -12,6 +12,8 @@ import { describe, engravedLines, isCovered, isEngravedLines, unengraved, isLeft
 import { PALETTE, PartThumb, SheetPreview, sheetUsage, stockOf } from './preview';
 import type { SheetEdit } from './preview';
 import { createSheetViews, partScale, revealCopy } from './sheet-view';
+import { SkeletonNote, SkeletonSettings } from './skeleton';
+import { askedCuts, isSkeletonCuts } from './skeleton-cuts';
 import { language, NAME } from './language';
 import { betterResult, missingCopies, replacesShown, withoutRoom } from './scoring';
 import { boardStems, fileStem, isNested, UNTITLED } from './export-names';
@@ -46,13 +48,14 @@ import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPri
 import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
 import { canFinishOnPreview, defaultWorkers, workersFor } from './worker-policy';
 import { TranslationNote } from './translation-note';
-import type { Failed, Board, Example, ImportSelection, Layout, Library, LibraryPart, Mode, NestRequest, NestResult, OffcutLine, OffcutLineOptions, OffcutMode, Placement, Project, QuoteResult, RequestPart, RequestSheet, Rotations, SheetOutline, SheetPreset, ShopPricing, Transform } from './types';
+import type { Failed, Board, Example, ImportSelection, Layout, Library, LibraryPart, Metrics, Mode, NestRequest, NestResult, OffcutLine, OffcutLineOptions, OffcutMode, Placement, Project, QuoteResult, RequestPart, RequestSheet, Rotations, SheetOutline, SheetPreset, ShopPricing, SkeletonCuts, SkeletonCutsOptions, Transform } from './types';
 import { areaText, cutLengthText, lengthText, nudgeStep, toMm, unitFromAddress, withUnit } from './units';
 import type { LengthLimits, Unit } from './units';
 import { checkedProject, readProjectZip, withCheck } from './project';
 
 /** The names of files that can be imported. */
 const DRAWING = /\.(svg|dxf|lbrn2?)$/i;
+const CUT_UP = 'With skeleton cuts, only what an offcut line cuts off counts as left over.';
 /** What it costs to leave out drawings that Nest waits for. */
 function leaveOutText(waits: ReturnType<typeof awaited>[]) {
   const files = [...new Set(waits.flatMap((w) => w.files))], copies = waits.reduce((n, w) => n + w.copies, 0);
@@ -130,7 +133,7 @@ function saveFile(name: string, data: string | Uint8Array | Blob, type: string) 
  */
 const engravable = (report: NonNullable<Library['imports']>[number]['report'], chosen: string[] = []) => {
   const layers = (report.layers ?? [])
-    .filter((l) => l.entities > 0 && !['CUT', 'COMMON', 'LEADIN', 'SHEET'].includes(l.name.toUpperCase())).map((l) => l.name);
+    .filter((l) => l.entities > 0 && !['CUT', 'COMMON', 'LEADIN', 'SKELETON', 'SHEET'].includes(l.name.toUpperCase())).map((l) => l.name);
   const colors = (report.colors ?? []).filter((c) => /^(#[0-9a-f]{6}|aci:\d+)$/.test(c.name)).map((c) => c.name);
   const text = chosen.includes('text') || (report.entries ?? []).some((e) => e.kind === 'svg_text'
     || (e.kind === 'skipped' && e.reason === 'not_cut_geometry' && ['text', 'TEXT', 'MTEXT'].includes(e.source.entity)));
@@ -254,6 +257,9 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   const [dxfArcs, setDxfArcs] = useState(false);
   const [dxfInches, setDxfInches] = useState(false);
   const [offcutLine, setOffcutLine] = useState<OffcutLineOptions>();
+  const [skeletonCuts, setSkeletonCuts] = useState<SkeletonCutsOptions>();
+  /** The typed width of the cut while they are off: it is the machine's, and the usual one could cut into the parts. */
+  const typedKerf = useRef<number>();
   const [opened, setOpened] = useState(0);
   /** A job with parts for several boards shows one of them; the others wait here, with what is only in this tab. */
   const [board, setBoard] = useState<{ label: string; at: number } | null>(null);
@@ -365,18 +371,33 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   /** The offcut line while its distance is one that the engine takes. */
   const line = useMemo(() => (offcutLine && offcutLine.gap_mm >= 0.1 && offcutLine.gap_mm <= 1000 && takesOffcutLine(library, request) ? offcutLine : undefined),
     [offcutLine, library, request.lead_in]);
-  const withLine = (r: NestRequest) => forFiles(library, r, { offcutLine: line });
+  /** The skeleton cuts while the engine takes their settings, with the typed width of the cut also where the job names its own. */
+  const cuts = useMemo(() => {
+    const asked = takesOffcutLine(library, request) ? askedCuts(request, skeletonCuts) : undefined;
+    return asked && isSkeletonCuts(skeletonCuts) ? skeletonCuts : asked;
+  }, [skeletonCuts, library, request.lead_in, request.common_line]);
+  const withLine = (r: NestRequest) => forFiles(library, r, { offcutLine: line, skeletonCuts: cuts });
   const [offcutLines, setOffcutLines] = useState<OffcutLine[] | null>(null);
+  /** The engine's last answer about these lines, and its layout: an edited one has the next answer once it is checked. */
+  const [asCut, setAsCut] = useState<{ layout: Layout; plan?: SkeletonCuts; metrics?: Metrics | null } | null>(null);
+  const plan = cuts && asCut?.plan;
+  const isPlanned = !checking && !!result?.validation.valid && asCut?.layout === result.layout;
+  /** Whether nothing is left of a sheet but what an offcut line cuts off. Until the engine has said so, it is taken to be. */
+  const isCutUp = (sheet: string) => !!cuts && (plan?.sheets.find((s) => s.sheet_id === sheet)?.count ?? 1) > 0;
   useEffect(() => {
-    if (!line || !library || !result?.validation.valid || checking) { setOffcutLines(null); return; }
+    if (!(line || cuts) || !result) setAsCut(null);
+    if (!(line || cuts) || !library || !result?.validation.valid || checking) { setOffcutLines(null); return; }
     let cancelled = false;
     // The last distance typed, not each one on the way to it.
     const wait = setTimeout(() => {
-      validate(library, withLine(request), result.layout).then((r) => { if (!cancelled) setOffcutLines(r.offcut_lines ?? null); })
-        .catch((e) => { if (!cancelled) { setOffcutLines(null); setError(messageOf(e)); } });
+      validate(library, withLine(request), result.layout).then((r) => {
+        if (cancelled) return;
+        setOffcutLines(r.offcut_lines ?? null);
+        setAsCut({ layout: result.layout, plan: r.skeleton_cuts, metrics: r.metrics_as_cut });
+      }).catch((e) => { if (!cancelled) { setOffcutLines(null); setAsCut(null); setError(messageOf(e)); } });
     }, 150);
     return () => { cancelled = true; clearTimeout(wait); };
-  }, [line, library, request, result, checking]);
+  }, [line, cuts, library, request, result, checking]);
   useEffect(() => {
     if (!result?.validation.valid || !library || checking) { setQuote(null); return; }
     let cancelled = false;
@@ -390,7 +411,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       .then((q) => { if (!cancelled) { setQuote(q); setQuoting(false); } })
       .catch(() => { if (!cancelled) { setQuote(null); setQuoting(false); } });
     return () => { cancelled = true; };
-  }, [library, request, result, pricing, checking, before, line]);
+  }, [library, request, result, pricing, checking, before, line, cuts]);
 
   const updatePricing = (patch: Partial<ShopPricing>) => {
     setPricing((current) => {
@@ -458,7 +479,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   const forget = () => {
     views.fit();
     releaseSheets(); setPriceOpen(false);
-    setResult(null); setKept(null); setFailed(NONE); setLocked(new Set()); setCut(new Set()); setBefore(undefined); setSelected(null); setUndo([]); setEditNote(null); setDraft(null);
+    setResult(null); setKept(null); setFailed(NONE); setLocked(new Set()); setCut(new Set()); setBefore(undefined); setSelected(null); setUndo([]); setEditNote(null); setDraft(null); setAsCut(null);
   };
   const update = (change: Partial<NestRequest>) => { setRequest((r) => ({ ...r, ...change })); setAside(); };
   /** "As many as fit" for the one design on the one sheet size: Fill the sheets, Count 1, and a quantity above what
@@ -1040,7 +1061,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   const project = (): Project => ({ lightburnOutline, version: 1, name, library, request, result, ...(order ? { order } : {}), ...(!result && kept ? { kept } : {}), ...(failed.parts.length || failed.imports?.length ? { failed, choices: allAsChosen(importChoices) } : {}),
     ...(unopened.length ? { unopened } : {}),
     ...((result || kept) && locked.size ? { locked: [...locked] } : {}),
-    ...((result || kept) && cut.size ? { cutSheets: [...cut], ...(before ? { before } : {}) } : {}), savedAt: new Date().toISOString(), ...(sheetMarks ? { sheetMarks } : {}), ...(dxfArcs ? { dxfArcs } : {}), ...(dxfInches ? { dxfInches } : {}), ...(line ? { offcutLine: line } : {}),
+    ...((result || kept) && cut.size ? { cutSheets: [...cut], ...(before ? { before } : {}) } : {}), savedAt: new Date().toISOString(), ...(sheetMarks ? { sheetMarks } : {}), ...(dxfArcs ? { dxfArcs } : {}), ...(dxfInches ? { dxfInches } : {}), ...(line ? { offcutLine: line } : {}), ...(cuts ? { skeletonCuts: cuts } : {}),
     ...(board ? { board: board.label, boards: boards.map(({ choices, inventory: _, ...b }) => (b.failed?.parts.length || b.failed?.imports?.length ? { ...b, choices: allAsChosen(choices ?? {}) } : b)) } : {}) });
 
   /** The board on screen, to put it with the others. */
@@ -1102,7 +1123,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       ? { label: p.board, at: [...others.keys(), others.length].find((at) => !others.some((b) => b.at === at)) ?? 0 } : null);
     // What was typed or picked for the last project, such as a file name, goes with it.
     setOpened((n) => n + 1);
-    setLightburnOutline(p.lightburnOutline ?? true); setSheetMarks(p.sheetMarks ?? false); setDxfArcs(p.dxfArcs ?? false); setDxfInches(p.dxfInches ?? false); setOffcutLine(p.offcutLine);
+    setLightburnOutline(p.lightburnOutline ?? true); setSheetMarks(p.sheetMarks ?? false); setDxfArcs(p.dxfArcs ?? false); setDxfInches(p.dxfInches ?? false); setOffcutLine(p.offcutLine); setSkeletonCuts(p.skeletonCuts); typedKerf.current = undefined;
     setLastFiles([]); setHolesToCut([]); setSplitsToCut([]); setFailures((p.unopened ?? []).map(file => ({ file, message: '' })));
     setImportChoices(p.choices ?? {}); setImportInventory([]);
     setSheetMessages([]);
@@ -1322,6 +1343,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   const guarded = (work: () => Promise<void>) => () => { work().catch((e) => setError(messageOf(e))); };
 
   const metrics = result?.validation.metrics;
+  const material = line || cuts ? (isPlanned ? asCut?.metrics : null) : metrics;
   const checkFailed = result?.validation.violations[0]?.code === 'check_failed';
   // Not while an edited layout is being checked: the line speaks for a checked layout only.
   const fillLine = result && !checking ? fillCountLine({ algorithm: result.algorithm, valid: result.validation.valid,
@@ -2126,8 +2148,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
             <>
               <dl class="summary">
                 <div><dt>Sheets</dt><dd>{metrics ? metrics.sheets_used : result.layout.sheets.length}</dd></div>
-                <div title="Material used, in whole sheets: 1.25 is one sheet and a quarter of another"><dt>Material</dt><dd>{metrics ? metrics.normalized_material.toFixed(3) : '–'}</dd></div>
-                <div><dt>Utilisation</dt><dd>{metrics ? `${(metrics.utilization * 100).toFixed(1)}%` : '–'}</dd></div>
+                <div title={cuts ? CUT_UP : 'Material used, in whole sheets: 1.25 is one sheet and a quarter of another'}><dt>Material</dt><dd>{material ? material.normalized_material.toFixed(3) : '–'}</dd></div>
+                <div title={cuts ? CUT_UP : undefined}><dt>Utilisation</dt><dd>{material ? `${(material.utilization * 100).toFixed(1)}%` : '–'}</dd></div>
                 <div><dt>Placed</dt><dd>{metrics ? `${metrics.placed_parts}/${metrics.requested_parts}` : result.layout.placements.length}</dd></div>
                 <div class="check-figure"><dt>Check</dt><dd>{checking ? 'checking…' : checkFailed ? 'not checked' : result.validation.valid ? 'valid' : 'invalid'}</dd></div>
                 {result.parts_in_holes ? <div><dt>In holes</dt><dd>{result.parts_in_holes}</dd></div> : null}
@@ -2202,8 +2224,10 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                   {quote.quote.mark_length_mm ? quote.quote.estimated_mark_seconds
                     ? <p class="hint">Filled engraving takes longer than its lines: enter a lower speed for it, or add it to Setup.</p>
                     : <p class="price-gap">{cutLengthText(quote.quote.mark_length_mm, unit)} of score and engraving lines {quote.quote.costs ? 'are not in this price' : 'are not counted'}. Enter their speed to add them.</p> : null}
+                  {quote.quote.skeleton_cuts?.cuts ? <p class="hint">{cutLengthText(quote.quote.skeleton_cuts.length_mm, unit)} of the cutting and {quote.quote.skeleton_cuts.cuts} of the pierces are skeleton cuts.</p> : null}
                   <label class="check"><input type="checkbox" checked={!!pricing.credit_offcut}
                     onChange={(e) => updatePricing({ credit_offcut: (e.target as HTMLInputElement).checked })} /> Credit reusable trailing offcut</label>
+                  {cuts && pricing.credit_offcut ? <p class="hint">{CUT_UP}</p> : null}
                   {quote.quote.costs ? <p class="quote-totals">
                     Material {quote.quote.costs.currency} {quote.quote.costs.net_material_cost.toFixed(2)}
                     {quote.quote.costs.offcut_credit > 0 ? ` (offcut credit −${quote.quote.costs.offcut_credit.toFixed(2)})` : ''}
@@ -2237,6 +2261,12 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                   <label>Distance from parts <LengthInput limits={LIMITS.offcutGap} unit={unit} required mm={offcutLine.gap_mm} onMm={(v) => setOffcutLine({ ...offcutLine, gap_mm: v })} /> {unit}</label>
                   {!line ? <p class="error">Enter a distance from {lengthText(0.1, unit)} to {withUnit(1000, unit)}.</p> : null}
                 </div> : null}
+                <SkeletonSettings cuts={skeletonCuts} plan={plan} onCuts={(next) => {
+                  if (!next || !skeletonCuts) releaseSheets();
+                  if (!next) typedKerf.current = isSkeletonCuts(skeletonCuts) ? skeletonCuts.kerf_mm : undefined;
+                  setSkeletonCuts(next && !skeletonCuts ? { ...next, kerf_mm: typedKerf.current } : next);
+                }}
+                  request={request} sheet={stockOf(request, result.layout, result.layout.sheets[0]?.id)} unit={unit} />
               </> : null}
               {unit === 'in' || dxfInches ? <label class="check sheet-marks"><input type="checkbox" checked={dxfInches} onChange={(e) => setDxfInches((e.target as HTMLInputElement).checked)} />
                 <span>DXF files in inches <small class="hint">for software that takes their numbers as inches. Otherwise they are in millimetres, and say so.</small></span></label> : null}
@@ -2267,19 +2297,21 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
               <div ref={sheets} class="sheets" onWheel={views.scrolled}>
                 {result.layout.sheets.map((s) => (
                   <figure key={s.id}>
-                    <SheetPreview library={library} request={request} layout={result.layout} sheet={s.id} unit={unit} leads={result.lead_in ?? undefined} line={offcutLines?.find((l) => l.sheet_id === s.id)} edit={sheetEdit} />
+                    <SheetPreview library={library} request={request} layout={result.layout} sheet={s.id} unit={unit} leads={result.lead_in ?? undefined} line={offcutLines?.find((l) => l.sheet_id === s.id)}
+                      cuts={isPlanned ? plan?.sheets.find((c) => c.sheet_id === s.id) : undefined} cutUp={isCutUp(s.id)} edit={sheetEdit} />
                     <figcaption>
                       {s.id} <span class="size">{sizeOf(stockOf(request, result.layout, s.id))}</span>
                       {same.has(s.id) ? <strong title={`Also for ${same.get(s.id)!.join(', ')}`}>file for {same.get(s.id)!.length + 1} sheets</strong> : null}
                       {[...same].filter(([, ids]) => ids.includes(s.id)).map(([first]) => <span class="usage">same as {first}</span>)}
                       <label class="check" title="Nest adds nothing to this sheet and leaves its parts where they are"><input type="checkbox" aria-label={`${s.id} is already cut`}
                         checked={cut.has(s.id)} disabled={blocked && !cut.has(s.id)} onChange={() => toggleCut(s.id)} /> Already cut</label>
+                      <SkeletonNote plan={plan} sheet={s.id} isCurrent={isPlanned} unit={unit} />
                       {(() => {
                         const u = sheetUsage(library, request, result.layout, s.id, result.lead_in ?? undefined);
                         const cutOff = offcutLines?.find((l) => l.sheet_id === s.id);
                         const left = cutOff?.pieces.length ? cutOff.pieces.reduce((a, b) => (b.area_mm2 > a.area_mm2 ? b : a)) : null;
                         if (cutOff?.no_line) return <span class="usage">{cutOff.no_line === 'remnant' ? 'No offcut line: this sheet has an outline of its own.' : `No offcut line: no piece of at least ${withUnit(50, unit)} would come off.`}</span>;
-                        return left || (u && u.offcut > 0.01 * u.height)
+                        return left || (!isCutUp(s.id) && u && u.offcut > 0.01 * u.height)
                           ? <>
                               {left && left.outline_mm.length > 4
                                 ? <span class="usage" title="What the offcut line cuts off">offcut up to {lengthText(left.width_mm, unit, 0)} × {withUnit(left.height_mm, unit, 0)}</span>
@@ -2289,11 +2321,11 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                             </>
                           : null;
                       })()}
-                      <button type="button" disabled={blocked} title="Download exact true-shape leftover remnant on the SHEET layer" onClick={guarded(() => downloadOffcut(s.id, 'exact', 'svg'))}>Remnant SVG</button>
+                      {isCutUp(s.id) || offcutLines?.find((l) => l.sheet_id === s.id)?.pieces.length ? null : <button type="button" disabled={blocked} title="Download exact true-shape leftover remnant on the SHEET layer" onClick={guarded(() => downloadOffcut(s.id, 'exact', 'svg'))}>Remnant SVG</button>}
                       {library.lightburn && !cut.has(s.id) ? <button disabled={blocked} onClick={guarded(async () => download(exportFilename(library, result.layout, s.id, 'lbrn2'), await exportSheet(library, request, result.layout, s.id, 'lbrn2', lightburnOutline), 'application/xml'))}>LightBurn</button> : null}
                       {(!library.lightburn || lead) && !cut.has(s.id) ? <>
                         <button disabled={blocked} onClick={guarded(async () => download(cutName(s.id, 'svg'), await exportSheet(library, withLine(request), result.layout, s.id, 'svg', sheetMarks), 'image/svg+xml'))}>{library.lightburn ? 'Cutting SVG' : 'SVG'}</button>
-                        <button disabled={blocked} onClick={guarded(async () => download(cutName(s.id, 'dxf'), await exportSheet(library, forFiles(library, request, { dxfArcs, dxfInches, offcutLine: line }), result.layout, s.id, 'dxf', sheetMarks), 'application/dxf'))}>{library.lightburn ? 'Cutting DXF' : 'DXF'}</button>
+                        <button disabled={blocked} onClick={guarded(async () => download(cutName(s.id, 'dxf'), await exportSheet(library, forFiles(library, request, { dxfArcs, dxfInches, offcutLine: line, skeletonCuts: cuts }), result.layout, s.id, 'dxf', sheetMarks), 'application/dxf'))}>{library.lightburn ? 'Cutting DXF' : 'DXF'}</button>
                       </> : null}
                     </figcaption>
                   </figure>
