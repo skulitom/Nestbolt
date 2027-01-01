@@ -32,8 +32,8 @@ def main():
         ["cargo", "fmt", "--manifest-path", "benchmarks/sparrow-repro/Cargo.toml", "--check"],
         ["cargo", "clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"],
         # Together these four are `cargo test --workspace`: unit tests, examples (only built), doc tests, test programs.
-        # An example or a bench with `test = true` would need a command of its own, as stock_adapter has below.
-        ["cargo", "test", "--workspace", "--locked", "--lib", "--bins"],
+        # The first also runs the test inside one example. An example or a bench with `test = true` must be named there too.
+        ["cargo", "test", "--workspace", "--locked", "--lib", "--bins", "--example", "fidelity"],
         ["cargo", "build", "--workspace", "--locked", "--examples"],
         ["cargo", "test", "--workspace", "--locked", "--doc"],
         ["cargo", "test", "--workspace", "--locked", "--test", "*"],
