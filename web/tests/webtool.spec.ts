@@ -1,7 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { isSvgDocument, parseBedSize, webToolHost } from '../src/webtool.js';
-import { nest } from './nest.js';
 
 const design = readFileSync(new URL('./fixtures/lightburn-design.svg', import.meta.url), 'utf8');
 const bed = '?bed_width=400&bed_height=300';
@@ -114,7 +113,8 @@ test('paste respects focus and busy imports, keeps file names and gives each raw
   expect(await paste(page, { text: design }, { text: 'design-1\t2' })).toEqual([false, false]);
   await expect(parts(page)).toHaveCount(0);
   await width.blur();
-  expect(await paste(page, { text: design, file: 'design.svg' }, { text: design })).toEqual([true, false]);
+  expect(await paste(page, { text: design, file: 'design.svg' }, { text: design })).toEqual([true, true]);
+  await expect(page.getByRole('alert')).toContainText('pasted-1.svg was not opened, because Nestbolt was busy.');
   await expect(parts(page)).toHaveCount(4);
   await expect(page.getByLabel('Quantity of design-1')).toBeAttached();
   expect(await paste(page, { text: 'Part ID\tQty\ndesign-1\t2' })).toEqual([true]);
@@ -126,21 +126,41 @@ test('paste respects focus and busy imports, keeps file names and gives each raw
   // Not well-formed: refused before the import, so the previous paste's parts stay.
   expect(await paste(page, { text: '<svg><svg></svg>' })).toEqual([false]);
   await expect(parts(page)).toHaveCount(8);
-  await expect(page.getByLabel('Quantity of pasted-1-1')).toBeAttached();
+  await expect(page.getByLabel('Quantity of pasted-2-1')).toBeAttached();
   // A second drawing that fails to import (one open path) leaves the first paste's parts alone.
   const openPath = '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10">'
     + '<path d="M0 0 L5 5" fill="none" stroke="#000"/></svg>';
   expect(await paste(page, { text: openPath })).toEqual([true]);
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(parts(page)).toHaveCount(8);
-  await expect(page.getByLabel('Quantity of pasted-1-1')).toBeAttached();
+  await expect(page.getByLabel('Quantity of pasted-2-1')).toBeAttached();
 
   const dxf = readFileSync(new URL('../../examples/fidelity/plate-in.dxf', import.meta.url), 'utf8');
   expect(await paste(page, { text: dxf, file: 'plate.DXF' })).toEqual([true]);
   await expect(parts(page).locator('td[title^="plate.DXF#"]').first()).toBeAttached();
 });
 
-test('the first SVG file box takes design.svg and Offcut SVG downloads with the quote open at 900 × 600', async ({ page }) => {
+test('a pasted drawing that was not opened is named until the same drawing is pasted again', async ({ page, browserName }) => {
+  test.skip(browserName === 'firefox', 'Firefox empties the clipboardData of a script-made paste event');
+  const plate = (width: number) => ({ text: `<svg xmlns="http://www.w3.org/2000/svg" width="90mm" height="90mm" viewBox="0 0 90 90"><rect width="${width}" height="20"/></svg>` });
+  const late = page.getByRole('alert').filter({ hasText: 'because Nestbolt was busy' });
+  const patient = expect.configure({ timeout: 60_000 });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Try an example: two finger-jointed boxes' })).toBeAttached();
+  expect(await paste(page, { ...plate(40), file: 'plate.svg' }, plate(20), plate(30))).toEqual([true, true, true]);
+  await patient(parts(page)).toHaveCount(1);
+  await expect(late).toContainText('pasted-2.svg, pasted-1.svg were not opened');
+  // Both are of one length.
+  await paste(page, plate(20));
+  await patient(parts(page)).toHaveCount(2);
+  await expect(late).toContainText('pasted-2.svg was not opened');
+  // Twice in a row, as by an impatient hand: the second is being opened.
+  await paste(page, plate(30), plate(30));
+  await patient(parts(page)).toHaveCount(3);
+  await expect(late).toHaveCount(0);
+});
+
+test('the first SVG file box takes design.svg and Offcut SVG downloads with the quote open at 900 × 600', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 900, height: 600 });
   await page.goto('/');
   await page.locator('input[type=file][accept*=".svg" i]').first().setInputFiles({
@@ -150,11 +170,13 @@ test('the first SVG file box takes design.svg and Offcut SVG downloads with the 
   await page.getByLabel('Time').fill('5');
   await page.getByText('Advanced', { exact: true }).click();
   await page.getByLabel('Workers').fill('1');
-  const pasteDuringNest = page.getByLabel('Search progress').waitFor({ state: 'attached' })
-    .then(() => paste(page, { text: design }));
-  const [, handled] = await Promise.all([nest(page), pasteDuringNest]);
-  expect(handled).toEqual([false]);
-  await expect(page.locator('.summary')).toContainText('4/4');
+  await page.getByRole('button', { name: 'Nest', exact: true }).click();
+  await page.getByLabel('Search progress').waitFor({ state: 'attached' });
+  // Text that is no drawing is nobody's loss. Firefox empties a script-made paste.
+  expect(await paste(page, { text: 'ordinary text' }, { text: design })).toEqual([false, browserName !== 'firefox']);
+  await expect(page.getByRole('alert')).toHaveText(browserName === 'firefox' ? [] : [/^pasted-1\.svg was not opened, because Nestbolt was busy\./]);
+  await expect(page.locator('.summary')).toContainText('4/4', { timeout: 90_000 });
+  await expect(parts(page)).toHaveCount(4);
   await page.locator('.quote-report summary').click();
   await expect(page.getByLabel('Sheet cost', { exact: true })).toBeVisible();
   await expect(page.locator('.sheets svg.sheet').first()).toBeVisible();

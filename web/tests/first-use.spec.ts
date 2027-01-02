@@ -377,7 +377,7 @@ test('a drawing dropped anywhere on the page is imported', async ({ page }) => {
   await page.getByRole('spinbutton', { name: 'Quantity of dropped-1' }).fill('30');
   await page.getByRole('button', { name: 'Nest', exact: true }).click();
   await results.dispatchEvent('drop', { dataTransfer: data });
-  await expect(page.getByRole('alert')).toContainText('Wait for this to finish, or stop it');
+  await expect(page.getByRole('alert')).toContainText('dropped.svg was not opened, because Nestbolt was busy. Add it again once this has finished or been stopped.');
   await page.getByRole('button', { name: 'Stop and use this layout' }).click({ timeout: 60_000 });
   await expect(page.locator('.summary')).toContainText('30/30');
 });

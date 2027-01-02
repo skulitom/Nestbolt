@@ -52,14 +52,15 @@ type Import = NonNullable<Library['imports']>[number];
 export function choicesOfAll(newest: Import, all: Import[]): Pick<Import, 'options' | 'chosen' | 'drawing'> {
   const wishes = all.map((i) => i.chosen ?? i.options ?? {});
   const list = (names?: string[]) => JSON.stringify(names && [...names].sort());
-  const alike = (kind: 'layers' | 'colors' | 'sheetLayers') => wishes.every((w) => list(w[kind]) === list(wishes[0][kind]));
+  const alike = (kind: 'layers' | 'unticked' | 'colors' | 'sheetLayers') => wishes.every((w) => list(w[kind]) === list(wishes[0][kind]));
   const unit = (w: ImportSelection) => `${w.dxfUnitMm} ${w.svgUnitMm}`;
-  if (alike('layers') && alike('colors') && alike('sheetLayers') && wishes.every((w) => engraveAlike(w, wishes[0]) && unit(w) === unit(wishes[0]))) {
+  if (alike('layers') && alike('unticked') && alike('colors') && alike('sheetLayers') && wishes.every((w) => engraveAlike(w, wishes[0]) && unit(w) === unit(wishes[0]))) {
     return { ...(newest.options ? { options: newest.options } : {}), ...(newest.chosen ? { chosen: newest.chosen } : {}) };
   }
   const own = newest.chosen ?? newest.options ?? {};
   const other = new Set([...(own.layers && alike('layers') ? own.layers : []), ...(own.sheetLayers ?? [])].map((name) => name.toLowerCase()));
-  return { drawing: undefined, options: { ...own, layers: alike('layers') ? own.layers : undefined, colors: alike('colors') ? own.colors : undefined,
+  return { drawing: undefined, options: { ...own, layers: alike('layers') ? own.layers : undefined,
+    unticked: own.unticked?.filter((name) => wishes.every((w) => w.unticked?.includes(name))), colors: alike('colors') ? own.colors : undefined,
     engraveLayers: [...new Set(wishes.flatMap((w) => w.engraveLayers ?? []))].filter((name) => !other.has(name.toLowerCase())) } };
 }
 
@@ -73,12 +74,15 @@ export const engraveAlike = (a?: ImportSelection, b?: ImportSelection): boolean 
 export function carriedOver(file: string, wish: ImportSelection, now: ImportReport, last?: ImportReport): { choice: ImportSelection; notes: string[] } {
   const notes: string[] = [];
   // A drawing that says its units, or an SVG with a real size, needs no answer.
-  const choice = (!now.units || now.units.declared) && hasUnit(wish) ? withoutUnit(wish) : wish;
-  const next = { ...choice };
+  const fit = (!now.units || now.units.declared) && hasUnit(wish) ? withoutUnit(wish) : wish;
   const [layers, colors] = [now.layers ?? [], now.colors ?? []];
   /** Names as this version spells them, so that its boxes are ticked. */
   const spelt = (names: string[], all: ImportChannel[]) => names.map((name) => (all.find((c) => c.name === name) ?? all.find((c) => same(c.name, name)))?.name ?? name);
   const drawn = (all: ImportChannel[], name: string) => all.some((c) => c.geometry_entities > 0 && same(c.name, name));
+  /** Without an outline in the version before, as where a block was missing, there was nothing to leave out, also for who unticked it. */
+  const isNew = (kind: 'layers' | 'colors', name: string) => !!last?.[kind] && drawn(now[kind] ?? [], name) && !drawn(last[kind], name);
+  const choice = fit.unticked?.some((name) => isNew('layers', name)) ? { ...fit, unticked: fit.unticked.filter((name) => !isNew('layers', name)) } : fit;
+  const next = { ...choice };
   const keep = (kind: 'layers' | 'colors' | 'sheetLayers', all: ImportChannel[], what: string, otherwise: string) => {
     if (!choice[kind]) return;
     const gone = choice[kind].filter((name) => !drawn(all, name));
@@ -97,8 +101,8 @@ export function carriedOver(file: string, wish: ImportSelection, now: ImportRepo
     notes.push(`${file}: nothing is drawn any more ${missing.every(isColour) ? 'in the engraving colour' : 'on the engraving layer'}${missing.length > 1 ? 's' : ''} ${missing.join(', ')}. If it is called something else now, choose that under Engraving: closed shapes that are not engraved can be cut out as holes`);
   }
   for (const [kind, what, all] of [['layers', 'layer', layers], ['colors', 'colour', colors]] as const) {
-    if (!next[kind] || !last?.[kind]) continue;
-    const added = all.filter((c) => c.geometry_entities > 0 && !last[kind]!.some((l) => same(l.name, c.name)) && !WRITTEN.includes(c.name.toUpperCase())
+    if (!next[kind]) continue;
+    const added = all.filter((c) => c.geometry_entities > 0 && isNew(kind, c.name) && !WRITTEN.includes(c.name.toUpperCase())
       && ![...next[kind]!, ...engraved, ...(next.sheetLayers ?? [])].some((name) => same(name, c.name))).map((c) => c.name);
     if (added.length) notes.push(`${file}: ${what} ${added.join(', ')} is new in the drawing and is not cut, since other cut ${what}s were chosen for it`);
   }

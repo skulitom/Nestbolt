@@ -71,7 +71,9 @@ export type ImportEntry =
   | { kind: 'svg_text'; count: number }
   | { kind: 'artwork'; kept: number; parts: number; left_out: number };
 export interface ImportChannel { name: string; entities: number; geometry_entities: number; selected_entities: number }
-export interface ImportSelection { layers?: string[]; colors?: string[]; dxfUnitMm?: number; svgUnitMm?: number; sheetLayers?: string[]; engraveLayers?: string[] }
+/** `unticked` are the cut layers that someone took out by hand since `layers` was first chosen. Others can be missing from
+ * `layers` too, since the automatic choice had not ticked them. */
+export interface ImportSelection { layers?: string[]; unticked?: string[]; colors?: string[]; dxfUnitMm?: number; svgUnitMm?: number; sheetLayers?: string[]; engraveLayers?: string[] }
 
 export type Rotations =
   | { kind: 'free' }

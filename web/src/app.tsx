@@ -45,7 +45,7 @@ import type { CheckReport, OrderLine } from './types';
 import { alsoText, awaited, changedParts, changedSaid, changesText, cutAcrossLayers, cutLayers, earlierIds, fingerprint, freedText, goneSaid, heldOn, joinBoards, namedSizes, outdated, ownIds, partsFor, restocked, secondRows, splitBoards, stillChanged, stillDrawn, stillGone, stockId, strayText, withNewer, withoutAwaited, withSecondRows } from './boards';
 import type { Said } from './boards';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
-import { parseBedSize, pastedDrawings, webToolHost } from './webtool';
+import { parseBedSize, pastedDrawings, samePaste, webToolHost } from './webtool';
 import { canFinishOnPreview, defaultWorkers, workersFor } from './worker-policy';
 import { TranslationNote } from './translation-note';
 import type { Failed, Board, Example, ImportSelection, Layout, Library, LibraryPart, Metrics, Mode, NestRequest, NestResult, OffcutLine, OffcutLineOptions, OffcutMode, Placement, Project, QuoteResult, RequestPart, RequestSheet, Rotations, SheetOutline, SheetPreset, ShopPricing, SkeletonCuts, SkeletonCutsOptions, Transform } from './types';
@@ -240,6 +240,11 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     showBusy(activity);
   }
   const [error, setError] = useState<string | null>(null);
+  /** Files that came while the app was at work. They are named apart from what that work says of itself, which neither hides
+   * them nor is hidden by them, until they are added, the message is closed or another job is open. The newest come first. */
+  const [passedOver, setPassedOver] = useState<File[]>([]);
+  /** The files being read. Dropped once more meanwhile, they are not passed over. */
+  const opening = useRef<File[]>([]);
   const [dropping, setDropping] = useState(false);
   const [lightburnOutline, setLightburnOutline] = useState(true);
   const [closeGaps, setCloseGaps] = useState(false);
@@ -292,6 +297,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   const keepShown = useRef(false);
   const errorBox = useRef<HTMLDivElement>(null);
   useEffect(() => { if (error) errorBox.current?.scrollIntoView({ block: 'nearest' }); }, [error]);
+  const passedBox = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (passedOver.length) passedBox.current?.scrollIntoView({ block: 'nearest' }); }, [passedOver[0]]);
   const failureBox = useRef<HTMLDivElement>(null);
   useEffect(() => { if (failures.length) failureBox.current?.scrollIntoView({ block: 'nearest' }); }, [failures]);
   const zipInput = useRef<HTMLInputElement>(null);
@@ -521,8 +528,13 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   }
 
   async function onFiles(list: FileList | File[] | null) {
-    if (!list?.length || busyNow.current) return;
+    if (!list?.length) return;
     const batch = [...list];
+    if (busyNow.current || nestingNow.current > 0) {
+      const late = batch.filter((f) => !opening.current.some((g) => samePaste(f, g) || (g.name === f.name && g.size === f.size && g.lastModified === f.lastModified)));
+      setPassedOver((files) => [...late, ...files.filter((f) => !late.some((g) => g.name === f.name))]);
+      return;
+    }
     if (batch.some((f) => /\.(xlsx?|xlsm|ods)$/i.test(f.name))) {
       setError('Copy the drawing names and quantities from your spreadsheet and paste them here, or save the order as CSV UTF-8.');
       return;
@@ -542,8 +554,13 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       if (names.has(name)) { setError(`Two drawings are named ${name}. Give each a different filename and try again.`); return; }
       names.add(name);
     }
+    setPassedOver((files) => files.filter((f) => !batch.some((g) => g.name === f.name || samePaste(f, g))));
     // A dropped spreadsheet opens a preview. In particular, dropping a revision alone leaves a good layout intact.
-    if (drawings.length) await readDrawings(drawings);
+    if (drawings.length) {
+      opening.current = batch;
+      await readDrawings(drawings);
+      opening.current = [];
+    }
     if (sheet) {
       if (!drawings.length && !request.parts.length && !boards.some((b) => b.request.parts.length)) {
         setPendingOrder(sheet); setError(null); return;
@@ -615,7 +632,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   useLayoutEffect(() => {
     function paste(event: ClipboardEvent) {
       const target = event.target instanceof Element ? event.target : document.activeElement;
-      if (busyNow.current || nestingNow.current > 0 || !event.clipboardData || target?.closest('input:not([type=file]), textarea') || document.querySelector('dialog[open]')
+      if (!event.clipboardData || target?.closest('input:not([type=file]), textarea') || document.querySelector('dialog[open]')
         || (target instanceof HTMLElement && target.isContentEditable)) return;
       const files = pastedDrawings(event.clipboardData);
       const orders = Array.from(event.clipboardData.files).filter((file) => /\.(csv|tsv)$/i.test(file.name));
@@ -646,7 +663,6 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       if (!holdsFiles(event)) return;
       event.preventDefault();
       if (document.querySelector('dialog[open]')) return;
-      if (busyNow.current || nestingNow.current > 0) { setError('Wait for this to finish, or stop it, before dropping another drawing.'); return; }
       void pasteImport.current(event.dataTransfer!.files);
     };
     document.addEventListener('dragover', over);
@@ -692,7 +708,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
         const now = stillDrawn(next.parts, known, was);
         if (held) next.warnings.unshift(...freedText(known.filter((p) => drawingName(p) === files[0].name), held, now, cut));
         setBoard(null); setBoards([]);
-        setLibrary(next); setImportInventory([]); setCloseGaps(false); setLightburnOutline(true);
+        setLibrary(next); forgetPassedOver(); setImportInventory([]); setCloseGaps(false); setLightburnOutline(true);
         setName(files[0].name.replace(/\.lbrn2?$/i, '')); setFailures(unread);
         if (notes) onStep?.('drawing_opened');
         update({ parts: typed(next.parts, was) });
@@ -1026,6 +1042,9 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   const usable = !!live && !live.missing;
   function stop() { keepShown.current = usable; portfolio.current?.stop(); }
 
+  /** Once another job is open. `passedOver` is from before it was read, so files that came meanwhile stay named. */
+  const forgetPassedOver = () => setPassedOver((files) => files.filter((f) => !passedOver.includes(f)));
+
   /** A bundled example drawing (web/public/examples, see its LICENSES.txt), nested at once. */
   async function tryExample(example: Example) {
     setError(null); setFailures([]);
@@ -1045,7 +1064,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
         spacing_mm: example.spacing, edge_spacing_mm: example.edge,
       };
       setName(`Example: ${example.title}`);
-      setLibrary(lib);
+      setLibrary(lib); forgetPassedOver();
       onStep?.('example_opened');
       setRequest(req);
       forget(); setOrder(undefined); setOrderView(null); setPendingOrder(null);
@@ -1133,7 +1152,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     setLibrary(p.library);
     setRequest(p.request);
     restore(p);
-    setError(null);
+    setError(null); forgetPassedOver();
   }
 
   /** Leave out the drawings that were not opened. Their parts give up the places that Nest would wait for, on every board. */
@@ -1808,7 +1827,9 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                         const values = checked ? [...new Set([...before, entry.name])] : before.filter((v) => v !== entry.name);
                         const engraveLayers = checked
                           ? importChoices[file]?.engraveLayers?.filter((v) => v !== entry.name) : importChoices[file]?.engraveLayers;
-                        setImportChoices((current) => ({ ...current, [file]: amended(current[file], { [kind]: values, engraveLayers }) }));
+                        const others = (importChoices[file]?.layers ? importChoices[file].unticked ?? [] : []).filter((v) => v.toLowerCase() !== entry.name.toLowerCase());
+                        setImportChoices((current) => ({ ...current, [file]: amended(current[file], { [kind]: values, engraveLayers,
+                          ...(kind === 'layers' ? { unticked: checked ? others : [...others, entry.name] } : {}) }) }));
                       }} /> {entry.name} <small>{entry.entities} entities · {entry.selected_entities} selected outlines/paths</small>
                   </label>)}
                 </fieldset>)}
@@ -2054,6 +2075,10 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                   run(library, next, seconds);
                 }}>Retry with Quick initial layout</button>
               ) : null}
+            </div> : null}
+            {passedOver.length ? <div class="error-box" ref={passedBox}>
+              <p class="error passed-over" role="alert"><bdi {...NAME}>{passedOver.map((f) => f.name).join(', ')}</bdi> {passedOver.length === 1 ? 'was' : 'were'} not opened, because Nestbolt was busy. Add {passedOver.length === 1 ? 'it' : 'them'} again{busy ? ' once this has finished or been stopped' : ''}.</p>
+              <div class="choices"><button type="button" onClick={() => setPassedOver([])}>Close</button></div>
             </div> : null}
             <div class="run">
               {busy === 'Nesting…' ? (

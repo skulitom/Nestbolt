@@ -35,6 +35,7 @@ test('a USB job picks only the DXFs in this folder, and an order only when selec
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('3 of 3 selected');
   await expect(dialog).toContainText('Files in subfolders were skipped');
+  await expect(dialog.locator('.folder-left')).toHaveText(['packing.svg is an SVG drawing and is left out. Use Choose files to add it.']);
   await expect(dialog.getByRole('checkbox')).toHaveCount(3);
   await expect(dialog.locator('.folder-files span')).toHaveText(['A.dxf', 'Side 2.DXF', 'Side 10.dxf']);
   await expect(dialog.getByLabel('Order to review')).toHaveValue('');
@@ -61,6 +62,39 @@ test('a USB job picks only the DXFs in this folder, and an order only when selec
   await button(page, 'Cancel').click();
   await expect(page.locator('.summary')).toContainText('7/7');
   await expect(page.locator('.order-status')).toContainText('Order matches');
+});
+
+test('a folder of DXFs names the SVG drawings and LightBurn projects that stay out of the job', async ({ page }, info) => {
+  const folder = info.outputPath('Mixed');
+  mkdirSync(join(folder, 'Old'), { recursive: true });
+  const svgs = Array.from({ length: 10 }, (_, i) => `logo ${i + 1}.${i ? 'svg' : 'SVG'}`);
+  for (const name of [...svgs, 'sign.lbrn2', 'old sign.lbrn', '._ghost.svg', '._ghost.lbrn2', 'quote.pdf', 'photo.png', 'plate.bak', join('Old', 'nested.svg')]) writeFileSync(join(folder, name), 'x');
+  await page.goto('/?lang=zh');
+  const pick = async (name: string) => {
+    const [picker] = await Promise.all([page.waitForEvent('filechooser'), button(page, name).click()]);
+    // Firefox can tell of the files after the app has read them, as in open-folder.ts.
+    await picker.setFiles(folder, { timeout: 10_000 }).catch(() => {});
+  };
+  const dialog = page.getByRole('dialog');
+  const out = dialog.locator('.folder-left');
+  await pick('打开 DXF 文件夹');
+  await expect(out).toHaveText([/^未包含 SVG 图纸：logo 1\.SVG, .*logo 8\.svg，另有 2 个。/, /^未包含 LightBurn 项目：old sign\.lbrn, sign\.lbrn2。/]);
+  await page.goto('/');
+  await openDxfFolder(page, folder);
+  await expect(dialog).toContainText('No DXF files in this folder.');
+  const said = [`${svgs.slice(0, 8).join(', ')} and 2 more are SVG drawings and are left out. Use Choose files to add them.`,
+    'old sign.lbrn, sign.lbrn2 are LightBurn projects and are left out. A LightBurn project replaces the open job, so open it by itself with Choose files.'];
+  await expect(out).toHaveText(said);
+  await button(page, 'Cancel').click();
+  writeFileSync(join(folder, 'plate.dxf'), plate());
+  await page.setViewportSize({ width: 390, height: 568 });
+  await openDxfFolder(page, folder);
+  await expect(out).toHaveText(said);
+  await expect(dialog.getByRole('checkbox')).toHaveCount(1);
+  for (const name of ['ghost', 'nested', 'quote', 'photo', 'plate.bak']) await expect(dialog).not.toContainText(name);
+  await button(page, 'Open 1 DXF').click();
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('Choose files opens several drawings, and an empty DXF selection keeps the job', async ({ page }, info) => {

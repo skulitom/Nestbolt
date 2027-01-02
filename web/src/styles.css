@@ -81,7 +81,7 @@ button.icon { padding: 0 6px; border: none; background: none; font-size: 18px; l
 .folder-files label + label { border-top: 1px solid var(--line); }
 .folder-files label:hover, .folder-files label:focus-within { background: var(--bg); }
 .folder-files small { margin-left: auto; }
-.folder-reopen { font-size: 14px; background: var(--ask); border-radius: 4px; padding: 8px 10px; }
+.folder-reopen, .folder-left { font-size: 14px; background: var(--ask); border-radius: 4px; padding: 8px 10px; }
 .examples { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; margin-top: 8px; }
 .examples p { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 13px; }
 .example { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 8px 10px; }
@@ -168,6 +168,9 @@ button.link { display: block; padding: 2px 0; border: none; background: none; co
 .large-job-hint { font-size: 13px; margin: 0; }
 .error details { margin-top: 4px; font-size: 13px; color: var(--muted); }
 .error-box { display: flex; flex-direction: column; gap: 6px; }
+.error.passed-over { white-space: normal; }
+/* A list of a few lines scrolls, so that the button below it stays in sight. */
+.passed-over bdi { display: inline-block; vertical-align: bottom; max-height: 6.5em; overflow-y: auto; white-space: pre-wrap; }
 .sheet { width: 100%; height: auto; display: block; max-height: var(--sheet-max); }
 .sheet-tools { display: flex; align-items: center; gap: 4px; padding: 0 0 6px; font-size: 13px; color: var(--muted); container-type: inline-size; }
 .sheet-tools button { flex: none; min-width: 28px; height: 28px; padding: 2px 7px; color: var(--text); }

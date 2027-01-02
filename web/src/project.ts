@@ -33,7 +33,7 @@ const sizes = (parts: NamedSize[]) => Array.isArray(parts) && parts.every(p => t
 
 function hasSelection(c: ImportSelection) {
   return c && typeof c === 'object' && !Array.isArray(c)
-    && [c.layers, c.colors, c.engraveLayers, c.sheetLayers].every(list => list === undefined || strings(list));
+    && [c.layers, c.unticked, c.colors, c.engraveLayers, c.sheetLayers].every(list => list === undefined || strings(list));
 }
 
 // Import warnings and revision notes are displayed even when the project has

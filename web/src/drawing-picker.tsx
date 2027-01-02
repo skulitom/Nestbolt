@@ -4,11 +4,13 @@ import type { Library } from './types';
 import { inFolder } from './dxf-folder';
 import { NAME } from './language';
 
+const firstNames = (files: File[]) => <bdi {...NAME}>{files.slice(0, 8).map((f) => f.name).join(', ')}</bdi>;
+
 function ReviewFolder({ batch, library, pending, onClose, onImport }: {
   batch: ReturnType<typeof inFolder>; library: Library | null; pending: File | null;
   onClose: () => void; onImport: (files: File[]) => void;
 }) {
-  const { folder, drawings, orders, nested } = batch;
+  const { folder, drawings, orders, nested, svg, lightburn } = batch;
   const [omitted, setOmitted] = useState(new Set<File>());
   const [order, setOrder] = useState('');
   const existing = new Set(library?.imports?.map((i) => i.file));
@@ -20,7 +22,9 @@ function ReviewFolder({ batch, library, pending, onClose, onImport }: {
   return <ShopDialog title="Open DXF folder" onClose={onClose}>
     <div class="shop-body folder-review">
       <p><strong>{folder}</strong> · {drawings.length ? `${drawings.length} DXF ${drawings.length === 1 ? 'file' : 'files'}` : 'No DXF files in this folder.'}
-        <small>Only drawings directly in this folder are included.{nested > 0 ? ' Files in subfolders were skipped.' : ''}</small></p>
+        <small>Only DXF files directly in this folder are included.{nested > 0 ? ' Files in subfolders were skipped.' : ''}</small></p>
+      {svg.length ? <p class="folder-left">{firstNames(svg)}{svg.length > 8 ? ` and ${svg.length - 8} more` : ''} {svg.length === 1 ? 'is an SVG drawing and is' : 'are SVG drawings and are'} left out. Use Choose files to add {svg.length === 1 ? 'it' : 'them'}.</p> : null}
+      {lightburn.length ? <p class="folder-left">{firstNames(lightburn)}{lightburn.length > 8 ? ` and ${lightburn.length - 8} more` : ''} {lightburn.length === 1 ? 'is a LightBurn project and is' : 'are LightBurn projects and are'} left out. A LightBurn project replaces the open job, so open it by itself with Choose files.</p> : null}
       {drawings.length ? <>
         {single ? <label class="folder-attach">
           <input type="checkbox" checked={!!sheet} onChange={e => setOrder(e.currentTarget.checked ? single.name : '')} />

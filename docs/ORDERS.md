@@ -22,6 +22,9 @@ For a folder with a mix of files, use **Open DXF folder**. Select the job
 folder itself. All its DXFs start checked, and subfolders are skipped so an
 older drawing in a backup folder stays out of the job. Clear any drawings you
 want to leave out. **Reopen** means a file will replace an earlier import.
+*On main after v0.7.0,* the window also names the SVG drawings and LightBurn
+projects that it leaves out. Add the SVG drawings with **Choose files**. Open a
+LightBurn project by itself, since it replaces the open job.
 
 If the folder has one CSV or TSV and you have no pending order, tick
 **Review quantities from** beside the filename. Leave it unticked to
@@ -37,6 +40,9 @@ For a batch, the file count starts again at each step as Nestbolt reads the
 drawings, checks the layers and imports the parts. Wait for the parts list or
 the order preview before switching projects or saving. Nestbolt temporarily
 disables those actions so a slow USB drive cannot mix two jobs.
+It also opens no file that you drop or paste meanwhile, or during a nest.
+*On main after v0.7.0,* it names those files. Each name stays until you add that
+file, choose **Close** or open another job.
 
 ## A first job
 
@@ -298,7 +304,13 @@ From v0.6.3, a drawing can need attention even when **Order matches
 cutting list. Compare the indicated drawings with the machine preview.
 Open corrected drawings with **Choose files**, review any changed designs
 and nest again. The warning clears when the import no longer reports the
-problem.
+problem. *On main after v0.7.0,* it stays when you tick or untick other
+layers under **Layers and colours**. If you mean to leave out the layer that
+it names, untick that layer there and choose **Apply import options**. If its
+box is already empty, tick it and untick it again. A corrected drawing can
+bring the first outlines to a layer. If you had chosen the cut layers by then,
+the import messages say that this layer is new and is not cut: tick it and
+choose **Apply import options**.
 
 The app flags skipped crossing outlines, contours with no area, unreadable
 splines, unsupported shapes, missing blocks or SVG references, and boards
