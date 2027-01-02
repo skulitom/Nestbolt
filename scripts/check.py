@@ -8,10 +8,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def part_of(command):
-    """The part of CI that runs a command. Every command has one: a new one falls under "rest" by itself. One that
-    uses the programs which the workspace's tests have built belongs to "tests", where they are."""
+    """The part of CI that runs a command. Every command has one: a new one without --workspace falls under "rest" by
+    itself. One that uses the programs which the workspace's tests have built belongs to "tests", where they are."""
+    if "--workspace" in command and "clippy" not in command:
+        return "tests" if "--test" in command else "units"
     # test_install.py installs the programs that the workspace's tests have just built.
-    if command[:3] == ["cargo", "test", "--workspace"] or "scripts/test_install.py" in command:
+    if "scripts/test_install.py" in command:
         return "tests"
     # schemas.py uses what the release tests have just compiled.
     return "release" if "--release" in command or "scripts/schemas.py" in command else "rest"
@@ -21,22 +23,31 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--smoke", action="store_true", help="Also build pinned Sparrow and run two 5-second jobs")
     parser.add_argument("--web", action="store_true", help="Also build the browser app and run its Chromium and Firefox tests")
-    parser.add_argument("--part", choices=["tests", "release", "rest"], nargs="+",
-        help="Run only these parts: tests (the workspace's tests, install scripts), release (release tests, schema check) or rest (every other command)")
+    parser.add_argument("--part", choices=["units", "tests", "release", "rest"], nargs="+",
+        help="Run only these parts: units (unit tests, examples, doc tests), tests (the test programs, install scripts), "
+            "release (release tests, schema check) or rest (every other command)")
     args = parser.parse_args()
     commands = [
         ["cargo", "fmt", "--all", "--check"],
         ["cargo", "fmt", "--manifest-path", "benchmarks/sparrow-repro/Cargo.toml", "--check"],
         ["cargo", "clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"],
-        ["cargo", "test", "--workspace", "--locked"],
+        # Together these four are `cargo test --workspace`: unit tests, examples (only built), doc tests, test programs.
+        # The first also runs the test inside one example. An example or a bench with `test = true` must be named there too.
+        ["cargo", "test", "--workspace", "--locked", "--lib", "--bins", "--example", "fidelity"],
+        ["cargo", "build", "--workspace", "--locked", "--examples"],
+        ["cargo", "test", "--workspace", "--locked", "--doc"],
+        ["cargo", "test", "--workspace", "--locked", "--test", "*"],
         ["cargo", "test", "--locked", "-p", "nestbolt-core", "--no-default-features"],
         # Tests that upstream debug assertions slow down or stop run in release.
         # One command builds the CLI and the core unit tests in parallel.
         ["cargo", "test", "--release", "--locked", "-p", "nestbolt-cli", "--test", "features",
             "-p", "nestbolt-core", "--lib"],
         ["cargo", "test", "--locked", "-p", "nestbolt-validator", "--example", "stock_adapter"],
-        ["cargo", "build", "-p", "nestbolt-wasm", "--target", "wasm32-unknown-unknown", "--locked"],
-        ["cargo", "build", "-p", "nestbolt-validator", "--target", "wasm32-unknown-unknown", "--locked"],
+        # These two show that the code compiles and links for browsers. Nothing runs the result, so it isn't optimised.
+        ["cargo", "build", "-p", "nestbolt-wasm", "--target", "wasm32-unknown-unknown", "--locked",
+            "--config", "profile.dev.opt-level=0"],
+        ["cargo", "build", "-p", "nestbolt-validator", "--target", "wasm32-unknown-unknown", "--locked",
+            "--config", "profile.dev.opt-level=0"],
         ["cargo", "package", "-p", "nestbolt-validator", "--locked", "--allow-dirty"],
         [sys.executable, "scripts/notices.py", "--check"],
         # The Windows program with the browser app in it; elsewhere it compiles to almost nothing. Its page is a

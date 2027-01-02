@@ -3,7 +3,8 @@
 --offline also folds the app into one HTML file that works from disk with no
 network, target/offline-app/nestbolt-app.html.
 --workshop adds the offline trial ZIP and a separate HTML report viewer.
---shard I/N, with --test, runs one of N parts of the browser tests, and everything else.
+--shard I/N, with --test, runs one of N parts of the browser tests. Part 1 tests the npm package too.
+--install-browsers, with --test, installs Chromium and Firefox while the app is built.
 --deploy-test runs only the browser tests tagged @deploy, on the bundle for the site.
 The Pages workflow uses it for a commit that has passed --test already.
 
@@ -19,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import zipfile
 
 import npm_package
@@ -75,6 +77,26 @@ def workshop_trial():
     print(f'{output.relative_to(ROOT)}: {output.stat().st_size:,} bytes', flush=True)
 
 
+def install_browsers():
+    """Starts the installation and returns what waits for it. A slow package server then holds nothing up before the tests."""
+    command = ['npx', 'playwright', 'install', '--with-deps', 'chromium', 'firefox']
+    print('+', ' '.join(command), '(while the app is built)', flush=True)
+    log = tempfile.TemporaryFile()
+    started = subprocess.Popen(command, cwd=ROOT/'web', stdout=log, stderr=subprocess.STDOUT, shell=sys.platform == 'win32')
+
+    def wait():
+        print('Waiting for the test browsers', flush=True)
+        try:
+            ended = f'exit code {started.wait(timeout=600)}'
+        except subprocess.TimeoutExpired:
+            ended = 'no end after 10 more minutes'
+        log.seek(0)
+        print(log.read().decode('utf-8', 'replace'), flush=True)
+        if ended != 'exit code 0':
+            sys.exit(f'The test browsers were not installed: {ended}')
+    return wait
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--skip-bundle', action='store_true', help='leave out the bundle for the site (web/dist)')
@@ -83,9 +105,10 @@ def main():
     parser.add_argument('--test', action='store_true', help='test the npm package, then both forms of the app in Chromium and Firefox')
     parser.add_argument('--deploy-test', action='store_true', help='test only the bundle for the site, with the tests tagged @deploy')
     parser.add_argument('--shard', metavar='I/N', help='with --test, run only part I of N of the browser tests')
+    parser.add_argument('--install-browsers', action='store_true', help='with --test, install the test browsers and their system packages while the app is built')
     args = parser.parse_args()
-    if args.shard and not args.test:
-        parser.error('--shard names a part of the browser tests, which only --test runs')
+    if (args.shard or args.install_browsers) and not args.test:
+        parser.error('--shard and --install-browsers are for the browser tests, which only --test runs')
     if args.deploy_test and (args.skip_bundle or args.test):
         parser.error('--deploy-test tests the bundle for the site, and is a part of --test')
     lock = (ROOT/'Cargo.lock').read_text(encoding='utf-8')
@@ -94,6 +117,7 @@ def main():
     if installed != version:
         sys.exit(f'wasm-bindgen {installed} does not match the locked {version}: '
                  f'cargo install wasm-bindgen-cli --version {version} --locked')
+    browsers_ready = install_browsers() if args.install_browsers else lambda: None
     run(['cargo', 'build', '--locked', '--release', '-p', 'nestbolt-wasm', '--target', 'wasm32-unknown-unknown'])
     out = ROOT/'web/src/pkg'
     shutil.rmtree(out, ignore_errors=True)
@@ -110,8 +134,11 @@ def main():
     if args.workshop or args.test:
         workshop_trial()
     if args.test:
-        npm_package.test()
+        # Its tests are the same in every part, so the first one runs them.
+        if not args.shard or args.shard.startswith('1/'):
+            npm_package.test()
         run(['npx', 'tsc', '-p', 'tsconfig.tests.json'], cwd=ROOT/'web')
+        browsers_ready()
         if args.shard:
             # Playwright ends well when a part finds no tests. Listing all of them is an error when there are none.
             run(['npx', 'playwright', 'test', '--list'], cwd=ROOT/'web')
