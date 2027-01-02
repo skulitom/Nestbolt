@@ -239,12 +239,22 @@ to keep that colour on the part. Plain holes in another colour need no message, 
 you choose cut colours there is none.
 
 *On main after v0.7.0,* there is a question whenever closed shapes lie inside a hole of another part of a DXF and so became parts of their own,
-also if no colour or layer tells the outline around them from the cuts, or if a part is drawn in that colour or on that layer too. Small
+also if no colour or layer of its own tells the outline around them from the cuts. It names those parts. Small
 parts drawn in the waste of a large one look the same, so nothing changes until you answer. **They are parts** leaves the list as
-it is. **Keep the outline on the part** engraves every such outline of the drawing, with any line that doubles it, and the shapes
-inside become holes of the part. Letters in the colour and on the layer of the cuts need another colour instead: the inside of
-an *O* would be cut out as well. There is no question once you choose the layers or colours to cut. An SVG drawing gets none of
-these three messages, and its shapes inside a hole are parts.
+it is. **Keep the outline on the part** engraves the outline, with any line that doubles it, and the shapes inside become holes of
+the part: right for marking, and for a countersink drawn as two circles. A shape inside that has holes itself is engraved too,
+and its holes are cut.
+
+- The answer is for the whole drawing. With several such outlines the button says how many it keeps, and the app names
+  every part that the answer takes off the list. If only some are marking, give the marking a layer or colour of its own in the
+  drawing: then it has its own question, which comes first.
+- If whole parts are drawn inside one border on the layer and in the colour of the cuts, neither answer is right, since the border is
+  taken for a part and the parts for its holes. Delete the border in the drawing, or choose the layers or colours to cut.
+- Letters in the colour and on the layer of the cuts need another colour: the inside of an *O* would be cut out as well.
+- An outline that touches or crosses a hole or the edge of its part is neither cut nor engraved, and a message says so.
+
+This question does not come once you choose the layers or colours to cut; the one about a colour still comes with chosen layers.
+An SVG drawing gets none of these three messages, and its shapes inside a hole are parts.
 
 *On main after v0.7.0,* what the browser asks about a drawing stays until you answer, also while you open other drawings, and a
 saved project still says it: to keep something on the part then, open the drawing again. An answer imports only its own drawing
@@ -431,8 +441,7 @@ lines will be missing from the DXF files. The app draws the engraving on the par
 | `around-holes` | *on main after v0.7.0:* closed outlines in a DXF part that have further ones inside, on any layer and in any colour | `ENGRAVE-AROUND-HOLES` |
 
 Give several with commas: `--engrave-layers text,open`. Other closed shapes in the colour and on the layer of the cuts
-are holes: give them another colour in the drawing to engrave them. An outline that runs through a hole or beyond the part
-does not lie on it, so it is neither cut nor engraved, and a message says so.
+are holes: give them another colour in the drawing to engrave them.
 
 Lines, curves and text named this way are never cut. They move and turn with the part they lie on, by the rule above, and are
 written to a layer of the same name in DXF exports, before the cuts, and to the

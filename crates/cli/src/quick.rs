@@ -40,8 +40,8 @@ pub struct ImportArgs {
     sheet_layers: Option<Vec<String>>,
     /// Comma-separated layers of lines and text to engrave, or colours such as '#0000ff',
     /// `text` for all text, `open` for open lines or `around-holes` for closed outlines in a DXF
-    /// part that have further ones inside: never cut, moved with their part, and on a layer of
-    /// their own in the DXF exports.
+    /// part that have further ones inside, which then are holes of the part: never cut, moved
+    /// with their part, and on a layer of their own in the DXF exports.
     #[arg(long, value_delimiter = ',')]
     engrave_layers: Option<Vec<String>>,
     /// Keep text on engraving layers as text, for laser software to set in its own font.

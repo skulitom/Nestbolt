@@ -39,11 +39,15 @@ export interface OtherHoles { file: string; holes: number; layers: string[]; sha
 export const otherHoles = (file: string, report: ImportReport): OtherHoles | null =>
   report.holes_from_other_layers ? { file, ...report.holes_from_other_layers } : null;
 
-/** Colours whose closed outlines broke a part up: they were cut out of it, and the shapes inside became parts. */
-export interface SplitParts { file: string; colors: NonNullable<ImportReport['splitting_colors']> }
+/** Colours whose closed outlines broke a part up: they were cut out of it, and the shapes inside became parts.
+ * `alone` are the only outlines of the drawing that did. */
+export interface SplitParts { file: string; colors: NonNullable<ImportReport['splitting_colors']>; alone: boolean }
 
-export const splitParts = (file: string, report: ImportReport): SplitParts | null =>
-  report.splitting_colors?.length ? { file, colors: report.splitting_colors } : null;
+/** A colour that parts are drawn in too has no answer here. Its outlines are in `partsInside` then, unless somebody chose the cut layers. */
+export function splitParts(file: string, report: ImportReport): SplitParts | null {
+  const colors = (report.splitting_colors ?? []).filter((c) => !c.shared || !report.outlines_around_parts);
+  return colors.length ? { file, colors, alone: !report.outlines_around_parts && !report.holes_from_other_layers } : null;
+}
 
 /** Whether an import message says only what `found` asks about. */
 export const isSplitParts = (warning: string, found: SplitParts[]): boolean => found.some(({ file, colors }) =>
@@ -51,15 +55,19 @@ export const isSplitParts = (warning: string, found: SplitParts[]): boolean => f
     || colors.some(({ color }) => new RegExp(`^\\d+ closed outlines? in colour ${color} (is|are) cut out of a part drawn in another colour, `).test(warning.slice(file.length + 2)))));
 
 /** Shapes inside a hole of another part, which are parts of their own unless the outline around them is marking.
- * No colour or layer tells that outline apart, and the engine has this word for it. */
+ * No colour or layer of its own tells that outline apart. The engine has a word that engraves such outlines, and takes
+ * those that have a colour or layer too: `taken` in all. */
 export const AROUND_HOLES = 'around-holes';
-export interface PartsInHoles { file: string; parts: number }
-export const partsInside = (file: string, report: ImportReport): PartsInHoles | null =>
-  report.outlines_around_parts ? { file, parts: report.outlines_around_parts.parts } : null;
+export type PartsInside = { file: string } & NonNullable<ImportReport['outlines_around_parts']>;
+export const partsInside = (file: string, report: ImportReport): PartsInside | null =>
+  report.outlines_around_parts ? { file, ...report.outlines_around_parts } : null;
+/** How many outlines around parts an answer takes that engraves `names`. */
+export const outlinesTaken = (report?: ImportReport, names: string[] = []): number => (names.includes(AROUND_HOLES) && report?.outlines_around_parts?.taken)
+  || (report?.splitting_colors ?? []).reduce((n, c) => n + (names.includes(AROUND_HOLES) || names.includes(c.color) ? c.outlines : 0), 0);
 
 /** Whether an import message says only what `found` asks about. */
-export const isPartsInside = (warning: string, found: PartsInHoles[]): boolean => found.some(({ file }) =>
-  warning.startsWith(`${file}: `) && /^\d+ closed shapes? lies? inside (a hole of another part|holes of other parts) and became /.test(warning.slice(file.length + 2)));
+export const isPartsInside = (warning: string, found: PartsInside[]): boolean => found.some(({ file }) =>
+  warning.startsWith(`${file}: `) && /^\d+ closed shapes? \(.*\) lies? inside (a hole of another part|holes of other parts) and became /.test(warning.slice(file.length + 2)));
 
 /** The message about them names the command line's option; here the choice has a place of its own. */
 export const inApp = (warning: string) =>

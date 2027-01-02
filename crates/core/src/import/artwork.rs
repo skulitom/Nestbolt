@@ -1158,6 +1158,7 @@ pub(super) fn attach(
         .collect();
     let mut elements: Vec<Vec<ArtworkElement>> = vec![vec![]; parts.len()];
     let (mut kept, mut left_out, mut engraved) = (0, 0, 0);
+    let mut touching = 0;
     let (mut live, mut undrawn, mut lettered) = (0, 0, 0);
     // Engraving elements and the colours the drawing gave them.
     let mut painted: Vec<(usize, usize, &str)> = vec![];
@@ -1214,6 +1215,9 @@ pub(super) fn attach(
                         }
                         elements[part].push(element);
                         kept += 1;
+                    }
+                    None if role.layer.as_deref() == Some(engraving::AROUND_HOLES_LAYER) => {
+                        touching += 1;
                     }
                     None => left_out += 1,
                 }
@@ -1325,6 +1329,21 @@ pub(super) fn attach(
             },
             message,
         );
+    }
+    if touching > 0 {
+        let message = if touching == 1 {
+            "1 outline around holes touches what is cut, so it is neither cut nor engraved and is left out of the files".to_owned()
+        } else {
+            format!(
+                "{touching} outlines around holes touch what is cut, so they are neither cut nor engraved and are left out of the files"
+            )
+        };
+        let entry = ImportEntry::Artwork {
+            kept: 0,
+            parts: 0,
+            left_out: touching,
+        };
+        warnings.push(entry, message);
     }
     if live > 0 {
         warnings.push(

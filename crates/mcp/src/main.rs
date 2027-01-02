@@ -66,7 +66,7 @@ struct ImportParams {
     sheet_layers: Option<Vec<String>>,
     /// What to engrave, pocket or drill instead of cut out: layer names, or colours such as "#0000ff" for an SVG
     /// without layers, "text" for all text, "open" for open lines lying on a part, even in the colour of
-    /// the cuts, or "around-holes" for outlines in a DXF part with more shapes inside, which stay holes. Its
+    /// the cuts, or "around-holes" for outlines in a DXF part with more shapes inside, which then are its holes. Its
     /// lines and text move with their part and get a layer and colour of their own in DXF exports. Anything
     /// on a part that isn't named here is missing from the DXF.
     engrave_layers: Option<Vec<String>>,

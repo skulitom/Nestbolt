@@ -68,7 +68,7 @@ function hasImports({ imports }: Pick<Library, 'imports'>) {
     if (splitting !== undefined && !(Array.isArray(splitting) && splitting.every(c => typeof c?.color === 'string'
       && /^#[0-9a-f]{6}$/.test(c.rgb) && Number.isFinite(c.outlines) && Number.isFinite(c.holes)))) return false;
     const around = report.outlines_around_parts;
-    if (around !== undefined && !(Number.isFinite(around?.outlines) && Number.isFinite(around.parts))) return false;
+    if (around !== undefined && !(Number.isFinite(around?.outlines) && Number.isFinite(around.taken) && strings(around.parts))) return false;
     for (const list of [report.layers, report.colors]) {
       if (list !== undefined && !(Array.isArray(list) && list.every(c => typeof c?.name === 'string'))) return false;
     }

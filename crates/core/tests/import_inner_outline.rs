@@ -2,7 +2,7 @@
 //! a larger one, or marking that breaks one part up. The import says so, whatever colours and
 //! layers it finds, and `around-holes` keeps the outline on the part.
 use nestbolt_core::{
-    import::{Import, Options, OutlinesAroundParts, import_dxf, import_svg},
+    import::{Import, ImportReport, Options, import_dxf, import_svg},
     project::{Library, SheetImport},
 };
 
@@ -57,8 +57,14 @@ fn engrave(names: &[&str]) -> Options {
         ..Options::default()
     }
 }
-const fn around(outlines: usize, parts: usize) -> Option<OutlinesAroundParts> {
-    Some(OutlinesAroundParts { outlines, parts })
+/// What the import asks about: its outlines, the parts inside them, and how many `around-holes` takes.
+type Asked = Option<(usize, usize, usize)>;
+const fn around(outlines: usize, parts: usize, taken: usize) -> Asked {
+    Some((outlines, parts, taken))
+}
+fn asks(report: &ImportReport) -> Asked {
+    let found = report.outlines_around_parts.as_ref()?;
+    Some((found.outlines, found.parts.len(), found.taken))
 }
 /// How many holes each part has, in order.
 fn holes(import: &Import) -> Vec<usize> {
@@ -150,10 +156,11 @@ fn a_flange_with_a_square_around_its_holes_is_one_part_after_one_answer() {
             let import = read(&entities);
             assert!(import.parts.len() > 1, "{kind}");
             let report = &import.report;
-            let colors = report.splitting_colors.iter().map(|c| &*c.color);
+            let own = report.splitting_colors.iter().filter(|c| !c.shared);
+            let colors = own.map(|c| &*c.color);
             let layers = report.holes_from_other_layers.iter();
-            let parts = report.outlines_around_parts.iter().map(|found| {
-                assert_eq!(found.parts, import.parts.len() - 1, "{kind}");
+            let parts = asks(report).map(|found| {
+                assert_eq!(found, (1, import.parts.len() - 1, 1), "{kind}");
                 outline
             });
             let says: Vec<_> = (colors.chain(layers.map(|l| &*l.layers[0])))
@@ -213,21 +220,30 @@ fn outlines_around_parts_are_counted_when_nothing_tells_them_apart() {
         (holes(&import), import.warnings.len()),
         (vec![0, 1], import.report.entries.len())
     );
-    assert_eq!(import.report.outlines_around_parts, around(1, 1));
+    assert_eq!(asks(&import.report), around(1, 1, 1));
     assert_eq!(
         import.report.notes(),
         [
-            "1 closed shape lies inside a hole of another part and became a part of its own. If the outline around it is marking or engraving on one part, name \"around-holes\" for engraving (--engrave-layers, or engrave_layers in MCP). If it is only a frame around parts, leave the frame out of the job"
+            "1 closed shape (part-2) lies inside a hole of another part and became a part of its own. If the outline around it is marking, engraving or a countersink, name \"around-holes\" for engraving (--engrave-layers, or engrave_layers in MCP). If the parts are drawn inside one border, delete the border in the drawing or choose the layers or colours to cut"
         ]
     );
     let two = one.clone() + &plate(200.0) + &window(200.0) + &part(185.0) + &part(215.0);
     let import = read(&two);
-    assert_eq!(import.report.outlines_around_parts, around(2, 3));
-    assert!(import.report.notes()[0].starts_with("3 closed shapes lie inside holes of other parts and became parts of their own. If the outline around them "));
+    assert_eq!(asks(&import.report), around(2, 3, 2));
+    assert_eq!(
+        import.report.notes(),
+        [
+            "3 closed shapes (part-2, part-4, part-5) lie inside holes of other parts and became parts of their own. If the outlines around them are marking, engraving or a countersink, name \"around-holes\" for engraving (--engrave-layers, or engrave_layers in MCP), which takes all 2 outlines of this kind in the drawing. If only some are marking, give the marking a layer or colour of its own. If the parts are drawn inside one border, delete the border in the drawing or choose the layers or colours to cut"
+        ]
+    );
+    let bores: String = (0..10)
+        .map(|i| circle("0", None, [5.0 * f64::from(i) - 22.5, 0.0], 2.0))
+        .collect();
+    let note = &read(&(plate(0.0) + &window(0.0) + &bores)).report.notes()[0];
+    assert!(note.starts_with("10 closed shapes (part-2, part-3, part-4, part-5, part-6, part-7, part-8, part-9 and 2 more) lie inside a hole of another part and became parts of their own. If the outline around them is "));
 
     let asked = |entities: &str, options: &Options| {
-        let report = import_dxf(&drawing(entities), options).unwrap().report;
-        report.outlines_around_parts
+        asks(&import_dxf(&drawing(entities), options).unwrap().report)
     };
     let automatic = Options::default();
     // Plain holes, and what its own colour or layer tells: those have questions of their own.
@@ -241,32 +257,64 @@ fn outlines_around_parts_are_counted_when_nothing_tells_them_apart() {
     ] {
         assert_eq!(asked(&quiet, &automatic), None, "{quiet}");
     }
-    // Beside one that nothing tells, all are counted.
-    let red = plate(200.0) + &square("0", Some(1), at(200.0), 30.0) + &part(200.0);
-    assert_eq!(asked(&(one.clone() + &red), &automatic), around(2, 2));
     // A colour or a layer that parts are drawn in too helps nobody, nor does one that is cut by its name.
+    let red = plate(200.0) + &square("0", Some(1), at(200.0), 30.0) + &part(200.0);
     let red_part = square("0", Some(1), at(400.0), 40.0);
-    assert_eq!(asked(&(red.clone() + &red_part), &automatic), around(1, 1));
+    assert_eq!(
+        asked(&(red.clone() + &red_part), &automatic),
+        around(1, 1, 1)
+    );
     let marked = plate(0.0) + &square("MARK", None, at(0.0), 30.0) + &part(0.0);
     let beside = marked + &square("MARK", None, at(400.0), 40.0);
-    assert_eq!(asked(&beside, &automatic), around(1, 1));
+    assert_eq!(asked(&beside, &automatic), around(1, 1, 1));
     for (outer, inner) in [("0", "HOLES"), ("CUT", "CUT inside")] {
         let named = square(outer, None, at(0.0), 50.0)
             + &square(inner, Some(1), at(0.0), 30.0)
             + &square(outer, None, at(0.0), 10.0);
-        assert_eq!(asked(&named, &automatic), around(1, 1), "{inner}");
+        assert_eq!(asked(&named, &automatic), around(1, 1, 1), "{inner}");
     }
-    // Each outline is asked about once: a pocket on a layer of its own beside all that still is.
-    let pocket = |x| square("POCKET", None, at(x), 30.0);
-    let pockets = plate(600.0) + &pocket(600.0) + &plate(800.0) + &pocket(800.0) + &part(800.0);
-    let report = read(&(one.clone() + &red + &red_part + &pockets)).report;
-    let layers = report.holes_from_other_layers.as_ref().unwrap();
-    assert_eq!(report.outlines_around_parts, around(3, 3));
-    assert_eq!(
-        (layers.holes, layers.layers.join(",")),
-        (1, "POCKET".into())
-    );
-    assert!(report.splitting_colors.is_empty() && report.notes().len() == 2);
+    // Marking that its own colour or layer tells apart keeps that question, also beside a part in
+    // the waste of another one, which is asked about by itself. The word would take both.
+    for (layer, color, name) in [("0", Some(1), "aci:1"), ("MARK", None, "MARK")] {
+        let marked = plate(200.0) + &square(layer, color, at(200.0), 30.0) + &part(200.0);
+        let both = one.clone() + &marked;
+        let report = read(&both).report;
+        let colors = report
+            .splitting_colors
+            .iter()
+            .map(|c| (&c.color, c.outlines));
+        let layers = (report.holes_from_other_layers.iter()).map(|l| (&l.layers[0], l.holes));
+        let told: Vec<_> = colors.chain(layers).collect();
+        assert_eq!(told, [(&name.to_owned(), 1)]);
+        assert_eq!(asks(&report), around(1, 1, 2));
+        assert_eq!(
+            report.outlines_around_parts.as_ref().unwrap().parts,
+            ["part-2"]
+        );
+        let notes = report.notes();
+        assert!(
+            notes.len() == 2
+                && notes[0].contains(name)
+                && notes[1].contains("takes all 2 outlines")
+        );
+        let import = engraving(&both, &[name]);
+        assert_eq!(
+            (holes(&import), asks(&import.report)),
+            (vec![0, 1, 1], around(1, 1, 1))
+        );
+    }
+    // A pocket on a layer of its own stays with its layer, and a frame on a layer that parts are on does not.
+    let pocket = |x, half| square("POCKET", None, at(x), half);
+    let pockets =
+        plate(600.0) + &pocket(600.0, 30.0) + &plate(800.0) + &pocket(800.0, 30.0) + &part(800.0);
+    for (beside, asked_about, holes) in [
+        ("", around(1, 1, 2), 2),
+        (&*pocket(1000.0, 40.0), around(2, 2, 2), 1),
+    ] {
+        let report = read(&(one.clone() + &pockets + beside)).report;
+        assert_eq!(asks(&report), asked_about);
+        assert_eq!(report.holes_from_other_layers.unwrap().holes, holes);
+    }
 
     // Somebody who chose what is cut knows, a sheet has no parts, and an SVG drawing is never asked about.
     let listed = Options {
@@ -279,14 +327,11 @@ fn outlines_around_parts_are_counted_when_nothing_tells_them_apart() {
     };
     assert_eq!((asked(&one, &listed), asked(&one, &coloured)), (None, None));
     let sheet = SheetImport::read("s.dxf", &drawing(&one), &automatic).unwrap();
-    assert!(sheet.imports[0].report.outlines_around_parts.is_none());
+    assert_eq!(asks(&sheet.imports[0].report), None);
     let svg = r##"<svg width="100mm" height="100mm" viewBox="0 0 100 100" fill="none" stroke="#000"><path d="M0 0h100v100h-100z"/><path d="M20 20h60v60h-60z"/><path d="M40 40h20v20h-20z"/></svg>"##;
     for options in [automatic, engrave(&["around-holes"])] {
         let import = import_svg(svg, &options).unwrap();
-        assert_eq!(
-            (import.parts.len(), import.report.outlines_around_parts),
-            (2, None)
-        );
+        assert_eq!((import.parts.len(), asks(&import.report)), (2, None));
     }
 }
 
@@ -309,7 +354,7 @@ fn around_holes_keeps_parts_and_plain_holes() {
         (holes(&import), marks(&import)),
         (vec![1, 2], vec![AROUND; 2])
     );
-    assert!(import.report.outlines_around_parts.is_none());
+    assert_eq!(asks(&import.report), None);
     assert_eq!(import.warnings.len(), 1); // that the marks move with their part
     // Each part keeps the colours of its own lines.
     let colors = |i: usize| {
@@ -344,24 +389,48 @@ fn around_holes_keeps_parts_and_plain_holes() {
     let stroke = |i: usize| elements[i].svg.split("stroke=\"").nth(1).map(|s| &s[..7]);
     assert!(stroke(0).is_some() && stroke(0) != stroke(1));
 
-    // A plate in a stock outline of the same drawing is no marking, which keeps it in the list as it was.
-    let sheet = square("SHEET", None, [0.0, 0.0], 90.0) + &plate;
-    let stocked = sheet + &circle("0", None, [0.0, 0.0], 5.0);
-    assert_eq!(
-        holes(&engraving(&stocked, &["around-holes"])),
-        holes(&read(&stocked))
-    );
+    // A frame drawn twice, not quite in one place, so that the two cross each other.
+    let twice: String = [0.0, 0.05]
+        .iter()
+        .map(|d| square("0", None, [*d, *d], 30.0))
+        .collect();
+    let marked = plate.clone() + &twice + &circle("0", None, [0.0, 0.0], 5.0);
+    let import = engraving(&marked, &["around-holes"]);
+    assert_eq!((holes(&import), marks(&import)), (vec![1], vec![AROUND; 2]));
+    assert_eq!(import.report.notes(), [""; 0]);
+    // However often that takes, a plate in a stock outline of the same drawing is no marking.
+    let sheet = square("SHEET", None, [0.0, 0.0], 90.0);
+    let stocked = engraving(&(sheet + &marked), &["around-holes"]);
+    let sizes = (stocked.parts.iter()).map(|p| (p.bounds[2] - p.bounds[0]).round());
+    assert_eq!(sizes.collect::<Vec<_>>(), [180.0, 10.0]);
+    // A ring in the waste of a part is engraved with the part's hole, and what lies in the ring is a hole.
+    let ring = circle("0", None, [0.0, 0.0], 25.0) + &circle("0", None, [0.0, 0.0], 20.0);
+    let waste = square("0", None, [0.0, 0.0], 30.0) + &ring + &circle("0", None, [0.0, 0.0], 5.0);
+    let import = engraving(&(plate.clone() + &waste), &["around-holes"]);
+    assert_eq!((holes(&import), marks(&import)), (vec![1], vec![AROUND; 3]));
 
     // A circle through the bolt holes is no hole either, though it cannot be engraved across them.
     let bolts: String = [(30.0, 0.0), (0.0, 30.0), (-30.0, 0.0), (0.0, -30.0)]
         .iter()
         .map(|&(x, y)| circle("0", None, [x, y], 4.0))
         .collect();
-    let entities = plate + &circle("0", None, [0.0, 0.0], 30.0) + &bolts;
+    let pitch = circle("0", None, [0.0, 0.0], 30.0);
+    let entities = plate.clone() + &pitch + &bolts;
     assert!(read(&entities).parts.len() > 1);
     let import = engraving(&entities, &["around-holes"]);
     assert_eq!((holes(&import), marks(&import).len()), (vec![4], 0));
-    assert!(import.warnings[0].contains("1 element(s) outside every part outline"));
+    assert_eq!(
+        import.warnings,
+        [
+            "1 outline around holes touches what is cut, so it is neither cut nor engraved and is left out of the files"
+        ]
+    );
+    assert_eq!(import.report.entries.len(), 1);
+    let second = pitch.replace("40\n30\n", "40\n31\n");
+    let import = engraving(&(entities + &second), &["around-holes"]);
+    assert!(
+        import.warnings[0].starts_with("2 outlines around holes touch what is cut, so they are ")
+    );
 }
 
 /// The word needs no layer of that name, and another name still does.
@@ -379,7 +448,7 @@ fn a_library_takes_around_holes_for_all_its_drawings() {
         library
             .warnings
             .iter()
-            .any(|w| w.starts_with("a.dxf: 1 closed shape lies inside a hole"))
+            .any(|w| w.starts_with("a.dxf: 1 closed shape (a-2) lies inside a hole"))
     );
     let library = Library::import(&files, &engrave(&["around-holes"])).unwrap();
     assert_eq!(library.parts.len(), 2);

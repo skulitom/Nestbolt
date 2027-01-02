@@ -7,9 +7,8 @@ import { sameSheets } from './same-sheets';
 import { changeText, enginePricing, oneBox, onlyPrice, pricesWithout, sheetPrice, sheetSizes, sizeKey } from './pricing';
 import { exportFilename, exportOffcut, exportSheet, extractOffcuts, importFiles, importSheet, inspectFiles, mirroredId, mirrorPart, quoteLayout, readDrawingFile, validate, Portfolio } from './engine';
 import { SheetCanvas } from './canvas';
-import { AROUND_HOLES, isPartsInside, partsInside } from './engraving';
 import { ILLUSTRATOR_MM, PIXEL_MM, guessedSize, isUnitMessage, sizeQuestions, unitChosen, withSvgOrDxfUnit } from './drawing-size';
-import { describe, engravedLines, isCovered, isEngravedLines, unengraved, isLeftLayer, inApp, isOtherHoles, isSplitParts, leftLayers, missingFrom, otherHoles, splitParts } from './engraving';
+import { AROUND_HOLES, describe, engravedLines, isCovered, isEngravedLines, unengraved, isLeftLayer, inApp, isOtherHoles, isPartsInside, isSplitParts, leftLayers, missingFrom, otherHoles, outlinesTaken, partsInside, splitParts } from './engraving';
 import { PALETTE, PartThumb, SheetPreview, sheetUsage, stockOf } from './preview';
 import type { SheetEdit } from './preview';
 import { answerTo, asksAbout, inPlace, isHoleNow, isRoutine, isVersion, partsInHoles, withOpened, type Drawing, type Question } from './questions';
@@ -824,12 +823,18 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
         say(changedSaid(file, merged.parts, [...since, ...still.filter(({ id }) => !since.some((s) => s.id === id))]));
         const gone = earlier.filter((p) => drawingName(p) === file && !found.has(p.id))
           .flatMap((p) => asked.filter((q) => q.id === p.id).map((q) => ({ part: p, quantity: q.quantity, asked: q })));
-        // Only the question about a colour tells that the shapes inside are parts. What was asked for one of them is never lost without a word.
+        // The questions about marking tell that the shapes inside are parts. What was asked for one of them is never lost without a word.
         const isPlain = ({ id, quantity, rotations, allow_mirror, priority }: RequestPart) => quantity === 1 && priority === 1 && !allow_mirror
           && rotationLabel(rotations) === ROTATIONS[0].label && !id.endsWith('-mirrored');
-        const fateOf = ({ part, asked }: (typeof gone)[number]) => (!answers || !again.has(file) || !isHoleNow(part, merged.parts) ? undefined
-          : answers === 'colours' && isPlain(asked) ? 'silent' : 'hole');
-        for (const fate of ['hole', undefined, 'silent'] as const) {
+        // One of several outlines can have been around real parts, so then all that went are named.
+        const isMarking = answers === 'colours' || answers === 'around';
+        const isTold = isMarking && outlinesTaken(library?.imports?.find((i) => i.file === file)?.report, choices[file]?.engraveLayers) < 2;
+        const inside = new Set(isMarking ? partsInHoles(earlier.filter((p) => drawingName(p) === file)) : []);
+        const fateOf = ({ part, asked }: (typeof gone)[number]) => {
+          const fate = !answers || !again.has(file) ? undefined : isHoleNow(part, merged.parts) ? 'hole' : inside.has(part) ? 'marking' : undefined;
+          return fate && isTold && isPlain(asked) ? 'silent' : fate;
+        };
+        for (const fate of ['hole', 'marking', undefined, 'silent'] as const) {
           const before = fate === 'silent' ? (notes ? [] : silent) : told.filter((s) => s.fate === fate);
           const what = goneSaid(file, [...gone.filter((g) => fateOf(g) === fate), ...stillGone(before.flatMap((s) => s.gone ?? []), merged.parts, earlier, was, back)], fate);
           if (fate !== 'silent') say(what); else if (what) news.set(what.text, what);
@@ -1543,8 +1548,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   const leftOut = drawings.filter((i) => asks(i.file) && !isAnswered('layers', i)).flatMap((i) => leftLayers(i.file, i.report, choiceOf(i)) ?? []);
   const holed = drawings.filter((i) => asks(i.file) && !isAnswered('holes', i)).flatMap(({ file, report }) => otherHoles(file, report) ?? []);
   const broken = drawings.filter((i) => asks(i.file) && !isAnswered('colours', i)).flatMap(({ file, report }) => splitParts(file, report) ?? []);
-  // The same question where no colour tells the outline apart. A drawing has one of the two, and an answer is for both.
-  const around = drawings.filter((i) => asks(i.file) && !isAnswered('colours', i)).flatMap(({ file, report }) => partsInside(file, report) ?? []);
+  const around = drawings.filter((i) => asks(i.file) && !isAnswered('around', i)).flatMap(({ file, report }) => partsInside(file, report) ?? []);
   // Asked only where the answer can be applied: the drawing itself is at hand.
   const sizes = drawings.filter(({ file }) => asks(file)).flatMap((i) => guessedSize(i.file, i.report, choiceOf(i)) ?? []).filter(({ file }) => atHand(file));
   const unitSettled = drawings.filter((i) => sizes.some((s) => s.file === i.file) || unitChosen(i.file, choiceOf(i))).map(({ file }) => file);
@@ -1767,7 +1771,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                 {isBelow(file) ? <small class="hint">If the parts are drawn inside a frame, choose the layers to cut under Layers and colours, below.</small> : otherwise()}
               </div>;
             })}
-            {broken.map(({ file, colors }) => {
+            {broken.map(({ file, colors, alone }) => {
               const outlines = colors.reduce((n, c) => n + c.outlines, 0), one = outlines === 1;
               const own = colors.filter((c) => !c.shared), shared = colors.filter((c) => c.shared);
               return <div key={file} class="engrave" role="group" aria-label={`Outlines in another colour in ${file}`}>
@@ -1775,20 +1779,26 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                 <ul class="left-layers">{atHand(file) ? own.slice(0, 8).map((c) => <li key={c.color}>
                   <button disabled={!!busy} onClick={() => keepLayers('colours', file, [c.color])}><span class="swatch" style={{ background: c.rgb }} /> <span>Keep {c.color} on the part</span></button>
                   {c.holes ? <small class="hint"> {c.holes === 1 ? 'One other hole' : `${c.holes} other holes`} in this colour would not be cut either.</small> : null}</li>) : null}
-                  {atHand(file) && own.some((c) => c.holes) ? <li><button disabled={!!busy} onClick={() => keepLayers('colours', file, [AROUND_HOLES])}>Keep only {one ? 'the outline' : 'the outlines'} on the part</button></li> : null}
+                  {atHand(file) && alone && own.some((c) => c.holes) ? <li><button disabled={!!busy} onClick={() => keepLayers('colours', file, [AROUND_HOLES])}>Keep only {one ? 'the outline' : 'the outlines'} on the part</button></li> : null}
                   <li><button disabled={!!busy} onClick={() => settle('colours', file)}>Cut {one ? 'it' : 'them'} out</button></li></ul>
                 {shared.length ? <p class="hint">Keeping all that is {shared.slice(0, 8).map((c) => c.color).join(', ')}{shared.length > 8 ? ` and ${shared.length - 8} more` : ''} could take a part or a piece of an outline along. To keep marking in that colour, give it a layer of its own in the drawing.</p> : null}
                 {own.length > 8 && isBelow(file) ? <p class="hint">And {own.length - 8} more colour{own.length === 9 ? '' : 's'} under Layers and colours, below.</p> : null}
                 {isBelow(file) ? <small class="hint">If the parts are drawn inside a frame, choose the colours to cut under Layers and colours, below.</small> : otherwise()}
               </div>;
             })}
-            {around.map(({ file, parts }) => {
-              const one = parts === 1;
+            {/* After what a colour or layer settles, since keeping these outlines takes those too. */}
+            {around.filter(({ file }) => ![...broken, ...holed].some((q) => q.file === file)).map(({ file, outlines, parts, taken }) => {
+              const one = parts.length === 1, number = (id: string) => id.slice(id.lastIndexOf('-'));
+              const meant = new Set(parts.map(number)), listed = new Set(request.parts.map((p) => p.id));
+              const ids = (library?.parts ?? []).filter((p) => meant.has(number(p.id)) && listed.has(p.id) && drawingName(p) === file).map((p) => p.id);
               return <div key={file} class="engrave" role="group" aria-label={`Shapes inside other parts in ${file}`}>
-                <p>{one ? 'One shape' : `${parts} shapes`} in {file} {one ? 'lies' : 'lie'} inside a hole of another part, so {one ? 'it is' : 'they are'} on the list as {one ? 'a part of its own' : 'parts of their own'}. {one ? 'Is it a part' : 'Are they parts'}, or is the outline around {one ? 'it' : 'them'} marking on one part?</p>
-                <ul class="left-layers">{atHand(file) ? <li><button disabled={!!busy} onClick={() => keepLayers('colours', file, [AROUND_HOLES])}>Keep the outline on the part</button></li> : null}
-                  <li><button disabled={!!busy} onClick={() => settle('colours', file)}>{one ? 'It is a part' : 'They are parts'}</button></li></ul>
-                <small class="hint">An outline that you keep is engraved, and what lies inside is cut out as holes. If it is only a frame around parts, take the frame off the list. </small>{isBelow(file) ? null : otherwise()}
+                <p>{one ? 'One shape' : `${parts.length} shapes`} in {file} {one ? 'lies' : 'lie'} inside {outlines === 1 ? 'a hole of another part' : 'holes of other parts'}, so {one ? 'it is' : 'they are'} on the list as {one ? 'a part of its own' : 'parts of their own'}. {one ? 'Is it a part' : 'Are they parts'}, or {outlines === 1 ? 'is the outline' : `are the ${outlines} outlines`} around {one ? 'it' : 'them'} marking, engraving or a countersink?</p>
+                {ids.length ? <p class="hint">On the list: {ids.slice(0, 8).join(', ')}{ids.length > 8 ? ` and ${ids.length - 8} more` : ''}.</p> : null}
+                <ul class="left-layers">{atHand(file) ? <li><button disabled={!!busy} onClick={() => keepLayers('around', file, [AROUND_HOLES])}>{taken > 1 ? `Keep all ${taken} outlines on their parts` : 'Keep the outline on the part'}</button></li> : null}
+                  <li><button disabled={!!busy} onClick={() => settle('around', file)}>{one ? 'It is a part' : 'They are parts'}</button></li></ul>
+                {taken > 1 ? <p class="hint">The answer is for the whole drawing. If only some of the outlines are marking, give the marking a layer or colour of its own in the drawing.</p> : null}
+                <small class="hint">An outline that you keep is engraved, and what lies inside is cut out as holes. </small>
+                <small class="hint">If the parts are drawn inside one border, delete the border in the drawing or choose the layers or colours to cut. </small>{isBelow(file) ? null : otherwise()}
               </div>;
             })}
             {leftOut.map(({ file, layers }) => <div key={file} class="engrave" role="group" aria-label={`Other layers in ${file}`}>

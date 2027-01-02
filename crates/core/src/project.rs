@@ -468,7 +468,7 @@ impl Library {
         let wanted = options.layers.as_deref().unwrap_or_default();
         for ((name, text), options) in files.iter().zip(&chosen) {
             let lower = name.to_ascii_lowercase();
-            let import: Import = if lower.ends_with(".svg") {
+            let mut import: Import = if lower.ends_with(".svg") {
                 import_svg(text, options)
             } else if lower.ends_with(".dxf") {
                 import_dxf(text, options)
@@ -526,6 +526,15 @@ impl Library {
                         )),
                     }
                 }
+            }
+            // Its parts get these ids below.
+            for id in import
+                .report
+                .outlines_around_parts
+                .iter_mut()
+                .flat_map(|a| &mut a.parts)
+            {
+                *id = id.replacen("part", &stem, 1);
             }
             let (own, undefined) = undefined_layers(import.warnings, &import.report.entries);
             warnings.extend(own.into_iter().map(|w| format!("{name}: {w}")));

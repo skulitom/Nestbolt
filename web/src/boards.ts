@@ -305,13 +305,14 @@ export interface Said {
   gone?: { part: LibraryPart; quantity: number; asked: RequestPart }[];
   /** The parts now that took over a number, by their ids, and what had it before. */
   changed?: { id: string; then: LibraryPart }[];
-  /** What became of the parts that are gone, where an answer took them off the list: holes in the part around them. It is
-   * only remembered, not said, when the question had told of them and nothing was asked for them. */
-  fate?: 'hole' | 'silent';
+  /** What became of the parts that are gone, where an answer took them off the list: holes in the part around them, or marking
+   * on it. It is only remembered, not said, when the question had told of them and nothing was asked for them. */
+  fate?: 'hole' | 'marking' | 'silent';
 }
 /** Said when parts of the version before are in the list no more. */
 export const goneSaid = (file: string, gone: NonNullable<Said['gone']>, fate?: Said['fate']): Said | null => (gone.length ? { file, gone, fate,
-  text: fate ? `${file}: these parts lie inside what was kept, so they are holes in it now and off the list: ${copiesOf(gone)}`
+  text: fate === 'marking' ? `${file}: these parts lie inside what was kept and have holes of their own, so they are engraved now and off the list: ${copiesOf(gone)}`
+    : fate ? `${file}: these parts lie inside what was kept, so they are holes in it now and off the list: ${copiesOf(gone)}`
     : `${file}: no part matches these of the earlier drawing any more, so they are off the list: ${copiesOf(gone)}` } : null);
 
 /** Said when a part has another outline than the one whose number, quantity and settings it takes over: a correction, or

@@ -665,7 +665,7 @@
               "type": "null"
             }
           ],
-          "description": "Outlines that took what lies inside them along as well, and that neither\ntheir colour nor their layer tells apart from holes."
+          "description": "Outlines that took what lies inside them along as well, and that neither\na colour nor a layer of their own tells apart from holes."
         },
         "selection_mode": {
           "default": "",
@@ -798,7 +798,7 @@
       "type": "object"
     },
     "OutlinesAroundParts": {
-      "description": "Closed outlines that an automatic DXF selection cut out of parts although\nfurther outlines lie inside them, which became parts of their own: small parts\ndrawn in the waste of a large one, or one part that marking broke up. At least\none of them has no colour and no layer of its own that could be engraved, so\nall are counted here, and none in `splitting_colors` and `holes_from_other_layers`.",
+      "description": "Closed outlines that an automatic DXF selection cut out of parts although\nfurther outlines lie inside them, which became parts of their own: small parts\ndrawn in the waste of a large one, or one part that marking broke up. Only those\nthat no colour and no layer of their own tells apart: `splitting_colors` and\n`holes_from_other_layers` name the others.",
       "properties": {
         "outlines": {
           "format": "uint",
@@ -806,7 +806,14 @@
           "type": "integer"
         },
         "parts": {
-          "description": "The parts inside them.",
+          "description": "The ids of the parts inside them.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "taken": {
+          "description": "All such outlines, those that a colour or layer tells apart included:\n`around-holes` engraves every one.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -814,7 +821,8 @@
       },
       "required": [
         "outlines",
-        "parts"
+        "parts",
+        "taken"
       ],
       "type": "object"
     },
