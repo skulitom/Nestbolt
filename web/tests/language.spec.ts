@@ -224,6 +224,27 @@ test('the line above the Nest button is Chinese for one sheet and for several', 
   expect((await ready.innerText()).replace(/\b(mm|DXF|SVG)\b/g, '')).not.toMatch(/[A-Za-z]{3}/);
 });
 
+test('what the page says while it searches and checks the leads is Chinese', async ({ page }) => {
+  await page.goto('/?lang=zh');
+  await page.locator('.drop input[type=file]').setInputFiles(drawing);
+  await expect(page.locator('.ready p').first()).toContainText('已就绪');
+  // Searches that find nothing, and on 'leads' begin to check their leads.
+  await page.evaluate(() => {
+    const send = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message) {
+      if (message.type !== 'nest') return send.call(this, message);
+      const data = { id: message.id, type: 'progress', t: 1, material: 1, stage: 'leads' };
+      window.addEventListener('leads', () => this.dispatchEvent(new MessageEvent('message', { data })));
+    };
+  });
+  await page.getByRole('button', { name: '排样', exact: true }).click();
+  const pending = page.locator('.pending');
+  await expect(pending).toContainText(/正在查找首个排样结果… \d+ 秒/);
+  await page.evaluate(() => window.dispatchEvent(new Event('leads')));
+  await expect(pending).toContainText(/正在校验引入线… \d+ 秒/);
+  await expect(page.locator('.run')).toContainText(/正在校验引入线… \d+ 秒/);
+});
+
 test('names stay as they are in the parts, the order and the printed list', async ({ page }) => {
   const [name, job] = ['Sheet 3 of 5.dxf', 'Cut'];
   await page.goto('/?lang=zh');

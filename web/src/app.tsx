@@ -187,9 +187,10 @@ function SearchClock({ started, seconds, leads }: { started: number; seconds?: n
     const tick = setInterval(() => setElapsed((performance.now() - started) / 1000), 250);
     return () => clearInterval(tick);
   }, [started]);
-  if (leads) return `Checking the leads… ${elapsed.toFixed(0)} s`;
+  // In <>: the Chinese is looked up where an element is made, not in a string that a component returns.
+  if (leads) return <>{`Checking the leads… ${elapsed.toFixed(0)} s`}</>;
   if (seconds !== undefined) return <progress max={seconds} value={elapsed} aria-label="Search progress" />;
-  return elapsed < 1 ? 'Starting the search…' : `Finding a first layout… ${elapsed.toFixed(0)} s`;
+  return <>{elapsed < 1 ? 'Starting the search…' : `Finding a first layout… ${elapsed.toFixed(0)} s`}</>;
 }
 
 /** Until the first layout arrives: the sheet's own shape, shimmering, and what is happening. */
