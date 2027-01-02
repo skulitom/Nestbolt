@@ -249,7 +249,10 @@ test('a renamed copy finds the saved projects in Chromium and starts empty in Fi
   const saved = page.getByLabel('Open saved project').locator('option', { hasText: 'Workshop' });
   await expect(saved).toHaveCount(1, { timeout: 20_000 });
   await start(page, pathToFileURL(copy).href);
-  await page.getByRole('button', { name: 'Try an example: interlocking gears' }).waitFor();
+  // Once a project of its own is listed, the copy has read what it finds saved.
+  await page.getByLabel('Project name').fill('Copy');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByLabel('Open saved project').locator('option', { hasText: 'Copy' })).toHaveCount(1, { timeout: 20_000 });
   await expect(saved).toHaveCount(browserName === 'firefox' ? 0 : 1);
   await start(page);
   await expect(saved).toHaveCount(1);
