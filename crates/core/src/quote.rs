@@ -622,6 +622,17 @@ fn compute_checked(
             list_unpriced(unpriced)
         )],
     };
+    let unknown = pricing.stock_costs.keys().map(String::as_str);
+    let unknown = Vec::from_iter(unknown.filter(|id| !stocks.contains_key(id)));
+    // A whole price list is right for every job as long as each sheet of the layout is in it.
+    let listed = |s: &SheetQuote| pricing.stock_costs.contains_key(&s.stock_id);
+    if !unknown.is_empty() && !sheets.iter().all(listed) {
+        warnings.push(format!(
+            "stock_costs has a price for {}, but this order has no such sheet. Its sheets: {}.",
+            unknown.join(", "),
+            Vec::from_iter(job.stocks.iter().map(|s| s.id.as_str())).join(", ")
+        ));
+    }
     let charged = pricing.machine_rate_per_hour.is_some_and(|rate| rate > 0.0);
     let cut_uncounted = pricing.cut_speed_mm_per_min.is_none()
         && total_net_cut > 0.0
@@ -1178,7 +1189,7 @@ impl JobQuote {
                 );
             }
         }
-        out.push_str("\n| Sheet | Stock | Parts | Pierces | Net cut (m) | Utilisation |\n");
+        out.push_str("\n| Sheet | Stock | Parts | Pierces | Net cut (m) | Utilization |\n");
         out.push_str("| --- | --- | ---: | ---: | ---: | ---: |\n");
         for s in &self.sheets {
             let _ = writeln!(
