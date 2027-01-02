@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { stopExample } from './nest.js';
 
 // G5 hosting: the deployed GitHub Pages site works with no special headers.
 // Runs only with PAGES_URL, for example https://skulitom.github.io/Nestbolt/.
@@ -24,10 +25,7 @@ const examples: { title: string }[] = JSON.parse(readFileSync(new URL('../public
 for (const { title } of examples) {
   test(`the example "${title}" opens on the site and nests every part`, { tag: '@deploy' }, async ({ page }) => {
     await page.goto('/');
-    await page.getByRole('button', { name: `Try an example: ${title}` }).click();
-    await page.getByRole('button', { name: 'Stop and use this layout' }).click({ timeout: 90_000 });
-    await expect(page.locator('.summary')).toContainText(/(\d+)\/\1(?!\d)/);
-    await expect(page.locator('.summary')).toContainText('valid');
+    await stopExample(page, title);
   });
 }
 

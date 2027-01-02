@@ -2,7 +2,7 @@ import { expect, test as base, type Page } from '@playwright/test';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { nest } from './nest.js';
+import { nest, stopExample } from './nest.js';
 import { openDxfFolder } from './open-folder.js';
 import { zipEntry, zipNames } from './zip-entry.js';
 import { cutBoxes } from './count.js';
@@ -170,11 +170,8 @@ test.describe('with no network', () => {
   for (const example of examples) {
     test(`the example "${example.title}" is in the file, shows a layout as it searches and nests every part`, async ({ page }) => {
       await start(page);
-      await page.getByRole('button', { name: `Try an example: ${example.title}` }).click();
       // The live view comes from the workers' progress; Stop is offered once every part has a place.
-      await page.getByRole('button', { name: 'Stop and use this layout' }).click({ timeout: 90_000 });
-      await expect(page.locator('.summary')).toContainText(/(\d+)\/\1(?!\d)/);
-      await expect(page.locator('.summary')).toContainText('valid');
+      await stopExample(page, example.title);
     });
   }
 });
