@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     Diagnostics, FailureReason, Import, ImportEntry, ImportFailed, ImportReport, ImportSource,
-    Options, Piece, SILENT_JOIN_MM, SkipReason, artwork, assemble, dist, engraving,
+    Options, Piece, Rules, SILENT_JOIN_MM, SkipReason, artwork, assemble, dist, engraving,
 };
 use artwork::ArtworkRule;
 
@@ -234,9 +234,10 @@ impl Drawing {
                         options,
                         &mut Diagnostics::default(),
                         &mut scratch,
-                        true,
-                        false,
-                        false,
+                        Rules {
+                            artwork: true,
+                            ..Rules::default()
+                        },
                     )
                     .unwrap_or_default();
                     let shapes: Vec<&[Piece]> = filled
@@ -418,18 +419,19 @@ impl Drawing {
                 .into());
             }
         }
+        let dxf = self.artwork_rule == ArtworkRule::Dxf;
+        let mut marks = vec![];
         let mut parts = if inspect_only {
             vec![]
         } else {
-            assemble(
-                pieces,
-                options,
-                &mut warnings,
-                &mut report,
-                self.artwork_rule == ArtworkRule::Svg || engraving::engraves_open(options),
-                self.artwork_rule == ArtworkRule::Dxf && !explicit && !named,
-                self.artwork_rule == ArtworkRule::Dxf && options.colors.is_none(),
-            )?
+            let rules = Rules {
+                artwork: self.artwork_rule == ArtworkRule::Svg || engraving::engraves_open(options),
+                other_layers: dxf && !explicit && !named,
+                other_colors: dxf && options.colors.is_none(),
+                around_parts: dxf && !explicit,
+                marks: (dxf && engraving::engraves_around_holes(options)).then_some(&mut marks),
+            };
+            assemble(pieces, options, &mut warnings, &mut report, rules)?
         };
         super::labels::name(&mut parts, &self.labels);
         self.svg_names.name(&mut parts);
@@ -443,6 +445,15 @@ impl Drawing {
             });
             for (layer, color) in own {
                 engraved_colors.entry(layer).or_insert(color);
+            }
+            if !marks.is_empty() && engraving::engraves_open(options) {
+                // Their lines are no open ones, which would be engraved a second time.
+                artwork::drop_along(&mut drawn, &marks, options.tolerance);
+            }
+            for mark in marks {
+                let layer = engraving::AROUND_HOLES_LAYER.to_owned();
+                let outline = vec![(mark.outer.start, mark.outer.segments)];
+                engravings.push((layer, String::new(), outline, vec![]));
             }
             for (layer, _, pieces, texts) in engravings {
                 let color = engraving::color(options, &layer, &cut, &engraved_colors);

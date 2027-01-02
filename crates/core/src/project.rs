@@ -585,12 +585,13 @@ impl Library {
         let layers = || imports.iter().flat_map(|f| &f.report.layers);
         let colors = || imports.iter().flat_map(|f| &f.report.colors);
         for name in options.engrave_layers.iter().flatten() {
-            use crate::import::engraving::{OPEN, TEXT, names_color};
+            use crate::import::engraving::{AROUND_HOLES, OPEN, TEXT, names_color};
             ensure!(
                 layers().any(|l| l.name.to_lowercase() == name.to_lowercase())
                     || colors().any(|c| names_color(name, &c.name))
-                    || name.eq_ignore_ascii_case(TEXT)
-                    || name.eq_ignore_ascii_case(OPEN),
+                    || [TEXT, OPEN, AROUND_HOLES]
+                        .iter()
+                        .any(|word| name.eq_ignore_ascii_case(word)),
                 "unknown engraving layer or colour {name:?}; choose from: {}",
                 layers()
                     .chain(colors())

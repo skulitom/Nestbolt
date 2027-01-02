@@ -1101,9 +1101,12 @@ fn an_outline_in_another_colour_that_breaks_a_part_up_is_named() {
         Some((1, "MARK".into(), String::new()))
     );
 
-    // Engraving all that is red must not take a part with it, or one side of the plate.
+    // Engraving all that is red must not take a part with it, or one side of the plate. With an
+    // automatic selection, the import asks about the outline without its colour then.
+    let chosen = listed(&["0"]);
     let second = [marked.concat(), red([200.0, 0.0, 300.0, 80.0])];
-    assert_eq!(splits(&second, &automatic), split(0, true));
+    assert_eq!(splits(&second, &chosen), split(0, true));
+    assert_eq!(splits(&second, &automatic), []);
     // Nor with one that is red by its number, when the outline is so by its value: the value names both.
     let by_value = [
         plate(),
@@ -1113,7 +1116,7 @@ fn an_outline_in_another_colour_that_breaks_a_part_up_is_named() {
         red([200.0, 0.0, 300.0, 80.0]),
     ];
     let value = |shared| vec![("#ff0000".to_owned(), 1, 1, shared)];
-    assert_eq!(splits(&by_value, &automatic), value(true));
+    assert_eq!(splits(&by_value, &chosen), value(true));
     assert_eq!(splits(&by_value[..4], &automatic), value(false));
     let [x0, y0, x1, y1] = PLATE;
     let side = |tail: &str| {
@@ -1123,6 +1126,6 @@ fn an_outline_in_another_colour_that_breaks_a_part_up_is_named() {
             + &line("0", [x1, y1, x0, y1]);
         [black, red_side, red(FRAME), rectangle("0", HOLE)]
     };
-    assert_eq!(splits(&side("8\n0\n62\n1\n"), &automatic), split(0, true));
+    assert_eq!(splits(&side("8\n0\n62\n1\n"), &chosen), split(0, true));
     assert_eq!(splits(&side("8\n0\n"), &automatic), split(0, false));
 }

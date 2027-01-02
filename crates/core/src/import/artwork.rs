@@ -1119,6 +1119,17 @@ pub(super) fn on_parts(parts: &[ImportedPart], shapes: &[&[Piece]], tolerance: f
         .collect()
 }
 
+/// Leave out of `items` what runs along one of the `marks`.
+pub(super) fn drop_along(items: &mut [Item], marks: &[ImportedPart], tolerance: f64) {
+    let marks = Regions::new(marks, tolerance);
+    for item in items {
+        item.pieces.retain(|(start, segments)| {
+            polyline(*start, segments, tolerance)
+                .is_none_or(|points| marks.ring_along(&points).is_none())
+        });
+    }
+}
+
 /// Give each part the colours of its contours and the artwork lying on it.
 pub(super) fn attach(
     parts: &mut [ImportedPart],

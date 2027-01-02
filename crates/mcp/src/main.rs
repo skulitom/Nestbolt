@@ -65,9 +65,10 @@ struct ImportParams {
     /// Stock-outline layers offered separately from parts (defaults to SHEET).
     sheet_layers: Option<Vec<String>>,
     /// What to engrave, pocket or drill instead of cut out: layer names, or colours such as "#0000ff" for an SVG
-    /// without layers, "text" for all text, or "open" for open lines lying on a part, even in the colour of
-    /// the cuts. Its lines and text move with their part and get a layer and colour of
-    /// their own in DXF exports. Anything on a part that isn't named here is missing from the DXF.
+    /// without layers, "text" for all text, "open" for open lines lying on a part, even in the colour of
+    /// the cuts, or "around-holes" for outlines in a DXF part with more shapes inside, which stay holes. Its
+    /// lines and text move with their part and get a layer and colour of their own in DXF exports. Anything
+    /// on a part that isn't named here is missing from the DXF.
     engrave_layers: Option<Vec<String>>,
     /// Keep engraved text as text (an SVG's then stays out of DXF files) for the laser software's own font (default false:
     /// drawn as single lines, which every program reads alike).

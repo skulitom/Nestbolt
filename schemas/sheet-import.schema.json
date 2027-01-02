@@ -656,6 +656,17 @@
           },
           "type": "array"
         },
+        "outlines_around_parts": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OutlinesAroundParts"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Outlines that took what lies inside them along as well, and that neither\ntheir colour nor their layer tells apart from holes."
+        },
         "selection_mode": {
           "default": "",
           "type": "string"
@@ -786,6 +797,27 @@
       ],
       "type": "object"
     },
+    "OutlinesAroundParts": {
+      "description": "Closed outlines that an automatic DXF selection cut out of parts although\nfurther outlines lie inside them, which became parts of their own: small parts\ndrawn in the waste of a large one, or one part that marking broke up. At least\none of them has no colour and no layer of its own that could be engraved, so\nall are counted here, and none in `splitting_colors` and `holes_from_other_layers`.",
+      "properties": {
+        "outlines": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "parts": {
+          "description": "The parts inside them.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "outlines",
+        "parts"
+      ],
+      "type": "object"
+    },
     "Polygon": {
       "additionalProperties": false,
       "properties": {
@@ -902,7 +934,7 @@
           "type": "string"
         },
         "holes": {
-          "description": "All other holes in this colour: engraving it would keep them too.",
+          "description": "All other holes in this colour, those inside the outlines included:\nengraving it would keep them too.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"

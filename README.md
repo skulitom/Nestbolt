@@ -328,7 +328,7 @@ nestbolt nest --library library.json --request nest-request.json --out-dir run -
 
 Engraved text and marks are left out of the exported DXF files, with a warning, unless you name their layer:
 `--engrave-layers ENGRAVE` on `nest` or `import` (from v0.6.0) moves them with their part and
-keeps them on that layer. For a drawing without layers, name a colour, `'#0000ff'`, `text` for all text or `open` for open lines. Text is drawn as single lines, since
+keeps them on that layer. For a drawing without layers, name a colour, `'#0000ff'`, `text` for all text, `open` for open lines or (on main after v0.7.0) `around-holes` for outlines around a part's holes. Text is drawn as single lines, since
 some laser programs leave live text out; `--live-text` keeps it as text. See [engraving in DXF files](docs/IMPORTING.md#engraving-in-dxf-files).
 
 For drawings with larger gaps, `import --close-gaps 0.05` explicitly repairs up

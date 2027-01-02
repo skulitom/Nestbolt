@@ -61,10 +61,20 @@ const TEXT_LAYER: &str = "ENGRAVE-TEXT";
 /// if they have the layer and colour of the cuts; and their layer.
 pub(crate) const OPEN: &str = "open";
 pub(super) const OPEN_LAYER: &str = "ENGRAVE-OPEN";
+/// The entry for closed outlines that lie in a part and have others inside, in
+/// any colour and on any layer: marking around the holes of one part. And their layer.
+pub(crate) const AROUND_HOLES: &str = "around-holes";
+pub(super) const AROUND_HOLES_LAYER: &str = "ENGRAVE-AROUND-HOLES";
 
-pub(super) fn engraves_open(options: &Options) -> bool {
+fn names(options: &Options, entry: &str) -> bool {
     let mut entries = options.engrave_layers.iter().flatten();
-    entries.any(|s| s.eq_ignore_ascii_case(OPEN))
+    entries.any(|s| s.eq_ignore_ascii_case(entry))
+}
+pub(super) fn engraves_open(options: &Options) -> bool {
+    names(options, OPEN)
+}
+pub(super) fn engraves_around_holes(options: &Options) -> bool {
+    names(options, AROUND_HOLES)
 }
 
 /// An SVG element in another colour: its stroke, or its fill if it has none.
@@ -209,6 +219,8 @@ fn entry_of(entry: &str, layer: &str) -> bool {
         || named_color(entry).is_some_and(|key| color_layer(&key).eq_ignore_ascii_case(layer))
         || (entry.eq_ignore_ascii_case(TEXT) && layer.eq_ignore_ascii_case(TEXT_LAYER))
         || (entry.eq_ignore_ascii_case(OPEN) && layer.eq_ignore_ascii_case(OPEN_LAYER))
+        || (entry.eq_ignore_ascii_case(AROUND_HOLES)
+            && layer.eq_ignore_ascii_case(AROUND_HOLES_LAYER))
 }
 
 /// The colour of an engraving layer, not one of the cut colours nor close to
