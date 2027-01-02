@@ -716,6 +716,17 @@
           },
           "type": "array"
         },
+        "outlines_around_parts": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OutlinesAroundParts"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Outlines that took what lies inside them along as well, and that neither\na colour nor a layer of their own tells apart from holes."
+        },
         "selection_mode": {
           "default": "",
           "type": "string"
@@ -1006,6 +1017,35 @@
       ],
       "type": "object"
     },
+    "OutlinesAroundParts": {
+      "description": "Closed outlines that an automatic DXF selection cut out of parts although\nfurther outlines lie inside them, which became parts of their own: small parts\ndrawn in the waste of a large one, or one part that marking broke up. Only those\nthat no colour and no layer of their own tells apart: `splitting_colors` and\n`holes_from_other_layers` name the others.",
+      "properties": {
+        "outlines": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "parts": {
+          "description": "The ids of the parts inside them.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "taken": {
+          "description": "All such outlines, those that a colour or layer tells apart included:\n`around-holes` engraves every one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "outlines",
+        "parts",
+        "taken"
+      ],
+      "type": "object"
+    },
     "PartArtwork": {
       "additionalProperties": false,
       "description": "SVG artwork kept with one imported part, in the part's frame (mm, Y up).\n\nA library can be edited by hand or come from someone else, so loading one\nchecks its artwork again: each element must be one `path`, `text` (with\n`tspan` children) or embedded raster `image` carrying only the attributes\nand values the SVG reader writes. Anything else refuses the library.",
@@ -1290,7 +1330,7 @@
           "type": "string"
         },
         "holes": {
-          "description": "All other holes in this colour: engraving it would keep them too.",
+          "description": "All other holes in this colour, those inside the outlines included:\nengraving it would keep them too.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"

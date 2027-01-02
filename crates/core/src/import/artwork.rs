@@ -1119,6 +1119,17 @@ pub(super) fn on_parts(parts: &[ImportedPart], shapes: &[&[Piece]], tolerance: f
         .collect()
 }
 
+/// Leave out of `items` what runs along one of the `marks`.
+pub(super) fn drop_along(items: &mut [Item], marks: &[ImportedPart], tolerance: f64) {
+    let marks = Regions::new(marks, tolerance);
+    for item in items {
+        item.pieces.retain(|(start, segments)| {
+            polyline(*start, segments, tolerance)
+                .is_none_or(|points| marks.ring_along(&points).is_none())
+        });
+    }
+}
+
 /// Give each part the colours of its contours and the artwork lying on it.
 pub(super) fn attach(
     parts: &mut [ImportedPart],
@@ -1147,6 +1158,7 @@ pub(super) fn attach(
         .collect();
     let mut elements: Vec<Vec<ArtworkElement>> = vec![vec![]; parts.len()];
     let (mut kept, mut left_out, mut engraved) = (0, 0, 0);
+    let mut touching = 0;
     let (mut live, mut undrawn, mut lettered) = (0, 0, 0);
     // Engraving elements and the colours the drawing gave them.
     let mut painted: Vec<(usize, usize, &str)> = vec![];
@@ -1203,6 +1215,9 @@ pub(super) fn attach(
                         }
                         elements[part].push(element);
                         kept += 1;
+                    }
+                    None if role.layer.as_deref() == Some(engraving::AROUND_HOLES_LAYER) => {
+                        touching += 1;
                     }
                     None => left_out += 1,
                 }
@@ -1314,6 +1329,21 @@ pub(super) fn attach(
             },
             message,
         );
+    }
+    if touching > 0 {
+        let message = if touching == 1 {
+            "1 outline around holes touches what is cut, so it is neither cut nor engraved and is left out of the files".to_owned()
+        } else {
+            format!(
+                "{touching} outlines around holes touch what is cut, so they are neither cut nor engraved and are left out of the files"
+            )
+        };
+        let entry = ImportEntry::Artwork {
+            kept: 0,
+            parts: 0,
+            left_out: touching,
+        };
+        warnings.push(entry, message);
     }
     if live > 0 {
         warnings.push(

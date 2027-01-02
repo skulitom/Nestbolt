@@ -20,7 +20,7 @@ export function withOpened(batches: Drawing[][], list: { name: string }[], files
 const version = (print: string) => print.slice(0, print.lastIndexOf('-'));
 /** Whether `drawing` is the version that an import is from: another board may have opened a newer one. */
 export const isVersion = (drawing: Drawing, print?: string) => !!print && version(print) === version(fingerprint(drawing.text));
-export type Question = 'holes' | 'colours' | 'layers' | 'sizes' | 'marks';
+export type Question = 'holes' | 'colours' | 'around' | 'layers' | 'sizes' | 'marks';
 /** Names an answer that changes nothing in the parts, such as “cut it out”. It holds for this drawing in this version, and for
  * the board that it was given on. */
 export const answerTo = (question: Question, { file, drawing }: { file: string; drawing?: string }, board = '') =>

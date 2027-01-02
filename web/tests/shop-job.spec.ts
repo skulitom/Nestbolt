@@ -145,7 +145,7 @@ test('marking on the layer of the cuts is asked about when it breaks the part up
     buffer: Buffer.from(['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES', ...entities, '0', 'ENDSEC', '0', 'EOF', ''].join('\n')) });
   const rows = page.locator('table.parts tbody tr');
   const question = page.getByRole('group', { name: 'Outlines in another colour in flange.dxf' });
-  const inTheList = page.getByText('became separate parts. If this is marking');
+  const inTheList = page.getByText(/became (separate parts\. If this|parts of their own\. If the outline around them) is marking/);
 
   await page.goto('/');
   await open(...marked, red(hole(110, 70)));
@@ -153,26 +153,29 @@ test('marking on the layer of the cuts is asked about when it breaks the part up
   await expect(question).toContainText('One outline in flange.dxf is cut out of a part drawn in another colour');
   await expect(question).toContainText('One other hole in this colour would not be cut either.');
   await expect(question.locator('.swatch')).toHaveCSS('background-color', 'rgb(255, 0, 0)');
-  await expect(question.getByRole('button')).toHaveText([/Keep aci:1 on the part/, 'Cut it out']);
+  await expect(question.getByRole('button')).toHaveText([/Keep aci:1 on the part/, 'Keep only the outline on the part', 'Cut it out']);
   await expect(inTheList).toHaveCount(0);
   await question.getByRole('button', { name: 'Keep aci:1 on the part' }).click();
   await expect(rows).toHaveCount(1);
   await expect(question).toHaveCount(0);
 
-  // A part is drawn in red too: keeping red would take it off the list, so that is not offered. The answer leaves the message in the list.
+  // A part is drawn in red too: keeping red would take it off the list, so the outline alone can be kept. The answer leaves the message in the list.
+  const inside = page.getByRole('group', { name: 'Shapes inside other parts in flange.dxf' });
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await open(...marked, red(box('0', 200, 0, 100, 80)));
-  await expect(question).toContainText('Keeping all that is aci:1 could take a part or a piece of an outline along.');
-  await expect(question.getByRole('button')).toHaveText(['Cut it out']);
-  await question.getByRole('button', { name: 'Cut it out' }).click();
+  await expect(inside.getByRole('button')).toHaveText(['Keep the outline on the part', 'They are parts']);
   await expect(question).toHaveCount(0);
+  await inside.getByRole('button', { name: 'They are parts' }).click();
+  await expect(inside).toHaveCount(0);
   await expect(inTheList).toHaveCount(1);
   await expect(inTheList).not.toContainText('--engrave-layers');
   await expect(rows).toHaveCount(4);
   // It is an answer for this job: the same drawing in a new project is asked about again.
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await open(...marked, red(box('0', 200, 0, 100, 80)));
-  await expect(question).toHaveCount(1);
+  await inside.getByRole('button', { name: 'Keep the outline on the part' }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(inTheList).toHaveCount(0);
 
   // Plain holes in a colour of their own are ordinary.
   await page.getByRole('button', { name: 'New', exact: true }).click();
