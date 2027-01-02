@@ -186,19 +186,27 @@ test('the questions can be read in a dark colour scheme', async ({ page }) => {
   await page.goto('/');
   await page.locator('.drop input[type=file]').setInputFiles({ name: 'cabinet.dxf', mimeType: 'image/vnd.dxf', buffer: Buffer.from(CABINET) });
   const box = page.getByRole('group', { name: 'Other layers in cabinet.dxf' });
-  // WCAG contrast of the text, and of the small print, on the box.
-  const contrast = await box.evaluate((e) => {
+  // WCAG contrast of the text, and of the small print, on the box; of the main buttons' text on them, and of them on the page.
+  const contrast = (element: typeof box) => element.evaluate((e) => {
     const light = (color: string) => {
       const [r, g, b] = color.match(/[\d.]+/g)!.map((v) => Number(v) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
       return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     };
     const back = light(getComputedStyle(e).backgroundColor);
-    return [e.querySelector('p')!, e.querySelector('small')!].map((t) => {
-      const text = light(getComputedStyle(t).color);
-      return (Math.max(text, back) + 0.05) / (Math.min(text, back) + 0.05);
-    });
+    const against = (other: number) => (Math.max(other, back) + 0.05) / (Math.min(other, back) + 0.05);
+    const texts = e.matches('button') ? [e] : [e.querySelector('p')!, e.querySelector('small')!];
+    return { texts: texts.map((t) => against(light(getComputedStyle(t).color))), page: against(light(getComputedStyle(document.body).backgroundColor)) };
   });
-  expect(Math.min(...contrast)).toBeGreaterThan(4.5);
+  expect(Math.min(...(await contrast(box)).texts)).toBeGreaterThan(4.5);
+  // White on a pale blue looked as if the button were switched off.
+  for (const name of ['Nest', 'Choose files']) {
+    const button = page.getByRole('button', { name, exact: true });
+    await expect(button).toBeEnabled();
+    await expect(button).toHaveCSS('color', 'rgb(255, 255, 255)');
+    const { texts, page: onPage } = await contrast(button);
+    expect(texts[0]).toBeGreaterThan(4.5);
+    expect(onPage).toBeGreaterThan(3);
+  }
 });
 
 test('one drawing for two boards is nested on sheets of their own', async ({ page }) => {

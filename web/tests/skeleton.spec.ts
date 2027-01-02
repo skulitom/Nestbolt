@@ -26,6 +26,12 @@ async function frames(page: Page, quantity: number, width: number, height: numbe
   await page.getByLabel('Workers').fill('1');
 }
 const tick = (page: Page) => page.getByRole('checkbox', { name: /^Skeleton cuts/ });
+const line = (page: Page) => page.getByRole('checkbox', { name: /^Offcut line/ });
+/** Skeleton cuts across the whole sheet: without the offcut line that comes with them. */
+async function tickAlone(page: Page) {
+  await tick(page).check();
+  await line(page).uncheck();
+}
 const settings = (page: Page) => page.locator('.skeleton-options');
 const note = (page: Page) => page.locator('.skeleton-note');
 const figure = (page: Page, name: string) => page.locator('.summary div', { hasText: name }).locator('dd');
@@ -56,7 +62,7 @@ test('skeleton cuts go into the files and the price, and no offcut is offered th
   const before = readFileSync(await save(page, 'DXF'), 'utf8'), plain = await saved(page), use = await figure(page, 'Utilisation').innerText();
   expect(plain).not.toHaveProperty('skeletonCuts');
 
-  await tick(page).check();
+  await tickAlone(page);
   // A sheet that stands upright is cut across.
   await expect(page.getByLabel('Cut direction')).toHaveValue('horizontal');
   await expect(settings(page)).toContainText('4 pieces of scrap per sheet, each up to 300 × 100 mm. The cuts end 0.23 mm before the parts. Right for a cut 0.23 to 0.45 mm wide: ');
@@ -103,10 +109,51 @@ test('skeleton cuts go into the files and the price, and no offcut is offered th
   await compare(page, zip, 'differs from the current export');
 });
 
+test('ticking skeleton cuts keeps the unused part of the sheet whole, and the page says when it is not', async ({ page }) => {
+  await frames(page, 2, 300, 400);
+  await nest(page);
+  const left = page.locator('.sheets figcaption'), all = settings(page).getByText('Without an offcut line the whole sheet is cut up, its unused part too.');
+  const before = readFileSync(await save(page, 'DXF'), 'utf8');
+  await tick(page).check();
+  await expect(line(page)).toBeChecked();
+  await expect(page.getByLabel('Distance from parts')).toHaveValue('5');
+  await expect(left).toContainText('offcut 300 × 329 mm');
+  await expect(settings(page)).toContainText('each up to 300 × 18 mm.');
+  await expect(all).toHaveCount(0);
+  // 71 of 400 mm are used. No cut runs above them.
+  const ys = (await drawn(page)).map(([, y]) => y);
+  expect(ys.length).toBeGreaterThan(2);
+  expect(Math.min(...ys)).toBeGreaterThan(329);
+  const job = await saved(page);
+  expect([job.offcutLine, job.skeletonCuts]).toEqual([{ shape: 'straight', gap_mm: 5 }, { direction: 'horizontal', pieces: 4 }]);
+
+  // The line that came with the cuts goes with them.
+  await tick(page).uncheck();
+  await expect(line(page)).not.toBeChecked();
+  await expect(page.locator('.skeleton-cuts, .offcut-line')).toHaveCount(0);
+  expect(readFileSync(await save(page, 'DXF'), 'utf8')).toBe(before);
+
+  // One that somebody set, or has changed since, stays.
+  await tick(page).check();
+  await page.getByLabel('Distance from parts').fill('8');
+  await tick(page).uncheck();
+  await expect(line(page)).toBeChecked();
+  await tick(page).check();
+  await expect(page.getByLabel('Distance from parts')).toHaveValue('8');
+
+  await line(page).uncheck();
+  await expect(all).toHaveCount(1);
+  await expect(left).not.toContainText('offcut');
+  expect((await drawn(page)).map(([, y]) => y)).toEqual([300, 200, 100]);
+  // Other settings of the cuts don't bring the line back.
+  await page.getByLabel('Pieces per sheet').fill('3');
+  await expect(line(page)).not.toBeChecked();
+});
+
 test('skeleton cuts are saved with the job, in the Chinese app too, and a new job has none', async ({ page }) => {
   await frames(page, 2, 300, 400);
   await nest(page);
-  await tick(page).check();
+  await tickAlone(page);
   await page.getByLabel('Cut direction').selectOption('vertical');
   await page.getByLabel('Pieces per sheet').fill('3');
   await page.getByLabel('Cut width (kerf)').fill('0.4');
@@ -143,6 +190,7 @@ test('skeleton cuts are saved with the job, in the Chinese app too, and a new jo
   await expect(page.getByRole('checkbox', { name: /^骨架切碎/ })).toBeChecked();
   await expect(settings(page)).toContainText('每张板材的骨架切成 3 块，每块最大 100 × 400 mm。');
   await expect(note(page)).toHaveText(/^切碎线 \d 段$/);
+  await expect(settings(page)).toContainText('没有余料线时，整张板材都会被切碎，包括未使用的部分。');
   await page.getByRole('spinbutton', { name: '每张骨架块数' }).fill('1');
   await expect(settings(page).locator('.error')).toHaveText('块数请输入 2 至 50 的整数。');
   expect((await settings(page).innerText()).replace(/\bmm\b/g, '')).not.toMatch(/[a-z]{2}/i);
@@ -152,7 +200,7 @@ test('what no file can have is refused beside the settings, and the files are wi
   await frames(page, 1, 300, 200);
   await nest(page);
   const before = readFileSync(await save(page, 'DXF'), 'utf8');
-  await tick(page).check();
+  await tickAlone(page);
   const pieces = page.getByLabel('Pieces per sheet'), width = page.getByLabel('Cut width (kerf)'), error = settings(page).locator('.error');
   // A sheet that lies flat is cut from its lower edge to the upper one.
   await expect(page.getByLabel('Cut direction')).toHaveValue('vertical');
@@ -239,7 +287,7 @@ test('each sheet says what comes off it, and a job that names a kerf is not aske
   await page.getByRole('spinbutton', { name: /^Kerf/ }).fill('0.2');
   await page.getByLabel('Use sheet size 1 first').check();
   await nest(page);
-  await tick(page).check();
+  await tickAlone(page);
   await page.getByLabel('Cut direction').selectOption('vertical');
   await expect(settings(page)).toContainText('4 pieces of scrap per sheet, the largest up to 75 × 200 mm. The cuts end 0.15 mm before the parts. Right for a cut 0.15 to 0.3 mm wide: ');
   await expect(note(page)).toHaveText([/^\d+ skeleton cuts, pieces of up to 25 × 80 mm$/, /^\d+ skeleton cuts, pieces of up to 75 × 200 mm$/]);
@@ -268,6 +316,8 @@ test('a typed width of cut waits while the lead-ins name another', async ({ page
   await expect(settings(page)).toContainText('Cut width (kerf) 0.2 mm, as for the lead-ins.');
   await expect(settings(page)).toContainText('Right for a cut 0.15 to 0.3 mm wide: ');
   await expect(page.getByLabel('Cut width (kerf)')).toHaveCount(0);
+  await line(page).uncheck();
+  await expect(note(page)).toHaveText('3 skeleton cuts');
   const zip = await save(page, 'Download all sheets (ZIP)');
   expect(on('SKELETON', zipEntry(zip, /sheet-0\.dxf$/))).toBe(3);
   expect((await saved(page)).skeletonCuts).toEqual({ direction: 'horizontal', pieces: 4, kerf_mm: 1.5 });
@@ -284,7 +334,7 @@ test('a sheet says where its scrap stays joined, and why it has no cuts', async 
   for (const [side, size] of [['x', '0'], ['y', '280'], ['w', '150'], ['h', '40']]) await sheet.getByLabel(`Defect ${side}`).fill(size);
   await sheet.getByRole('button', { name: 'Add defect' }).click();
   await nest(page);
-  await tick(page).check();
+  await tickAlone(page);
   await expect(note(page)).toHaveText('3 skeleton cuts · A defect stops a cut: the scrap stays joined there.');
   expect((await drawn(page)).map(([x0, , x1]) => x1 - x0).filter((length) => length < 150)).toHaveLength(1);
 

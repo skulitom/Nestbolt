@@ -19,9 +19,9 @@ function pieces(plan: SkeletonCuts, unit: Unit) {
 /** The tick for skeleton cuts, their settings, and what comes of them. `plan` is the last answer of the engine. */
 export function SkeletonSettings(props: {
   cuts: SkeletonCutsOptions | undefined; onCuts: (cuts: SkeletonCutsOptions | undefined) => void;
-  plan: SkeletonCuts | undefined; request: NestRequest; sheet: RequestSheet; unit: Unit;
+  plan: SkeletonCuts | undefined; isAllCut: boolean; request: NestRequest; sheet: RequestSheet; unit: Unit;
 }) {
-  const { cuts, onCuts, plan, request, sheet, unit } = props;
+  const { cuts, onCuts, plan, isAllCut, request, sheet, unit } = props;
   const known = knownKerf(request), most = `${SKELETON_KERF[unit].max} ${unit}`;
   return <>
     <label class="check sheet-marks"><input type="checkbox" checked={!!cuts} onChange={(e) => onCuts(e.currentTarget.checked ? firstSkeletonCuts(sheet) : undefined)} />
@@ -37,6 +37,7 @@ export function SkeletonSettings(props: {
             onMm={(v, text) => onCuts({ ...cuts, kerf_mm: text.trim() ? v : undefined })} /> {unit}</label>}
       {isPieces(cuts.pieces) ? null : <p class="error">Enter a whole number of pieces from 2 to 50.</p>}
       {isKerf(known || cuts.kerf_mm) ? null : <p class="error">Enter a cut width from {SKELETON_KERF[unit].min} to {most}.</p>}
+      {isAllCut ? <p>Without an offcut line the whole sheet is cut up, its unused part too.</p> : null}
       {plan && askedCuts(request, cuts) ? <Outcome plan={plan} isUsual={!known && cuts.kerf_mm === undefined} unit={unit} /> : null}
     </div> : null}
   </>;

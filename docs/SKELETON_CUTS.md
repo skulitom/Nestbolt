@@ -5,7 +5,8 @@ machine. Skeleton cuts divide it: straight lines at even distances across the wh
 the parts. Nestbolt works them out from the finished layout. They move no part, and you can turn them on after nesting.
 
 - **Browser app:** tick **Skeleton cuts** above the sheets, then choose the direction, the number of pieces and the width of your
-  cut. The cuts are drawn on each sheet, with the size of the pieces.
+  cut. The cuts are drawn on each sheet, with the size of the pieces. The [offcut line](OFFCUT_LINE.md) is switched on with them, so that the
+  unused part of a sheet stays whole. Untick it if the whole sheet is scrap.
 - **Command line:** `nestbolt nest … --skeleton-cuts 4 --skeleton-kerf 1.5`, or `nestbolt export RUN --out-dir DIR
   --skeleton-cuts 4 --skeleton-direction vertical` for a layout that you have already.
 - **Requests (CLI, MCP, npm):** `"skeleton_cuts": {"direction": "horizontal", "pieces": 4, "kerf_mm": 1.5}`; `export_layout` takes

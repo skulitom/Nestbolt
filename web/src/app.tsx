@@ -56,6 +56,7 @@ import { checkedProject, readProjectZip, withCheck } from './project';
 
 /** The names of files that can be imported. */
 const DRAWING = /\.(svg|dxf|lbrn2?)$/i;
+const firstLine = (unit: Unit): OffcutLineOptions => ({ shape: 'straight', gap_mm: unit === 'in' ? 5.08 : 5 });
 const CUT_UP = 'With skeleton cuts, only what an offcut line cuts off counts as left over.';
 /** What it costs to leave out drawings that Nest waits for. */
 function leaveOutText(waits: ReturnType<typeof awaited>[]) {
@@ -267,6 +268,9 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   const [dxfInches, setDxfInches] = useState(false);
   const [offcutLine, setOffcutLine] = useState<OffcutLineOptions>();
   const [skeletonCuts, setSkeletonCuts] = useState<SkeletonCutsOptions>();
+  /** Skeleton cuts switched the offcut line on, so it goes with them again, unless somebody has set it since. */
+  const lineWithCuts = useRef(false);
+  const chooseLine = (next: OffcutLineOptions | undefined, withCuts = false) => { setOffcutLine(next); lineWithCuts.current = withCuts; };
   /** The typed width of the cut while they are off: it is the machine's, and the usual one could cut into the parts. */
   const typedKerf = useRef<number>();
   const [opened, setOpened] = useState(0);
@@ -1170,7 +1174,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       ? { label: p.board, at: [...others.keys(), others.length].find((at) => !others.some((b) => b.at === at)) ?? 0 } : null);
     // What was typed or picked for the last project, such as a file name, goes with it.
     setOpened((n) => n + 1);
-    setLightburnOutline(p.lightburnOutline ?? true); setSheetMarks(p.sheetMarks ?? false); setDxfArcs(p.dxfArcs ?? false); setDxfInches(p.dxfInches ?? false); setOffcutLine(p.offcutLine); setSkeletonCuts(p.skeletonCuts); typedKerf.current = undefined;
+    setLightburnOutline(p.lightburnOutline ?? true); setSheetMarks(p.sheetMarks ?? false); setDxfArcs(p.dxfArcs ?? false); setDxfInches(p.dxfInches ?? false); chooseLine(p.offcutLine); setSkeletonCuts(p.skeletonCuts); typedKerf.current = undefined;
     setBatches([]); setAnswered(p.answered ?? []); setFailures((p.unopened ?? []).map(file => ({ file, message: '' })));
     setImportChoices(p.choices ?? {}); setImportInventory([]);
     setSheetMessages([]);
@@ -2323,15 +2327,18 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
               {!library?.lightburn ? <label class="check sheet-marks"><input type="checkbox" checked={sheetMarks} onChange={(e) => setSheetMarks((e.target as HTMLInputElement).checked)} />
                 <span>Draw the sheet{request.sheets.some((s) => s.defects_mm.length) ? ' and its defects' : ''} in the files too <small class="hint">on layer{request.sheets.some((s) => s.defects_mm.length) ? 's SHEET and DEFECT' : ' SHEET'}, to line up by. Don’t cut {request.sheets.some((s) => s.defects_mm.length) ? 'them' : 'it'}.</small></span></label> : null}
               {takesOffcutLine(library, request) ? <>
-                <label class="check sheet-marks"><input type="checkbox" checked={!!offcutLine} onChange={(e) => setOffcutLine((e.target as HTMLInputElement).checked ? { shape: 'straight', gap_mm: unit === 'in' ? 5.08 : 5 } : undefined)} />
+                <label class="check sheet-marks"><input type="checkbox" checked={!!offcutLine} onChange={(e) => chooseLine((e.target as HTMLInputElement).checked ? firstLine(unit) : undefined)} />
                   <span>Offcut line <small class="hint">cuts off the unused part of each sheet, on layer OFFCUT. Cut it last.</small></span></label>
                 {offcutLine ? <div class="offcut-line-options">
-                  <label>Line shape <select value={offcutLine.shape} onChange={(e) => setOffcutLine({ ...offcutLine, shape: e.currentTarget.value as OffcutLineOptions['shape'] })}>
+                  <label>Line shape <select value={offcutLine.shape} onChange={(e) => chooseLine({ ...offcutLine, shape: e.currentTarget.value as OffcutLineOptions['shape'] })}>
                     <option value="straight">Straight</option><option value="stepped">Stepped, along the parts</option></select></label>
-                  <label>Distance from parts <LengthInput limits={LIMITS.offcutGap} unit={unit} required mm={offcutLine.gap_mm} onMm={(v) => setOffcutLine({ ...offcutLine, gap_mm: v })} /> {unit}</label>
+                  <label>Distance from parts <LengthInput limits={LIMITS.offcutGap} unit={unit} required mm={offcutLine.gap_mm} onMm={(v) => chooseLine({ ...offcutLine, gap_mm: v })} /> {unit}</label>
                   {!line ? <p class="error">Enter a distance from {lengthText(0.1, unit)} to {withUnit(1000, unit)}.</p> : null}
                 </div> : null}
-                <SkeletonSettings cuts={skeletonCuts} plan={plan} onCuts={(next) => {
+                <SkeletonSettings cuts={skeletonCuts} plan={plan} isAllCut={!offcutLine} onCuts={(next) => {
+                  // Only what lies between the parts is scrap. Whoever wants all of the sheet broken up takes the line off again.
+                  if (next && !skeletonCuts && !offcutLine) chooseLine(firstLine(unit), true);
+                  if (!next && lineWithCuts.current) chooseLine(undefined);
                   if (!next || !skeletonCuts) releaseSheets();
                   if (!next && isKerf(skeletonCuts?.kerf_mm)) typedKerf.current = skeletonCuts?.kerf_mm;
                   setSkeletonCuts(next && !skeletonCuts ? { ...next, kerf_mm: typedKerf.current } : next);
