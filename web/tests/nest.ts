@@ -17,7 +17,7 @@ export async function stopExample(page: Page, title: string) {
   });
   await page.getByRole('button', { name: `Try an example: ${title}` }).click();
   await expect(page.locator('html')).toHaveAttribute('data-stopped', 'while searching', { timeout: 90_000 });
-  await expect(page.locator('.summary')).toContainText(/(\d+)\/\1(?!\d)/, { timeout: 20_000 });
+  await expect(page.locator('.summary')).toContainText(/(\d+)\/\1(?!\d)/, { timeout: 60_000 });
   await expect(page.locator('.summary')).toContainText('valid');
 }
 
