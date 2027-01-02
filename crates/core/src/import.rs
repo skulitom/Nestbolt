@@ -64,7 +64,9 @@ pub struct Options {
     /// `aci:5`): never cut, moved with the part they lie on, and written to a
     /// layer of the same name in DXF exports, `ENGRAVE-WAS-0000FF` for a colour.
     /// `text` names all text, on `ENGRAVE-TEXT`, whatever its layer and colour,
-    /// and `open` the open lines lying on a part, on `ENGRAVE-OPEN`.
+    /// and `open` the open lines lying on a part, on `ENGRAVE-OPEN`. In a DXF,
+    /// `around-holes` names the closed outlines in a part that have further ones
+    /// inside, on `ENGRAVE-AROUND-HOLES`: what lies inside is a hole of the part.
     pub engrave_layers: Option<Vec<String>>,
     /// Keep text on engraving layers as text, for the laser software to set in a
     /// font of its own. Otherwise it is drawn as single lines, which every
@@ -232,6 +234,10 @@ pub struct ImportReport {
     /// lies inside them along.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub splitting_colors: Vec<SplittingColor>,
+    /// Outlines that took what lies inside them along as well, and that neither
+    /// a colour nor a layer of their own tells apart from holes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outlines_around_parts: Option<OutlinesAroundParts>,
     /// A name from a DXF before R2007 that names no code page: read as
     /// Windows-1252, it can have the wrong letters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -263,12 +269,28 @@ pub struct SplittingColor {
     pub rgb: String,
     /// The outlines of this colour that have others inside.
     pub outlines: usize,
-    /// All other holes in this colour: engraving it would keep them too.
+    /// All other holes in this colour, those inside the outlines included:
+    /// engraving it would keep them too.
     pub holes: usize,
     /// Whether engraving all of it could lose a part or open an outline that is
     /// drawn in it too. After twenty layers and colours that need a full check,
     /// the others that do are counted as such unchecked.
     pub shared: bool,
+}
+
+/// Closed outlines that an automatic DXF selection cut out of parts although
+/// further outlines lie inside them, which became parts of their own: small parts
+/// drawn in the waste of a large one, or one part that marking broke up. Only those
+/// that no colour and no layer of their own tells apart: `splitting_colors` and
+/// `holes_from_other_layers` name the others.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct OutlinesAroundParts {
+    pub outlines: usize,
+    /// The ids of the parts inside them.
+    pub parts: Vec<String>,
+    /// All such outlines, those that a colour or layer tells apart included:
+    /// `around-holes` engraves every one.
+    pub taken: usize,
 }
 
 impl ImportReport {
@@ -308,7 +330,11 @@ impl ImportReport {
                 list(&found.layers)
             ));
         }
-        for found in self.splitting_colors.iter().take(8) {
+        // What the last note says helps where a colour is shared.
+        let splitting: Vec<_> = (self.splitting_colors.iter())
+            .filter(|c| !c.shared || self.outlines_around_parts.is_none())
+            .collect();
+        for found in splitting.iter().take(8) {
             let color = &found.color;
             let (outlines, are, inside) = match found.outlines {
                 1 => ("1 closed outline".to_owned(), "is", "it"),
@@ -332,10 +358,41 @@ impl ImportReport {
                 "{outlines} in colour {color} {are} cut out of a part drawn in another colour, and the shapes inside {inside} became separate parts. If this is marking or engraving, {way}. If parts are drawn inside a frame, choose the colours to cut"
             ));
         }
-        if let Some(more @ 1..) = self.splitting_colors.len().checked_sub(8) {
+        if let Some(more @ 1..) = splitting.len().checked_sub(8) {
             let colours = if more == 1 { "colour" } else { "colours" };
             notes.push(format!(
                 "closed outlines in {more} more {colours} are cut out of parts the same way"
+            ));
+        }
+        if let Some(found) = &self.outlines_around_parts {
+            let (count, outlines) = (found.parts.len(), found.outlines);
+            let ids = found.parts.iter().take(8).cloned().collect::<Vec<_>>();
+            let more = match count - ids.len() {
+                0 => String::new(),
+                n => format!(" and {n} more"),
+            };
+            let (shape, them, parts) = match count {
+                1 => ("closed shape", "it", "a part of its own"),
+                _ => ("closed shapes", "them", "parts of their own"),
+            };
+            let lie = match (count, outlines) {
+                (1, _) => "lies inside a hole of another part",
+                (_, 1) => "lie inside a hole of another part",
+                _ => "lie inside holes of other parts",
+            };
+            let (outline, are) = match outlines {
+                1 => ("outline", "is"),
+                _ => ("outlines", "are"),
+            };
+            let all = match found.taken {
+                0 | 1 => String::new(),
+                n => format!(
+                    ", which takes all {n} outlines of this kind in the drawing. If only some are marking, give the marking a layer or colour of its own"
+                ),
+            };
+            notes.push(format!(
+                "{count} {shape} ({}{more}) {lie} and became {parts}. If the {outline} around {them} {are} marking, engraving or a countersink, name \"around-holes\" for engraving (--engrave-layers, or engrave_layers in MCP){all}. If the parts are drawn inside one border, delete the border in the drawing or choose the layers or colours to cut",
+                ids.join(", ")
             ));
         }
         notes
@@ -373,6 +430,7 @@ impl ImportReport {
             units: None,
             holes_from_other_layers: None,
             splitting_colors: vec![],
+            outlines_around_parts: None,
             guessed_name: None,
         })
     }
@@ -876,19 +934,38 @@ fn parents(loops: &[(Contour, Vec<Point>, Origin)], areas: &[f64]) -> Vec<Option
         .collect()
 }
 
-/// Chain pieces into parts. With `artwork` (SVG), open runs lying on a part
-/// are artwork that moves with it rather than unfinished cuts. With
-/// `other_layers`, the report names the layers of holes in parts of another one,
-/// and with `other_colors` the colours of those that broke a part up.
+/// What the parts of a drawing are put together by.
+#[derive(Default)]
+struct Rules<'a> {
+    /// Open runs lying on a part are artwork that moves with it, as in an SVG,
+    /// rather than unfinished cuts.
+    artwork: bool,
+    /// The report names the layers of holes in parts of another one,
+    other_layers: bool,
+    /// and the colours of those that broke a part up.
+    other_colors: bool,
+    /// It counts the latter if no colour and no layer tells one of them apart.
+    around_parts: bool,
+    /// Takes the closed outlines in a part that have others inside, which are
+    /// marking then and not holes.
+    marks: Option<&'a mut Vec<ImportedPart>>,
+}
+
+/// Chain pieces into parts.
 fn assemble(
     pieces: Vec<Piece>,
     options: &Options,
     warnings: &mut Diagnostics,
     report: &mut ImportReport,
-    artwork: bool,
-    other_layers: bool,
-    other_colors: bool,
+    rules: Rules,
 ) -> Result<Vec<ImportedPart>> {
+    let Rules {
+        artwork,
+        other_layers,
+        other_colors,
+        around_parts,
+        marks,
+    } = rules;
     let original = pieces.clone();
     let mut preserved = vec![];
     let pieces = cleanup::clean(pieces, &mut report.cleanup, &mut preserved);
@@ -965,7 +1042,39 @@ fn assemble(
         }
     }
     // Containment depth by the smallest containing loop; even depth is an outer.
-    let parent = parents(&loops, &areas);
+    let mut parent = parents(&loops, &areas);
+    if let Some(marks) = marks {
+        // Whatever lies inside one of these becomes a hole of the part around it,
+        // and one that lies inside another is marking too. A sheet is no part.
+        // Once one is taken out, its double that crosses it has the others inside.
+        loop {
+            let sheet = |i: usize| selection::sheet_layer(options, &loops[i].2.location.layer);
+            let around: BTreeSet<usize> = (parent.iter().flatten().copied())
+                .filter(|&i| parent[i].is_some_and(|p| !sheet(p)))
+                .collect();
+            if around.is_empty() {
+                break;
+            }
+            for &i in around.iter().rev() {
+                let (outer, points, source) = loops.remove(i);
+                marks.push(ImportedPart {
+                    id: String::new(),
+                    source: source.label,
+                    label: None,
+                    bounds: bounds(&points),
+                    outer,
+                    holes: vec![],
+                    polygon: nestbolt_validator::Polygon {
+                        outer: points,
+                        holes: vec![],
+                    },
+                    area: areas.remove(i),
+                    artwork: None,
+                });
+            }
+            parent = parents(&loops, &areas);
+        }
+    }
     let mut children = vec![vec![]; loops.len()];
     for (j, p) in parent.iter().enumerate() {
         if let Some(p) = p {
@@ -981,6 +1090,8 @@ fn assemble(
         depth[i] = parent[i].map_or(0, |p| depth[p] + 1);
     }
     let mut parts = vec![];
+    // The part that each loop became.
+    let mut became = BTreeMap::new();
     let mut cut_out = vec![];
     for i in (0..loops.len()).filter(|&i| depth[i] % 2 == 0) {
         let (outer, points, source) = &loops[i];
@@ -1008,8 +1119,10 @@ fn assemble(
         let area =
             signed_area(&polygon.outer) + polygon.holes.iter().map(|h| signed_area(h)).sum::<f64>();
         cut_out.extend(children[i].iter().map(|&hole| (hole, i)));
+        let id = format!("part-{}", parts.len() + 1);
+        became.insert(i, id.clone());
         parts.push(ImportedPart {
-            id: format!("part-{}", parts.len() + 1),
+            id,
             source: source.label.clone(),
             label: None,
             bounds: bounds(&polygon.outer),
@@ -1020,15 +1133,16 @@ fn assemble(
             artwork: None,
         });
     }
-    if (other_layers || other_colors) && !cut_out.is_empty() {
+    if (other_layers || other_colors || around_parts) && !cut_out.is_empty() {
         let same = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
         let layer = |i: usize| loops[i].2.location.layer.as_str();
         // A full check chains the drawing once more. Hardly a drawing has this
         // many layers that need one; the rest are not offered for engraving.
         let mut checks = 20;
         // Whether engraving all that `own` names, a layer or a colour, would
-        // take a part or a piece of its outline with it.
-        let mut draws_parts = |own: &dyn Fn(&Origin) -> bool| -> Result<bool> {
+        // take a part or a piece of its outline with it, and whether an outline
+        // would still be cut, since something else draws it a second time.
+        let mut engraving_all = |own: &dyn Fn(&Origin) -> bool| -> Result<(bool, bool)> {
             // An outline inside one of its own holes belongs to that
             // drawing, such as the inner line of a double frame.
             let draws_a_part = (0..loops.len()).any(|i| {
@@ -1042,10 +1156,10 @@ fn assemble(
             let whole = report.cleanup == Cleanup::default()
                 && !original.iter().any(|p| own(&p.source) && loose(p));
             if draws_a_part || whole {
-                return Ok(draws_a_part);
+                return Ok((draws_a_part, false));
             }
             if checks == 0 {
-                return Ok(true);
+                return Ok((true, false));
             }
             checks -= 1;
             // Do the other outlines still close without these?
@@ -1059,26 +1173,41 @@ fn assemble(
                 open = remaining;
             }
             let others = |on: &[Origin]| on.iter().filter(|source| !own(source)).count();
-            Ok(closed.len() < others(&closed_on) || open.len() > others(&open_on))
+            let (closed, before) = (closed.len(), others(&closed_on));
+            Ok((
+                closed < before || open.len() > others(&open_on),
+                closed > before,
+            ))
         };
-        let mut found = OtherLayerHoles::default();
-        for &(hole, outline) in cut_out.iter().filter(|_| other_layers) {
-            let name = layer(hole);
-            if same(name, layer(outline))
-                || selection::hole_name(name)
-                || selection::sheet_layer(options, layer(outline))
-            {
-                continue;
+        // The layers and the colours that somebody can name to have their outlines
+        // engraved instead of cut.
+        let mut own_layers = BTreeSet::new();
+        let mut own_colors = BTreeSet::new();
+        let from_other_layers = |counts: &dyn Fn(usize) -> bool| {
+            let mut found = OtherLayerHoles::default();
+            for &(hole, outline) in cut_out.iter().filter(|_| other_layers) {
+                let name = layer(hole);
+                if same(name, layer(outline))
+                    || selection::hole_name(name)
+                    || selection::sheet_layer(options, layer(outline))
+                    || !counts(hole)
+                {
+                    continue;
+                }
+                found.holes += 1;
+                if !found.layers.iter().any(|l| l == name) {
+                    found.layers.push(name.to_owned());
+                }
             }
-            found.holes += 1;
-            if !found.layers.iter().any(|l| l == name) {
-                found.layers.push(name.to_owned());
-            }
-        }
-        found.layers.sort();
+            found.layers.sort();
+            found
+        };
+        let mut found = from_other_layers(&|_| true);
         for name in &found.layers {
-            if draws_parts(&|source| same(&source.location.layer, name))? {
-                found.shared.push(name.clone());
+            match engraving_all(&|source| same(&source.location.layer, name))? {
+                (true, _) => found.shared.push(name.clone()),
+                (false, false) => drop(own_layers.insert(name.to_lowercase())),
+                (false, true) => {}
             }
         }
         // Ordinary holes have colours of their own too. One with outlines inside is another matter.
@@ -1119,9 +1248,52 @@ fn assemble(
             });
             let keys: Vec<&str> = numbers.chain([name]).copied().collect();
             let named = |key: &str| keys.contains(&key);
-            let holes = cut_out.iter().filter(|(hole, _)| named(color(*hole)));
-            found.holes = holes.count() - found.outlines;
-            found.shared = draws_parts(&|source| named(&source.color))?;
+            // Shapes inside the outlines are holes too, once those are marking.
+            let cuts = (0..loops.len()).filter(|&i| parent[i].is_some() && named(color(i)));
+            let (around, holes): (Vec<_>, Vec<_>) = cuts.partition(|&i| !children[i].is_empty());
+            found.holes = holes.len()
+                + (around.iter().filter(|&&i| depth[i] % 2 == 1).count())
+                    .saturating_sub(found.outlines);
+            let (shared, still_cut) = engraving_all(&|source| named(&source.color))?;
+            found.shared = shared;
+            if !shared && !still_cut {
+                own_colors.insert(*name);
+            }
+        }
+        // Holes with something inside, and those of them that no colour and no layer could keep.
+        let around = (cut_out.iter().copied()).filter(|&(hole, outline)| {
+            around_parts
+                && !children[hole].is_empty()
+                && !selection::sheet_layer(options, layer(outline))
+        });
+        let own = |hole: usize, outline: usize| {
+            if same(layer(hole), layer(outline)) {
+                own_colors.contains(color(hole))
+            } else {
+                own_layers.contains(&layer(hole).to_lowercase())
+            }
+        };
+        let untold: BTreeSet<usize> = (around.clone())
+            .filter(|&(hole, outline)| !own(hole, outline))
+            .map(|(hole, _)| hole)
+            .collect();
+        let inside = |&hole: &usize| children[hole].iter().filter_map(|i| became.get(i));
+        let ids: Vec<String> = untold.iter().flat_map(inside).cloned().collect();
+        if !ids.is_empty() {
+            // Nobody is asked about one outline twice: what engraving a colour or layer
+            // would not settle is no question about that colour or layer.
+            splitting.retain(|name, c| c.shared || own_colors.contains(name));
+            let rest = from_other_layers(&|hole| !untold.contains(&hole));
+            found.shared.retain(|name| rest.layers.contains(name));
+            found = OtherLayerHoles {
+                shared: found.shared,
+                ..rest
+            };
+            report.outlines_around_parts = Some(OutlinesAroundParts {
+                outlines: untold.len(),
+                parts: ids,
+                taken: around.count(),
+            });
         }
         let splitting = splitting.into_values().collect();
         report.holes_from_other_layers = (found.holes > 0).then_some(found);

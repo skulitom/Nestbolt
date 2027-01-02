@@ -2,6 +2,8 @@ import type { ImportChannel, ImportReport, ImportSelection, Library } from './ty
 
 /** Lines that Nestbolt writes itself are never cut outlines of a drawing. */
 const WRITTEN = ['COMMON', 'LEADIN', 'SKELETON', 'OFFCUT', 'SHEET', 'DEFECT'];
+/** What can be engraved without a layer or colour of its own, in any version of a drawing. */
+const WORDS = ['text', 'open', 'around-holes'];
 const isColour = (name: string) => /^(#[0-9a-f]{6}|aci:\d+)$/i.test(name);
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -41,7 +43,7 @@ export function withoutCuts(file: string, choice: ImportSelection): { choice: Im
 const leftOut = (report?: ImportReport) => (report?.entries ?? []).reduce((n, e) => n + (e.kind === 'artwork' ? e.left_out : 0), 0);
 /** Said when more than before of an engraving layer lies outside the parts: a new part may be drawn there. */
 export function outsideNote(file: string, choice: ImportSelection, now: ImportReport, last?: ImportReport): string | null {
-  const names = (choice.engraveLayers ?? []).filter((name) => !['text', 'open'].includes(name));
+  const names = (choice.engraveLayers ?? []).filter((name) => !WORDS.includes(name));
   const n = leftOut(now);
   return names.length && n > leftOut(last) ? `${file}: ${n} drawn ${n === 1 ? 'element lies' : 'elements lie'} outside every part, so ${n === 1 ? 'it is' : 'they are'} not cut and in no file. If one is a new part on ${names.join(', ')}, which is engraved, draw it on a layer that is cut, or take that layer out of Engraving` : null;
 }
@@ -95,7 +97,7 @@ export function carriedOver(file: string, wish: ImportSelection, now: ImportRepo
   keep('colors', colors, 'in the chosen cut colour', 'the cut colours are chosen automatically again');
   keep('sheetLayers', layers, 'on the chosen sheet layer', 'the sheet outline is taken from layer SHEET again');
   const engraved = choice.engraveLayers ?? [];
-  const missing = engraved.filter((name) => !['text', 'open'].includes(name) && ![...layers, ...colors].some((c) => same(c.name, name)));
+  const missing = engraved.filter((name) => !WORDS.includes(name) && ![...layers, ...colors].some((c) => same(c.name, name)));
   if (engraved.length) next.engraveLayers = spelt(engraved.filter((name) => !missing.includes(name)), [...layers, ...colors]);
   if (missing.length) {
     notes.push(`${file}: nothing is drawn any more ${missing.every(isColour) ? 'in the engraving colour' : 'on the engraving layer'}${missing.length > 1 ? 's' : ''} ${missing.join(', ')}. If it is called something else now, choose that under Engraving: closed shapes that are not engraved can be cut out as holes`);
