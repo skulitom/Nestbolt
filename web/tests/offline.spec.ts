@@ -2,7 +2,7 @@ import { expect, test as base, type Page } from '@playwright/test';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { nest } from './nest.js';
+import { nest, stopExample } from './nest.js';
 import { openDxfFolder } from './open-folder.js';
 import { zipEntry, zipNames } from './zip-entry.js';
 import { cutBoxes } from './count.js';
@@ -170,11 +170,8 @@ test.describe('with no network', () => {
   for (const example of examples) {
     test(`the example "${example.title}" is in the file, shows a layout as it searches and nests every part`, async ({ page }) => {
       await start(page);
-      await page.getByRole('button', { name: `Try an example: ${example.title}` }).click();
       // The live view comes from the workers' progress; Stop is offered once every part has a place.
-      await page.getByRole('button', { name: 'Stop and use this layout' }).click({ timeout: 90_000 });
-      await expect(page.locator('.summary')).toContainText(/(\d+)\/\1(?!\d)/);
-      await expect(page.locator('.summary')).toContainText('valid');
+      await stopExample(page, example.title);
     });
   }
 });
@@ -217,7 +214,9 @@ test('in the Windows program it says where a download went, and speaks of a wind
   await expect(page.locator('.privacy')).toContainText('Everything runs in this program');
   await page.getByLabel('Project name').fill('Try this browser');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByLabel('Open saved project').locator('option').last()).toHaveText('Try this browser');
+  // On a busy disk Firefox has taken more than 8 s to store a project. "every download works, and a saved project outlives the
+  // page" keeps the usual 5 s, so that a save that became slow still fails.
+  await expect(page.getByLabel('Open saved project').locator('option').last()).toHaveText('Try this browser', { timeout: 20_000 });
   const note = page.locator('.offline .saved');
   await expect(note).toBeHidden();
   const tell = (path: string | null) => page.evaluate((detail) => dispatchEvent(new CustomEvent('nestbolt-saved', { detail })), path);
@@ -248,9 +247,12 @@ test('a renamed copy finds the saved projects in Chromium and starts empty in Fi
   await page.getByLabel('Project name').fill('Workshop');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   const saved = page.getByLabel('Open saved project').locator('option', { hasText: 'Workshop' });
-  await expect(saved).toHaveCount(1);
+  await expect(saved).toHaveCount(1, { timeout: 20_000 });
   await start(page, pathToFileURL(copy).href);
-  await page.getByRole('button', { name: 'Try an example: interlocking gears' }).waitFor();
+  // Once a project of its own is listed, the copy has read what it finds saved.
+  await page.getByLabel('Project name').fill('Copy');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByLabel('Open saved project').locator('option', { hasText: 'Copy' })).toHaveCount(1, { timeout: 20_000 });
   await expect(saved).toHaveCount(browserName === 'firefox' ? 0 : 1);
   await start(page);
   await expect(saved).toHaveCount(1);
