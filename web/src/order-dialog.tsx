@@ -63,6 +63,9 @@ function Matches({ matches, revision, onEdit }: { matches: Match[]; revision: bo
   </>;
 }
 
+/** The first few headers, each cut short. */
+const short = (names: string[]) => names.slice(0, 8).map((n) => n.length > 24 ? n.slice(0, 23) + '…' : n).join(', ') + (names.length > 8 ? ', …' : '');
+
 interface ImportProps {
   designs: Design[];
   previous?: OrderLine[];
@@ -134,6 +137,7 @@ export function ImportOrder({ designs, previous, file, onClose, onApply, templat
       <p class="hint">Use the template for part IDs and current quantities. Select a row number to edit that line.</p>
       {failure ? <p class="error" role="alert">{failure}</p> : null}
       {preview?.problems.map((problem) => <p class="error" role="alert">{problem}</p>)}
+      {preview?.unread.length ? <p class="hint">Columns not read: <span {...NAME}>{short(preview.unread)}</span>.</p> : null}
       {verify ? <div class="order-verification">
         <strong>Check the drawings and any pieces already cut before replacing this order.</strong>
         <ul>{preview.drawingsToCheck.map((notice) => <li>{notice}</li>)}</ul>

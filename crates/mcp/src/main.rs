@@ -1161,8 +1161,7 @@ fn contents(job: &nestbolt_validator::job::Job, layout: &Layout, cut: &[String])
         .sheets
         .iter()
         .take(LIST_LIMIT)
-        .enumerate()
-        .map(|(i, sheet)| {
+        .map(|sheet| {
             let mut covered = 0.0;
             let mut parts = std::collections::BTreeMap::<&str, u32>::new();
             for p in layout.placements.iter().filter(|p| p.sheet_id == sheet.id) {
@@ -1175,7 +1174,7 @@ fn contents(job: &nestbolt_validator::job::Job, layout: &Layout, cut: &[String])
                 [] => s.width * s.height,
                 outline => outline.iter().map(polygon_area).sum(),
             });
-            let mut held = json!({"id": sheet.id, "number": i + 1, "stock_id": sheet.stock_id, "parts": parts,
+            let mut held = json!({"id": sheet.id, "stock_id": sheet.stock_id, "parts": parts,
                 "used_percent": (covered / area.max(1e-9) * 1000.0).round() / 10.0});
             if let Some(first) = same_as(&sheet.id) {
                 held["same_as"] = json!(first);

@@ -37,6 +37,33 @@ test.beforeEach(async ({ page }) => {
   await page.getByLabel('Time').fill('2');
 });
 
+test('the preview names the columns it does not read, in both languages, and the order can be applied', async ({ page }) => {
+  await drop(page).setInputFiles(plate);
+  await button(page, 'Import order').click();
+  const text = dialog(page).getByLabel('Paste order');
+  await text.fill('filename,quantity\nPlate,2');
+  await expect(button(page, 'Apply order')).toBeEnabled();
+  await expect(dialog(page)).not.toContainText('Columns not read');
+  const many = Array.from({ length: 9 }, (_, i) => `n${i}`);
+  await text.fill(`part,qty,sets,${'material'.repeat(4)},${many}\nPlate,2,3,MDF${',x'.repeat(9)}`);
+  await expect(dialog(page)).toContainText('Columns not read: sets, materialmaterialmateria…, n0, n1, n2, n3, n4, n5, ….');
+  await text.fill('图号,名称,材料,数量\nPlate,板,MDF,5');
+  await expect(dialog(page)).toContainText('Columns not read: 名称, 材料.');
+  await apply(page);
+  await expect(qty(page)).toHaveValue('5');
+
+  await page.goto('/?lang=zh');
+  await drop(page).setInputFiles(plate);
+  await button(page, '导入订单').click();
+  await dialog(page).locator('textarea').fill('图号,sets,数量\nPlate,2,5');
+  await expect(dialog(page)).toContainText('未读取的列：sets。');
+  await dialog(page).locator('textarea').fill('图号,数量,套数\nPlate,2,5');
+  await expect(dialog(page).getByRole('alert')).toHaveText('只使用一列数量，填写每种零件要切割的总数。现有数量列：数量, 套数');
+  await expect(dialog(page).locator('.primary')).toBeDisabled();
+  await dialog(page).locator('textarea').fill('图号,sets,数量\nPlate,2,5');
+  await expect(dialog(page).locator('.primary')).toBeEnabled();
+});
+
 // Pause a real file read so an attempted job change cannot race the machine's disk speed.
 async function pauseRead(page: Page, name: string) {
   await page.evaluate((file) => {
@@ -941,10 +968,10 @@ test('LightBurn with lead-ins distinguishes the editable project from the files 
   await nest(page);
   const zip = await download(page, 'Download all sheets (ZIP)');
   const list = zipEntry(zip, 'cutting-list.csv');
-  expect(list).toContain('lead-group-sheet-1-cuts.dxf,lead-group-sheet-1-cuts.svg,lead-group-sheet-1.lbrn2,');
+  expect(list).toContain('lead-group_sheet-0-cuts.dxf,lead-group_sheet-0-cuts.svg,lead-group_sheet-0.lbrn2,');
   expect(list).toContain('editing only,yes,2,no,');
   await button(page, 'Cutting list').click();
-  await expect(dialog(page)).toContainText('lead-group-sheet-1-cuts.svg or lead-group-sheet-1-cuts.dxf');
-  await expect(dialog(page)).toContainText('Keep lead-group-sheet-1.lbrn2 for editing');
+  await expect(dialog(page)).toContainText('lead-group_sheet-0-cuts.svg or lead-group_sheet-0-cuts.dxf');
+  await expect(dialog(page)).toContainText('Keep lead-group_sheet-0.lbrn2 for editing');
   await expect(dialog(page)).toContainText('2 flags need manual attention');
 });

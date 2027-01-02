@@ -186,9 +186,9 @@ fn cutting_sidecars_keep_disconnected_pieces_holes_islands_and_open_paths() {
         assert_eq!(
             files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
             [
-                "lead-group-sheet-1.lbrn2",
-                "lead-group-sheet-1-cuts.svg",
-                "lead-group-sheet-1-cuts.dxf"
+                "lead-group_sheet-0.lbrn2",
+                "lead-group_sheet-0-cuts.svg",
+                "lead-group_sheet-0-cuts.dxf"
             ]
         );
         let mut preserving: Request =

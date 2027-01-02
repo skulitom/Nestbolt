@@ -676,6 +676,17 @@ also retains the original XML and nesting request. The T1 sheet outline is on
 by default and can be turned off. The preview shows collision footprints;
 exports retain editable text, images, curves and project settings.
 
+Up to v0.7.0, `<k>` counts the files from 1, so the files of `sheet-0` and `sheet-1` end in `-sheet-1` and `-sheet-2`.
+The count follows the list of sheets, which changes once one is **Already cut**: a new sheet can then get the name of the
+file that was cut.
+*On main after v0.7.0,* the file has the sheet's own name, as the app and the cutting list show it: `<project>_sheet-0.lbrn2`
+is `sheet-0`, and stays so when other sheets are cut or added. The `_` tells these files from the earlier ones,
+so a job that was half cut with v0.7.0 can go on. Delete its old `-sheet-<k>` files that are not cut yet before you download
+again: `flange-sheet-1` and `flange_sheet-1` are different sheets.
+`<project>` keeps the letters of every script, as in `法兰盘_sheet-0.lbrn2`,
+where each of them was a dash before; spaces, ASCII signs and invisible characters still become dashes.
+The CLI and MCP name the files the same way.
+
 CLI accepts the original project directly:
 
 ```powershell

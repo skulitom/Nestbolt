@@ -1,6 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { exportFilename, fileStem } from '../src/export-names.js';
+import type { Library } from '../src/types.js';
+import { unzip } from '../src/zip.js';
+import { makeZip } from './make-zip.js';
+import { nest } from './nest.js';
 
 const fixture = fileURLToPath(new URL('../../crates/core/tests/fixtures/roundtrip.lbrn2', import.meta.url));
 const source = readFileSync(fixture, 'utf8');
@@ -98,10 +103,10 @@ test('LightBurn leads download separate cutting files and preserve the editable 
   await expect(page.locator('.lead-report')).toContainText('2 need manual attention');
   await expect(page.locator('.lead-report')).toContainText('Open cutting contour');
   const [svg] = await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Cutting SVG',exact:true}).click()]);
-  expect(svg.suggestedFilename()).toBe('lead-group-sheet-1-cuts.svg');
+  expect(svg.suggestedFilename()).toBe('lead-group_sheet-0-cuts.svg');
   const svgText = readFileSync(await svg.path(),'utf8');
   const [dxf] = await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Cutting DXF',exact:true}).click()]);
-  expect(dxf.suggestedFilename()).toBe('lead-group-sheet-1-cuts.dxf');
+  expect(dxf.suggestedFilename()).toBe('lead-group_sheet-0-cuts.dxf');
   const [project] = await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Project ZIP',exact:true}).click()]);
   await project.saveAs(info.outputPath('lead-group.zip'));
   const files=entries(await project.path());
@@ -109,8 +114,8 @@ test('LightBurn leads download separate cutting files and preserve the editable 
   expect(saved.library.lightburn.xml).toBe(original);
   expect(saved.result.lead_in.validation.source_checked).toBe(true);
   expect(saved.result.lead_in.validation.coverage).toEqual({expected_contours:10,reserved_contours:8,flagged_contours:2});
-  expect(files.get('sheets/lead-group-sheet-1-cuts.svg')).toBe(svgText);
-  expect(files.get('sheets/lead-group-sheet-1-cuts.dxf')).toBe(readFileSync(await dxf.path(),'utf8'));
+  expect(files.get('sheets/lead-group_sheet-0-cuts.svg')).toBe(svgText);
+  expect(files.get('sheets/lead-group_sheet-0-cuts.dxf')).toBe(readFileSync(await dxf.path(),'utf8'));
   await page.evaluate(({ original, output, cuts }) => {
     const parser=new DOMParser();
     const before=parser.parseFromString(original,'text/xml');
@@ -130,7 +135,7 @@ test('LightBurn leads download separate cutting files and preserve the editable 
     }
     if(svg.querySelector('#SHEET')) throw new Error('Unexpected sheet outline in cutting file');
     if(!svg.querySelector('#LEADIN')) throw new Error('Missing lead review paths');
-  },{original,output:files.get('sheets/lead-group-sheet-1.lbrn2')!,cuts:svgText});
+  },{original,output:files.get('sheets/lead-group_sheet-0.lbrn2')!,cuts:svgText});
   await page.locator('.results').evaluate(el=>el.scrollTo(0,el.scrollHeight));
   await page.screenshot({path:info.outputPath('lead-group.png'),fullPage:true});
 });
@@ -215,14 +220,14 @@ test('LightBurn rigid units nest and download as editable per-sheet projects', a
   expect(count).toBeGreaterThanOrEqual(2);
   await expect(page.getByRole('button', { name: 'SVG', exact: true })).toHaveCount(0);
   const [first] = await Promise.all([page.waitForEvent('download'), buttons.first().click()]);
-  expect(first.suggestedFilename()).toBe('roundtrip-sheet-1.lbrn2');
+  expect(first.suggestedFilename()).toBe('roundtrip_sheet-0.lbrn2');
   const firstText = readFileSync(await first.path(), 'utf8');
   const [all] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download all sheets (ZIP)' }).click()]);
   const files = entries(await all.path());
   await all.saveAs(info.outputPath('sheets.zip'));
   expect(files.size).toBe(count);
-  expect(files.get('sheets/roundtrip-sheet-1.lbrn2')).toBe(firstText);
-  for (let i = 1; i <= count; ++i) expect(files.has(`sheets/roundtrip-sheet-${i}.lbrn2`)).toBe(true);
+  expect(files.get('sheets/roundtrip_sheet-0.lbrn2')).toBe(firstText);
+  for (let i = 0; i < count; ++i) expect(files.has(`sheets/roundtrip_sheet-${i}.lbrn2`)).toBe(true);
   const checked = await page.evaluate(({ source, outputs }) => {
     const parser = new DOMParser();
     const original = parser.parseFromString(source, 'text/xml');
@@ -269,6 +274,106 @@ test('LightBurn rigid units nest and download as editable per-sheet projects', a
   expect(saved.result.validation.valid).toBe(true);
 });
 
+
+test('a LightBurn sheet keeps its file name when another one is cut and the job goes on', async ({ page }, info) => {
+  await page.goto('/');
+  await page.locator('.drop input[type=file]').setInputFiles(fixture);
+  await page.getByLabel('Quantity of roundtrip-unit-1').fill('2');
+  const sheet = page.locator('fieldset.sheet-row').first();
+  await sheet.getByLabel('Width').fill('34');
+  await sheet.getByLabel('Height').fill('24');
+  await sheet.getByLabel('Margin').fill('0');
+  await page.getByLabel('Edge spacing').fill('0.5');
+  await page.getByLabel('Time').fill('1');
+  await page.getByText('Advanced').click();
+  await page.getByLabel('Workers').fill('1');
+  const files = async () => {
+    const [zip] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /^Download .*ZIP/ }).click()]);
+    return new Map([...entries(await zip.path())].filter(([name]) => name.endsWith('.lbrn2')));
+  };
+  await nest(page);
+  const first = await files();
+  expect(first.size).toBeGreaterThanOrEqual(2);
+  const last = first.size - 1, cut = `sheets/roundtrip_sheet-${last}.lbrn2`;
+  expect([...first.keys()].at(-1)).toBe(cut);
+  await page.getByLabel(`sheet-${last} is already cut`).check();
+  const left = await files();
+  expect([...left.keys()]).toEqual([...first.keys()].filter((name) => name !== cut));
+
+  // Saved and opened again on the way, as a job is that waits for the next order.
+  const [saved] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP', exact: true }).click()]);
+  await saved.saveAs(info.outputPath('job.zip'));
+  await page.reload();
+  await page.locator('input[accept=".zip"]').setInputFiles(info.outputPath('job.zip'));
+  await expect(page.getByLabel(`sheet-${last} is already cut`)).toBeChecked();
+  await page.getByLabel('Time').fill('1');
+  await page.getByLabel('Quantity of roundtrip-unit-1').fill('3');
+  await nest(page);
+  const next = await files();
+  expect(next.size).toBeGreaterThanOrEqual(last);
+  expect([...next.keys()]).not.toContain(cut);
+  await page.getByRole('button', { name: 'Cutting list', exact: true }).click();
+  const list = page.getByRole('dialog');
+  for (const name of next.keys()) {
+    const file = name.slice('sheets/'.length);
+    await expect(list).toContainText(file);
+    await expect(list).toContainText(/sheet-\d+/.exec(file)![0]);
+  }
+});
+
+test('two sheets with ids from elsewhere that make one file name never become one file in the ZIP', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.drop input[type=file]').setInputFiles(fixture);
+  await page.getByLabel('Quantity of roundtrip-unit-1').fill('2');
+  const sheet = page.locator('fieldset.sheet-row').first();
+  await sheet.getByLabel('Width').fill('34');
+  await sheet.getByLabel('Height').fill('24');
+  await sheet.getByLabel('Margin').fill('0');
+  await page.getByLabel('Edge spacing').fill('0.5');
+  await page.getByLabel('Time').fill('1');
+  await nest(page);
+  const [saved] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP', exact: true }).click()]);
+  const text = new TextDecoder().decode(unzip(new Uint8Array(readFileSync(await saved.path()))).get('project.json'));
+  const data = text.replaceAll('"sheet-0"', '"a:1"').replaceAll('"sheet-1"', '"a*1"');
+  const zip = Buffer.from(await makeZip([{ name: 'project.json', data }]));
+  await page.locator('input[accept=".zip"]').setInputFiles({ name: 'job.zip', mimeType: 'application/zip', buffer: zip });
+  await expect(page.getByLabel('a:1 is already cut')).toBeVisible();
+  await page.getByRole('button', { name: 'Download all sheets (ZIP)' }).click();
+  await expect(page.getByText('Two sheets would be saved as roundtrip_a-1.lbrn2. Give them other ids')).toBeVisible({ timeout: 30_000 });
+  // The project itself can always be saved, with a file for each sheet.
+  await page.getByRole('button', { name: 'Back to job' }).click();
+  const [again] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Project ZIP', exact: true }).click()]);
+  expect([...entries(await again.path()).keys()].filter((name) => name.endsWith('.lbrn2')).slice(0, 2)).toEqual(['sheets/roundtrip_a-1.lbrn2', 'sheets/2-roundtrip_a-1.lbrn2']);
+});
+
+test('no LightBurn file has a name that v0.7.0 gave to another sheet', () => {
+  const library = { version: 1 as const, tolerance: 0.1, parts: [], warnings: [], lightburn: { file: 'lb-01.lbrn2' } } as unknown as Library;
+  // Those counted the sheets from 1: a job half cut with them must not write the next sheet over one of them.
+  for (const id of ['sheet-0', 'sheet-1', 'sheet-12']) for (const format of ['lbrn2', 'svg', 'dxf'] as const) {
+    expect(exportFilename(library, id, format)).toBe(`lb-01_${id}${format === 'lbrn2' ? '' : '-cuts'}.${format}`);
+    expect(exportFilename(library, id, format)).not.toMatch(/-sheet-\d+(-cuts)?\./);
+  }
+  // Ids of a layout from elsewhere, as in the engine's test.
+  expect(exportFilename(library, 'plate:1/a*b', 'lbrn2')).toBe('lb-01_plate-1-a-b.lbrn2');
+});
+
+test('a LightBurn file keeps the name of its project in every script, as in the engine', () => {
+  // The list of crates/core/tests/project_lightburn.rs. A name from a Mac has its accents as marks of their own.
+  for (const [file, name] of [
+    ['法兰盘.lbrn2', '法兰盘'],
+    ['Полка 2.lbrn2', 'Полка-2'],
+    ['cafe\u0301 Übersicht.lbrn2', 'cafe\u0301-Übersicht'],
+    ['दरवाज़ा.lbrn2', 'दरवाज़ा'],
+    ['กล่อง.lbrn2', 'กล่อง'],
+    ['棚板（大）\u30006㎜.lbrn2', '棚板（大）-6㎜'],
+    ['Platte Ø50×3, v1.2 [neu]:*?.lbrn2', 'Platte-Ø50×3--v1-2--neu----'],
+    ['a\x7fb\x85c\xa0d\u2028e.lbrn', 'a-b-c-d-e'],
+    ['a\u200bb\u200dc\u202ed\u2066e\ufefff\u2010g.lbrn', 'a-b-c-d-e-f\u2010g'],
+    ['a\xadb\u061cc\u180ed.lbrn', 'a-b-c-d'],
+  ]) expect(exportFilename({ lightburn: { file } } as unknown as Library, 's0', 'lbrn2')).toBe(`${name}_s0.lbrn2`);
+  // The project's own name, in front of the other files, keeps its marks too.
+  for (const name of ['cafe\u0301', 'दरवाज़ा', 'กล่อง']) expect(fileStem(name, 'none')).toBe(name);
+});
 
 test('LightBurn import diagnostics describe fallback geometry and survive a project download', async ({ page }, info) => {
   const fixture = fileURLToPath(new URL('../../crates/core/tests/fixtures/native-diagnostics.lbrn2', import.meta.url));

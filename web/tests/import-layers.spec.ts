@@ -165,6 +165,40 @@ test('one button engraves the text and lines of a drawing, keeps the quantity an
   expect(inside).toBe(true);
 });
 
+test('before Engrave is pressed the app says that Chinese text stays text', async ({ page }) => {
+  const slow = { timeout: 60_000 };
+  const sign = { name: 'sign.svg', mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="40mm" viewBox="0 0 80 40"><rect width="80" height="40" fill="none" stroke="#000"/><text x="20" y="18" font-size="8">法兰盘</text></svg>') };
+  await page.goto('/?lang=zh');
+  await page.locator('.drop input[type=file]').setInputFiles(sign);
+  await expect(page.locator('.engrave')).toContainText('文字将变为普通单线。Nestbolt 无法绘制的文字（如中文）仍为文字。', slow);
+  const sentence = 'Text that Nestbolt cannot draw, such as Chinese, stays text. From an SVG drawing it is then missing in the DXF files: convert it to paths first.';
+  const dxf = { name: 'sign.dxf', mimeType: 'image/vnd.dxf', buffer: Buffer.from(['0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1021',
+    '9', '$INSUNITS', '70', '4', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES', '0', 'LWPOLYLINE', '8', 'CUT', '90', '4', '70', '1',
+    ...[[0, 0], [80, 0], [80, 40], [0, 40]].flatMap(([x, y]) => ['10', x, '20', y]),
+    '0', 'TEXT', '8', 'NAMES', '10', '20', '20', '18', '40', '8', '1', '法兰盘', '0', 'ENDSEC', '0', 'EOF', ''].join('\n')) };
+  // What the sentence says of each kind is so in the files that are cut.
+  for (const [drawing, inDxf] of [[sign, false], [dxf, true]] as const) {
+    await page.goto('/');
+    await page.locator('.drop input[type=file]').setInputFiles(drawing);
+    await expect(page.getByRole('group', { name: 'Engraving' })).toContainText(sentence, slow);
+    await page.getByRole('button', { name: 'Engrave it' }).click();
+    await expect(page.locator('.warnings')).toContainText('Nestbolt cannot draw', slow);
+    await expect(page.locator('.thumb .engraving path')).toHaveCount(0);
+    await page.getByText(`Layers and colours — ${drawing.name}`).click();
+    await expect(page.getByRole('group', { name: 'Engraving, pockets and drilling' })).toContainText(sentence);
+    await page.getByLabel('Time').fill('1');
+    await page.getByRole('button', { name: 'Nest', exact: true }).click();
+    const save = async (format: string) => {
+      const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: format, exact: true }).first().click()]);
+      return readFileSync(await file.path(), 'utf8');
+    };
+    await expect(page.getByRole('button', { name: 'DXF', exact: true })).toHaveCount(1, slow);
+    expect((await save('DXF')).includes('\nTEXT\n'), drawing.name).toBe(inDxf);
+    expect(await save('SVG'), drawing.name).toContain('法兰盘');
+  }
+});
+
 test('a sheet marked Use first gets a count and is filled before the others', async ({ page }) => {
   await page.goto('/');
   await page.locator('.drop input[type=file]').setInputFiles({ name: 'square.svg', mimeType: 'image/svg+xml',

@@ -205,6 +205,11 @@ impl Library {
                     !name.contains(['/', '\\']) && name != "." && name != "..",
                     "sheet id cannot contain a path separator"
                 );
+                // Ids from elsewhere, such as `a:1` and `a*1`, can make one name. Nothing is written then.
+                ensure!(
+                    files.iter().all(|f: &ExportFile| f.name != name),
+                    "two sheets would be saved as {name}; give them other ids, without signs that a file name cannot have"
+                );
                 let text = checked.render(&sheet.id, format, sheet_outline, &review)?;
                 files.push(ExportFile { name, text });
             }
@@ -320,33 +325,40 @@ impl Library {
         ))
     }
 
-    /// Canonical filename, independent of stock ids or user-supplied paths.
+    /// A sheet's file: the source's name and the sheet's id, which stays with the sheet when others are cut, added or
+    /// gone. Up to v0.7.0 the files counted the sheets, `name-sheet-1` for `sheet-0`. The `_` tells these names apart, so
+    /// that no sheet gets the name of a file that was cut then. The name keeps the letters and marks of every script:
+    /// only ASCII signs, spaces, control and invisible characters become dashes. `exportFilename` of the browser app
+    /// gives the same.
     pub fn lightburn_filename(&self, layout: &Layout, sheet_id: &str) -> Result<String> {
         let project = self
             .lightburn
             .as_ref()
             .context("this library has no LightBurn project")?;
-        let number = layout
-            .sheets
-            .iter()
-            .position(|s| s.id == sheet_id)
-            .context("unknown sheet")?
-            + 1;
+        ensure!(
+            layout.sheets.iter().any(|s| s.id == sheet_id),
+            "unknown sheet"
+        );
         let stem = std::path::Path::new(&project.file)
             .file_stem()
             .and_then(|n| n.to_str())
             .unwrap_or("project");
-        let stem: String = stem
-            .chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                    c
-                } else {
-                    '-'
-                }
-            })
-            .collect();
-        Ok(format!("{stem}-sheet-{number}.lbrn2"))
+        // A layout from elsewhere can have ids with signs that a file name cannot.
+        let safe = |name: &str| -> String {
+            let sign = |c: char| c.is_ascii() && !c.is_ascii_alphanumeric() && c != '-' && c != '_';
+            // Browsers change these in the name of a download, and some of them turn letters around.
+            let unseen = |c| matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
+            name.chars()
+                .map(|c| {
+                    if sign(c) || unseen(c) || c.is_whitespace() || c.is_control() {
+                        '-'
+                    } else {
+                        c
+                    }
+                })
+                .collect()
+        };
+        Ok(format!("{}_{}.lbrn2", safe(stem), safe(sheet_id)))
     }
 
     /// Export one independently valid sheet without discarding project content.
