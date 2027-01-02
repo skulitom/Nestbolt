@@ -21,6 +21,9 @@ It opens and writes LightBurn projects (a preview feature), and
 [Connect an AI agent](docs/AGENT_INTERFACE.md) ·
 [Use it as a nesting library in your own program](docs/EMBEDDING.md)
 
+Do you cut for customers? [Nestbolt Pro](https://skulitom.gumroad.com/l/nestbolt-pro) ($49, once) adds printed quotes with your
+shop's name, a price list for your materials and a shelf for leftovers. Everything in this repository stays free.
+
 [![skulitom/Nestbolt MCP server](https://glama.ai/mcp/servers/skulitom/Nestbolt/badges/score.svg)](https://glama.ai/mcp/servers/skulitom/Nestbolt)
 
 ![451 letter outlines nested on one sheet, small letters inside the holes of large ones](docs/images/showcase.png)
