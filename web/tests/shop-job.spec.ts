@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { quarterTurn } from '../src/fit.js';
-import { enginePricing, onlyPrice, pricesWithout } from '../src/pricing.js';
+import { enginePricing, onlyPrice, pricesWithout, sizePrice } from '../src/pricing.js';
 import type { NestRequest, ShopPricing } from '../src/types.js';
 import { nest } from './nest.js';
 import { zipEntry } from './zip-entry.js';
@@ -493,8 +493,18 @@ test('a price is of a sheet size, and a leftover\'s is not the price of the next
   expect(costs(free, job([400, 600]))).toEqual([0]);
   const both = onlyPrice(free, job([300, 200]).sheets[0], 0);
   expect([costs(both, full), costs(both, job([300, 200])), costs(both, big)]).toEqual([[0], [0], []]);
-  // A size that was free and then got a price beside other sizes has that price, also on its own.
-  expect(costs({ ...free, sizes: { ...free.sizes, '600x400': 60 } }, full)).toEqual([60]);
+  // A price typed for that size beside others ends the 0, either way round, and so does an emptied box.
+  const type = (shop: ShopPricing, request: NestRequest, cost?: number) => ({ ...shop, ...sizePrice(shop, request.sheets[0], cost) });
+  const turnedToo = job([600, 400], [400, 600]);
+  for (const size of [full, job([400, 600])]) {
+    const priced = type(free, size, 60);
+    expect([costs(priced, full), costs(priced, job([400, 600])), costs(priced, turnedToo)]).toEqual([[60], [60], [60, 60]]);
+    expect(costs(type(free, size), full)).toEqual([]);
+  }
+  // A 0 typed for a leftover beside other sizes outlasts the next price of the one box.
+  const leftover = { ...free, ...onlyPrice(type(free, full, 0), big.sheets[0], 80) };
+  expect(costs(leftover, job([600, 400], [1000, 500]))).toEqual([0, 80]);
+  expect(costs(type(free, job([600, 400, true]), 0), full)).toEqual([0]);
   // Prices typed for other sizes stay. An earlier version kept a 0 for every size, and nobody can say now for which it was typed.
   expect(costs(onlyPrice(shop, big.sheets[0], 0), full)).toEqual([60]);
   expect(costs({ sheet_cost: 0, sizes: {} }, full)).toEqual([]);

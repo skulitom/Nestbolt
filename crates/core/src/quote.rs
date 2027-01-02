@@ -388,13 +388,6 @@ fn compute_checked(
     cuts: impl Fn(&nestbolt_validator::job::Part) -> Result<CutMetrics>,
 ) -> Result<JobQuote> {
     pricing.validate()?;
-    for id in pricing.stock_costs.keys() {
-        ensure!(
-            job.stocks.iter().any(|s| s.id == *id),
-            "stock_costs: this layout has no stock {id:?}; it has {}",
-            Vec::from_iter(job.stocks.iter().map(|s| s.id.as_str())).join(", ")
-        );
-    }
     ensure!(
         report.valid,
         "cannot quote an invalid layout: {:?}",
@@ -629,6 +622,15 @@ fn compute_checked(
             list_unpriced(unpriced)
         )],
     };
+    let unknown = pricing.stock_costs.keys().map(String::as_str);
+    let unknown = Vec::from_iter(unknown.filter(|id| !stocks.contains_key(id)));
+    if !unknown.is_empty() {
+        warnings.push(format!(
+            "stock_costs has a price for {}, but this order has no such sheet. Its sheets: {}.",
+            unknown.join(", "),
+            Vec::from_iter(job.stocks.iter().map(|s| s.id.as_str())).join(", ")
+        ));
+    }
     let charged = pricing.machine_rate_per_hour.is_some_and(|rate| rate > 0.0);
     let cut_uncounted = pricing.cut_speed_mm_per_min.is_none()
         && total_net_cut > 0.0
