@@ -291,8 +291,9 @@ export function fingerprint(text: string, { dxfUnitMm = 0, svgUnitMm = 0 }: Impo
 }
 
 type Copies = { part: LibraryPart; quantity: number }[];
+const copiesText = (quantity: number) => `${quantity} copies`;
 const copiesOf = (parts: Copies): string => {
-  const names = parts.slice(0, 8).map(({ part, quantity }) => `${namedSizes([{ id: part.id, size_mm: partSize(part) }], 'mm')}${quantity > 1 ? `, ${quantity} copies` : ''}`);
+  const names = parts.slice(0, 8).map(({ part, quantity }) => `${namedSizes([{ id: part.id, size_mm: partSize(part) }], 'mm')}${quantity > 1 ? `, ${copiesText(quantity)}` : ''}`);
   return `${names.join('; ')}${parts.length > 8 ? `; and ${parts.length - 8} more` : ''}`;
 };
 /** What an import said of the parts of a drawing, with what it takes to say it again: an answer or an option imports the
@@ -304,12 +305,14 @@ export interface Said {
   gone?: { part: LibraryPart; quantity: number; asked: RequestPart }[];
   /** The parts now that took over a number, by their ids, and what had it before. */
   changed?: { id: string; then: LibraryPart }[];
-  /** Not said, only remembered: an answer joined these parts to another one, which is what it was given for. */
-  isSilent?: boolean;
+  /** What became of the parts that are gone, where an answer took them off the list: holes in the part around them. It is
+   * only remembered, not said, when the question had told of them and nothing was asked for them. */
+  fate?: 'hole' | 'silent';
 }
 /** Said when parts of the version before are in the list no more. */
-export const goneSaid = (file: string, gone: NonNullable<Said['gone']>): Said | null => (gone.length ? { file, gone,
-  text: `${file}: no part matches these of the earlier drawing any more, so they are off the list: ${copiesOf(gone)}` } : null);
+export const goneSaid = (file: string, gone: NonNullable<Said['gone']>, fate?: Said['fate']): Said | null => (gone.length ? { file, gone, fate,
+  text: fate ? `${file}: these parts lie inside what was kept, so they are holes in it now and off the list: ${copiesOf(gone)}`
+    : `${file}: no part matches these of the earlier drawing any more, so they are off the list: ${copiesOf(gone)}` } : null);
 
 /** Said when a part has another outline than the one whose number, quantity and settings it takes over: a correction, or
  * another drawing of the same name. `was` has the earlier id of each part. */

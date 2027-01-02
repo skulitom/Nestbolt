@@ -240,9 +240,11 @@ you choose cut colours there is none. SVG drawings get neither message.
 
 *On main after v0.7.0,* what the browser asks about a drawing stays until you answer, also while you open other drawings, and a
 saved project still says it: to keep something on the part then, open the drawing again. An answer imports only its own drawing
-again. The part that stays keeps its quantity, and the other drawings keep theirs. **Not needed** leaves out layers that are not
-cut. What became of the parts by your answer is not listed as a loss. That all marks of a drawing are in its files stands under
-**Show all import messages** only.
+again. The part that stays keeps its quantity, and the other drawings keep theirs; a part that you took off the list stays off.
+**Not needed** leaves out layers that are not cut. To change an answer later, open the drawing again and use **Layers and colours**.
+A part that lies inside what you keep becomes a hole: the import messages name it with its copies, unless the question had said that
+such shapes became parts and you changed nothing for it. That all marks of a drawing are in its files stands under **Show all
+import messages** only.
 
 Choose individual
 layers or colours and press **Apply import options**. Choices apply per file;

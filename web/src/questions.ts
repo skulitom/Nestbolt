@@ -1,7 +1,8 @@
 // What the app asks about a drawing that is open, and what it takes to answer after another one was opened.
 import { fingerprint } from './boards.js';
 import { drawingName } from './part-source.js';
-import type { Board, Library, LibraryPart, RequestPart } from './types.js';
+import { partGeometry } from './types.js';
+import type { Board, Library, LibraryPart, Point, RequestPart } from './types.js';
 
 /** A drawing as it was read. */
 export interface Drawing { name: string; text: string }
@@ -19,10 +20,11 @@ export function withOpened(batches: Drawing[][], list: { name: string }[], files
 const version = (print: string) => print.slice(0, print.lastIndexOf('-'));
 /** Whether `drawing` is the version that an import is from: another board may have opened a newer one. */
 export const isVersion = (drawing: Drawing, print?: string) => !!print && version(print) === version(fingerprint(drawing.text));
-/** Names an answer that changes nothing in the parts, such as “cut it out”. It holds for this version of the drawing, and for
+export type Question = 'holes' | 'colours' | 'layers' | 'sizes' | 'marks';
+/** Names an answer that changes nothing in the parts, such as “cut it out”. It holds for this drawing in this version, and for
  * the board that it was given on. */
-export const answerTo = (question: 'holes' | 'colours' | 'layers', { file, drawing }: { file: string; drawing?: string }, board = '') =>
-  `${question} ${drawing ? version(drawing) : file} ${board}`.trim();
+export const answerTo = (question: Question, { file, drawing }: { file: string; drawing?: string }, board = '') =>
+  JSON.stringify([question, file, drawing ? version(drawing) : '', board]);
 
 /** Which drawings a board asks about: not one whose parts were taken off its list, nor one that only other boards have parts of. */
 export function asksAbout(library: Library | null, parts: RequestPart[], boards: Board[]): (file: string) => boolean {
@@ -46,10 +48,19 @@ export function inPlace<T>(all: T[], next: T[], isReadAgain: (file: string) => b
   return [...list, ...next.filter((n) => left.has(fileOf(n)))];
 }
 
-/** Whether a part that an answer took off the list lies on one of its drawing's parts now: marking that is kept, and what
- * was cut out inside it. */
-export const isOnPart = ({ bounds_mm: [x0, y0, x1, y1], ...part }: LibraryPart, parts: LibraryPart[]): boolean => parts.some((p) =>
-  drawingName(p) === drawingName(part) && p.bounds_mm[0] <= x0 && p.bounds_mm[1] <= y0 && p.bounds_mm[2] >= x1 && p.bounds_mm[3] >= y1);
+type Box = [number, number, number, number];
+const boxOf = (ring: Point[]): Box => {
+  const [x, y] = [ring.map((p) => p[0]), ring.map((p) => p[1])];
+  return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)];
+};
+/** Whether a hole in another part of the drawing is as `fits` asks. */
+const inHole = (part: LibraryPart, parts: LibraryPart[], fits: (hole: Box, box: Box) => boolean) => parts.some((p) => p !== part
+  && drawingName(p) === drawingName(part) && partGeometry(p).some(({ holes }) => holes.some((ring) => fits(boxOf(ring), part.bounds_mm))));
+/** Whether a part that an answer took off the list is a hole now in one of the parts of its drawing. */
+export const isHoleNow = (part: LibraryPart, parts: LibraryPart[]) => inHole(part, parts, (hole, box) => hole.every((v, i) => Math.abs(v - box[i]) < 0.01));
+/** The parts that lie in a hole of another one. */
+export const partsInHoles = (parts: LibraryPart[]) => parts.filter((part) => inHole(part, parts, ([x0, y0, x1, y1], box) =>
+  x0 <= box[0] && y0 <= box[1] && x1 >= box[2] && y1 >= box[3]));
 
 /** Whether an import message says only that the drawing's marks are in every file: nothing is left out of one. */
 export const isRoutine = (warning: string) =>

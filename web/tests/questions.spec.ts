@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { checkedProject } from '../src/project.js';
 import { importing } from './importing.js';
+import { makeZip } from './make-zip.js';
 import { nest } from './nest.js';
+import { zipEntry } from './zip-entry.js';
 
 // What the app asks about a drawing stays until someone answers, whatever is opened after it: an unanswered question can cost
 // a plate. An answer imports its own drawing again, and nothing else on the list changes.
@@ -83,7 +85,7 @@ test('holes from another layer, and layers that are not cut, are asked about for
   await page.getByLabel('Quantity of one-1').fill('4');
   expect(await rings()).toEqual([2, 2, 1, 1]);
   // Layers and colours lists the last import only, so the older ones say how to come to other choices.
-  await expect(holes('one')).toContainText('For other choices, open the drawing again.');
+  await expect(holes('one')).toContainText('For other choices, now or later, open the drawing again and use Layers and colours.');
   await expect(layers('four')).not.toContainText('open the drawing again');
 
   await press(page, 'Holes from other layers in one.dxf', 'Keep FRAME on the part');
@@ -99,6 +101,89 @@ test('holes from another layer, and layers that are not cut, are asked about for
   await open(page, { 'five.dxf': pocketed(160) });
   for (const question of [holes('one'), holes('two'), layers('three')]) await expect(question).toHaveCount(0);
   await expect(inSight(page).filter({ hasText: 'cut out of' })).toHaveText([/^two\.dxf: 1 closed outline on layer "FRAME" is cut out of parts drawn on another layer\./]);
+});
+
+test('a part that becomes a hole with an answer is named with its copies, unless the question told of it and nobody asked for it', async ({ page }) => {
+  const plates = dxf([box('OUTSIDE', 0, 0, 400, 300), box('FRAME', 100, 70, 160, 160), box('OUTSIDE', 130, 100, 100, 100), box('OUTSIDE', 500, 0, 200, 150)]);
+  await page.goto('/');
+  await open(page, { 'nest.dxf': plates });
+  await listed(page).toEqual(sizes('nest', '400 × 300 mm: 1', '100 × 100 mm: 1', '200 × 150 mm: 1'));
+  const question = page.getByRole('group', { name: 'Holes from other layers in nest.dxf' });
+  await expect(question).toContainText('A part on the list that lies inside such a shape becomes a hole when you keep the shape.');
+  await page.getByLabel('Quantity of nest-2').fill('10');
+  await press(page, 'Holes from other layers in nest.dxf', 'Keep FRAME on the part');
+  await listed(page).toEqual(['nest-1 400 × 300 mm: 1', 'nest-2 200 × 150 mm: 1']);
+  const lost = inSight(page).filter({ hasText: 'off the list' });
+  await expect(lost).toHaveText(['nest.dxf: these parts lie inside what was kept, so they are holes in it now and off the list: nest-2 (100 × 100 mm), 10 copies']);
+  // It is said for as long as it holds, and the part has its copies again once the layer is cut again.
+  const engraved = async (ticked: boolean) => {
+    await page.locator('.import-channels').evaluate((e: HTMLDetailsElement) => { e.open = true; });
+    await page.getByLabel('Engraving layer FRAME in nest.dxf', { exact: true }).setChecked(ticked);
+    await importing(page, () => page.getByRole('button', { name: 'Apply import options' }).click());
+  };
+  await engraved(true);
+  await expect(lost).toHaveCount(1);
+  await engraved(false);
+  await listed(page).toEqual(sizes('nest', '400 × 300 mm: 1', '100 × 100 mm: 10', '200 × 150 mm: 1'));
+  await expect(lost).toHaveCount(0);
+
+  // The question about a colour says that the shapes inside became parts: only what someone wanted of them is named.
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await open(page, { 'a.dxf': flange(347.5, 400) });
+  await page.getByLabel('Quantity of a-2').fill('7');
+  await page.getByLabel('Allow mirroring a-4').check();
+  await press(page, 'Outlines in another colour in a.dxf', 'Keep aci:1 on the part');
+  await listed(page).toEqual(['a-1 695 × 695 mm: 1']);
+  await expect(lost).toHaveText(['a.dxf: these parts lie inside what was kept, so they are holes in it now and off the list: a-2 (231.7 × 231.7 mm), 7 copies; a-4 (12 × 12 mm)']);
+});
+
+test('an answer leaves a part off that was taken off the list by hand', async ({ page }) => {
+  const plates = dxf([box('0', 0, 0, 300, 200), box('0', 50, 40, 120, 90, 1), circle('0', 100, 80, 20), box('0', 400, 0, 150, 90), box('0', 600, 0, 160, 100)]);
+  await page.goto('/');
+  await open(page, { 'job.dxf': plates });
+  await listed(page).toEqual(sizes('job', '300 × 200 mm: 1', '40 × 40 mm: 1', '150 × 90 mm: 1', '160 × 100 mm: 1'));
+  await page.getByRole('button', { name: 'Remove job-3', exact: true }).click();
+  await press(page, 'Outlines in another colour in job.dxf', 'Keep aci:1 on the part');
+  await listed(page).toEqual(['job-1 300 × 200 mm: 1', 'job-3 160 × 100 mm: 1']);
+  // Applied options bring the whole drawing back, as they did.
+  await importing(page, () => page.getByRole('button', { name: 'Apply import options' }).click());
+  await listed(page).toEqual(sizes('job', '300 × 200 mm: 1', '150 × 90 mm: 1', '160 × 100 mm: 1'));
+
+  // Also the plate that the question is about.
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await open(page, { 'job.dxf': plates });
+  await page.getByRole('button', { name: 'Remove job-1', exact: true }).click();
+  await press(page, 'Outlines in another colour in job.dxf', 'Keep aci:1 on the part');
+  await listed(page).toEqual(['job-2 150 × 90 mm: 1', 'job-3 160 × 100 mm: 1']);
+});
+
+test('an answer is for the drawing that was asked about, and can be changed under Layers and colours', async ({ page }) => {
+  const layers = (name: string) => page.getByRole('group', { name: `Other layers in ${name}.dxf` });
+  await page.goto('/');
+  // A left and a right side with one content: each has its own question.
+  await open(page, { 'left.dxf': pocketed(140), 'right.dxf': pocketed(140) });
+  await layers('left').getByRole('button', { name: 'Not needed' }).click();
+  await expect(layers('left')).toHaveCount(0);
+  await expect(layers('right')).toHaveCount(1);
+  const saved = await zip(page);
+  // The same version opened again keeps its answer. What was left out is chosen below then.
+  await open(page, { 'left.dxf': pocketed(140) });
+  await expect(layers('left')).toHaveCount(0);
+  await page.getByText('Layers and colours — left.dxf').click();
+  await page.getByLabel('Engraving layer POCKET in left.dxf', { exact: true }).check();
+  await importing(page, () => page.getByRole('button', { name: 'Apply import options' }).click());
+  await expect(all(page).filter({ hasText: /^left\.dxf: 1 drawing element/ })).toHaveCount(1);
+  await expect(layers('right')).toHaveCount(1);
+
+  // An answer that names no drawing is none: the project opens, and the drawing is asked about.
+  const project = JSON.parse(zipEntry(saved, 'project.json'));
+  expect(project.answered).toHaveLength(1);
+  const [, file, version] = JSON.parse(project.answered[0]);
+  expect(file).toBe('left.dxf');
+  await page.locator('input[accept=".zip"]').setInputFiles({ name: 'old.zip', mimeType: 'application/zip',
+    buffer: Buffer.from(await makeZip([{ name: 'project.json', data: JSON.stringify({ ...project, answered: [`layers ${version}`] }) }])) });
+  await expect(layers('left')).toHaveCount(1);
+  await expect(layers('right')).toHaveCount(1);
 });
 
 test('sizes, marks and open lines can be answered after another drawing was opened', async ({ page }) => {
@@ -176,7 +261,7 @@ test('a saved job says what nobody has answered yet, and an answer is saved', as
   await expect(question('a')).toHaveCount(0);
   // The drawing is not in the project: to keep its marking, it has to be opened once more.
   await expect(question('b').getByRole('button')).toHaveText(['Cut it out']);
-  await expect(question('b')).toContainText('For other choices, open the drawing again.');
+  await expect(question('b')).toContainText('For other choices, now or later, open the drawing again and use Layers and colours.');
   await expect(page.getByRole('group', { name: 'Other layers in c.dxf' })).toContainText('POCKET 1 shape');
   await open(page, { 'b.dxf': flange(365, 420) });
   await press(page, 'Outlines in another colour in b.dxf', 'Keep aci:1 on the part');
