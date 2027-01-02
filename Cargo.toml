@@ -50,9 +50,23 @@ codegen-units = 1
 # even in dev builds (debug assertions stay on). As the profile's own level, not
 # package."*", it leaves proc macros and build scripts at Cargo's default of 0.
 # Backtraces keep their lines; CARGO_PROFILE_DEV_DEBUG=full adds a debugger's variables.
+# At this level Cargo optimises a crate in 16 pieces and then once more across them,
+# which doubled the time for each test program. Without that second pass the searches
+# would be a third slower, and some have real-time limits. Outside libraries and the
+# validator are therefore compiled in one piece and the engine in 4: nearly as fast as before.
 [profile.dev]
 opt-level = 3
 debug = "line-tables-only"
+lto = "off"
+
+[profile.dev.package."*"]
+codegen-units = 1
+
+[profile.dev.package.nestbolt-validator]
+codegen-units = 1
+
+[profile.dev.package.nestbolt-core]
+codegen-units = 4
 
 [profile.dev.package.nestbolt-cli]
 opt-level = 0
