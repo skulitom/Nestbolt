@@ -624,7 +624,9 @@ fn compute_checked(
     };
     let unknown = pricing.stock_costs.keys().map(String::as_str);
     let unknown = Vec::from_iter(unknown.filter(|id| !stocks.contains_key(id)));
-    if !unknown.is_empty() {
+    // A whole price list is right for every job as long as each sheet of the layout is in it.
+    let listed = |s: &SheetQuote| pricing.stock_costs.contains_key(&s.stock_id);
+    if !unknown.is_empty() && !sheets.iter().all(listed) {
         warnings.push(format!(
             "stock_costs has a price for {}, but this order has no such sheet. Its sheets: {}.",
             unknown.join(", "),

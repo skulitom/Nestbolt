@@ -178,10 +178,10 @@ fn each_design_and_each_sheet_size_has_its_own_price() {
             .contains("earlier layout:** +1 sheets, +2 parts, +1.0 min, USD +13.00")
     );
 
-    // A price for a stock that the order does not have is in no total. A shop's whole price list stays allowed.
-    let mut oak = pricing.clone();
-    oak.stock_costs.insert("oak".to_owned(), 60.0);
-    let oak = quote(&oak);
+    // A price for a stock that the order does not have is in no total, and the sheet that it was meant for has another one.
+    let mut list = pricing.clone();
+    list.stock_costs.insert("oak".to_owned(), 60.0);
+    let oak = quote(&list);
     assert_eq!(
         oak.costs.unwrap().total_cost,
         quote(&pricing).costs.unwrap().total_cost
@@ -192,6 +192,9 @@ fn each_design_and_each_sheet_size_has_its_own_price() {
             "stock_costs has a price for oak, but this order has no such sheet. Its sheets: scrap, sheet-type-2."
         ]
     );
+    // A shop's price list, with each of these sheets in it, can come with every job.
+    list.stock_costs.insert("sheet-type-2".to_owned(), 12.0);
+    assert!(quote(&list).warnings.is_empty());
 
     // What has no price is named, not counted as free. The scrap is free on purpose.
     let mut partly = pricing.clone();
