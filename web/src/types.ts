@@ -250,6 +250,8 @@ export interface Project { lightburnOutline?: boolean;
   offcutLine?: OffcutLineOptions;
   /** Cutting files break up the scrap between the parts. */
   skeletonCuts?: SkeletonCutsOptions;
+  /** Questions about drawings that were answered without a change to their parts, as `answerTo` names them. */
+  answered?: string[];
   /** With parts for several boards: the label of the one above, and the others. */
   board?: string;
   boards?: Board[];

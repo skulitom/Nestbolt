@@ -183,7 +183,7 @@ test('before Engrave is pressed the app says that Chinese text stays text', asyn
     await page.locator('.drop input[type=file]').setInputFiles(drawing);
     await expect(page.getByRole('group', { name: 'Engraving' })).toContainText(sentence, slow);
     await page.getByRole('button', { name: 'Engrave it' }).click();
-    await expect(page.locator('.warnings')).toContainText('Nestbolt cannot draw', slow);
+    await expect(page.locator('.warnings').first()).toContainText('Nestbolt cannot draw', slow);
     await expect(page.locator('.thumb .engraving path')).toHaveCount(0);
     await page.getByText(`Layers and colours — ${drawing.name}`).click();
     await expect(page.getByRole('group', { name: 'Engraving, pockets and drilling' })).toContainText(sentence);

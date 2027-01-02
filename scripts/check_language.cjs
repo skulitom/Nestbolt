@@ -16,7 +16,7 @@ const HIDDEN_PROPERTY = /^(type|kind|mode|class|style|format|accept|id|value|rol
 // Not on the page, or a name that stays: file, then text.
 const NOT = [/^fault\.ts /, /^language\.ts /, /^translation-note\.tsx /, /^boards\.ts \{\}-\{\}-/, /^pricing\.ts \{\}x\{\}/, / AbortError$/,
   /^engraving\.ts geometry on layer/, /^order-csv\.ts (Pasted cells|文件 )/, /^webtool\.ts pasted-/, /^\S+ (Nestbolt|LightBurn|SVG|DXF|USD|Glowforge|ZIP|Shift\+R)$/];
-const ALSO = { 'app.tsx': ['0/180° (grain)', '90/270° (grain)', '{} sheets', 'w, wide', 'h, high'], 'boards.ts': ['{} {is|are} {}'],
+const ALSO = { 'app.tsx': ['0/180° (grain)', '90/270° (grain)', '{} sheets', 'w, wide', 'h, high'], 'boards.ts': ['{} {is|are} {}', '{} copies'],
   'check-dialog.tsx': ['folder', 'file'], 'engraving.ts': ['text'], 'import-choices.ts': ['layer', 'colour'],
   'pricing.ts': ['sheet', 'part'], 'quantities.ts': ['it', 'its', 'them', 'their'] };
 

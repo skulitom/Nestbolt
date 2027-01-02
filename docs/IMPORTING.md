@@ -236,7 +236,17 @@ named for holes, such as `HOLES` or `INNER`, need no message. *On main after v0.
 the layer of the cuts that only its colour tells apart: when a closed outline in another colour than its part is cut out of
 it and has further outlines inside, those become parts of their own, and the message names the colour. The browser offers
 to keep that colour on the part, unless a part, or a piece of an outline, could be drawn in it too. Plain holes in another colour need no message, and once
-you choose cut colours there is none. SVG drawings get neither message. Choose individual
+you choose cut colours there is none. SVG drawings get neither message.
+
+*On main after v0.7.0,* what the browser asks about a drawing stays until you answer, also while you open other drawings, and a
+saved project still says it: to keep something on the part then, open the drawing again. An answer imports only its own drawing
+again. The part that stays keeps its quantity, and the other drawings keep theirs; a part that you took off the list stays off.
+**Not needed** leaves out layers that are not cut. To change an answer later, open the drawing again and use **Layers and colours**.
+A part that lies inside what you keep becomes a hole: the import messages name it with its copies, unless the question had said that
+such shapes became parts and you changed nothing for it. That all marks of a drawing are in its files stands under **Show all
+import messages** only.
+
+Choose individual
 layers or colours and press **Apply import options**. Choices apply per file;
 when both filters are set, an entity must match both. **Use automatic selection**
 clears the filters. The inventory is available even if every outline is open.

@@ -11,6 +11,7 @@ import { ILLUSTRATOR_MM, PIXEL_MM, guessedSize, isUnitMessage, sizeQuestions, un
 import { describe, engravedLines, isCovered, isEngravedLines, unengraved, isLeftLayer, inApp, isOtherHoles, isSplitParts, leftLayers, missingFrom, otherHoles, splitParts } from './engraving';
 import { PALETTE, PartThumb, SheetPreview, sheetUsage, stockOf } from './preview';
 import type { SheetEdit } from './preview';
+import { answerTo, asksAbout, inPlace, isHoleNow, isRoutine, isVersion, partsInHoles, withOpened, type Drawing, type Question } from './questions';
 import { createSheetViews, partScale, revealCopy } from './sheet-view';
 import { SkeletonNote, SkeletonSettings } from './skeleton';
 import { askedCuts, isKerf, isSkeletonCuts } from './skeleton-cuts';
@@ -42,7 +43,7 @@ import { PartTools } from './part-tools';
 import { PartFinder, placedCopies } from './part-finder';
 import type { ListView } from './cutting-dialog';
 import type { CheckReport, OrderLine } from './types';
-import { alsoText, awaited, changedParts, changedSaid, changesText, cutAcrossLayers, cutLayers, earlierIds, fingerprint, freedText, goneSaid, heldOn, joinBoards, namedSizes, outdated, ownIds, partsFor, restocked, secondRows, splitBoards, stillChanged, stillDrawn, stillGone, stockId, strayText, withNewer, withoutAwaited, withSecondRows } from './boards';
+import { addSameOutside, alsoText, awaited, changedParts, changedSaid, changesText, cutAcrossLayers, cutLayers, earlierIds, fingerprint, freedText, goneSaid, heldOn, joinBoards, namedSizes, outdated, ownIds, partsFor, restocked, secondRows, splitBoards, stillChanged, stillDrawn, stillGone, stockId, strayText, withNewer, withoutAwaited, withSecondRows } from './boards';
 import type { Said } from './boards';
 import { deleteProject, listProjects, loadProject, loadSheetPresets, loadShopPricing, loadUnit, saveProject, saveSheetPresets, saveShopPricing, saveUnit } from './storage';
 import { parseBedSize, pastedDrawings, samePaste, webToolHost } from './webtool';
@@ -252,11 +253,14 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   /** Keep unreadable files in sight across batches until repaired or dismissed. */
   const [failures, setFailures] = useState<ImportFailure[]>([]);
   const unopened = useMemo(() => failures.map(f => f.file), [failures]);
-  const [lastFiles, setLastFiles] = useState<{ name: string; text: string }[]>([]);
-  /** The drawings, by their text, whose holes from other layers someone wants cut. */
-  const [holesToCut, setHolesToCut] = useState<string[]>([]);
-  const [splitsToCut, setSplitsToCut] = useState<string[]>([]);
-  const repairGap = useMemo(() => gapForAll(failures.filter(f => lastFiles.some(g => g.name === f.file))), [failures, lastFiles]);
+  /** The drawings of each import, for as long as they are open. “Layers and colours” are those of the last one. */
+  const [batches, setBatches] = useState<Drawing[][]>([]);
+  const lastFiles = batches.at(-1) ?? [];
+  const sources = useMemo(() => new Map(batches.flat().map((f) => [f.name, f])), [batches]);
+  /** Questions that were answered with what the app had done already. */
+  const [answered, setAnswered] = useState<string[]>([]);
+  const withGaps = useMemo(() => failures.filter((f) => sources.has(f.file) && gapForAll([f])), [failures, sources]);
+  const repairGap = gapForAll(withGaps);
   const [importChoices, setImportChoices] = useState<Record<string, ImportSelection>>({});
   const [sheetMarks, setSheetMarks] = useState(false);
   const [dxfArcs, setDxfArcs] = useState(false);
@@ -598,10 +602,13 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       // Files of which none can be read leave the other drawings as they are, with their layers. The version before of one that
       // was open must not come back with the next change to the options.
       const readable = files.some((f) => DRAWING.test(f.name));
-      if (readable) { setLastFiles(files); setImportChoices({ ...choices }); setImportInventory([]); }
+      const jobs = [{ library, failed }, ...boards];
+      const isOpen = (file: string) => failures.some((f) => f.file === file) || jobs.some((b) => [...b.library?.imports ?? [], ...b.failed?.imports ?? []].some((i) => i.file === file));
+      setBatches((now) => withOpened(now, list, readable ? files : null, isOpen));
+      if (readable) { setImportChoices({ ...choices }); setImportInventory([]); }
       else {
         const other = (name: string) => !list.some((f) => f.name === name);
-        setLastFiles((now) => now.filter((f) => other(f.name))); setImportInventory((now) => now.filter((r) => other(r.file)));
+        setImportInventory((now) => now.filter((r) => other(r.file)));
         // Boxes that were ticked and not applied are forgotten, as when a version that can be read is refused.
         setImportChoices((now) => ({ ...Object.fromEntries(Object.entries(now).filter(([name]) => other(name))), ...Object.fromEntries(list.flatMap(({ name }) => choices[name] ? [[name, choices[name]]] : [])) }));
       }
@@ -678,7 +685,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   async function importDrawings(files: { name: string; text: string }[], choices = importChoices, gaps = closeGaps ? gapLimit : undefined,
     unread: ImportFailure[] = [],
     // For drawings that are opened, not for options that are applied: what is said of the choices carried over to them.
-    notes?: string[]) {
+    notes?: string[], answers?: Question) {
     const named = [...files.map((f) => f.name), ...unread.map((f) => f.file)];
     const attempted = new Set(named);
     // Another batch or a change to import options is not a decision to leave out a failed drawing. A file that is none, tried
@@ -688,14 +695,21 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     /** A drawing that fails once more is still what it was when it failed first. */
     const refusal = ({ file, message }: ImportFailure): ImportFailure => ({ file, message, beforeSplit: last.get(file)?.beforeSplit });
     const previous = failures.filter((f) => !attempted.has(f.file) && (started || DRAWING.test(f.file)));
+    const imports = new Map((library?.imports ?? []).map((i) => [i.file, i]));
+    /** The drawings of which the same version is read once more, with other choices. */
+    const again = new Set(notes ? [] : files.filter((f) => isVersion(f, imports.get(f.name)?.drawing)).map((f) => f.name));
+    /** An answer closes the gaps that were closed before, whatever is set by now for other drawings. */
+    const gapOf = (file: string) => (answers && imports.has(file) ? imports.get(file)!.report.close_gaps_mm ?? undefined : gaps);
     setError(null); setFailures(previous);
     setBusy('Importing…');
     try {
       const known = [...(library?.parts ?? []), ...failed.parts];
       const asked = [...request.parts, ...failed.asked];
       // The same drawing again keeps what was typed for its parts; engraving cannot be mirrored.
-      const typed = (parts: LibraryPart[], was: Map<string, string>, back?: Map<string, RequestPart>): RequestPart[] => parts.map((p) => {
+      const typed = (parts: LibraryPart[], was: Map<string, string>, back?: Map<string, RequestPart>): RequestPart[] => parts.flatMap((p) => {
         const before = asked.find((q) => q.id === was.get(p.id)) ?? back?.get(p.id);
+        // An answer is not about the list: what someone took off it stays off.
+        if (!before && answers && was.has(p.id) && again.has(drawingName(p))) return [];
         return before ? { ...before, id: p.id, allow_mirror: before.allow_mirror && !p.artwork?.elements?.length }
           : { id: p.id, quantity: 1, rotations: ROTATIONS[0].value, allow_mirror: false, priority: 1 };
       });
@@ -725,7 +739,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       let present = known;
       const importedFile = trackFiles('Importing parts', files.length);
       for (const file of files) {
-        const others = present.filter((p) => drawingName(p) !== file.name);
+        const others = present.filter((p) => drawingName(p) !== file.name), gaps = gapOf(file.name);
         try {
           const next = ownIds(notes ? await importCarried(file, gaps, choices, [...known, ...boards.flatMap((b) => [...b.library?.parts ?? [], ...b.failed?.parts ?? []])], notes) : await importFiles([file], 0, gaps, choices[file.name]), others);
           imported.push(next); present = [...others, ...next.parts];
@@ -753,7 +767,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
         setImportChoices({ ...choices });
       }
       // The layers of a file that failed stay listed, since leaving one out may be the repair.
-      setImportInventory((current) => files.flatMap((f) => merged.imports!.find((r) => r.file === f.name) ?? current.find((r) => r.file === f.name) ?? []));
+      setImportInventory((current) => (notes ? files : lastFiles).flatMap((f) => merged.imports!.find((r) => r.file === f.name) ?? current.find((r) => r.file === f.name) ?? []));
       const retained = (library?.parts ?? []).filter((p) => !isNamed(p));
       // The same drawing again brings back this board's parts only; the other boards say what it changes for them.
       if (board) {
@@ -788,19 +802,31 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       const drawn = earlier.filter((p) => !p.id.endsWith('-mirrored'));
       const rows = secondRows(drawn);
       const was = earlierIds(merged.parts, drawn.filter((p) => !rows.has(p.id)), engravedAlike);
+      addSameOutside(was, merged.parts, drawn.filter((p) => !rows.has(p.id) && again.has(drawingName(p))));
       merged.parts = withSecondRows(merged.parts, rows, was, retained);
       const found = new Set([...was.values()].flatMap((id) => [id, mirroredId(id)]));
       // An answer or an option imports the same version again: what was said of it holds, but for the parts that are back.
       const back = new Map<string, RequestPart>();
       for (const { file } of merged.imports!) {
         const told = notes ? [] : (library?.warnings ?? []).filter((w) => saidOf(w, [file])).map((w) => news.get(w)!);
+        const silent = [...news.values()].filter((s) => s.fate === 'silent' && s.file === file);
+        for (const { text } of silent) news.delete(text);
         // Also once a repair lets in the version that the parts of the one before waited for. Of the others, what was said holds.
         const since = notes || failed.parts.some((p) => drawingName(p) === file) ? changedSaid(file, merged.parts, changedParts(merged.parts, drawn, was))?.changed ?? [] : [];
         const still = stillChanged(told.flatMap(({ changed }) => changed ?? []), merged.parts, was);
         say(changedSaid(file, merged.parts, [...since, ...still.filter(({ id }) => !since.some((s) => s.id === id))]));
         const gone = earlier.filter((p) => drawingName(p) === file && !found.has(p.id))
           .flatMap((p) => asked.filter((q) => q.id === p.id).map((q) => ({ part: p, quantity: q.quantity, asked: q })));
-        say(goneSaid(file, [...gone, ...stillGone(told.flatMap((s) => s.gone ?? []), merged.parts, earlier, was, back)]));
+        // Only the question about a colour tells that the shapes inside are parts. What was asked for one of them is never lost without a word.
+        const isPlain = ({ id, quantity, rotations, allow_mirror, priority }: RequestPart) => quantity === 1 && priority === 1 && !allow_mirror
+          && rotationLabel(rotations) === ROTATIONS[0].label && !id.endsWith('-mirrored');
+        const fateOf = ({ part, asked }: (typeof gone)[number]) => (!answers || !again.has(file) || !isHoleNow(part, merged.parts) ? undefined
+          : answers === 'colours' && isPlain(asked) ? 'silent' : 'hole');
+        for (const fate of ['hole', undefined, 'silent'] as const) {
+          const before = fate === 'silent' ? (notes ? [] : silent) : told.filter((s) => s.fate === fate);
+          const what = goneSaid(file, [...gone.filter((g) => fateOf(g) === fate), ...stillGone(before.flatMap((s) => s.gone ?? []), merged.parts, earlier, was, back)], fate);
+          if (fate !== 'silent') say(what); else if (what) news.set(what.text, what);
+        }
         told.filter((s) => !s.gone && !s.changed).reverse().forEach(say);
       }
       // Mirror images were added in the app, so the drawing does not bring them back.
@@ -812,7 +838,8 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
         try { merged.parts.splice(merged.parts.indexOf(original) + 1, 0, await mirrorPart(original)); }
         catch (e) { merged.warnings.unshift(`${drawingName(original)}: ${messageOf(e)}`); }
       }
-      const parts = [...retained, ...merged.parts];
+      const isReadAgain = (file: string) => attempted.has(file);
+      const parts = notes ? [...retained, ...merged.parts] : inPlace(library?.parts ?? [], merged.parts, isReadAgain, (p) => drawingName(p));
       // Locks, cut sheets and the order they were cut for name parts by their ids too.
       const others = [...retained, ...waiting];
       const now = stillDrawn([...others, ...merged.parts], known, new Map([...others.map((p) => [p.id, p.id] as const), ...was]), engravedAlike);
@@ -821,12 +848,13 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
       const next: Library = { version: 1, tolerance: merged.tolerance, parts,
         sheet_outlines: [...(library?.sheet_outlines ?? []).filter((s) => !isNamed(s)), ...(merged.sheet_outlines ?? [])],
         warnings: [...(library?.warnings ?? []).filter((w) => saidOf(w, rejected) || !named.some((f) => w.startsWith(`${f}:`))), ...merged.warnings],
-        imports: [...(library?.imports ?? []).filter((r) => !attempted.has(r.file)), ...(merged.imports ?? [])] };
+        imports: inPlace(notes ? (library?.imports ?? []).filter((r) => !attempted.has(r.file)) : library?.imports ?? [], merged.imports ?? [], isReadAgain, (i) => i.file) };
       setLibrary(next);
       // Changing the options of a drawing that is already open does not open it again. A repair that lets one in does.
       const open = [...known, ...boards.flatMap((b) => [...b.library?.parts ?? [], ...b.failed?.parts ?? []])];
       if (notes || merged.imports!.some(({ file }) => !open.some((p) => drawingName(p) === file))) onStep?.('drawing_opened');
-      update({ parts: [...request.parts.filter((p) => retainedIds.has(p.id)), ...typed(merged.parts, was, back)] });
+      const fileOf = new Map([...library?.parts ?? [], ...merged.parts].map((p) => [p.id, drawingName(p)]));
+      update({ parts: inPlace(request.parts.filter((p) => (notes ? retainedIds : fileOf).has(p.id)), typed(merged.parts, was, back), isReadAgain, (p) => fileOf.get(p.id)!) });
       follow(held, now);
       setFailed({ parts: waiting, asked: asked.filter((q) => waiting.some((p) => p.id === q.id)),
         imports: [...(library?.imports ?? []).filter((r) => rejected.has(r.file)), ...(failed.imports ?? []).filter((r) => !merged.imports!.some((i) => i.file === r.file))] });
@@ -1080,7 +1108,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   const project = (): Project => ({ lightburnOutline, version: 1, name, library, request, result, ...(order ? { order } : {}), ...(!result && kept ? { kept } : {}), ...(failed.parts.length || failed.imports?.length ? { failed, choices: allAsChosen(importChoices) } : {}),
     ...(unopened.length ? { unopened } : {}),
     ...((result || kept) && locked.size ? { locked: [...locked] } : {}),
-    ...((result || kept) && cut.size ? { cutSheets: [...cut], ...(before ? { before } : {}) } : {}), savedAt: new Date().toISOString(), ...(sheetMarks ? { sheetMarks } : {}), ...(dxfArcs ? { dxfArcs } : {}), ...(dxfInches ? { dxfInches } : {}), ...(line ? { offcutLine: line } : {}), ...(cuts ? { skeletonCuts: cuts } : {}),
+    ...((result || kept) && cut.size ? { cutSheets: [...cut], ...(before ? { before } : {}) } : {}), savedAt: new Date().toISOString(), ...(sheetMarks ? { sheetMarks } : {}), ...(dxfArcs ? { dxfArcs } : {}), ...(dxfInches ? { dxfInches } : {}), ...(line ? { offcutLine: line } : {}), ...(cuts ? { skeletonCuts: cuts } : {}), ...(answered.length ? { answered } : {}),
     ...(board ? { board: board.label, boards: boards.map(({ choices, inventory: _, ...b }) => (b.failed?.parts.length || b.failed?.imports?.length ? { ...b, choices: allAsChosen(choices ?? {}) } : b)) } : {}) });
 
   /** The board on screen, to put it with the others. */
@@ -1143,7 +1171,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     // What was typed or picked for the last project, such as a file name, goes with it.
     setOpened((n) => n + 1);
     setLightburnOutline(p.lightburnOutline ?? true); setSheetMarks(p.sheetMarks ?? false); setDxfArcs(p.dxfArcs ?? false); setDxfInches(p.dxfInches ?? false); setOffcutLine(p.offcutLine); setSkeletonCuts(p.skeletonCuts); typedKerf.current = undefined;
-    setLastFiles([]); setHolesToCut([]); setSplitsToCut([]); setFailures((p.unopened ?? []).map(file => ({ file, message: '' })));
+    setBatches([]); setAnswered(p.answered ?? []); setFailures((p.unopened ?? []).map(file => ({ file, message: '' })));
     setImportChoices(p.choices ?? {}); setImportInventory([]);
     setSheetMessages([]);
     setCloseGaps(false);
@@ -1489,25 +1517,31 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
     : lead && !(lead.kerf_mm > 0) ? 'Enter a Lead kerf to nest with lead-ins.'
     : !leadValid ? `Check the lead-in settings: Lead length ${withUnit(0.5, unit)} to ${withUnit(50, unit)}, angles 0 to 90° with at most two decimals, Lead kerf up to ${withUnit(1000, unit)}.`
     : null;
-  const marks = library?.lightburn ? [] : (library?.imports ?? [])
-    .flatMap(({ file, report }) => unengraved(file, report, importChoices[file]?.engraveLayers) ?? []);
+  // Every drawing that is open is asked about until someone answers, whatever is opened after it.
+  const drawings = library?.lightburn ? [] : library?.imports ?? [];
+  /** A saved project has the choices with its imports. */
+  const choiceOf = ({ file, options }: Pick<(typeof drawings)[number], 'file' | 'options'>) => importChoices[file] ?? options;
+  const choiceFor = (file: string) => choiceOf(drawings.find((i) => i.file === file) ?? { file });
+  /** Whether an answer can import the drawing again: a saved project has only what was read of it. */
+  const atHand = (file: string) => sources.has(file);
+  const asks = useMemo(() => asksAbout(library, request.parts, boards), [library, request.parts, boards]);
+  const isAnswered = (question: Question, of: (typeof drawings)[number]) => answered.includes(answerTo(question, of)) || (!!board && answered.includes(answerTo(question, of, board.label)));
+  const settle = (question: Question, file: string) => setAnswered([...answered, answerTo(question, drawings.find((i) => i.file === file)!, board?.label)]);
+  const marked = drawings.flatMap((i) => unengraved(i.file, i.report, choiceOf(i)?.engraveLayers) ?? []);
+  const marks = marked.filter(({ file }) => asks(file));
   // More layers than this are hardly boards.
   const layers = board || cutLayers(library).length > 6 ? [] : cutLayers(library);
   const mixed = layers.length ? cutAcrossLayers(thisBoard()) : [];
   const oneWay = !!board && [thisBoard(), ...boards].some((b) => cutAcrossLayers(b).length);
-  const leftOut = library?.lightburn ? [] : (library?.imports ?? []).filter(({ file }) => lastFiles.some((f) => f.name === file))
-    .flatMap(({ file, report }) => leftLayers(file, report, importChoices[file]) ?? []);
-  const holed = library?.lightburn ? [] : (library?.imports ?? [])
-    .filter(({ file }) => lastFiles.some((f) => f.name === file && !holesToCut.includes(f.text)))
-    .flatMap(({ file, report }) => otherHoles(file, report) ?? []);
-  const broken = library?.lightburn ? [] : (library?.imports ?? [])
-    .filter(({ file }) => lastFiles.some((f) => f.name === file && !splitsToCut.includes(f.text)))
-    .flatMap(({ file, report }) => splitParts(file, report) ?? []);
+  const leftOut = drawings.filter((i) => asks(i.file) && !isAnswered('layers', i)).flatMap((i) => leftLayers(i.file, i.report, choiceOf(i)) ?? []);
+  const holed = drawings.filter((i) => asks(i.file) && !isAnswered('holes', i)).flatMap(({ file, report }) => otherHoles(file, report) ?? []);
+  const broken = drawings.filter((i) => asks(i.file) && !isAnswered('colours', i)).flatMap(({ file, report }) => splitParts(file, report) ?? []);
   // Asked only where the answer can be applied: the drawing itself is at hand.
-  const sizes = library?.lightburn ? [] : (library?.imports ?? []).filter(({ file }) => lastFiles.some((f) => f.name === file))
-    .flatMap(({ file, report }) => guessedSize(file, report, importChoices[file]) ?? []);
-  const unitSettled = (library?.imports ?? []).map(({ file }) => file)
-    .filter((file) => sizes.some((s) => s.file === file) || unitChosen(file, importChoices[file]));
+  const sizes = drawings.filter(({ file }) => asks(file)).flatMap((i) => guessedSize(i.file, i.report, choiceOf(i)) ?? []).filter(({ file }) => atHand(file));
+  const unitSettled = drawings.filter((i) => sizes.some((s) => s.file === i.file) || unitChosen(i.file, choiceOf(i))).map(({ file }) => file);
+  /** Messages about drawings that are not asked about here, or not any more, say nothing new: they are with all the others. */
+  const quiet = drawings.filter((i) => !asks(i.file)), notNeeded = [...quiet, ...drawings.filter((i) => isAnswered('layers', i))].flatMap((i) => leftLayers(i.file, i.report, choiceOf(i)) ?? []);
+  const holedElsewhere = quiet.flatMap(({ file, report }) => otherHoles(file, report) ?? []), brokenElsewhere = quiet.flatMap(({ file, report }) => splitParts(file, report) ?? []);
   // Parts of a drawing that is on no board's list any more are not missed, and another board names its own.
   const isListed = (file: string) => [{ library, request }, ...boards].some((b) =>
     b.library?.parts.some((p) => drawingName(p) === file && b.request.parts.some(({ id }) => p.id === id)));
@@ -1534,38 +1568,49 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
         ...older.filter((n) => n.board === b.label).map((n) => (b.library!.parts.some((p) => drawingName(p) === n.file)
           ? `Board ${b.label} is in the ZIP as it was before ${n.file} changed.` : `Board ${b.label} is in the ZIP without its parts of ${n.file}.`))];
     })];
-  const importMessages = (library?.warnings ?? []).filter((w) => !isCovered(w, marks) && !isLeftOut(w, lostParts) && !isLeftLayer(w, leftOut) && !isOtherHoles(w, holed) && !isSplitParts(w, broken) && !unitSettled.some((file) => isUnitMessage(w, file)));
+  const importMessages = (library?.warnings ?? []).filter((w) => !isCovered(w, marked) && !isLeftOut(w, lostParts) && !isLeftLayer(w, leftOut) && !isOtherHoles(w, holed) && !isSplitParts(w, broken) && !unitSettled.some((file) => isUnitMessage(w, file)));
   const engraved = engravedLines(importMessages);
-  const messages = shortMessages(importMessages.filter((w) => !isEngravedLines(w))).map(inApp);
+  const messages = shortMessages(importMessages.filter((w) => !isEngravedLines(w) && !isRoutine(w) && !isLeftLayer(w, notNeeded) && !isOtherHoles(w, holedElsewhere) && !isSplitParts(w, brokenElsewhere))).map(inApp);
+  /** An answer imports its own drawings again. The others keep their parts, quantities and questions. */
+  function answer(question: Question, files: string[], choices: typeof importChoices) {
+    setImportChoices(choices);
+    void importDrawings(files.flatMap((file) => sources.get(file) ?? []), choices, undefined, undefined, undefined, question);
+  }
   function settleUnit(files: string[], mm: number, apply: boolean) {
     const choices = { ...importChoices };
-    for (const file of files) choices[file] = amended(choices[file], withSvgOrDxfUnit(file, undefined, mm));
+    for (const file of files) choices[file] = amended(choiceFor(file), withSvgOrDxfUnit(file, undefined, mm));
+    if (apply) { answer('sizes', files, choices); return; }
+    // The size is right as it was read. The import has the answer, or it is asked again once another drawing is opened.
     setImportChoices(choices);
-    if (apply) void importDrawings(lastFiles, choices);
+    setLibrary((now) => now && { ...now, imports: now.imports?.map((i) => (files.includes(i.file) ? { ...i, options: withSvgOrDxfUnit(i.file, i.options, mm),
+      ...(i.chosen ? { chosen: withSvgOrDxfUnit(i.file, i.chosen, mm) } : {}) } : i)) });
   }
   /** Keep layers that are not cut, such as pockets and drilling, on their parts. */
-  function keepLayers(file: string, names: string[]) {
-    const choices = { ...importChoices, [file]: amended(importChoices[file], { engraveLayers: [...new Set([...(importChoices[file]?.engraveLayers ?? []), ...names])] }) };
-    setImportChoices(choices);
-    void importDrawings(lastFiles, choices);
+  function keepLayers(question: Question, file: string, names: string[]) {
+    const choice = choiceFor(file);
+    answer(question, [file], { ...importChoices, [file]: amended(choice, { engraveLayers: [...new Set([...(choice?.engraveLayers ?? []), ...names])] }) });
   }
   const engravesOpen = (file: string) => !!importChoices[file]?.engraveLayers?.includes('open');
-  const withOpenLines = failures.filter((f) => hasOpenLines(f) && !engravesOpen(f.file) && lastFiles.some((g) => g.name === f.file));
+  const withOpenLines = failures.filter((f) => hasOpenLines(f) && !engravesOpen(f.file) && sources.has(f.file));
   function engraveOpenLines() {
     const choices = { ...importChoices };
     for (const { file } of withOpenLines) choices[file] = amended(choices[file], { engraveLayers: [...(choices[file]?.engraveLayers ?? []), 'open'] });
-    setImportChoices(choices);
-    void importDrawings(lastFiles, choices);
+    answer('marks', withOpenLines.map(({ file }) => file), choices);
   }
+  const marksAtHand = marks.filter(({ file }) => atHand(file));
   function engraveMarks() {
     const choices = { ...importChoices };
-    for (const { file, texts, lines } of marks) {
-      choices[file] = amended(choices[file], { engraveLayers: [...new Set([...(choices[file]?.engraveLayers ?? []),
+    for (const { file, texts, lines } of marksAtHand) {
+      const choice = choiceFor(file);
+      choices[file] = amended(choice, { engraveLayers: [...new Set([...(choice?.engraveLayers ?? []),
         ...(texts ? ['text'] : []), ...(lines ? ['open'] : [])])] });
     }
-    setImportChoices(choices);
-    void importDrawings(lastFiles, choices);
+    answer('marks', marksAtHand.map(({ file }) => file), choices);
   }
+  /** Only the drawings of the last import have their layers listed below. */
+  const inside = useMemo(() => partsInHoles((library?.parts ?? []).filter((p) => holed.some(({ file }) => file === drawingName(p)))), [library, holed.length]);
+  const isBelow = (file: string) => importInventory.some((i) => i.file === file) && atHand(file);
+  const otherwise = () => <small class="hint">For other choices, now or later, open the drawing again and use Layers and colours.</small>;
   /** Open the layer choices only when a file needs one: no units in it, or nothing taken from it. */
   const needsChoices = (file: string, report: NonNullable<Library['imports']>[number]['report']) =>
     (!!report.units && !report.units.declared) || !library?.parts.some((p) => drawingName(p) === file);
@@ -1678,7 +1723,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                 </tr>)}</tbody></table>
               <label><input type="checkbox" checked={lightburnOutline} onChange={e => setLightburnOutline((e.target as HTMLInputElement).checked)} />Include sheet outline on T1</label>
             </details> : null}
-            {sizeQuestions(sizes).map(({ ask: s, files }) => <div key={s.file} class="guessed-size" role="group" aria-label={`Size of ${s.file}`}>
+            {batches.flatMap((batch) => sizeQuestions(sizes.filter((s) => batch.some((f) => f.name === s.file)))).map(({ ask: s, files }) => <div key={s.file} class="guessed-size" role="group" aria-label={`Size of ${s.file}`}>
               <p>{files.length > 1 ? `${files.length} drawings do not say ${s.svg ? 'how big they are' : 'their units'}. ` : `${s.file} does not say ${s.svg ? 'how big it is' : 'its units'}. `}
                 {s.svg && s.likely ? `${files.length > 1 ? 'They look' : 'It looks'} like ${files.length > 1 ? '' : 'an '}Adobe Illustrator drawing${files.length > 1 ? 's' : ''}, which most programs read too small. ` : ''}
                 How long is the largest part{files.length > 1 ? ` in ${s.file}` : ''}?</p>
@@ -1701,43 +1746,43 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
             {holed.map(({ file, holes, layers, shared }) => {
               const one = holes === 1;
               const own = layers.filter((name) => !shared.includes(name));
-              const text = lastFiles.find((f) => f.name === file)!.text;
               return <div key={file} class="engrave" role="group" aria-label={`Holes from other layers in ${file}`}>
                 <p>{one ? 'One shape' : `${holes} shapes`} in {file} {one ? 'is' : 'are'} cut out of a part drawn on another layer, since no layer name settles what is cut. {one ? 'Is it a hole' : 'Are they holes'}, or engraving or a pocket to keep on the part?</p>
-                <ul class="left-layers">{own.slice(0, 8).map((name) => <li key={name}>
-                  <button disabled={!!busy} onClick={() => keepLayers(file, [name])}>Keep {name} on the part</button></li>)}
-                  <li><button disabled={!!busy} onClick={() => setHolesToCut([...holesToCut, text])}>Cut {one ? 'it' : 'them'} out</button></li></ul>
+                <ul class="left-layers">{atHand(file) ? own.slice(0, 8).map((name) => <li key={name}>
+                  <button disabled={!!busy} onClick={() => keepLayers('holes', file, [name])}>Keep {name} on the part</button></li>) : null}
+                  <li><button disabled={!!busy} onClick={() => settle('holes', file)}>Cut {one ? 'it' : 'them'} out</button></li></ul>
                 {shared.length ? <p class="hint">Parts are drawn on {shared.slice(0, 8).join(', ')}{shared.length > 8 ? ` and ${shared.length - 8} more` : ''} too. To keep engraving from there, give it a layer of its own in the drawing.</p> : null}
-                {own.length > 8 ? <p class="hint">And {own.length - 8} more under Layers and colours, below.</p> : null}
-                <small class="hint">If the parts are drawn inside a frame, choose the layers to cut under Layers and colours, below.</small>
+                {own.length && atHand(file) && inside.some((p) => drawingName(p) === file && request.parts.some((q) => q.id === p.id)) ? <p class="hint">A part on the list that lies inside such a shape becomes a hole when you keep the shape.</p> : null}
+                {own.length > 8 && isBelow(file) ? <p class="hint">And {own.length - 8} more under Layers and colours, below.</p> : null}
+                {isBelow(file) ? <small class="hint">If the parts are drawn inside a frame, choose the layers to cut under Layers and colours, below.</small> : otherwise()}
               </div>;
             })}
             {broken.map(({ file, colors }) => {
               const outlines = colors.reduce((n, c) => n + c.outlines, 0), one = outlines === 1;
               const own = colors.filter((c) => !c.shared), shared = colors.filter((c) => c.shared);
-              const text = lastFiles.find((f) => f.name === file)!.text;
               return <div key={file} class="engrave" role="group" aria-label={`Outlines in another colour in ${file}`}>
                 <p>{one ? 'One outline' : `${outlines} outlines`} in {file} {one ? 'is' : 'are'} cut out of a part drawn in another colour, and the shapes inside became separate parts. {one ? 'Is it' : 'Are they'} marking or engraving to keep on the part?</p>
-                <ul class="left-layers">{own.slice(0, 8).map((c) => <li key={c.color}>
-                  <button disabled={!!busy} onClick={() => keepLayers(file, [c.color])}><span class="swatch" style={{ background: c.rgb }} /> <span>Keep {c.color} on the part</span></button>
-                  {c.holes ? <small class="hint"> {c.holes === 1 ? 'One other hole' : `${c.holes} other holes`} in this colour would not be cut either.</small> : null}</li>)}
-                  <li><button disabled={!!busy} onClick={() => setSplitsToCut([...splitsToCut, text])}>Cut {one ? 'it' : 'them'} out</button></li></ul>
+                <ul class="left-layers">{atHand(file) ? own.slice(0, 8).map((c) => <li key={c.color}>
+                  <button disabled={!!busy} onClick={() => keepLayers('colours', file, [c.color])}><span class="swatch" style={{ background: c.rgb }} /> <span>Keep {c.color} on the part</span></button>
+                  {c.holes ? <small class="hint"> {c.holes === 1 ? 'One other hole' : `${c.holes} other holes`} in this colour would not be cut either.</small> : null}</li>) : null}
+                  <li><button disabled={!!busy} onClick={() => settle('colours', file)}>Cut {one ? 'it' : 'them'} out</button></li></ul>
                 {shared.length ? <p class="hint">Keeping all that is {shared.slice(0, 8).map((c) => c.color).join(', ')}{shared.length > 8 ? ` and ${shared.length - 8} more` : ''} could take a part or a piece of an outline along. To keep marking in that colour, give it a layer of its own in the drawing.</p> : null}
-                {own.length > 8 ? <p class="hint">And {own.length - 8} more colour{own.length === 9 ? '' : 's'} under Layers and colours, below.</p> : null}
-                <small class="hint">If the parts are drawn inside a frame, choose the colours to cut under Layers and colours, below.</small>
+                {own.length > 8 && isBelow(file) ? <p class="hint">And {own.length - 8} more colour{own.length === 9 ? '' : 's'} under Layers and colours, below.</p> : null}
+                {isBelow(file) ? <small class="hint">If the parts are drawn inside a frame, choose the colours to cut under Layers and colours, below.</small> : otherwise()}
               </div>;
             })}
             {leftOut.map(({ file, layers }) => <div key={file} class="engrave" role="group" aria-label={`Other layers in ${file}`}>
               <p>{layers.length === 1 ? 'One layer' : `${layers.length} layers`} in {file} {layers.length === 1 ? 'is' : 'are'} not cut, and will be missing from {missingFrom(file)}. Keep pockets, drilling and engraving:</p>
               <ul class="left-layers">{layers.slice(0, 8).map(({ name, count }) => <li key={name}>
-                <button disabled={!!busy} onClick={() => keepLayers(file, [name])}>Keep {name}</button> <small class="hint">{count} {count === 1 ? 'shape' : 'shapes'}</small></li>)}</ul>
-              {layers.length > 8 ? <p class="hint">And {layers.length - 8} more under Layers and colours, below.</p> : null}
-              <small class="hint">A kept layer moves with its part and stays a layer of its own.</small>
+                {atHand(file) ? <button disabled={!!busy} onClick={() => keepLayers('layers', file, [name])}>Keep {name}</button> : <span {...NAME}>{name}</span>} <small class="hint">{count} {count === 1 ? 'shape' : 'shapes'}</small></li>)}
+                <li><button disabled={!!busy} onClick={() => settle('layers', file)}>Not needed</button></li></ul>
+              {layers.length > 8 && isBelow(file) ? <p class="hint">And {layers.length - 8} more under Layers and colours, below.</p> : null}
+              {atHand(file) ? <small class="hint">A kept layer moves with its part and stays a layer of its own. </small> : null}{isBelow(file) ? null : otherwise()}
             </div>)}
             {marks.length ? <div class="engrave" role="group" aria-label="Engraving">
               {marks.map((u) => <p key={u.file}>{describe(u)} in {u.file} {u.texts + u.lines === 1 ? 'is' : 'are'} not cut, and will be missing from {missingFrom(u.file)}.</p>)}
-              {marks.some((u) => lastFiles.some((f) => f.name === u.file))
-                ? <><button disabled={!!busy} onClick={engraveMarks}>Engrave {marks.reduce((n, u) => n + u.texts + u.lines, 0) === 1 ? 'it' : 'them'}</button>
+              {marksAtHand.length
+                ? <><button disabled={!!busy} onClick={engraveMarks}>Engrave {marksAtHand.reduce((n, u) => n + u.texts + u.lines, 0) === 1 ? 'it' : 'them'}</button>
                   <small class="hint"> on layers of their own. Text becomes plain single lines. Text that Nestbolt cannot draw, such as Chinese, stays text. From an SVG drawing it is then missing in the DXF files: convert it to paths first.</small></>
                 : <small class="hint">To engrave them, open the drawing again.</small>}
             </div> : null}
@@ -2048,7 +2093,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
               <div class="choices">
                 {repairGap ? <button type="button" disabled={!!busy} onClick={() => {
                   setCloseGaps(true); setGapLimit(repairGap);
-                  void importDrawings(lastFiles, importChoices, repairGap);
+                  void importDrawings(withGaps.flatMap((f) => sources.get(f.file) ?? []), importChoices, repairGap);
                 }}>Close gaps up to {withUnit(repairGap, unit)} and import again</button> : null}
                 {withOpenLines.length ? <button type="button" disabled={!!busy} onClick={engraveOpenLines}>Engrave open lines on parts instead of cutting them, and import again</button> : null}
                 {request.parts.length || waitsAnywhere.length ? <button type="button" onClick={leaveOut}>Leave {notOpened.length > 1 ? 'them' : 'it'} out</button> : null}

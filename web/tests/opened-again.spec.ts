@@ -52,7 +52,7 @@ const openChoices = (page: Page, file: string) => expect(async () => {
   expect(await choices(page, file).getAttribute('open')).not.toBeNull();
 }).toPass();
 /** What an import says about parts that are no longer in the drawing. */
-const changes = (page: Page) => page.locator('.warnings li').filter({ hasText: /any more|changed or gone/ });
+const changes = (page: Page) => page.locator('.warnings').first().locator('li').filter({ hasText: /any more|changed or gone/ });
 const start = async (page: Page) => {
   await page.goto('/');
   // Too narrow for the long plate, which has to be turned.
@@ -666,8 +666,8 @@ test('what an import says of parts that are gone or cut stays while a question i
   await page.getByLabel('Already cut').first().check();
   await give(page, 'job.dxf', three(41));
   const says = async () => {
-    await expect(page.locator('.warnings')).toContainText('job.dxf: these parts on sheets already cut are changed or gone in the drawing, so nothing on the list counts as cut for them: job-2 (60 × 40 mm)');
-    await expect(page.locator('.warnings')).toContainText('job.dxf: no part matches these of the earlier drawing any more, so they are off the list: job-2 (60 × 40 mm); job-3 (20 × 21 mm), 4 copies');
+    await expect(page.locator('.warnings').first()).toContainText('job.dxf: these parts on sheets already cut are changed or gone in the drawing, so nothing on the list counts as cut for them: job-2 (60 × 40 mm)');
+    await expect(page.locator('.warnings').first()).toContainText('job.dxf: no part matches these of the earlier drawing any more, so they are off the list: job-2 (60 × 40 mm); job-3 (20 × 21 mm), 4 copies');
   };
   await says();
   // The app asks for this one itself, and it imports the drawing once more.
@@ -678,8 +678,8 @@ test('what an import says of parts that are gone or cut stays while a question i
   await says();
   // Another version of the drawing has news of its own.
   await give(page, 'job.dxf', three(41));
-  await expect(page.locator('.warnings')).not.toContainText('of the earlier drawing');
-  await expect(page.locator('.warnings')).not.toContainText('already cut');
+  await expect(page.locator('.warnings').first()).not.toContainText('of the earlier drawing');
+  await expect(page.locator('.warnings').first()).not.toContainText('already cut');
 });
 
 test('a part whose layer is chosen again has its quantity again, and is not called missing any more', async ({ page }) => {
