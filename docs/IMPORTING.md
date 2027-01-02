@@ -278,7 +278,8 @@ without case sensitivity. Unknown choices name the available alternatives.
 DXF counts include expanded block instances and each INSERT. Layer-0 children
 inherit the insertion layer; BYBLOCK and BYLAYER colours are resolved before
 selection. Block base points, rotation, scale and the negative-Z INSERT extrusion
-are applied to the source curves. *On main after v0.7.0,* a block is found whatever the capitals of its name. MINSERT repeats the block along its rotated
+are applied to the source curves. *On main after v0.7.0,* a block is found whatever the capitals of its name: an INSERT
+of `Slot` places the block `SLOT`, unless there is one of exactly that name. MINSERT repeats the block along its rotated
 row and column axes. Scaling changes each copy's geometry. Grid spacing stays
 in drawing units. A zero count or zero spacing makes one copy on that axis.
 Expansion across nested block instances and arrays is limited to one million
