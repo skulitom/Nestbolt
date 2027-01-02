@@ -50,9 +50,20 @@ export const isSplitParts = (warning: string, found: SplitParts[]): boolean => f
   warning.startsWith(`${file}: `) && (/^closed outlines in \d+ more colours? are cut out of parts the same way$/.test(warning.slice(file.length + 2))
     || colors.some(({ color }) => new RegExp(`^\\d+ closed outlines? in colour ${color} (is|are) cut out of a part drawn in another colour, `).test(warning.slice(file.length + 2)))));
 
+/** Shapes inside a hole of another part, which are parts of their own unless the outline around them is marking.
+ * No colour or layer tells that outline apart, and the engine has this word for it. */
+export const AROUND_HOLES = 'around-holes';
+export interface PartsInHoles { file: string; parts: number }
+export const partsInside = (file: string, report: ImportReport): PartsInHoles | null =>
+  report.outlines_around_parts ? { file, parts: report.outlines_around_parts.parts } : null;
+
+/** Whether an import message says only what `found` asks about. */
+export const isPartsInside = (warning: string, found: PartsInHoles[]): boolean => found.some(({ file }) =>
+  warning.startsWith(`${file}: `) && /^\d+ closed shapes? lies? inside (a hole of another part|holes of other parts) and became /.test(warning.slice(file.length + 2)));
+
 /** The message about them names the command line's option; here the choice has a place of its own. */
 export const inApp = (warning: string) =>
-  warning.replace(' (--engrave-layers, or engrave_layers in MCP)', ' under “Layers and colours”');
+  warning.replace('name "around-holes" for engraving (--engrave-layers, or engrave_layers in MCP)', 'tick “Outlines around holes” under “Layers and colours”').replace(' (--engrave-layers, or engrave_layers in MCP)', ' under “Layers and colours”');
 
 /** Whether an import message says only what `found` asks about. */
 export const isOtherHoles = (warning: string, found: OtherHoles[]): boolean => found.some(({ file }) =>

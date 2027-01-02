@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { outsideNote } from '../src/import-choices.js';
 import { checkedProject } from '../src/project.js';
 import { importing } from './importing.js';
 import { makeZip } from './make-zip.js';
@@ -15,12 +16,18 @@ const entity = (kind: string, layer: string, pairs: Pairs, colour?: number) =>
 const outline = (layer: string, points: [number, number][], colour?: number) =>
   entity('LWPOLYLINE', layer, [[90, points.length], [70, 1], ...points.flatMap(([x, y]): Pairs => [[10, x], [20, y]])], colour);
 const box = (layer: string, x: number, y: number, w: number, h: number, colour?: number) => outline(layer, [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], colour);
-const circle = (layer: string, x: number, y: number, r: number) => entity('CIRCLE', layer, [[10, x], [20, y], [40, r]]);
+const circle = (layer: string, x: number, y: number, r: number, colour?: number) => entity('CIRCLE', layer, [[10, x], [20, y], [40, r]], colour);
 const dxf = (entities: string[][], units = true) => Buffer.from([...(units ? ['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC'] : []),
   '0', 'SECTION', '2', 'ENTITIES', ...entities.flat(), '0', 'ENDSEC', '0', 'EOF', ''].join('\n'));
 /** A flange with a bore and bolt holes, and a red square for marking on the same layer, which breaks it into six parts. */
 const flange = (r: number, square: number) => dxf([circle('0', 0, 0, r), circle('0', 0, 0, r / 3), ...[[1, 1], [-1, 1], [-1, -1], [1, -1]]
   .map(([x, y]) => circle('0', x * 130, y * 130, 6)), circle('0', 0.93 * r, 0, 6), box('0', -square / 2, -square / 2, square, square, 1)]);
+/** The same with the square as four lines in these colours, and its bolt holes in a colour too. */
+const lined = (r: number, square: number, colours: (number | undefined)[], bolts?: number) => {
+  const h = square / 2, c = [[-h, -h], [h, -h], [h, h], [-h, h]];
+  return dxf([circle('0', 0, 0, r), circle('0', 0, 0, r / 3), ...[[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([x, y]) => circle('0', x * 130, y * 130, 6, bolts)),
+    circle('0', 0.93 * r, 0, 6), ...colours.map((colour, i) => entity('LINE', '0', [[10, c[i][0]], [20, c[i][1]], [11, c[(i + 1) % 4][0]], [21, c[(i + 1) % 4][1]]], colour))]);
+};
 /** A plate with a frame for engraving: no layer name tells what is cut. */
 const framed = (w: number) => dxf([box('OUTSIDE', 0, 0, w, 80), box('FRAME', 10, 10, 25, 20)]);
 /** A plate with a pocket, which is not cut. */
@@ -42,6 +49,9 @@ async function zip(page: Page) {
   return file.path();
 }
 
+/** How many outlines each part has: itself and its holes. */
+const rings = (page: Page) => page.locator('table.parts svg.thumb > path').evaluateAll((paths) => paths.map((p) => p.getAttribute('d')!.match(/M/g)!.length));
+
 const small = ['12 × 12 mm: 1', '12 × 12 mm: 1', '12 × 12 mm: 1', '12 × 12 mm: 1'];
 const sizes = (name: string, ...rows: string[]) => rows.map((row, i) => `${name}-${i + 1} ${row}`);
 
@@ -52,6 +62,7 @@ test('two flanges, one opened after the other, are both asked about, and keep th
   await open(page, { 'b.dxf': flange(365, 420) });
   await listed(page).toEqual([...sizes('a', '695 × 695 mm: 1', '231.7 × 231.7 mm: 1', ...small), ...sizes('b', '730 × 730 mm: 1', '243.3 × 243.3 mm: 1', ...small)]);
   for (const name of [a, b]) await expect(page.getByRole('group', { name })).toContainText('marking or engraving to keep on the part?');
+  await expect(page.getByRole('group', { name: a }).getByRole('button')).toHaveText([/Keep aci:1 on the part/, 'Cut it out']);
   await expect(inSight(page)).toHaveCount(0);
   await page.getByLabel('Quantity of a-1').fill('5');
   await page.getByLabel('Quantity of b-1').fill('3');
@@ -81,9 +92,8 @@ test('holes from another layer, and layers that are not cut, are asked about for
   for (const [name, text] of [['one.dxf', framed(120)], ['two.dxf', framed(130)], ['three.dxf', pocketed(140)], ['four.dxf', pocketed(150)]] as const) await open(page, { [name]: text });
   const holes = (name: string) => page.getByRole('group', { name: `Holes from other layers in ${name}.dxf` }), layers = (name: string) => page.getByRole('group', { name: `Other layers in ${name}.dxf` });
   for (const question of [holes('one'), holes('two'), layers('three'), layers('four')]) await expect(question).toHaveCount(1);
-  const rings = () => page.locator('table.parts svg.thumb > path').evaluateAll((paths) => paths.map((p) => p.getAttribute('d')!.match(/M/g)!.length));
   await page.getByLabel('Quantity of one-1').fill('4');
-  expect(await rings()).toEqual([2, 2, 1, 1]);
+  expect(await rings(page)).toEqual([2, 2, 1, 1]);
   // Layers and colours lists the last import only, so the older ones say how to come to other choices.
   await expect(holes('one')).toContainText('For other choices, now or later, open the drawing again and use Layers and colours.');
   await expect(layers('four')).not.toContainText('open the drawing again');
@@ -94,7 +104,7 @@ test('holes from another layer, and layers that are not cut, are asked about for
   await expect(layers('three').getByRole('button')).toHaveText(['Keep DRILL', 'Not needed']);
   await layers('three').getByRole('button', { name: 'Not needed' }).click();
   await listed(page).toEqual(['one-1 120 × 80 mm: 4', 'two-1 130 × 80 mm: 1', 'three-1 140 × 80 mm: 1', 'four-1 150 × 80 mm: 1']);
-  expect(await rings()).toEqual([1, 2, 1, 1]);
+  expect(await rings(page)).toEqual([1, 2, 1, 1]);
   for (const question of [holes('one'), holes('two'), layers('three')]) await expect(question).toHaveCount(0);
   await expect(layers('four').getByRole('button')).toHaveText(['Keep DRILL', 'Keep POCKET', 'Not needed']);
   // Answers hold while more is opened. What is cut out of a plate can still be read.
@@ -135,6 +145,95 @@ test('a part that becomes a hole with an answer is named with its copies, unless
   await press(page, 'Outlines in another colour in a.dxf', 'Keep aci:1 on the part');
   await listed(page).toEqual(['a-1 695 × 695 mm: 1']);
   await expect(lost).toHaveText(['a.dxf: these parts lie inside what was kept, so they are holes in it now and off the list: a-2 (231.7 × 231.7 mm), 7 copies; a-4 (12 × 12 mm)']);
+});
+
+test('an outline around holes stays on the part with one answer, whatever colours it is drawn in', async ({ page }) => {
+  const a = 'Shapes inside other parts in a.dxf', b = 'Shapes inside other parts in b.dxf', buttons = ['Keep the outline on the part', 'They are parts'];
+  await page.goto('/');
+  await open(page, { 'a.dxf': lined(347.5, 400, [undefined, 1, 1, 1]) });
+  await listed(page).toEqual(sizes('a', '695 × 695 mm: 1', '231.7 × 231.7 mm: 1', ...small));
+  await expect(page.getByRole('group', { name: a })).toContainText('5 shapes in a.dxf lie inside a hole of another part, so they are on the list as parts of their own. Are they parts, or is the outline around them marking on one part?');
+  await expect(page.getByRole('group', { name: a }).getByRole('button')).toHaveText(buttons);
+  await expect(page.locator('.engrave')).toHaveCount(1);
+  await expect(inSight(page)).toHaveCount(0);
+  await page.getByLabel('Quantity of a-1').fill('5');
+  await press(page, a, buttons[0]);
+  await listed(page).toEqual(['a-1 695 × 695 mm: 5']);
+  expect(await rings(page)).toEqual([7]);
+
+  // The next one, in which no colour is left that could be kept, is asked about for itself.
+  await open(page, { 'b.dxf': lined(365, 420, [1, undefined, 1, 1]) });
+  await listed(page).toEqual(['a-1 695 × 695 mm: 5', ...sizes('b', '730 × 730 mm: 1', '243.3 × 243.3 mm: 1', ...small)]);
+  await expect(page.locator('.engrave')).toHaveCount(1);
+  await press(page, b, buttons[0]);
+  await listed(page).toEqual(['a-1 695 × 695 mm: 5', 'b-1 730 × 730 mm: 1']);
+  expect(await rings(page)).toEqual([7, 7]);
+  await expect(page.locator('.engrave')).toHaveCount(0);
+  await expect(inSight(page)).toHaveCount(0);
+
+  // The answer holds for the next version, and can be taken back.
+  await open(page, { 'b.dxf': lined(365, 430, [undefined, undefined, undefined, undefined]) });
+  await listed(page).toEqual(['a-1 695 × 695 mm: 5', 'b-1 730 × 730 mm: 1']);
+  await expect(page.locator('.engrave')).toHaveCount(0);
+  await expect(inSight(page).filter({ hasText: 'engraving' })).toHaveCount(0);
+  await page.getByText('Layers and colours — b.dxf').click();
+  await page.getByLabel('Engrave outlines around holes in b.dxf').uncheck();
+  await importing(page, () => page.getByRole('button', { name: 'Apply import options' }).click());
+  await expect(page.getByRole('group', { name: b })).toHaveCount(1);
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(7);
+});
+
+test('small parts drawn in the waste of a large one stay parts, and the question comes once', async ({ page }) => {
+  const ring = dxf([circle('0', 0, 0, 200), circle('0', 0, 0, 150), box('0', -60, -40, 120, 80)]);
+  const question = page.getByRole('group', { name: 'Shapes inside other parts in nest.dxf' });
+  await page.goto('/');
+  await open(page, { 'nest.dxf': ring });
+  await listed(page).toEqual(sizes('nest', '400 × 400 mm: 1', '120 × 80 mm: 1'));
+  await expect(question).toContainText('One shape in nest.dxf lies inside a hole of another part, so it is on the list as a part of its own. Is it a part, or is the outline around it marking on one part?');
+  await question.getByRole('button', { name: 'It is a part' }).click();
+  await expect(page.locator('.engrave')).toHaveCount(0);
+  await expect(inSight(page)).toHaveText(['nest.dxf: 1 closed shape lies inside a hole of another part and became a part of its own. If the outline around it is marking or engraving on one part, tick “Outlines around holes” under “Layers and colours”. If it is only a frame around parts, leave the frame out of the job']);
+  await open(page, { 'more.dxf': dxf([box('0', 0, 0, 90, 60)]) });
+  const load = async (file: string) => importing(page, () => page.locator('input[accept=".zip"]').setInputFiles(file));
+  await load(await zip(page));
+  await listed(page).toEqual([...sizes('nest', '400 × 400 mm: 1', '120 × 80 mm: 1'), 'more-1 90 × 60 mm: 1']);
+  await expect(page.locator('.engrave')).toHaveCount(0);
+
+  // Unanswered in a saved project, which has no drawing to import again. Without its parts, nobody is asked or told.
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await open(page, { 'nest.dxf': ring });
+  await load(await zip(page));
+  await expect(question.getByRole('button')).toHaveText(['It is a part']);
+  await expect(question).toContainText('For other choices, now or later, open the drawing again and use Layers and colours.');
+  for (const n of [1, 2]) await page.getByRole('button', { name: `Remove nest-${n}`, exact: true }).click();
+  await expect(question).toHaveCount(0);
+  await expect(inSight(page)).toHaveCount(0);
+});
+
+test('an outline around holes can be kept under Layers and colours too', async ({ page }) => {
+  await page.goto('/');
+  await open(page, { 'a.dxf': lined(347.5, 400, [undefined, 1, 1, 1]) });
+  await page.getByText('Layers and colours — a.dxf').click();
+  await page.getByLabel('Engrave outlines around holes in a.dxf').check();
+  await importing(page, () => page.getByRole('button', { name: 'Apply import options' }).click());
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(1);
+  await expect(page.locator('.engrave')).toHaveCount(0);
+  // The word is no layer that a new part could be drawn on.
+  const report = { silent_join_mm: 0.005, close_gaps_mm: null, closed_gaps: [], open_contours: [],
+    entries: [{ kind: 'artwork' as const, kept: 0, parts: 0, left_out: 1 }] };
+  expect(outsideNote('a.dxf', { engraveLayers: ['around-holes'] }, report)).toBeNull();
+  expect(outsideNote('a.dxf', { engraveLayers: ['MARK'] }, report)).toContain('a new part on MARK');
+});
+
+test('holes in the colour of the marking around them can stay holes', async ({ page }) => {
+  const question = 'Outlines in another colour in a.dxf';
+  await page.goto('/');
+  await open(page, { 'a.dxf': lined(347.5, 400, [1, 1, 1, 1], 1) });
+  await expect(page.getByRole('group', { name: question })).toContainText('4 other holes in this colour would not be cut either.');
+  await press(page, question, 'Keep only the outline on the part');
+  await listed(page).toEqual(['a-1 695 × 695 mm: 1']);
+  expect(await rings(page)).toEqual([7]);
+  await expect(page.locator('.engrave')).toHaveCount(0);
 });
 
 test('an answer leaves a part off that was taken off the list by hand', async ({ page }) => {
@@ -306,6 +405,17 @@ test('what an import says stands in Chinese on the Chinese page', async ({ page 
   const messages = page.locator('details', { has: page.getByText('显示全部导入消息（2）') }).locator('li');
   await expect(messages.filter({ hasText: /^a/ })).toHaveText('a.dxf：1 个零件上有 1 个图形元素，在 SVG 文件中随零件一起移动，其中 1 个在 DXF 文件中也有，位于雕刻图层上');
   for (const text of await messages.allTextContents()) expect(text.replace(/\b(a|b)\.dxf|aci:1|SVG|DXF/g, '')).not.toMatch(/[a-z]{2}/i);
+
+  await page.locator('.drop input[type=file]').setInputFiles({ name: 'c.dxf', mimeType: 'image/vnd.dxf', buffer: lined(365, 420, [undefined, 1, 1, 1]) });
+  const around = page.getByRole('group', { name: 'c.dxf 中位于其他零件内的图形' });
+  await expect(around).toContainText('c.dxf 中有 5 个图形位于另一零件的孔内，因此作为单独的零件列在列表中。这些图形是零件，还是其外围的轮廓只是同一个零件上的划线或雕刻？');
+  await expect(around.getByRole('button')).toHaveText(['将轮廓保留在零件上', '是单独的零件']);
+  expect((await around.innerText()).replace('c.dxf', '')).not.toMatch(/[a-z]{2}/i);
+  await around.getByRole('button', { name: '将轮廓保留在零件上' }).click();
+  await expect(page.locator('table.parts tbody tr')).toHaveCount(8);
+  await page.locator('.drop input[type=file]').setInputFiles({ name: 'd.dxf', mimeType: 'image/vnd.dxf', buffer: lined(365, 420, [undefined, 1, 1, 1]) });
+  await page.getByRole('group', { name: 'd.dxf 中位于其他零件内的图形' }).getByRole('button', { name: '是单独的零件' }).click();
+  await expect(inSight(page).filter({ hasText: /^d/ })).toHaveText('d.dxf：5 个闭合图形位于其他零件的孔内，因此成为单独的零件。如果其外围的轮廓是同一个零件上的划线或雕刻，在“图层和颜色”中勾选“孔外围的轮廓”。如果它只是零件外围的外框，请不要将外框加入作业');
 });
 
 test('a project whose answers cannot be read is refused', async () => {
@@ -314,4 +424,8 @@ test('a project whose answers cannot be read is refused', async () => {
   const load = (answered: unknown) => checkedProject({ ...project, answered }, () => Promise.reject(new Error('no layout to check')));
   expect((await load(['colours 1-2-3'])).answered).toEqual(['colours 1-2-3']);
   await expect(load('colours')).rejects.toThrow('incomplete or unsupported');
+  const asked = (outlines_around_parts: unknown) => checkedProject({ ...project, library: { version: 1, tolerance: 0.1, parts: [], warnings: [],
+    imports: [{ file: 'a.dxf', report: { outlines_around_parts } }] } }, () => Promise.reject(new Error('no layout to check')));
+  await asked({ outlines: 1, parts: 2 });
+  await expect(asked({ outlines: 1 })).rejects.toThrow('incomplete or unsupported');
 });

@@ -7,6 +7,7 @@ import { sameSheets } from './same-sheets';
 import { changeText, enginePricing, oneBox, onlyPrice, pricesWithout, sheetPrice, sheetSizes, sizeKey } from './pricing';
 import { exportFilename, exportOffcut, exportSheet, extractOffcuts, importFiles, importSheet, inspectFiles, mirroredId, mirrorPart, quoteLayout, readDrawingFile, validate, Portfolio } from './engine';
 import { SheetCanvas } from './canvas';
+import { AROUND_HOLES, isPartsInside, partsInside } from './engraving';
 import { ILLUSTRATOR_MM, PIXEL_MM, guessedSize, isUnitMessage, sizeQuestions, unitChosen, withSvgOrDxfUnit } from './drawing-size';
 import { describe, engravedLines, isCovered, isEngravedLines, unengraved, isLeftLayer, inApp, isOtherHoles, isSplitParts, leftLayers, missingFrom, otherHoles, splitParts } from './engraving';
 import { PALETTE, PartThumb, SheetPreview, sheetUsage, stockOf } from './preview';
@@ -131,9 +132,10 @@ function saveFile(name: string, data: string | Uint8Array | Blob, type: string) 
 
 /**
  * What can be engraved: layers, but not the ones Nestbolt writes cuts and sheets on, colours where a
- * drawing has several, and all text and all open lines if there are some.
+ * drawing has several, and all text, all open lines and all outlines around holes if there are some.
  */
-const engravable = (report: NonNullable<Library['imports']>[number]['report'], chosen: string[] = []) => {
+const engravable = (report: NonNullable<Library['imports']>[number]['report'], now: string[] = [], imported: string[] = []) => {
+  const chosen = [...now, ...imported];
   const layers = (report.layers ?? [])
     .filter((l) => l.entities > 0 && !['CUT', 'COMMON', 'LEADIN', 'SKELETON', 'SHEET'].includes(l.name.toUpperCase())).map((l) => l.name);
   const colors = (report.colors ?? []).filter((c) => /^(#[0-9a-f]{6}|aci:\d+)$/.test(c.name)).map((c) => c.name);
@@ -145,6 +147,7 @@ const engravable = (report: NonNullable<Library['imports']>[number]['report'], c
     ...(colors.length > 1 ? colors.map((name) => ({ name, kind: 'colour' as const })) : []),
     ...(text && !layers.includes('text') ? [{ name: 'text', kind: 'text' as const }] : []),
     ...(open && !layers.includes('open') ? [{ name: 'open', kind: 'open' as const }] : []),
+    ...(report.outlines_around_parts || chosen.includes(AROUND_HOLES) ? [{ name: AROUND_HOLES, kind: 'around' as const }] : []),
   ];
 };
 /** The words to show for an error that was caught. A fault of the app itself is reported as well. */
@@ -1540,12 +1543,15 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
   const leftOut = drawings.filter((i) => asks(i.file) && !isAnswered('layers', i)).flatMap((i) => leftLayers(i.file, i.report, choiceOf(i)) ?? []);
   const holed = drawings.filter((i) => asks(i.file) && !isAnswered('holes', i)).flatMap(({ file, report }) => otherHoles(file, report) ?? []);
   const broken = drawings.filter((i) => asks(i.file) && !isAnswered('colours', i)).flatMap(({ file, report }) => splitParts(file, report) ?? []);
+  // The same question where no colour tells the outline apart. A drawing has one of the two, and an answer is for both.
+  const around = drawings.filter((i) => asks(i.file) && !isAnswered('colours', i)).flatMap(({ file, report }) => partsInside(file, report) ?? []);
   // Asked only where the answer can be applied: the drawing itself is at hand.
   const sizes = drawings.filter(({ file }) => asks(file)).flatMap((i) => guessedSize(i.file, i.report, choiceOf(i)) ?? []).filter(({ file }) => atHand(file));
   const unitSettled = drawings.filter((i) => sizes.some((s) => s.file === i.file) || unitChosen(i.file, choiceOf(i))).map(({ file }) => file);
   /** Messages about drawings that are not asked about here, or not any more, say nothing new: they are with all the others. */
   const quiet = drawings.filter((i) => !asks(i.file)), notNeeded = [...quiet, ...drawings.filter((i) => isAnswered('layers', i))].flatMap((i) => leftLayers(i.file, i.report, choiceOf(i)) ?? []);
   const holedElsewhere = quiet.flatMap(({ file, report }) => otherHoles(file, report) ?? []), brokenElsewhere = quiet.flatMap(({ file, report }) => splitParts(file, report) ?? []);
+  const aroundElsewhere = quiet.flatMap(({ file, report }) => partsInside(file, report) ?? []);
   // Parts of a drawing that is on no board's list any more are not missed, and another board names its own.
   const isListed = (file: string) => [{ library, request }, ...boards].some((b) =>
     b.library?.parts.some((p) => drawingName(p) === file && b.request.parts.some(({ id }) => p.id === id)));
@@ -1572,9 +1578,9 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
         ...older.filter((n) => n.board === b.label).map((n) => (b.library!.parts.some((p) => drawingName(p) === n.file)
           ? `Board ${b.label} is in the ZIP as it was before ${n.file} changed.` : `Board ${b.label} is in the ZIP without its parts of ${n.file}.`))];
     })];
-  const importMessages = (library?.warnings ?? []).filter((w) => !isCovered(w, marked) && !isLeftOut(w, lostParts) && !isLeftLayer(w, leftOut) && !isOtherHoles(w, holed) && !isSplitParts(w, broken) && !unitSettled.some((file) => isUnitMessage(w, file)));
+  const importMessages = (library?.warnings ?? []).filter((w) => !isCovered(w, marked) && !isLeftOut(w, lostParts) && !isLeftLayer(w, leftOut) && !isOtherHoles(w, holed) && !isSplitParts(w, broken) && !isPartsInside(w, around) && !unitSettled.some((file) => isUnitMessage(w, file)));
   const engraved = engravedLines(importMessages);
-  const messages = shortMessages(importMessages.filter((w) => !isEngravedLines(w) && !isRoutine(w) && !isLeftLayer(w, notNeeded) && !isOtherHoles(w, holedElsewhere) && !isSplitParts(w, brokenElsewhere))).map(inApp);
+  const messages = shortMessages(importMessages.filter((w) => !isEngravedLines(w) && !isRoutine(w) && !isLeftLayer(w, notNeeded) && !isOtherHoles(w, holedElsewhere) && !isSplitParts(w, brokenElsewhere) && !isPartsInside(w, aroundElsewhere))).map(inApp);
   /** An answer imports its own drawings again. The others keep their parts, quantities and questions. */
   function answer(question: Question, files: string[], choices: typeof importChoices) {
     setImportChoices(choices);
@@ -1769,10 +1775,20 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                 <ul class="left-layers">{atHand(file) ? own.slice(0, 8).map((c) => <li key={c.color}>
                   <button disabled={!!busy} onClick={() => keepLayers('colours', file, [c.color])}><span class="swatch" style={{ background: c.rgb }} /> <span>Keep {c.color} on the part</span></button>
                   {c.holes ? <small class="hint"> {c.holes === 1 ? 'One other hole' : `${c.holes} other holes`} in this colour would not be cut either.</small> : null}</li>) : null}
+                  {atHand(file) && own.some((c) => c.holes) ? <li><button disabled={!!busy} onClick={() => keepLayers('colours', file, [AROUND_HOLES])}>Keep only {one ? 'the outline' : 'the outlines'} on the part</button></li> : null}
                   <li><button disabled={!!busy} onClick={() => settle('colours', file)}>Cut {one ? 'it' : 'them'} out</button></li></ul>
                 {shared.length ? <p class="hint">Keeping all that is {shared.slice(0, 8).map((c) => c.color).join(', ')}{shared.length > 8 ? ` and ${shared.length - 8} more` : ''} could take a part or a piece of an outline along. To keep marking in that colour, give it a layer of its own in the drawing.</p> : null}
                 {own.length > 8 && isBelow(file) ? <p class="hint">And {own.length - 8} more colour{own.length === 9 ? '' : 's'} under Layers and colours, below.</p> : null}
                 {isBelow(file) ? <small class="hint">If the parts are drawn inside a frame, choose the colours to cut under Layers and colours, below.</small> : otherwise()}
+              </div>;
+            })}
+            {around.map(({ file, parts }) => {
+              const one = parts === 1;
+              return <div key={file} class="engrave" role="group" aria-label={`Shapes inside other parts in ${file}`}>
+                <p>{one ? 'One shape' : `${parts} shapes`} in {file} {one ? 'lies' : 'lie'} inside a hole of another part, so {one ? 'it is' : 'they are'} on the list as {one ? 'a part of its own' : 'parts of their own'}. {one ? 'Is it a part' : 'Are they parts'}, or is the outline around {one ? 'it' : 'them'} marking on one part?</p>
+                <ul class="left-layers">{atHand(file) ? <li><button disabled={!!busy} onClick={() => keepLayers('colours', file, [AROUND_HOLES])}>Keep the outline on the part</button></li> : null}
+                  <li><button disabled={!!busy} onClick={() => settle('colours', file)}>{one ? 'It is a part' : 'They are parts'}</button></li></ul>
+                <small class="hint">An outline that you keep is engraved, and what lies inside is cut out as holes. If it is only a frame around parts, take the frame off the list. </small>{isBelow(file) ? null : otherwise()}
               </div>;
             })}
             {leftOut.map(({ file, layers }) => <div key={file} class="engrave" role="group" aria-label={`Other layers in ${file}`}>
@@ -1851,7 +1867,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                 mm={gapLimit} disabled={!!busy} onMm={setGapLimit} aria-describedby={unit === 'in' ? 'gap-limit-mm' : undefined} /></label> : null}
               {closeGaps && unit === 'in' ? <small class="hint" id="gap-limit-mm">= {withUnit(gapLimit, 'mm')}</small> : null}
               <p class="hint">Gaps up to {withUnit(0.005, unit)} join automatically. Larger repairs are listed with their positions.</p>
-              {importInventory.map(({ file, report }) => <details open={needsChoices(file, report)} key={file} class="import-channels">
+              {importInventory.map(({ file, report, options }) => <details open={needsChoices(file, report)} key={file} class="import-channels">
                 <summary>Layers and colours — {file}{(report.layers?.length ?? 0) > 1 || (report.colors?.length ?? 0) > 1
                   ? ` (${report.layers?.length ?? 0} layer${report.layers?.length === 1 ? '' : 's'}, ${report.colors?.length ?? 0} colour${report.colors?.length === 1 ? '' : 's'})` : ''}</summary>
                 {report.units && !report.units.declared && /\.svg$/i.test(file) ? <label>SVG units per inch — {file}
@@ -1894,11 +1910,11 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                       }} /> {entry.name}
                   </label>)}
                 </fieldset>
-                {engravable(report, importChoices[file]?.engraveLayers).length ? <fieldset>
+                {engravable(report, importChoices[file]?.engraveLayers, options?.engraveLayers).length ? <fieldset>
                   <legend>Engraving, pockets and drilling</legend>
                   <p class="hint">Lines and text on a ticked layer or in a ticked colour are not cut. They move with their part and get a layer of their own in the DXF files. Text is drawn as single lines. Text that Nestbolt cannot draw, such as Chinese, stays text. From an SVG drawing it is then missing in the DXF files: convert it to paths first.</p>
-                  {engravable(report, importChoices[file]?.engraveLayers).map(({ name, kind }) => <label key={`${kind} ${name}`} {...(kind === 'text' || kind === 'open' ? {} : NAME)}>
-                    <input type="checkbox" disabled={!!busy} aria-label={kind === 'text' ? `Engrave all text in ${file}` : kind === 'open' ? `Engrave open lines in ${file}` : `Engraving ${kind} ${name} in ${file}`}
+                  {engravable(report, importChoices[file]?.engraveLayers, options?.engraveLayers).map(({ name, kind }) => <label key={`${kind} ${name}`} {...(kind === 'layer' || kind === 'colour' ? NAME : {})}>
+                    <input type="checkbox" disabled={!!busy} aria-label={kind === 'text' ? `Engrave all text in ${file}` : kind === 'open' ? `Engrave open lines in ${file}` : kind === 'around' ? `Engrave outlines around holes in ${file}` : `Engraving ${kind} ${name} in ${file}`}
                       checked={importChoices[file]?.engraveLayers?.includes(name) ?? false}
                       onChange={(e) => {
                         const checked = (e.target as HTMLInputElement).checked;
@@ -1910,7 +1926,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                             // One layer has one use.
                             ...(checked ? { layers: others(choice?.layers)?.length ? others(choice?.layers) : undefined, colors: others(choice?.colors)?.length ? others(choice?.colors) : undefined, sheetLayers: others(choice?.sheetLayers) } : {}) }) };
                         });
-                      }} /> {kind === 'text' ? 'All text' : kind === 'open' ? 'Open lines on parts' : name}
+                      }} /> {kind === 'text' ? 'All text' : kind === 'open' ? 'Open lines on parts' : kind === 'around' ? 'Outlines around holes' : name}
                   </label>)}
                 </fieldset> : null}
                 <button disabled={!!busy} onClick={() => setImportChoices((current) => ({ ...current, [file]: { dxfUnitMm: current[file]?.dxfUnitMm, svgUnitMm: current[file]?.svgUnitMm } }))}>Use automatic selection for {file}</button>
