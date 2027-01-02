@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { fitting, keptLayout, keysOn, nextRotation, placementKey, problems, renamed, reoriented, usedSheets, violating, withTransform } from './edit';
 import { forFiles, hasFreeCurves, takesOffcutLine } from './curves';
 import { sameSheets } from './same-sheets';
-import { changeText, enginePricing, oneBox, onlyPrice, pricesWithout, sheetPrice, sheetSizes, sizeKey } from './pricing';
+import { changeText, enginePricing, oneBox, onlyPrice, pricesWithout, sheetPrice, sheetSizes, sizeKey, sizePrice } from './pricing';
 import { exportFilename, exportOffcut, exportSheet, extractOffcuts, importFiles, importSheet, inspectFiles, mirroredId, mirrorPart, quoteLayout, readDrawingFile, validate, Portfolio } from './engine';
 import { SheetCanvas } from './canvas';
 import { ILLUSTRATOR_MM, PIXEL_MM, guessedSize, isUnitMessage, sizeQuestions, unitChosen, withSvgOrDxfUnit } from './drawing-size';
@@ -2249,7 +2249,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
               <dl class="summary">
                 <div><dt>Sheets</dt><dd>{metrics ? metrics.sheets_used : result.layout.sheets.length}</dd></div>
                 <div title={cuts ? CUT_UP : 'Material used, in whole sheets: 1.25 is one sheet and a quarter of another'}><dt>Material</dt><dd>{material ? material.normalized_material.toFixed(3) : '–'}</dd></div>
-                <div title={cuts ? CUT_UP : undefined}><dt>Utilisation</dt><dd>{material ? `${(material.utilization * 100).toFixed(1)}%` : '–'}</dd></div>
+                <div title={cuts ? CUT_UP : 'The share of that material that the parts cover. What is left over of the last sheet is not in it.'}><dt>Utilisation</dt><dd>{material ? `${(material.utilization * 100).toFixed(1)}%` : '–'}</dd></div>
                 <div><dt>Placed</dt><dd>{metrics ? `${metrics.placed_parts}/${metrics.requested_parts}` : result.layout.placements.length}</dd></div>
                 <div class="check-figure"><dt>Check</dt><dd>{checking ? 'checking…' : checkFailed ? 'not checked' : result.validation.valid ? 'valid' : 'invalid'}</dd></div>
                 {result.parts_in_holes ? <div><dt>In holes</dt><dd>{result.parts_in_holes}</dd></div> : null}
@@ -2302,7 +2302,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
                       value={sheetPrice(pricing, request, request.sheets[0])} toValue={optNum} onValue={(v) => updatePricing(onlyPrice(pricing, request.sheets[0], v))} /></label>
                       : sheetSizes(request).map((s) => { const size = `${lengthText(s.width_mm, unit)} × ${lengthText(s.height_mm, unit)}`; const key = sizeKey(s);
                         return <label key={key}>{s.use_first ? 'Use-first sheet' : 'Sheet'} {size} <NumberInput min={0} step={0.5} placeholder="0" aria-label={`Cost of a ${size} sheet${s.use_first ? ' to use first' : ''}`}
-                          value={sheetPrice(pricing, request, s)} toValue={optNum} onValue={(v) => updatePricing({ sizes: { ...pricing.sizes, [key]: v ?? null } })} /></label>; })}
+                          value={sheetPrice(pricing, request, s)} toValue={optNum} onValue={(v) => updatePricing(sizePrice(pricing, s, v))} /></label>; })}
                     <label>Cut speed ({unit}/min) <LengthInput limits={LIMITS.speed} unit={unit} placeholder={unit === 'mm' ? '1200' : '47'} aria-label={`Cut speed ${unit} per min`}
                       mm={pricing.cut_speed_mm_per_min} onMm={(v, text) => updatePricing({ cut_speed_mm_per_min: text.trim() && Number.isFinite(v) && v > 0 ? v : undefined })} /></label>
                     <label>Passes <NumberInput min={1} step={1} placeholder="1" aria-label="Cutting passes"
