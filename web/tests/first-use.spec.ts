@@ -194,6 +194,50 @@ test('the search clock advances before the first placement and clears on cancel'
   await expect(page.getByRole('button', { name: 'Nest', exact: true })).toBeEnabled();
 });
 
+test('after the search the page says that it checks the leads, and for how long', async ({ page }) => {
+  // Two workers. Hold what each sends from the start of its lead check on.
+  await page.addInitScript(() => {
+    const Engine = window.Worker;
+    window.Worker = class extends Engine {
+      set onmessage(handler: ((event: MessageEvent) => void) | null) {
+        const held: MessageEvent[] = [];
+        super.onmessage = (event: MessageEvent) => {
+          if (!held.length && event.data.stage !== 'leads') return handler?.(event);
+          if (!held.length) {
+            const root = document.documentElement.dataset, turn = Number(root.leads ?? 0) + 1;
+            root.leads = String(turn);
+            window.addEventListener(`check-${turn}`, () => handler?.(held.shift()!), { once: true });
+            window.addEventListener('finish', () => held.splice(0).forEach((e) => handler?.(e)), { once: true });
+          }
+          held.push(event);
+        };
+      }
+    };
+  });
+  await page.goto('/');
+  await give(page, 'plate.svg', drawing('<path d="M0 0H60V40H0Z"/><circle cx="20" cy="20" r="8"/>'));
+  await page.getByLabel('Lead-in allowances', { exact: true }).check();
+  await page.getByLabel('Lead kerf').fill('0.2');
+  await page.getByLabel('Time').fill('1');
+  await page.getByText('Advanced', { exact: true }).click();
+  await page.getByLabel('Workers', { exact: true }).fill('2');
+  await page.getByRole('button', { name: 'Nest', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-leads', '2', { timeout: 30_000 });
+  const checking = page.getByText(/Checking the leads… \d+ s/), clock = page.getByLabel('Search progress');
+  // One worker still searches: the clock of the search goes on.
+  await page.evaluate(() => window.dispatchEvent(new Event('check-1')));
+  await expect(clock).toHaveAttribute('max', '1');
+  await expect(checking).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event('check-2')));
+  await expect(checking.first()).toBeVisible();
+  await expect(clock).not.toHaveAttribute('max');
+  await expect(checking.first()).toContainText(/[1-9]\d* s/);
+  await page.evaluate(() => window.dispatchEvent(new Event('finish')));
+  await expect(page.locator('.summary')).toContainText('1/1');
+  await expect(page.locator('.summary')).toContainText('valid');
+  await expect(checking).toHaveCount(0);
+});
+
 // Hold just the final search result. Import, preview, validation and export
 // still run in the real engine. A bad preview has the full count but lies off the sheet.
 async function holdFinalResult(page: Page, offSheet = false) {

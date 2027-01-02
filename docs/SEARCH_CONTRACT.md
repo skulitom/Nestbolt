@@ -33,7 +33,8 @@ stops at a cooperative checkpoint. It returns the best checked layout with
 `repeatable: false` if one is available. Without a complete layout it can fail.
 The CLI's `--time-limit`, MCP's `time_limit_s` and the Rust option `time_limit`
 allow more time without changing the work. The limit must be at least the
-budget. From v0.6.4, the same choice is available in the JavaScript
+budget. It is the search's: with lead-ins, the leads of the layout found are
+checked after it, and a run that this takes past the limit says so. From v0.6.4, the same choice is available in the JavaScript
 package (`timeLimitSeconds`) and browser app (**Advanced → Repeatable → Wait up to**).
 The app still takes the best checked layout across workers. The winner can
 change if any worker stops early, so replay requires all of them to finish.

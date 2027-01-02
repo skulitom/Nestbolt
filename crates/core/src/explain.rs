@@ -48,16 +48,20 @@ fn largest(job: &Job) -> Option<[f64; 2]> {
         .filter(|s| area(*s) > 0.0)
 }
 
+fn unit(job: &Job) -> &'static str {
+    match job.units {
+        Units::Mm => " mm",
+        Units::Inch => " in",
+        Units::Unitless => "",
+    }
+}
+
 /// Use the original part and stock, after the search has mapped any filled
 /// host back to its own id. Polygon jobs can be in inches or unitless.
 fn sizes(job: &Job, unfit: &Unfit) -> Option<String> {
     let part = job.parts.iter().find(|p| p.id == unfit.part)?;
     let largest = largest(job)?;
-    let unit = match job.units {
-        Units::Mm => " mm",
-        Units::Inch => " in",
-        Units::Unitless => "",
-    };
+    let unit = unit(job);
     let points: Vec<_> = part
         .geometry
         .iter()
@@ -124,10 +128,47 @@ fn area_shortage(job: &Job) -> Option<anyhow::Error> {
 
 /// Collision outlines can reject a part that fits the exact frame.
 /// Only replace that error when every part has a permitted orientation
-/// inside the same stock's margins and edge clearance.
-fn fit_shortage(job: &Job) -> Option<anyhow::Error> {
+/// inside the same stock's margins and edge clearance. `searched` is the job
+/// with the room for the leads, when there are any: more sheets do not help a
+/// part that fits only without its lead.
+fn fit_shortage(job: &Job, searched: &Job) -> Option<anyhow::Error> {
     let shortage = area_shortage(job)?;
-    crate::rects::each_fits(job).then_some(shortage)
+    crate::rects::each_fits(searched).then_some(shortage)
+}
+
+/// Width and height that a part takes up with its leads, rounded up. Only when
+/// the leads decide: the part itself must fit one of the sheets.
+fn size_with_leads(job: &Job, with_leads: &Job, unfit: &Unfit) -> Option<String> {
+    let drawn = job.parts.iter().find(|p| p.id == unfit.part)?;
+    let fits = |stock: &&Stock| {
+        crate::rects::each_fits(&Job {
+            parts: vec![Part {
+                quantity: 1,
+                ..drawn.clone()
+            }],
+            stocks: vec![(*stock).clone()],
+            mode: Mode::All,
+            ..job.clone()
+        })
+    };
+    job.stocks
+        .iter()
+        .filter(|s| s.count != Some(0))
+        .find(fits)?;
+    let part = with_leads.parts.iter().find(|p| p.id == unfit.part)?;
+    let points: Vec<_> = part
+        .geometry
+        .iter()
+        .flat_map(|g| g.outer.iter().copied())
+        .collect();
+    let b = crate::curves::bounds(&points);
+    let up = |length: f64| dimension((length * 1e3).ceil() / 1e3);
+    Some(format!(
+        ". With its leads the part takes up {} × {}{}; shorter leads or none need less",
+        up(b[2] - b[0]),
+        up(b[3] - b[1]),
+        unit(job)
+    ))
 }
 
 /// Keep the typed fit error and its short Display text for Rust callers.
@@ -141,7 +182,7 @@ pub(crate) fn sheet_failure(job: &Job, error: anyhow::Error) -> anyhow::Error {
         Ok(unfit) => unfit,
         Err(other) => return other,
     };
-    if let Some(reason) = fit_shortage(job) {
+    if let Some(reason) = fit_shortage(job, job) {
         return reason;
     }
     match sizes(job, &unfit) {
@@ -151,13 +192,19 @@ pub(crate) fn sheet_failure(job: &Job, error: anyhow::Error) -> anyhow::Error {
 }
 
 /// Project requests and their areas are always in millimetres.
-pub(crate) fn failure(job: &Job, error: anyhow::Error) -> anyhow::Error {
+/// `with_leads` is the job that was searched, when it holds room for leads.
+pub(crate) fn failure(job: &Job, with_leads: Option<&Job>, error: anyhow::Error) -> anyhow::Error {
     if let Some(unfit) = error.downcast_ref::<Unfit>() {
-        if let Some(reason) = fit_shortage(job) {
+        if let Some(reason) = fit_shortage(job, with_leads.unwrap_or(job)) {
             return reason;
         }
         return match sizes(job, unfit) {
-            Some(detail) => anyhow::anyhow!("{error:#}. {detail}"),
+            Some(detail) => {
+                let leads = with_leads
+                    .and_then(|searched| size_with_leads(job, searched, unfit))
+                    .unwrap_or_default();
+                anyhow::anyhow!("{error:#}. {detail}{leads}")
+            }
             None => error,
         };
     }
@@ -215,16 +262,57 @@ mod tests {
             let panel = Unfit {
                 part: "panel".into(),
             };
-            assert_eq!(failure(&job, panel.into()).to_string(), msg);
+            assert_eq!(failure(&job, None, panel.into()).to_string(), msg);
         }
         job.stocks[0].count = Some(3);
-        assert!(fit_shortage(&job).is_none());
+        assert!(fit_shortage(&job, &job).is_none());
         job.stocks[0].count = Some(2);
         job.parts[0].geometry = vec![nestbolt_validator::job::rectangle(0.0, 0.0, 189.991, 230.0)];
         let error =
             crate::sheets::optimize(&job, Default::default(), |_, _| panic!("invalid preview"))
                 .unwrap_err();
         assert_eq!(error.downcast_ref::<Unfit>().unwrap().part, "panel");
+    }
+
+    #[test]
+    fn a_plate_that_fits_only_without_its_lead_is_named_and_no_sheets_are_asked_for() {
+        let mut job: Job =
+            serde_json::from_str(include_str!("../../../examples/taper-job.json")).unwrap();
+        job.stocks[0].count = Some(2);
+        let unfit = || crate::construct::Unfit {
+            part: job.parts[0].id.clone(),
+        };
+        let usable = usable(&job.stocks[0]);
+        let with_lead = |over: f64| {
+            let mut searched = job.clone();
+            searched.parts[0].geometry = vec![nestbolt_validator::job::rectangle(
+                0.0,
+                0.0,
+                usable[0] - 1.0 + over,
+                usable[1] - 1.0,
+            )];
+            searched
+        };
+        // The lead fits too: the sheets are what is short.
+        let message = failure(&job, Some(&with_lead(0.0)), unfit().into()).to_string();
+        assert!(message.contains("Add sheets"), "{message}");
+        // It does not: no number of sheets helps.
+        let message = failure(&job, Some(&with_lead(1.1234)), unfit().into()).to_string();
+        assert!(!message.contains("sheets of the largest size"), "{message}");
+        assert!(
+            message.contains("does not fit any sheet")
+                && message.contains("With its leads the part takes up")
+                && message.contains(&dimension(usable[0] + 0.124)),
+            "{message}"
+        );
+        // Too large by itself: nothing about leads, they are not the reason.
+        let mut larger = job.clone();
+        larger.parts[0].geometry = with_lead(2.0).parts.remove(0).geometry;
+        let message = failure(&larger, Some(&with_lead(5.0)), unfit().into()).to_string();
+        assert!(
+            message.contains("does not fit any sheet") && !message.contains("leads"),
+            "{message}"
+        );
     }
 
     #[test]
@@ -257,7 +345,7 @@ mod tests {
         let error = crate::construct::Unfit {
             part: "panel".into(),
         };
-        let message = failure(&job, error.into()).to_string();
+        let message = failure(&job, None, error.into()).to_string();
         assert!(
             message.contains("panel is 1479.991 × 1720.0 mm"),
             "{message}"

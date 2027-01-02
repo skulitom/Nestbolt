@@ -3,7 +3,7 @@
 use anyhow::{Result, ensure};
 use clipper2_rust::{
     ClipType, Clipper64, ClipperOffset, EndType, FillRule, JoinType, Path64, Paths64, Point64,
-    PolyTree64, get_bounds_path,
+    PolyTree64, get_bounds_path, ramer_douglas_peucker_paths,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -48,7 +48,7 @@ pub struct Polygon {
 
 /// Mirror about the local Y axis, then rotate about the origin, then translate.
 /// Coordinates and translation use the caller's declared units.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RigidTransform {
     pub translation: [f64; 2],
@@ -59,6 +59,8 @@ pub struct RigidTransform {
 #[derive(Clone, Debug)]
 pub struct Footprint {
     paths: Paths64,
+    /// The box of each ring, in grid units: low x and y, high x and y.
+    rings: Vec<[i64; 4]>,
     area: f64,
     bounds: [f64; 4],
     units: Units,
@@ -140,10 +142,32 @@ impl Footprint {
         units: Units,
         transform: RigidTransform,
     ) -> Result<Self> {
+        Self::from_polygons_up_to(MAX_VERTICES, polygons, units, transform)
+    }
+
+    /// The same checks without the limit on points, for outlines that the
+    /// program flattened itself from a drawing already accepted. Lead checks
+    /// flatten a hundred times finer than an import, a round hole to several
+    /// hundred points.
+    pub fn from_flattened(
+        polygons: &[Polygon],
+        units: Units,
+        transform: RigidTransform,
+    ) -> Result<Self> {
+        Self::from_polygons_up_to(usize::MAX, polygons, units, transform)
+    }
+
+    /// The same checks with another limit on a polygon's points.
+    pub(crate) fn from_polygons_up_to(
+        vertices: usize,
+        polygons: &[Polygon],
+        units: Units,
+        transform: RigidTransform,
+    ) -> Result<Self> {
         ensure!(!polygons.is_empty(), "geometry needs at least one polygon");
         let mut components: Vec<Self> = vec![];
         for polygon in polygons {
-            let next = Self::new(polygon, units, transform)?;
+            let next = Self::up_to(vertices, polygon, units, transform)?;
             for previous in &components {
                 ensure!(
                     next.compare(previous, 0.0)?.overlap_area == 0.0,
@@ -183,6 +207,20 @@ impl Footprint {
             self.units,
         )
         .ok_or_else(|| anyhow::anyhow!("geometry union has no area"))
+    }
+
+    /// The same union with many shapes in one step.
+    pub fn union_all<'a>(&self, others: impl IntoIterator<Item = &'a Self>) -> Result<Self> {
+        let mut added: Paths64 = vec![];
+        for other in others {
+            self.check_clearance(other, 0.0)?;
+            added.extend(other.paths.iter().cloned());
+        }
+        if added.is_empty() {
+            return Ok(self.clone());
+        }
+        Self::from_paths(boolean(&self.paths, &added, ClipType::Union)?, self.units)
+            .ok_or_else(|| anyhow::anyhow!("geometry union has no area"))
     }
 
     /// Canonical non-overlapping components, in the original declared units.
@@ -265,11 +303,29 @@ impl Footprint {
         self.subtract(&outside.expand(distance)?)
     }
 
+    /// An outline with fewer points that holds all of this one: grown by
+    /// `distance` mm, then simplified by half as much.
+    pub(crate) fn coarser(&self, distance: f64) -> Result<Self> {
+        let grown = self
+            .clone()
+            .with_units(Units::Mm)
+            .expand(distance)?
+            .with_units(self.units);
+        let paths = ramer_douglas_peucker_paths(&grown.paths, distance * SCALE / 2.0);
+        Self::from_paths(paths, self.units)
+            .ok_or_else(|| anyhow::anyhow!("coarser outline has no area"))
+    }
+
     pub(crate) fn boundary_tolerance(&self) -> Result<Self> {
+        self.widened(2.0)
+    }
+
+    /// The shape, `grids` steps of the integer grid larger on every side.
+    pub(crate) fn widened(&self, grids: f64) -> Result<Self> {
         let mut engine = ClipperOffset::new(2.0, 0.0, false, false);
         engine.add_paths(&self.paths, JoinType::Miter, EndType::Polygon);
         let mut paths = vec![];
-        engine.execute(2.0, &mut paths);
+        engine.execute(grids, &mut paths);
         ensure!(
             engine.error_code() == 0,
             "container tolerance offset failed"
@@ -297,6 +353,7 @@ impl Footprint {
             bounds[3] = bounds[3].max(y);
         }
         Some(Self {
+            rings: paths.iter().map(ring_box).collect(),
             paths,
             area,
             bounds,
@@ -305,6 +362,15 @@ impl Footprint {
     }
 
     pub fn new(polygon: &Polygon, units: Units, transform: RigidTransform) -> Result<Self> {
+        Self::up_to(MAX_VERTICES, polygon, units, transform)
+    }
+
+    fn up_to(
+        vertices: usize,
+        polygon: &Polygon,
+        units: Units,
+        transform: RigidTransform,
+    ) -> Result<Self> {
         ensure!(
             transform.translation.iter().all(|x| x.is_finite())
                 && transform.rotation_radians.is_finite(),
@@ -315,8 +381,8 @@ impl Footprint {
             "rotation exceeds supported numerical range"
         );
         ensure!(
-            polygon.outer.len() + polygon.holes.iter().map(Vec::len).sum::<usize>() <= MAX_VERTICES,
-            "polygon exceeds {MAX_VERTICES} vertices"
+            polygon.outer.len() + polygon.holes.iter().map(Vec::len).sum::<usize>() <= vertices,
+            "polygon exceeds {vertices} vertices"
         );
         let outer = make_ring(&polygon.outer, units, transform, true)?;
         let mut paths = vec![outer];
@@ -378,6 +444,7 @@ impl Footprint {
             bounds[3] = bounds[3].max(y);
         }
         Ok(Self {
+            rings: paths.iter().map(ring_box).collect(),
             paths,
             area,
             bounds,
@@ -405,6 +472,29 @@ impl Footprint {
     /// confirmation, with a two-grid-unit tolerance for integer quantisation.
     pub fn compare(&self, other: &Self, clearance: f64) -> Result<PairCheck> {
         self.pair_query(clearance).compare(other)
+    }
+
+    /// Whether a small shape, such as one lead, covers any area of this one.
+    /// It gives the answer of `compare` at zero clearance, and needs only `near`.
+    pub fn overlaps(&self, small: &Self) -> Result<bool> {
+        self.check_clearance(small, 0.0)?;
+        let near = self.near(small);
+        Ok(!near.is_empty() && area(&boolean(&small.paths, &near, ClipType::Intersection)?) > 0.0)
+    }
+
+    /// The rings that decide where this shape and a small one overlap. A plate
+    /// with a hundred round holes has tens of thousands of points nowhere near
+    /// one lead. A ring winds around no point outside its own box, so one whose
+    /// box does not reach the small shape cannot change the answer.
+    fn near(&self, small: &Self) -> Paths64 {
+        let reaches = |ring: &[i64; 4]| {
+            (small.rings.iter())
+                .any(|lead| (0..2).all(|k| ring[k] <= lead[k + 2] && lead[k] <= ring[k + 2]))
+        };
+        (self.paths.iter().zip(&self.rings))
+            .filter(|(_, ring)| reaches(ring))
+            .map(|(path, _)| path.clone())
+            .collect()
     }
 
     fn pair_query(&self, clearance: f64) -> PairQuery<'_> {
@@ -456,6 +546,13 @@ impl Footprint {
         );
         Ok(())
     }
+}
+
+fn ring_box(path: &Path64) -> [i64; 4] {
+    path.iter()
+        .fold([i64::MAX, i64::MAX, i64::MIN, i64::MIN], |b, p| {
+            [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)]
+        })
 }
 
 fn boolean(subject: &Paths64, clip: &Paths64, operation: ClipType) -> Result<Paths64> {

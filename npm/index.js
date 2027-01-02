@@ -176,8 +176,9 @@ function search({ seconds, seed = 0, repeatable = false, timeLimitSeconds, onPro
   }
   if (onProgress !== undefined && typeof onProgress !== 'function') throw invalid('onProgress', 'a function');
   let callbackError;
-  function progress(elapsedSeconds, material, layout) {
-    if (!onProgress || callbackError) return;
+  function progress(elapsedSeconds, material, layout, stage) {
+    // A stage says what happens after the search; the events are about the search.
+    if (!onProgress || callbackError || stage !== undefined) return;
     try {
       const event = { elapsedSeconds, material };
       if (layout !== undefined) event.layout = JSON.parse(layout);

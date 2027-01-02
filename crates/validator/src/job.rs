@@ -75,7 +75,7 @@ pub struct Stock {
     pub defects: Vec<Polygon>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Layout {
     pub version: u32,
@@ -84,14 +84,14 @@ pub struct Layout {
     pub placements: Vec<Placement>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Sheet {
     pub id: String,
     pub stock_id: String,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Placement {
     pub part_id: String,
@@ -358,6 +358,11 @@ fn placed_by_priority(job: &Job, layout: &Layout) -> Vec<PriorityLevel> {
 /// Validate a complete benchmark job independently of the engine. Invalid input
 /// contracts return an error; invalid placements return a report with no metrics.
 pub fn validate(job: &Job, layout: &Layout) -> Result<Report> {
+    validate_up_to(crate::MAX_VERTICES, job, layout)
+}
+
+/// The same check with another limit on the points of a part's polygon.
+pub(crate) fn validate_up_to(vertices: usize, job: &Job, layout: &Layout) -> Result<Report> {
     ensure!(
         job.version == 1 && layout.version == 1,
         "unsupported benchmark contract version"
@@ -399,8 +404,13 @@ pub fn validate(job: &Job, layout: &Layout) -> Result<Report> {
         validate_rotations(&part.rotations)?;
         source_shapes.insert(
             part.id.as_str(),
-            Footprint::from_polygons(&part.geometry, job.units, RigidTransform::default())
-                .with_context(|| format!("invalid part {}", part.id))?,
+            Footprint::from_polygons_up_to(
+                vertices,
+                &part.geometry,
+                job.units,
+                RigidTransform::default(),
+            )
+            .with_context(|| format!("invalid part {}", part.id))?,
         );
     }
     ensure!(
@@ -520,7 +530,12 @@ pub fn validate(job: &Job, layout: &Layout) -> Result<Report> {
                 format!("placement {index}: rotation is not allowed"),
             );
         }
-        let shape = match Footprint::from_polygons(&part.geometry, job.units, p.transform) {
+        let shape = match Footprint::from_polygons_up_to(
+            vertices,
+            &part.geometry,
+            job.units,
+            p.transform,
+        ) {
             Ok(shape) => shape,
             Err(error) => {
                 report.issue_at(

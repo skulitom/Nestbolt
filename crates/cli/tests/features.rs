@@ -3194,3 +3194,26 @@ fn skeleton_cuts_break_up_the_scrap() {
     assert!(!refused.status.success() && !dir.join("no").exists());
     assert!(String::from_utf8_lossy(&refused.stderr).contains("pieces must be from 2 to 50"));
 }
+
+#[test]
+fn a_run_with_leads_says_that_it_checks_them_after_the_search() {
+    let dir = temp("leads-stage");
+    let stages = |leads: &[&str], out: &str| -> Vec<String> {
+        let (drawing, out) = (example("parts.svg"), dir.join(out));
+        let mut args: Vec<&std::ffi::OsStr> = vec!["nest".as_ref(), drawing.as_os_str()];
+        args.extend(["--out-dir".as_ref(), out.as_os_str()]);
+        let more = "--sheet 1000x1000 --seconds 1 --repeatable --time-limit 30".split(' ');
+        args.extend(more.chain(leads.iter().copied()).map(std::ffi::OsStr::new));
+        let run = nestbolt(&args);
+        let said = String::from_utf8_lossy(&run.stderr).into_owned();
+        assert!(run.status.success(), "{said}");
+        said.lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .map(|line| line["stage"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let with = stages(&["--kerf", "0.2", "--lead-in"], "with");
+    assert_eq!(with[with.len() - 2..], ["leads", "done"], "{with:?}");
+    let without = stages(&[], "without");
+    assert!(!without.contains(&"leads".into()), "{without:?}");
+}

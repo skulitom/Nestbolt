@@ -3,7 +3,7 @@ import { bestCheckedResult } from './scoring';
 import type { ArchiveReport, CheckSource } from './check-archive';
 import { reportFault, unloaded } from './fault';
 
-type Progress = (t: number, material: number, layout?: Layout) => void;
+type Progress = (t: number, material: number, layout?: Layout, stage?: string) => void;
 /** Said where a file of the app could not be downloaded. */
 const NOT_LOADED = 'The engine did not load. Check the connection and try again. If it still does not load, save your work and reload this page.';
 const notLoaded = (message: string) => (/^(Range|Reference)Error/.test(message) ? message : NOT_LOADED); // No memory for it, or no WebAssembly.
@@ -23,7 +23,7 @@ class EngineWorker {
       const p = this.pending.get(id);
       if (!p) return;
       if (type === 'progress') {
-        p.progress?.(event.data.t, event.data.material, event.data.layout ? JSON.parse(event.data.layout) : undefined);
+        p.progress?.(event.data.t, event.data.material, event.data.layout ? JSON.parse(event.data.layout) : undefined, event.data.stage);
       }
       else {
         this.pending.delete(id);
@@ -146,15 +146,23 @@ export class Portfolio {
 
   async run(library: Library, request: NestRequest,
     options: { seconds: number; seed: number; workers: number; repeatable: boolean; timeLimitSeconds?: number; live?: number },
-    onProgress: (worker: number, t: number, material: number, layout?: Layout) => void): Promise<NestResult> {
+    onProgress: (worker: number, t: number, material: number, layout?: Layout) => void,
+    /** Every search is over, and at least one worker still checks the leads of its layout. */
+    onLeads: () => void): Promise<NestResult> {
     this.workers = Array.from({ length: Math.max(1, options.workers) }, () => new EngineWorker());
     const lib = JSON.stringify(library);
     const req = JSON.stringify(request);
+    const searching = new Set(this.workers.keys()), checking = new Set<number>();
+    const over = (i: number) => { if (searching.delete(i) && !searching.size && checking.size) onLeads(); };
     const runs = this.workers.map((w, i) =>
       w.call('nest', { library: lib, request: req, seconds: options.seconds, seed: options.seed + i, repeatable: options.repeatable,
         live: options.live ?? 0, timeLimitSeconds: options.timeLimitSeconds,
         // One worker spends a moment on a layout to look at; the others search from the start.
-        firstLook: i === 0 && !!options.live }, (t, m, layout) => onProgress(i, t, m, layout)).then((v) => JSON.parse(v) as NestResult));
+        firstLook: i === 0 && !!options.live }, (t, m, layout, stage) => {
+        if (stage !== 'leads') return onProgress(i, t, m, layout);
+        checking.add(i);
+        over(i);
+      }).then((v) => JSON.parse(v) as NestResult).finally(() => { checking.delete(i); over(i); }));
     const settled = await Promise.allSettled(runs);
     this.stop();
     return bestCheckedResult(settled, request.mode);

@@ -757,6 +757,8 @@ fn first_look(
 pub(crate) const FIRST: &str = "first";
 /// The stages of layouts shown before the first search result.
 pub const QUICK_STAGES: [&str; 2] = ["look", FIRST];
+/// The stage after the search: the leads of the layout found are checked.
+pub const LEADS_STAGE: &str = "leads";
 
 fn report_first(
     clock: &Clock,

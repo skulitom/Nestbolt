@@ -71,6 +71,16 @@ pub enum Timing {
     Work,
 }
 
+impl Timing {
+    /// Of the two clocks of a search, the one that its progress tells.
+    pub(crate) fn pick(self, wall: f64, work: f64) -> f64 {
+        match self {
+            Self::Wall => wall,
+            Self::Work => work,
+        }
+    }
+}
+
 struct Inner {
     start: Instant,
     timing: Timing,

@@ -130,6 +130,8 @@ fn import_with_options(
 /// result do not start that interval, so the better one after them is shown.
 /// `first_look` shows a quick layout before
 /// parts are fitted into holes, at a small cost in search time.
+/// After the search, `progress` gets a fourth argument, `"leads"`, while the
+/// leads are checked.
 /// For repeatable searches, `time_limit_s` allows up to 3600 real seconds
 /// to finish the same work. It defaults to `seconds` and cannot be shorter.
 #[wasm_bindgen]
@@ -175,6 +177,10 @@ pub fn nest(
                     JsValue::from_f64(p.material),
                 );
                 let _ = match live {
+                    _ if p.stage == nestbolt_core::sheets::LEADS_STAGE => {
+                        let stage = JsValue::from_str(p.stage);
+                        progress.call4(&JsValue::NULL, &t, &m, &JsValue::UNDEFINED, &stage)
+                    }
                     Some(json) => {
                         if !nestbolt_core::sheets::QUICK_STAGES.contains(&p.stage) {
                             shown = p.elapsed_seconds;

@@ -51,6 +51,50 @@ pub struct PreparedRequest {
     pub(super) defect_clearance: f64,
 }
 
+/// When to say, for searches side by side, that the leads are being checked:
+/// once, when no search goes on any more and a layout's leads are in the check.
+#[cfg(not(target_family = "wasm"))]
+struct LeadsTurn {
+    searching: HashSet<u64>,
+    checking: HashSet<u64>,
+    said: bool,
+}
+
+#[cfg(not(target_family = "wasm"))]
+impl LeadsTurn {
+    fn new(searches: u64) -> Self {
+        Self {
+            searching: (0..searches).collect(),
+            checking: HashSet::new(),
+            said: false,
+        }
+    }
+
+    /// Search `i` begins to check its leads, or it has ended, perhaps in an
+    /// error. True when it is time to say it.
+    fn comes(&mut self, i: u64, checks: bool) -> bool {
+        self.searching.remove(&i);
+        if checks {
+            self.checking.insert(i);
+        } else {
+            self.checking.remove(&i);
+        }
+        let now = !self.said && self.searching.is_empty() && !self.checking.is_empty();
+        self.said |= now;
+        now
+    }
+}
+
+/// What to say when the check of the leads took a run past its time limit, which
+/// is the search's: nothing when it was short or the limit held. `checking` has
+/// the seconds since the progress stage "leads", `all` those of the whole run.
+pub fn lead_time_note(checking: Option<f64>, all: f64, limit: f64) -> String {
+    let Some(check) = checking.filter(|s| *s >= 1.0 && all >= limit + 1.0) else {
+        return String::new();
+    };
+    format!(" The leads took another {check:.0} s to check, beyond the {limit} s for the search.")
+}
+
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct CuttingReport {
     #[serde(flatten)]
@@ -71,6 +115,9 @@ pub struct CuttingReport {
     pub placement_anchor: Option<Vec<AnchorMove>>,
     #[serde(skip)]
     sources: Option<crate::lead_in::source::Sources>,
+    /// The layout that was checked: this report answers for no other.
+    #[serde(skip)]
+    pub(super) layout: Layout,
 }
 
 impl Request {
@@ -154,6 +201,7 @@ impl PreparedRequest {
                 metrics_as_cut: None,
                 placement_anchor: None,
                 sources: None,
+                layout: layout.clone(),
             });
         }
         let common_line = self
@@ -187,6 +235,7 @@ impl PreparedRequest {
             metrics_as_cut: None,
             placement_anchor: None,
             sources: self.cutting_sidecars.then(|| self.sources.clone()),
+            layout: layout.clone(),
         };
         // The width of the cut, where a setting names it: the offcut line keeps that away too.
         let kerf = self
@@ -229,7 +278,7 @@ impl PreparedRequest {
         progress: impl FnMut(&crate::sheets::Progress, &dyn Fn() -> Option<Layout>),
     ) -> Result<(crate::sheets::SheetResult, CuttingReport)> {
         self.run(options, progress)
-            .map_err(|error| explain::failure(&self.job, error))
+            .map_err(|error| explain::failure(&self.job, self.collision_job(), error))
     }
 
     /// Several independent searches side by side, one thread and one seed each
@@ -253,9 +302,11 @@ impl PreparedRequest {
                     let (tx, mut options) = (tx.clone(), options);
                     options.seed = options.seed.wrapping_add(i);
                     scope.spawn(move || {
-                        self.run(options, |p, _| {
-                            let _ = tx.send((i, *p));
-                        })
+                        let found = self.run(options, |p, _| {
+                            let _ = tx.send((i, Some(*p)));
+                        });
+                        let _ = tx.send((i, None));
+                        found
                     })
                 })
                 .collect();
@@ -263,15 +314,37 @@ impl PreparedRequest {
             // Report as one search does. In a fill, more material can be better
             // or worse, so there the first search speaks for all.
             let mut best: Option<(usize, f64)> = None;
+            let mut turn = LeadsTurn::new(searches as u64);
+            // What was told last, and the furthest clock of them all.
+            let mut told = crate::sheets::Progress {
+                elapsed_seconds: 0.0,
+                stage: crate::sheets::LEADS_STAGE,
+                sheets: 0,
+                material: 0.0,
+            };
+            let mut seconds = 0.0_f64;
             for (i, p) in rx {
+                if let Some(p) = p.filter(|p| p.elapsed_seconds.is_finite()) {
+                    seconds = seconds.max(p.elapsed_seconds);
+                }
+                let Some(p) = p.filter(|p| p.stage != crate::sheets::LEADS_STAGE) else {
+                    if turn.comes(i, p.is_some()) {
+                        told.elapsed_seconds = seconds;
+                        told.stage = crate::sheets::LEADS_STAGE;
+                        progress(&told);
+                    }
+                    continue;
+                };
                 let now = (p.sheets, p.material);
                 if self.job.mode != Mode::All {
                     if i == 0 {
-                        progress(&p);
+                        told = p;
+                        progress(&told);
                     }
                 } else if best.is_none_or(|b| now < b) {
                     best = Some(now);
-                    progress(&p);
+                    told = p;
+                    progress(&told);
                 }
             }
             running
@@ -305,7 +378,11 @@ impl PreparedRequest {
             }
         }
         let (mut result, report) = best.ok_or_else(|| {
-            explain::failure(&self.job, fullest(failures).expect("a search ended"))
+            explain::failure(
+                &self.job,
+                self.collision_job(),
+                fullest(failures).expect("a search ended"),
+            )
         })?;
         result.repeatable = repeatable;
         Ok((result, report))
@@ -378,6 +455,8 @@ impl PreparedRequest {
             &mut preview
         };
         let mut result = self.search(&self.job, self.collision_job(), true, options, progress)?;
+        let seconds = options.timing.pick(result.elapsed_seconds, result.work);
+        self.say_leads(seconds, &result.history, progress);
         if !self.placement_anchor.is_none() {
             return anchor::finish(
                 &self.job,
@@ -401,6 +480,29 @@ impl PreparedRequest {
 }
 
 impl PreparedRequest {
+    /// Say that the search is over and the leads are checked now. A large order
+    /// takes a while, and no layout comes in that time. `seconds` are those of
+    /// the clock that `history`, the search's own progress, was told by. Past a
+    /// real-time limit that clock has no number, so those of before count.
+    pub(super) fn say_leads(
+        &self,
+        seconds: f64,
+        history: &[crate::sheets::Progress],
+        progress: &mut ProgressCallback<'_>,
+    ) {
+        if self.leads.is_some() {
+            let last = history.last();
+            let told = history.iter().map(|p| p.elapsed_seconds);
+            let now = crate::sheets::Progress {
+                elapsed_seconds: told.filter(|s| s.is_finite()).fold(seconds, f64::max),
+                stage: crate::sheets::LEADS_STAGE,
+                sheets: last.map_or(0, |p| p.sheets),
+                material: last.map_or(0.0, |p| p.material),
+            };
+            progress(&now, &|| None);
+        }
+    }
+
     /// The job with reserved lead space around its parts, when leads are requested.
     pub(super) fn collision_job(&self) -> Option<&Job> {
         self.leads.as_ref().map(|p| &p.collision_job)
@@ -602,5 +704,60 @@ mod tests {
         let same = fullest(vec![anyhow::anyhow!("one"), anyhow::anyhow!("two")]);
         assert_eq!(same.unwrap().to_string(), "one");
         assert!(fullest(vec![]).is_none());
+    }
+
+    #[test]
+    fn the_lead_check_is_told_with_a_time_also_past_the_real_time_limit() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="30mm" viewBox="0 0 40 30"><path d="M0 0H40V30H0Z"/></svg>"#;
+        let library =
+            Library::import(&[("a.svg".into(), svg.into())], &Default::default()).unwrap();
+        let request = serde_json::json!({"parts": [{"id": library.parts[0].id}],
+            "sheets": [{"width_mm": 100, "height_mm": 100}], "lead_in": {"kerf_mm": 0.2}});
+        let request: Request = serde_json::from_value(request).unwrap();
+        let prepared = request.prepare(&library).unwrap();
+        let at = |elapsed_seconds| crate::sheets::Progress {
+            elapsed_seconds,
+            stage: "warm",
+            sheets: 2,
+            material: 1.5,
+        };
+        // Past the limit the work clock stands at infinity.
+        for (history, seconds) in [
+            (vec![at(1.0), at(f64::INFINITY)], 2.0),
+            (vec![at(3.0), at(f64::INFINITY)], 3.0),
+            (vec![], 2.0),
+        ] {
+            let mut told = vec![];
+            prepared.say_leads(2.0, &history, &mut |p, _| told.push(*p));
+            assert_eq!(told.len(), 1);
+            assert_eq!((told[0].stage, told[0].elapsed_seconds), ("leads", seconds));
+            let sheets = if history.is_empty() { 0 } else { 2 };
+            assert_eq!(told[0].sheets, sheets);
+        }
+    }
+
+    #[test]
+    fn the_lead_check_is_told_when_the_last_search_is_over_and_leads_are_still_checked() {
+        // Each step: the search, whether it begins its check, and whether to say so.
+        for steps in [
+            vec![(0, true, true), (0, false, false)],
+            vec![
+                (1, true, false),
+                (0, true, true),
+                (1, false, false),
+                (0, false, false),
+            ],
+            // The last search fails while another one's leads are in the check,
+            vec![(0, true, false), (1, false, true), (0, false, false)],
+            // or after that check, or every search fails.
+            vec![(0, true, false), (0, false, false), (1, false, false)],
+            vec![(0, false, false), (1, false, false)],
+        ] {
+            let searches = steps.iter().map(|s| s.0).max().unwrap() + 1;
+            let mut turn = LeadsTurn::new(searches);
+            for (i, checks, say) in &steps {
+                assert_eq!(turn.comes(*i, *checks), *say, "{steps:?} at {i}");
+            }
+        }
     }
 }

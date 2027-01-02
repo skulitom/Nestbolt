@@ -15,6 +15,7 @@ are errors, never interpreted as an empty intersection or a valid placement.
 The integer grid is 0.000001 mm for physical jobs, or 0.000001 units for academic
 unitless jobs. Positive clearance tolerates two grid units of rounding. Coordinates
 are limited to ±10,000,000 mm (or unitless units), and a polygon to 10,000 vertices.
+The lead checks flatten accepted curves again, much finer, without that limit.
 Consecutive duplicates and redundant collinear vertices are normalised. Collapsed,
 self-intersecting, self-touching and doubled-back rings are rejected. Holes must
 lie strictly inside their outer ring and cannot overlap, nest or touch one another.

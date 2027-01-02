@@ -450,6 +450,12 @@ fn candidates(c: &Contour, hole: bool, winding: f64) -> Result<Vec<Candidate>> {
         }
         let mut choices = vec![];
         for (i, s) in c.segments.iter().enumerate() {
+            // An imported circle closes with a line of 0 mm. Every point of a
+            // round hole is equally near, so rounding could choose that line,
+            // and it has no direction for the lead.
+            if lengths[i] <= EPS {
+                continue;
+            }
             // Search each of sixteen parameter intervals; ellipses and
             // Beziers can have several distinct minima against the centroid.
             for k in 0..16 {
@@ -512,29 +518,6 @@ pub fn prepare_sources(
     options: Options,
     exclusions: &HashMap<String, Vec<Exclusion>>,
 ) -> Result<Prepared> {
-    prepare_filtered(
-        job,
-        sources,
-        options,
-        exclusions,
-        &mut OwnerFitCache::new(),
-        |_, _, _| Ok(true),
-    )
-}
-
-// Scoped to one preparation/finalization with fixed source geometry, units and
-// lead options. Local owner fit is identical for every rigid copy. Never cache
-// previous leads, exclusions, stock or the placement-dependent accept callback.
-type OwnerFitCache = HashMap<(String, usize, usize, u64, u64), bool>;
-
-fn prepare_filtered(
-    job: &Job,
-    sources: &source::Sources,
-    options: Options,
-    exclusions: &HashMap<String, Vec<Exclusion>>,
-    owner_fit: &mut OwnerFitCache,
-    mut accept: impl FnMut(&str, usize, &[Path]) -> Result<bool>,
-) -> Result<Prepared> {
     options.validate()?;
     ensure!(
         exclusions
@@ -545,24 +528,66 @@ fn prepare_filtered(
     let mut collision_job = job.clone();
     let mut plans = vec![];
     for (part, enlarged) in job.parts.iter().zip(&mut collision_job.parts) {
+        let mut source = PartSource::new(part, job.units, sources, options)?;
+        let spans = exclusions.get(&part.id).map_or(&[][..], Vec::as_slice);
+        let (plan, shapes) = source.plan(spans, |_| Ok(true))?;
+        let material =
+            Footprint::from_polygons(&part.geometry, job.units, RigidTransform::default())?
+                .with_units(Units::Mm);
+        let combined = source.body.union(&material)?.union_all(&shapes)?;
+        enlarged.geometry = leads::collision_polygons(&combined, &material)
+            .with_context(|| format!("cannot reserve room for the leads of part {}", part.id))?
+            .into_iter()
+            .map(|mut polygon| {
+                for p in polygon
+                    .outer
+                    .iter_mut()
+                    .chain(polygon.holes.iter_mut().flatten())
+                {
+                    *p = mul(*p, 1.0 / job.units.to_mm());
+                }
+                polygon
+            })
+            .collect();
+        plans.push(plan);
+    }
+    Ok(Prepared {
+        collision_job,
+        parts: plans,
+        kerf_mm: options.kerf_mm,
+    })
+}
+
+/// The cutting curves of one part in local millimetres. They are the same for
+/// each of its copies, so a layout prepares them once.
+struct PartSource {
+    part_id: String,
+    /// Each contour, whether it is a hole and whether it is closed.
+    contours: Vec<(Contour, bool, bool)>,
+    body: Footprint,
+    owner: leads::Owner,
+    options: Options,
+    /// Whether a lead at a contour, segment, parameter and length stays off its
+    /// own part, which no copy changes. Never keep previous leads, exclusions,
+    /// stock or what `accept` said here: they depend on the copy.
+    fits: HashMap<(usize, usize, u64, u64), bool>,
+}
+
+impl PartSource {
+    fn new(
+        part: &nestbolt_validator::job::Part,
+        units: Units,
+        sources: &source::Sources,
+        options: Options,
+    ) -> Result<Self> {
         let source = sources
             .get(&part.id)
             .context("part has no original cutting source")?;
-        let scale = Affine::scale(job.units.to_mm());
+        let scale = Affine::scale(units.to_mm());
         let contours: Vec<_> = source
             .contours()
             .map(|(c, hole, closed)| (c.transformed(&scale), hole, closed))
             .collect();
-        if let Some(spans) = exclusions.get(&part.id) {
-            ensure!(
-                spans.iter().all(|s| s.contour_index < contours.len()
-                    && s.from_mm.is_finite()
-                    && s.to_mm.is_finite()
-                    && s.from_mm >= 0.0
-                    && s.to_mm >= s.from_mm),
-                "invalid lead attachment exclusion"
-            );
-        }
         if !source.cutting_contours {
             ensure!(
                 source.components.len() == part.geometry.len()
@@ -576,20 +601,44 @@ fn prepare_filtered(
                 "source contour count differs from the part geometry"
             );
         }
-        let body = source.material_mm(job.units)?;
+        let body = source.material_mm(units)?;
         let owner = leads::Owner::new(body.clone(), options.kerf_mm)?;
-        let material =
-            Footprint::from_polygons(&part.geometry, job.units, RigidTransform::default())?
-                .with_units(Units::Mm);
-        let mut combined = body.union(&material)?;
-        let mut previous: Vec<Footprint> = vec![];
-        let mut plan = PartPlan {
+        Ok(Self {
             part_id: part.id.clone(),
-            contour_count: contours.len(),
+            contours,
+            body,
+            owner,
+            options,
+            fits: HashMap::new(),
+        })
+    }
+
+    /// A lead for each contour, or the reason why it has none, and the room that
+    /// each lead takes. `accept` can refuse a place, for one copy on its sheet.
+    fn plan(
+        &mut self,
+        exclusions: &[Exclusion],
+        mut accept: impl FnMut(&[Path]) -> Result<bool>,
+    ) -> Result<(PartPlan, Vec<Footprint>)> {
+        let options = self.options;
+        ensure!(
+            exclusions
+                .iter()
+                .all(|s| s.contour_index < self.contours.len()
+                    && s.from_mm.is_finite()
+                    && s.to_mm.is_finite()
+                    && s.from_mm >= 0.0
+                    && s.to_mm >= s.from_mm),
+            "invalid lead attachment exclusion"
+        );
+        let mut shapes: Vec<Footprint> = vec![];
+        let mut plan = PartPlan {
+            part_id: self.part_id.clone(),
+            contour_count: self.contours.len(),
             reservations: vec![],
             flags: vec![],
         };
-        for (index, (c, hole, closed)) in contours.iter().enumerate() {
+        for (index, (c, hole, closed)) in self.contours.iter().enumerate() {
             if !closed {
                 plan.flags.push(Flag { contour_index: index, reason: "Open cutting contour has no enclosed waste side; its original path is exported without a lead or start change".into() });
                 continue;
@@ -618,20 +667,14 @@ fn prepare_filtered(
                 .sum();
             let mut reservation = None;
             for candidate in candidates(c, *hole, winding)? {
-                if exclusions.get(&part.id).is_some_and(|spans| {
-                    spans.iter().any(|span| {
-                        span.contour_index == index
-                            && ((candidate.distance + crate::common_line::COLLINEAR_MM
+                if exclusions.iter().any(|span| {
+                    span.contour_index == index
+                        && ((candidate.distance + crate::common_line::COLLINEAR_MM >= span.from_mm
+                            && candidate.distance <= span.to_mm + crate::common_line::COLLINEAR_MM)
+                            || (candidate.distance + perimeter + crate::common_line::COLLINEAR_MM
                                 >= span.from_mm
-                                && candidate.distance
-                                    <= span.to_mm + crate::common_line::COLLINEAR_MM)
-                                || (candidate.distance
-                                    + perimeter
-                                    + crate::common_line::COLLINEAR_MM
-                                    >= span.from_mm
-                                    && candidate.distance + perimeter
-                                        <= span.to_mm + crate::common_line::COLLINEAR_MM))
-                    })
+                                && candidate.distance + perimeter
+                                    <= span.to_mm + crate::common_line::COLLINEAR_MM))
                 }) {
                     continue;
                 }
@@ -671,27 +714,26 @@ fn prepare_filtered(
                         path(attachment, reverse, -side, actual, angle, options.style)?,
                     ];
                     let key = (
-                        part.id.clone(),
                         index,
                         start.segment,
                         start.parameter.to_bits(),
                         actual.to_bits(),
                     );
-                    let fits = match owner_fit.entry(key) {
+                    let fits = match self.fits.entry(key) {
                         std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
                         std::collections::hash_map::Entry::Vacant(entry) => {
-                            *entry.insert(owner.fits(&paths)?)
+                            *entry.insert(self.owner.fits(&paths)?)
                         }
                     };
                     if fits {
                         let shape = leads::footprint(&paths, options.kerf_mm)?;
-                        if previous
+                        if shapes
                             .iter()
                             .map(|p| shape.compare(p, 0.0))
                             .collect::<Result<Vec<_>>>()?
                             .iter()
                             .all(|p| p.overlap_area == 0.0)
-                            && accept(&part.id, index, &paths)?
+                            && accept(&paths)?
                         {
                             reservation = Some((
                                 Reservation {
@@ -716,8 +758,7 @@ fn prepare_filtered(
                 }
             }
             if let Some((lead, shape)) = reservation {
-                combined = combined.union(&shape)?;
-                previous.push(shape);
+                shapes.push(shape);
                 plan.reservations.push(lead);
             } else {
                 plan.flags.push(Flag {
@@ -726,24 +767,6 @@ fn prepare_filtered(
                 });
             }
         }
-        enlarged.geometry = leads::collision_polygons(&combined, &material)?
-            .into_iter()
-            .map(|mut polygon| {
-                for p in polygon
-                    .outer
-                    .iter_mut()
-                    .chain(polygon.holes.iter_mut().flatten())
-                {
-                    *p = mul(*p, 1.0 / job.units.to_mm());
-                }
-                polygon
-            })
-            .collect();
-        plans.push(plan);
+        Ok((plan, shapes))
     }
-    Ok(Prepared {
-        collision_job,
-        parts: plans,
-        kerf_mm: options.kerf_mm,
-    })
 }

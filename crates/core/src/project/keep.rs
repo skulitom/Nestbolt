@@ -665,6 +665,8 @@ pub(super) fn optimize(
         }
     }
 
+    let seconds = options.timing.pick(run.spent, run.work);
+    prepared.say_leads(seconds, &run.history, run.progress);
     let report = prepared.report(&merged.layout)?;
     ensure!(
         report.validation.valid,

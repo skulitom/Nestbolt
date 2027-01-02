@@ -268,8 +268,16 @@ pub struct Owner {
 
 /// Canonical collision polygons must still contain the original material after
 /// integer intersection rounding. Repair a nanometre-scale union sliver with
-/// the kernel's two-grid outward margin, then recheck strict containment. A
-/// genuinely incomplete envelope remains an error; no area tolerance is used.
+/// the kernel's two-grid outward margin, then recheck strict containment. Two
+/// curves that cross at a very small angle, as an arc lead and its hole do, can
+/// be off by a few grid steps more, so a wider margin follows, up to 0.0002 mm.
+/// A genuinely incomplete envelope remains an error; no area tolerance is used.
+///
+/// The search takes these polygons as the parts of an ordinary job, which may
+/// have `MAX_VERTICES` points each. An envelope with more, a plate with a few
+/// dozen round holes, becomes a coarser one around it, which must hold both
+/// shapes just as strictly. The final check of a layout does not use it: it
+/// goes back to the source curves.
 pub fn collision_polygons(
     envelope: &Footprint,
     material: &Footprint,
@@ -278,20 +286,50 @@ pub fn collision_polygons(
         envelope.units == Units::Mm && material.units == Units::Mm,
         "lead collision containment requires millimetres"
     );
-    let mut guarded = envelope.clone();
-    for attempt in 0..=1 {
-        let polygons = guarded.polygons()?;
+    for margin in [0.0, 2.0, 20.0, 200.0] {
+        let polygons = if margin == 0.0 {
+            envelope.polygons()?
+        } else {
+            envelope.widened(margin)?.polygons()?
+        };
+        if !within_limit(&polygons) {
+            return coarser_polygons(envelope, material);
+        }
         let rebuilt = Footprint::from_polygons(&polygons, Units::Mm, RigidTransform::default())?;
         if material.inside(&rebuilt, 0.0)?.outside_area == 0.0 {
             return Ok(polygons);
         }
-        ensure!(
-            attempt == 0,
-            "lead collision envelope omits original material after quantization guard"
-        );
-        guarded = guarded.boundary_tolerance()?;
     }
-    unreachable!()
+    anyhow::bail!("lead collision envelope omits original material after quantization guard")
+}
+
+fn within_limit(polygons: &[crate::Polygon]) -> bool {
+    polygons
+        .iter()
+        .all(|p| p.outer.len() + p.holes.iter().map(Vec::len).sum::<usize>() <= crate::MAX_VERTICES)
+}
+
+/// Polygons within the limit that hold all of both, as close as they can.
+fn coarser_polygons(envelope: &Footprint, material: &Footprint) -> Result<Vec<crate::Polygon>> {
+    for distance in [0.01, 0.02, 0.05] {
+        let polygons = envelope.coarser(distance)?.polygons()?;
+        if !within_limit(&polygons) {
+            continue;
+        }
+        let rebuilt = Footprint::from_polygons(&polygons, Units::Mm, RigidTransform::default())?;
+        for shape in [envelope, material] {
+            ensure!(
+                shape.inside(&rebuilt, 0.0)?.outside_area == 0.0,
+                "lead collision envelope omits original material"
+            );
+        }
+        return Ok(polygons);
+    }
+    anyhow::bail!(
+        "the outline with its leads needs more than {} points; simplify its curves in the \
+         drawing, or cut it without leads",
+        crate::MAX_VERTICES
+    )
 }
 
 impl Owner {
@@ -327,14 +365,11 @@ impl Owner {
             // safe merely because the protected set is empty.
             return Ok(false);
         };
-        if envelope.compare(protected, 0.0)?.overlap_area > 0.0 {
+        if protected.overlaps(&envelope)? {
             return Ok(false);
         }
         if let Some(interior) = &self.centre_protected
-            && footprint(paths, 2.0 * GRID)?
-                .compare(interior, 0.0)?
-                .overlap_area
-                > 0.0
+            && interior.overlaps(&footprint(paths, 2.0 * GRID)?)?
         {
             return Ok(false);
         }
@@ -357,7 +392,7 @@ impl Owner {
             ensure!(offset.error_code() == 0, "lead pierce check failed");
             let disc =
                 Footprint::from_paths(paths, Units::Mm).context("lead pierce check collapsed")?;
-            if disc.compare(&self.body, 0.0)?.overlap_area > 0.0 {
+            if self.body.overlaps(&disc)? {
                 return Ok(false);
             }
         }
@@ -430,7 +465,7 @@ fn validate_impl(
             let mut shape = if let Some(bodies) = source_bodies_mm {
                 let mut transform = p.transform;
                 transform.translation = transform.translation.map(|v| v * job.units.to_mm());
-                Footprint::from_polygons(&bodies[p.part_id.as_str()], Units::Mm, transform)?
+                Footprint::from_flattened(&bodies[p.part_id.as_str()], Units::Mm, transform)?
             } else {
                 Footprint::from_polygons(
                     &parts[p.part_id.as_str()].geometry,
@@ -495,7 +530,7 @@ fn validate_impl(
         for (other, body) in &originals {
             if other.sheet_id == sheet
                 && (other.part_id.as_str(), other.copy_index) != key
-                && shape.compare(body, 0.0)?.overlap_area > 0.0
+                && body.overlaps(&shape)?
             {
                 issue(format!(
                     "{owner}: lead overlaps part {}#{}",
@@ -547,15 +582,16 @@ fn reserved_metrics(
     let mut positioned = layout.clone();
     positioned.placements.clear();
     let by_id: HashMap<_, _> = job.parts.iter().map(|p| (p.id.as_str(), p)).collect();
-    for (index, (placement, original)) in originals.iter().enumerate() {
-        let mut combined = original.clone();
-        for (lead, _, shape) in built {
-            if lead.part_id == placement.part_id && lead.copy_index == placement.copy_index {
-                combined = combined.union(shape)?;
-            }
-        }
+    for (placement, original) in originals {
+        let own = built.iter().filter(|(lead, _, _)| {
+            lead.part_id == placement.part_id && lead.copy_index == placement.copy_index
+        });
+        let combined = original.union_all(own.map(|(_, _, shape)| shape))?;
         let mut part = by_id[placement.part_id.as_str()].clone();
-        part.id = format!("reserved-copy-{index}");
+        part.id = format!(
+            "{}#{} with its leads",
+            placement.part_id, placement.copy_index
+        );
         part.quantity = 1;
         part.rotations = Rotations::List { degrees: vec![0.0] };
         part.allow_mirror = false;
@@ -579,7 +615,10 @@ fn reserved_metrics(
         });
         physical.parts.push(part);
     }
-    let checked = crate::job::validate(&physical, &positioned)?;
+    // A lead adds points, and the curves here are flattened to
+    // ENVELOPE_TOLERANCE_MM: several hundred points for a round hole. The
+    // limit for drawings that come in would refuse a plate with a dozen holes.
+    let checked = crate::job::validate_up_to(usize::MAX, &physical, &positioned)?;
     ensure!(
         checked.valid,
         "reserved lead geometry failed independent stock accounting: {:?}",

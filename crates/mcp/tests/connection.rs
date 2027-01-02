@@ -1107,3 +1107,80 @@ fn version_and_help_answer_without_a_client() {
         assert!(run(arg).contains("NESTBOLT_WORKSPACE"));
     }
 }
+
+/// Read as lines, as a client sees them: what `nest` tells while it works.
+#[test]
+fn nest_tells_that_it_checks_the_leads_and_its_progress_never_goes_back() {
+    use std::io::{BufRead, BufReader, Write};
+    let workspace = Folder::new("mcp-leads-progress");
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="30mm" viewBox="0 0 40 30"><path d="M0 0H40V30H0Z"/><circle cx="20" cy="15" r="6"/></svg>"#;
+    std::fs::write(workspace.join("plate.svg"), svg).unwrap();
+    let mut server = std::process::Command::new(env!("CARGO_BIN_EXE_nestbolt-mcp"))
+        .env("NESTBOLT_WORKSPACE", &*workspace)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut to = server.stdin.take().unwrap();
+    let mut lines = BufReader::new(server.stdout.take().unwrap()).lines();
+    let mut ask = |id: u32, method: &str, params: Value| -> (Value, Vec<Value>) {
+        let call = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        writeln!(to, "{call}").unwrap();
+        if method == "initialize" {
+            let ready = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
+            writeln!(to, "{ready}").unwrap();
+        }
+        let mut told = vec![];
+        for line in lines.by_ref() {
+            let line: Value = serde_json::from_str(&line.unwrap()).unwrap();
+            if line["id"] == id {
+                return (line["result"].clone(), told);
+            }
+            if line["method"] == "notifications/progress" {
+                told.push(line["params"].clone());
+            }
+        }
+        panic!("no answer to {method}");
+    };
+    ask(
+        1,
+        "initialize",
+        json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}),
+    );
+    let import = json!({"name": "import_parts", "arguments": {"paths": ["plate.svg"]}});
+    let library = ask(2, "tools/call", import).0["structuredContent"]["library_path"].clone();
+    for (id, leads) in [(3, true), (4, false)] {
+        let mut request = json!({"sheets": [{"width_mm": 200, "height_mm": 100}], "spacing_mm": 1});
+        if leads {
+            request["lead_in"] = json!({"kerf_mm": 0.2});
+        }
+        let nest = json!({"name": "nest", "_meta": {"progressToken": "p"}, "arguments": {
+            "library_path": library, "request": request, "out_dir": format!("nested-{id}"),
+            "time_budget_s": 1, "time_limit_s": 30}});
+        let (reply, told) = ask(id, "tools/call", nest);
+        assert_eq!(
+            reply["structuredContent"]["validation"]["valid"], true,
+            "{reply}"
+        );
+        let at: Vec<f64> = told
+            .iter()
+            .map(|p| p["progress"].as_f64().unwrap())
+            .collect();
+        assert!(at.is_sorted(), "{told:?}");
+        let checks = |p: &Value| p["message"] == "checking the leads";
+        assert_eq!(
+            told.iter().filter(|p| checks(p)).count(),
+            usize::from(leads)
+        );
+        if leads {
+            let last = told.last().unwrap();
+            assert!(
+                checks(last) && last["progress"] == last["total"],
+                "{told:?}"
+            );
+        }
+    }
+    server.kill().unwrap();
+    server.wait().unwrap();
+}

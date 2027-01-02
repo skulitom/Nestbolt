@@ -188,57 +188,33 @@ fn reused_owner_fit_checks_keep_copy_obstacles_and_exclusions_independent() {
     let sources = source::from_outlines(&original, &HashMap::new()).unwrap();
     for style in [Style::Line, Style::Arc] {
         let options = Options { style, ..options() };
-        let mut cache = OwnerFitCache::new();
+        let part =
+            || PartSource::new(&original.parts[0], original.units, &sources, options).unwrap();
+        let mut reused = part();
         for (accept, exclude) in [(true, false), (false, false), (true, true), (true, false)] {
-            let exclusions = if exclude {
-                HashMap::from([(
-                    "plate".into(),
-                    vec![Exclusion {
-                        contour_index: 0,
-                        from_mm: 0.0,
-                        to_mm: 100.0,
-                    }],
-                )])
-            } else {
-                HashMap::new()
+            let exclusion = Exclusion {
+                contour_index: 0,
+                from_mm: 0.0,
+                to_mm: 100.0,
             };
-            let cached = prepare_filtered(
-                &original,
-                &sources,
-                options,
-                &exclusions,
-                &mut cache,
-                |_, _, _| Ok(accept),
-            )
-            .unwrap();
-            let fresh = prepare_filtered(
-                &original,
-                &sources,
-                options,
-                &exclusions,
-                &mut OwnerFitCache::new(),
-                |_, _, _| Ok(accept),
-            )
-            .unwrap();
+            let exclusions = if exclude { vec![exclusion] } else { vec![] };
+            let plan = |source: &mut PartSource| {
+                let (plan, shapes) = source.plan(&exclusions, |_| Ok(accept)).unwrap();
+                let room: Vec<_> = shapes.iter().map(|s| s.polygons().unwrap()).collect();
+                (plan, serde_json::to_value(room).unwrap())
+            };
+            let (cached, room) = plan(&mut reused);
+            let (fresh, fresh_room) = plan(&mut part());
             assert_eq!(
-                serde_json::to_value(&cached.parts).unwrap(),
-                serde_json::to_value(&fresh.parts).unwrap()
+                serde_json::to_value(&cached).unwrap(),
+                serde_json::to_value(&fresh).unwrap()
             );
-            assert_eq!(
-                serde_json::to_value(&cached.collision_job).unwrap(),
-                serde_json::to_value(&fresh.collision_job).unwrap()
-            );
-            assert_eq!(
-                cached.parts[0].reservations.len(),
-                usize::from(accept && !exclude)
-            );
-            assert_eq!(
-                cached.parts[0].flags.len(),
-                2 - usize::from(accept && !exclude)
-            );
+            assert_eq!(room, fresh_room);
+            assert_eq!(cached.reservations.len(), usize::from(accept && !exclude));
+            assert_eq!(cached.flags.len(), 2 - usize::from(accept && !exclude));
         }
-        assert!(cache.values().any(|fits| !fits));
-        assert!(cache.values().any(|fits| *fits));
+        assert!(reused.fits.values().any(|fits| !fits));
+        assert!(reused.fits.values().any(|fits| *fits));
     }
 }
 
@@ -684,6 +660,114 @@ fn exclusions_wrap_the_source_seam_and_all_excluded_contours_are_flagged() {
     assert!(result.parts[0].reservations.is_empty());
 }
 
+/// A circle as the DXF import stores it: one full arc, then a line back to the
+/// start, which is as long as the rounding of a sine.
+fn imported_circle(center: Point, radius: f64) -> Contour {
+    let start = [center[0] + radius, center[1]];
+    Contour {
+        start,
+        segments: vec![
+            Segment::Arc {
+                center,
+                radii: [radius, radius],
+                rotation: 0.0,
+                start: 0.0,
+                sweep: TAU,
+            },
+            Segment::Line { to: start },
+        ],
+    }
+}
+
+fn plate_with(holes: Vec<Contour>, size: f64) -> (Job, HashMap<String, Outline>) {
+    let mut polygon = rectangle(0.0, 0.0, size, size);
+    polygon.holes = holes.iter().map(|h| h.flatten(0.01).unwrap()).collect();
+    let mut original = job(polygon.clone());
+    original.parts[0].quantity = 1;
+    original.stocks[0].width = size + 40.0;
+    original.stocks[0].height = size + 40.0;
+    let mut outline = Outline::from_polygon(&polygon);
+    outline.holes = holes;
+    (original, HashMap::from([("plate".into(), outline)]))
+}
+
+#[test]
+fn the_closing_line_of_a_curved_hole_is_never_the_start_of_a_lead() {
+    // A tall ellipse starts where it is nearest to its centre, so its closing
+    // line could win there. A circle is equally near all round, and the last
+    // digit chose: about one in 25 stopped the order.
+    let mut tall = imported_circle([60.0, 60.0], 4.0);
+    let Segment::Arc { radii, .. } = &mut tall.segments[0] else {
+        unreachable!()
+    };
+    radii[1] = 30.0;
+    let circles = (0..400).map(|i| {
+        let center = [f64::from(30 + i % 20), f64::from(30 + i / 20)];
+        imported_circle(center, f64::from(3 + i % 23))
+    });
+    for (i, hole) in std::iter::once(tall).chain(circles).enumerate() {
+        let (original, curves) = plate_with(vec![hole.clone()], 120.0);
+        let plan = prepare(&original, &curves, options(), &HashMap::new())
+            .unwrap_or_else(|error| panic!("hole {i}, {hole:?}: {error:#}"));
+        let lead = plan.parts[0]
+            .reservations
+            .iter()
+            .find(|l| l.contour_index == 1)
+            .unwrap();
+        assert_eq!(lead.start.segment, 0, "hole {i}");
+    }
+}
+
+#[test]
+fn a_plate_with_many_round_holes_keeps_a_lead_in_each() {
+    use nestbolt_validator::job::{Layout, Placement, Sheet};
+    // The limit of 10,000 points is for drawings. Here the envelope's own
+    // flattening makes several hundred points of every hole.
+    let holes: Vec<_> = (0..25)
+        .map(|i| {
+            imported_circle(
+                [
+                    24.0 + 28.0 * f64::from(i % 5),
+                    24.0 + 28.0 * f64::from(i / 5),
+                ],
+                9.0,
+            )
+        })
+        .collect();
+    let (original, curves) = plate_with(holes, 160.0);
+    let placed = |x| Layout {
+        version: 1,
+        units: Units::Mm,
+        sheets: vec![Sheet {
+            id: "sheet-0".into(),
+            stock_id: "sheet".into(),
+        }],
+        placements: vec![Placement {
+            part_id: "plate".into(),
+            copy_index: 0,
+            sheet_id: "sheet-0".into(),
+            transform: RigidTransform {
+                translation: [x, 20.0],
+                ..RigidTransform::default()
+            },
+        }],
+    };
+    let initial = prepare(&original, &curves, options(), &HashMap::new()).unwrap();
+    let finish = |x| finalize(&original, &curves, &placed(x), options(), &initial, &[]);
+    let report = finish(20.0).unwrap();
+    assert!(report.validation.valid && report.validation.source_checked);
+    assert_eq!(report.reserved_contours, 26);
+    let metrics = report.validation.metrics.unwrap();
+    let area = nestbolt_validator::job::validate(&original, &placed(20.0))
+        .unwrap()
+        .metrics
+        .unwrap()
+        .placed_area;
+    assert_eq!(metrics.placed_area, area);
+    // The plate itself is still held to its sheet.
+    assert!(!finish(60.0).is_ok_and(|r| r.validation.valid));
+}
+
 #[test]
 fn smooth_round_hole_starts_towards_its_centre_and_keeps_exact_curve_start() {
     let circle = Contour {
@@ -777,4 +861,96 @@ proptest! {
         prop_assert!((a.area()-b.area()).abs()<1e-5);
         for (x,y) in a.bounds().iter().zip(b.bounds()) {prop_assert!((x-y).abs()<1e-6);}
     }
+}
+
+/// Numbers between two others, the same row of them for the same seed.
+fn numbers(mut seed: u64) -> impl FnMut(f64, f64) -> f64 {
+    move |from, to| {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        from + (to - from) * ((seed >> 33) as f64 / f64::from(1_u32 << 31))
+    }
+}
+
+#[test]
+fn leads_of_close_parts_make_room_for_each_other() {
+    use nestbolt_validator::job::{Layout, Placement, Sheet};
+    // Four plates close together, each layout another way. The check at the end
+    // refuses a lead in another part or across another lead, so the starts that
+    // are chosen before it must already keep clear of both.
+    let mut original = job(rectangle(0.0, 0.0, 12.0, 8.0));
+    original.parts[0].quantity = 4;
+    let initial = prepare_plain(&original, options());
+    let first = initial.parts[0].reservations[0].start.segment;
+    let mut next = numbers(11);
+    let (mut valid, mut moved) = (0, 0);
+    for i in 0..300 {
+        let placements = (0..4).map(|k| {
+            let (column, row) = (f64::from(k % 2), f64::from(k / 2));
+            let turned = next(0.0, 1.0) < 0.5;
+            let mirrored = next(0.0, 1.0) < 0.5;
+            // The middle of the plate, about 1 mm from the next one.
+            let x = 30.0 + column * 13.0 + next(-0.8, 0.8);
+            let y = 30.0 + row * 9.0 + next(-0.8, 0.8);
+            let (sx, sy) = (
+                if turned != mirrored { 6.0 } else { -6.0 },
+                if turned { 4.0 } else { -4.0 },
+            );
+            Placement {
+                part_id: "plate".into(),
+                copy_index: k as u32,
+                sheet_id: "sheet-0".into(),
+                transform: RigidTransform {
+                    translation: [x + sx, y + sy],
+                    rotation_radians: if turned { PI } else { 0.0 },
+                    mirrored,
+                },
+            }
+        });
+        let layout = Layout {
+            version: 1,
+            units: Units::Mm,
+            sheets: vec![Sheet {
+                id: "sheet-0".into(),
+                stock_id: "sheet".into(),
+            }],
+            placements: placements.collect(),
+        };
+        if !nestbolt_validator::job::validate(&original, &layout)
+            .unwrap()
+            .valid
+        {
+            continue;
+        }
+        valid += 1;
+        let curves = HashMap::new();
+        let report = finalize(&original, &curves, &layout, options(), &initial, &[])
+            .unwrap_or_else(|error| panic!("layout {i}: {error:#}"));
+        let starts = report.parts.iter().flat_map(|p| &p.plan.reservations);
+        moved += starts.filter(|r| r.start.segment != first).count();
+    }
+    assert!(valid > 100 && moved > 20, "{valid} layouts, {moved} moved");
+}
+
+#[test]
+fn an_arc_lead_in_a_round_hole_is_never_refused_for_a_rounded_crossing() {
+    // An arc lead leaves the hole at a very small angle. Where two such curves
+    // cross, the crossing is rounded to the grid, and the outline with the lead
+    // missed the plate by a few millionths of a millimetre: 3 of these 120.
+    let mut next = numbers(7);
+    let mut refused = vec![];
+    for i in 0..120 {
+        let radius = next(2.0, 12.0);
+        let center = [next(20.0, 60.0), next(20.0, 40.0)];
+        let (original, curves) = plate_with(vec![imported_circle(center, radius)], 80.0);
+        let options = Options {
+            style: Style::Arc,
+            ..options()
+        };
+        if let Err(error) = prepare(&original, &curves, options, &HashMap::new()) {
+            refused.push(format!("{i}: radius {radius} at {center:?}, {error:#}"));
+        }
+    }
+    assert!(refused.is_empty(), "{} of 120: {refused:#?}", refused.len());
 }
