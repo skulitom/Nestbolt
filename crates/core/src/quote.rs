@@ -388,6 +388,13 @@ fn compute_checked(
     cuts: impl Fn(&nestbolt_validator::job::Part) -> Result<CutMetrics>,
 ) -> Result<JobQuote> {
     pricing.validate()?;
+    for id in pricing.stock_costs.keys() {
+        ensure!(
+            job.stocks.iter().any(|s| s.id == *id),
+            "stock_costs: this layout has no stock {id:?}; it has {}",
+            Vec::from_iter(job.stocks.iter().map(|s| s.id.as_str())).join(", ")
+        );
+    }
     ensure!(
         report.valid,
         "cannot quote an invalid layout: {:?}",
@@ -1178,7 +1185,7 @@ impl JobQuote {
                 );
             }
         }
-        out.push_str("\n| Sheet | Stock | Parts | Pierces | Net cut (m) | Utilisation |\n");
+        out.push_str("\n| Sheet | Stock | Parts | Pierces | Net cut (m) | Utilization |\n");
         out.push_str("| --- | --- | ---: | ---: | ---: | ---: |\n");
         for s in &self.sheets {
             let _ = writeln!(

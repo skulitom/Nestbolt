@@ -730,6 +730,9 @@ async fn export_offcut_and_quote_layout_work_end_to_end_over_stdio() {
         assert!(quoted["quote"]["costs"]["total_cost"].as_f64().unwrap() > 5.0);
         assert!(quoted["markdown"].as_str().unwrap().contains("# Nestbolt Job Quote"));
         assert!(quoted.get("note").is_none());
+        // A price for a stock that the layout does not have would be in no total.
+        let oak = refusal(call("quote_layout", json!({"layout_path": "nested", "pricing": {"stock_costs": {"oak": 60}}})).await);
+        assert!(oak.contains("this layout has no stock \"oak\"; it has sheet-type-1"), "{oak}");
         let no_speed = call("quote_layout", json!({"layout_path": "nested", "pricing": {"sheet_cost": 20, "machine_rate_per_hour": 60}}))
             .await.unwrap().structured_content.unwrap();
         let words = "The cut length is not in the time or the cost. Give the cutting speed to count it.";

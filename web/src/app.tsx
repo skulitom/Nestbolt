@@ -2223,7 +2223,7 @@ export function App({ offlineUrl, onStep }: { offlineUrl?: string; onStep?: (ste
               <dl class="summary">
                 <div><dt>Sheets</dt><dd>{metrics ? metrics.sheets_used : result.layout.sheets.length}</dd></div>
                 <div title={cuts ? CUT_UP : 'Material used, in whole sheets: 1.25 is one sheet and a quarter of another'}><dt>Material</dt><dd>{material ? material.normalized_material.toFixed(3) : '–'}</dd></div>
-                <div title={cuts ? CUT_UP : undefined}><dt>Utilisation</dt><dd>{material ? `${(material.utilization * 100).toFixed(1)}%` : '–'}</dd></div>
+                <div title={cuts ? CUT_UP : 'The share of that material that the parts cover. What is left over of the last sheet is not in it.'}><dt>Utilisation</dt><dd>{material ? `${(material.utilization * 100).toFixed(1)}%` : '–'}</dd></div>
                 <div><dt>Placed</dt><dd>{metrics ? `${metrics.placed_parts}/${metrics.requested_parts}` : result.layout.placements.length}</dd></div>
                 <div class="check-figure"><dt>Check</dt><dd>{checking ? 'checking…' : checkFailed ? 'not checked' : result.validation.valid ? 'valid' : 'invalid'}</dd></div>
                 {result.parts_in_holes ? <div><dt>In holes</dt><dd>{result.parts_in_holes}</dd></div> : null}

@@ -431,6 +431,15 @@ test('a price typed after a change is that of the order before it, and stays whe
   await only.fill('');
   await expect(only).toHaveValue('');
   await expect(totals).toHaveCount(0);
+
+  // Pieces at hand are free, and the sheets of the next size have no price until one is typed.
+  await only.fill('0');
+  await expect(totals).toContainText('Material USD 0.00');
+  await page.getByRole('group', { name: 'Sheet size 1' }).getByLabel('Width').fill('1000');
+  await nested('7/7');
+  if (!(await page.locator('.quote-report[open]').count())) await page.locator('.quote-report summary').click();
+  await expect(only).toHaveValue('');
+  await expect(totals).toHaveCount(0);
 });
 
 test('a price is of a sheet size, and a leftover\'s is not the price of the next job', () => {
@@ -477,6 +486,18 @@ test('a price is of a sheet size, and a leftover\'s is not the price of the next
   const free = onlyPrice({}, full.sheets[0], 0);
   expect(costs(free, full)).toEqual([0]);
   expect(costs(onlyPrice(free, job([500, 400]).sheets[0], 60), full)).toEqual([60]);
+  // Nor sheets of another size, which have no price until they get one. Two pieces at hand can both be free.
+  const big = job([1000, 500]);
+  expect(costs(free, big)).toEqual([]);
+  expect(enginePricing(free, job([600, 400], [1000, 500])).stock_costs).toEqual({ 'sheet-type-1': 0 });
+  expect(costs(free, job([400, 600]))).toEqual([0]);
+  const both = onlyPrice(free, job([300, 200]).sheets[0], 0);
+  expect([costs(both, full), costs(both, job([300, 200])), costs(both, big)]).toEqual([[0], [0], []]);
+  // A size that was free and then got a price beside other sizes has that price, also on its own.
+  expect(costs({ ...free, sizes: { ...free.sizes, '600x400': 60 } }, full)).toEqual([60]);
+  // Prices typed for other sizes stay. An earlier version kept a 0 for every size, and nobody can say now for which it was typed.
+  expect(costs(onlyPrice(shop, big.sheets[0], 0), full)).toEqual([60]);
+  expect(costs({ sheet_cost: 0, sizes: {} }, full)).toEqual([]);
 
   // Emptied beside other sizes, it has no price at all: not that of the one box, nor of a leftover's size.
   const blank = { sheet_cost: 60, sizes: { '600x400': null, '300x200': 20, '300x200 first': null } };

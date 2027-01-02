@@ -20,24 +20,32 @@ export const oneBox = (request: NestRequest) => sheetSizes(request).length < 2 &
 
 /** The price a size had as the only one of a job. In `sizes` it is apart from the price beside other sizes, which can be
  * that of a leftover. */
-const alone = (s: RequestSheet) => `${sizeKey(s)} alone`;
+const ALONE = ' alone';
+const alone = (s: RequestSheet) => sizeKey(s) + ALONE;
 
 /** What a sheet costs in the job `request`. */
 export function sheetPrice(shop: ShopPricing, request: NestRequest, sheet: RequestSheet): number | undefined {
   const [only] = request.sheets;
   const inBox = oneBox(request) && only && [only, turned(only)].some((s) => sizeKey(s) === sizeKey(sheet));
-  const { sizes = {}, sheet_cost } = shop;
-  if (inBox) return sizes[alone(sheet)] ?? sizes[alone(turned(sheet))] ?? sheet_cost ?? typed(shop, sheet) ?? undefined;
+  const { sizes = {} } = shop;
+  // Nobody can say of which size a stored 0 was typed: earlier versions kept it for every size.
+  const sheet_cost = shop.sheet_cost || undefined;
   const own = typed(shop, sheet);
+  if (inBox) {
+    const last = sizes[alone(sheet)] ?? sizes[alone(turned(sheet))];
+    // It was free, and has had a price beside other sizes since.
+    return last === 0 && own ? own : last ?? sheet_cost ?? own ?? undefined;
+  }
   return own === undefined ? sheet_cost : own ?? undefined;
 }
 
-/** The price typed into the one box: of that size, and of sizes without their own. A free sheet is a piece at hand:
- * the next one of its size is not free. */
+/** The price typed into the one box: of that size, and of sizes without their own. A free sheet is a piece at hand: its 0
+ * is of that size only, and the next price typed here ends it. */
 export function onlyPrice({ sizes = {} }: ShopPricing, sheet: RequestSheet, cost: number | undefined): Partial<ShopPricing> {
   const keys = [sheet, turned(sheet)].flatMap((s) => [sizeKey(s), alone(s)]);
-  const others = Object.fromEntries(Object.entries(sizes).filter(([key]) => !keys.includes(key)));
-  return { sheet_cost: cost, sizes: !cost ? others : { ...others, [sizeKey(sheet)]: cost, [alone(sheet)]: cost } };
+  const free = (key: string) => sizes[key] === 0 && sizes[key.endsWith(ALONE) ? key : key + ALONE] === 0;
+  const others = Object.fromEntries(Object.entries(sizes).filter(([key]) => !keys.includes(key) && !(cost && free(key))));
+  return { sheet_cost: cost || undefined, sizes: cost === undefined ? others : { ...others, [sizeKey(sheet)]: cost, [alone(sheet)]: cost } };
 }
 
 /** What changes when sizes go: a whole sheet that is left alone keeps its price, which its one box then shows. */

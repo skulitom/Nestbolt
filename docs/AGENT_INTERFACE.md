@@ -86,8 +86,8 @@ none is cut twice. Quantities still include the copies already cut, and `count` 
 A part that a new revision replaces stays in the request with the quantity already cut; add the
 new one beside it. `quote_layout` then also gives what is still to cut, under `to_cut`, and with
 `since_layout_path`, the layout before the change, what the change costs, under `change`. The prices in
-`stock_costs` are for the stock ids of the new layout. A sheet of the earlier one takes the price of the same sheet
-now, by its `id` and size, or without an `id` by its size, `use_first` and `count`, wherever it is in the list. A
+`stock_costs` are for the stock ids of the new layout, and any other id is refused. A sheet of the earlier one takes
+the price of the same sheet now, by its `id` and size, or without an `id` by its size, `use_first` and `count`, wherever it is in the list. A
 leftover to use first that is gone was free if such a leftover is free now. When no sheet is surely the same, the
 reply asks for `since_stock_costs`: the price by the stock id of the earlier layout. It does not ask where the price
 of every sheet fits: a whole sheet whose size is gone costs the `sheet_cost`, and without `stock_costs` every sheet
