@@ -2349,6 +2349,35 @@ struct Block<'a> {
     entities: Vec<Entity<'a>>,
 }
 
+/// The blocks of a DXF. CAD programs take "Slot" and "SLOT" for one name, so an INSERT can write its block in other
+/// capitals. A block of exactly that name comes first.
+#[derive(Default)]
+struct Blocks<'a> {
+    named: HashMap<String, Block<'a>>,
+    /// From the name in small letters to the written one; None when blocks differ in nothing but their capitals.
+    any_case: HashMap<String, Option<String>>,
+}
+
+impl<'a> Blocks<'a> {
+    fn insert(&mut self, name: String, block: Block<'a>) {
+        self.any_case
+            .entry(name.to_lowercase())
+            .and_modify(|written| {
+                written.take_if(|written| *written != name);
+            })
+            .or_insert_with(|| Some(name.clone()));
+        self.named.insert(name, block);
+    }
+
+    fn get(&self, name: &str) -> Option<&Block<'a>> {
+        let other = || {
+            self.named
+                .get(self.any_case.get(&name.to_lowercase())?.as_ref()?)
+        };
+        self.named.get(name).or_else(other)
+    }
+}
+
 struct DxfStyle {
     layer: String,
     color: String,
@@ -2448,7 +2477,7 @@ fn ends_without_seqend(rest: &[Entity]) -> bool {
 #[allow(clippy::too_many_arguments)]
 fn dxf_pieces(
     entities: &[Entity],
-    blocks: &HashMap<String, Block>,
+    blocks: &Blocks,
     transform: Affine,
     depth: u32,
     warnings: &mut Diagnostics,
@@ -2762,7 +2791,7 @@ fn read_dxf(text: &str, options: &Options, inspect_only: bool) -> Result<Import>
         possible_inches: false,
         likely_mm_per_unit: None,
     });
-    let mut blocks = HashMap::new();
+    let mut blocks = Blocks::default();
     if let Some(section) = sections.get("BLOCKS") {
         let entities = dxf_entities(section);
         let mut name = None;
@@ -2916,13 +2945,10 @@ mod tests {
     #[test]
     fn hidden_block_copies_retain_only_the_geometry_count() {
         let circle = dxf_entities(&[(0, "CIRCLE"), (10, "0"), (20, "0"), (40, "2")]);
-        let blocks = HashMap::from([(
-            "A".into(),
-            Block {
-                base: [0., 0.],
-                entities: circle,
-            },
-        )]);
+        let mut blocks = Blocks::default();
+        let base = [0., 0.];
+        let entities = circle;
+        blocks.insert("A".into(), Block { base, entities });
         let inserts = dxf_entities(&[
             (0, "INSERT"),
             (2, "A"),
@@ -3323,6 +3349,41 @@ mod tests {
         // Both the outer instance and its layer-0 nested INSERT inherit TITLE.
         assert_eq!(title.entities, 2);
         assert_eq!(title.selected_entities, 0);
+    }
+
+    #[test]
+    fn a_block_is_found_whatever_the_capitals_of_its_name() {
+        // A plate, and a round hole in it from a block; each block's hole has a radius of its own.
+        let holes = |blocks: &[&str], placed: &str| {
+            let blocks = (blocks.iter().zip(3..))
+                .map(|(name, r)| {
+                    format!(
+                        "0\nBLOCK\n2\n{name}\n0\nCIRCLE\n8\nCUT\n10\n0\n20\n0\n40\n{r}\n0\nENDBLK\n"
+                    )
+                })
+                .collect::<String>();
+            let dxf = format!(
+                "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nBLOCKS\n{blocks}0\nENDSEC\n\
+                 0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n8\nCUT\n90\n4\n70\n1\n10\n0\n20\n0\n10\n80\n20\n0\n10\n80\n20\n40\n\
+                 10\n0\n20\n40\n0\nINSERT\n8\nCUT\n2\n{placed}\n10\n30\n20\n20\n0\nENDSEC\n0\nEOF\n"
+            );
+            let import = import_dxf(&dxf, &Options::default()).unwrap();
+            assert_eq!(import.parts.len(), 1);
+            let radii = (import.parts[0].holes.iter())
+                .map(|hole| (hole.length() / std::f64::consts::TAU).round() as u32)
+                .collect::<Vec<_>>();
+            let told =
+                (import.warnings.iter()).any(|w| w.contains(&format!("unknown block {placed:?}")));
+            (radii, told)
+        };
+        assert_eq!(holes(&["SLOT"], "Slot"), (vec![3], false));
+        assert_eq!(holes(&["NÚT 1"], "Nút 1"), (vec![3], false));
+        // A program that takes them for two names means the one that it wrote.
+        assert_eq!(holes(&["SLOT", "slot"], "slot"), (vec![4], false));
+        assert_eq!(holes(&["SLOT", "slot"], "SLOT"), (vec![3], false));
+        // Nobody can say which of the two this is.
+        assert_eq!(holes(&["SLOT", "slot"], "Slot"), (vec![], true));
+        assert_eq!(holes(&["SLOT"], "Slots"), (vec![], true));
     }
 
     #[test]
