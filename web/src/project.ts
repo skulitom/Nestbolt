@@ -136,6 +136,7 @@ export async function checkedProject(value: unknown, check: Check): Promise<Proj
   const p = value as Project;
   if (p?.version !== 1 || typeof p.name !== 'string' || !hasJob(p)
     || [p.dxfInches, p.dxfArcs, p.sheetMarks, p.lightburnOutline].some(v => v !== undefined && typeof v !== 'boolean')
+    || (p.answered !== undefined && !strings(p.answered))
     || (p.offcutLine !== undefined && !hasOffcutLine(p.offcutLine))
     || (p.skeletonCuts !== undefined && !isSkeletonCuts(p.skeletonCuts))
     || (p.unopened !== undefined && (!Array.isArray(p.unopened) || !p.unopened.every(f => typeof f === 'string' && f.length)))) {

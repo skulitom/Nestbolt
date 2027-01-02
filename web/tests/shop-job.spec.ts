@@ -38,7 +38,7 @@ test('pockets, pin holes and grain are asked about before a cabinet is cut', asy
   await expect(left).toContainText('2 layers in cabinet.dxf are');
   await left.getByRole('button', { name: 'Keep 18MM_DRILL' }).click();
   await expect(left).toContainText('One layer in cabinet.dxf is');
-  await expect(left.getByRole('button')).toHaveText(['Keep DIM']);
+  await expect(left.getByRole('button')).toHaveText(['Keep DIM', 'Not needed']);
   await page.getByRole('button', { name: 'Remove cabinet-3' }).click();
 
   // The side is drawn upright and the rail lying down; the grain runs along both.
